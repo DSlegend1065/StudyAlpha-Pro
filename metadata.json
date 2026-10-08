@@ -1,0 +1,6 @@
+{
+  "name": "Study Alpha Pro",
+  "description": "Study Alpha Pro - Premium Study Companion with Mathematics, Physics, Chemistry, Biology, English, Hindi, SST, and IT study materials.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

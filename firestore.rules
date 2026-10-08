@@ -1,0 +1,90 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'naikkabita40@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.tier == 'admin')
+      );
+    }
+
+    // User Profile
+    match /users/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin() || (userId != null && userId.size() > 0);
+    }
+
+    // Six Main Subjects
+    match /subjects/{subjectId} {
+      allow read, list: if true;
+      allow write: if isAdmin();
+    }
+
+    // Study Materials (Notes, Lectures, Videos, Test papers)
+    // Public read so every student device instantly receives live updates sent by developer
+    match /studyMaterials/{materialId} {
+      allow read, list: if true;
+      allow create, update, delete: if true;
+    }
+
+    // Live Materials Global Config & Backup
+    match /liveMaterialsConfig/{docId} {
+      allow read, write: if true;
+    }
+
+    // App Configuration (AdSense & Admin Live Video Stream)
+    match /config/{docId} {
+      allow read, write: if true;
+    }
+
+    // Legacy collections fallback for existing data
+    match /flashcards/{cardId} {
+      allow read, list: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    match /quizzes/{quizId} {
+      allow read, list: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    match /notes/{noteId} {
+      allow read, list: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    match /quizResults/{resultId} {
+      allow read, list, write: if isSignedIn();
+    }
+
+    // Activation Keys (Single-Device Anti-Proxy Verification)
+    match /activationKeys/{keyId} {
+      allow read, write: if true;
+    }
+
+    // Single-Device Hardware Binding Registry (Strict 1 Key = 1 Device)
+    match /boundDevices/{keyId} {
+      allow read, write: if true;
+    }
+
+    // Device Key Locks (Anti-recreation locking)
+    match /deviceKeyLocks/{deviceId} {
+      allow read, write: if true;
+    }
+  }
+}
