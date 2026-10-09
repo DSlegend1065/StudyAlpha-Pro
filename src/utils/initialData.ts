@@ -3,16 +3,16 @@ import { SubjectItem, SubFolderItem, StudyMaterial, ActivationKey, SubjectId, Su
 export const ALL_SUB_FOLDERS: SubFolderItem[] = [
   {
     id: 'acp',
-    title: 'PDF',
-    code: 'PDF-DOC',
-    description: 'PDF Documents, Formula Sheets & Advanced Revision Notes',
+    title: 'ACP',
+    code: 'ADV-PROB',
+    description: 'Advanced Concept Problems, Formulas & Kota Top-Ranker Question Sets',
     gradient: 'from-violet-600 via-purple-600 to-indigo-600',
     accentHex: '#8b5cf6',
     badgeBg: 'bg-violet-500/15 border-violet-500/30',
     badgeText: 'text-violet-400',
     iconName: 'Zap',
     dpGradient: 'from-violet-600 via-purple-700 to-indigo-800',
-    symbol: 'PDF 📄'
+    symbol: 'ACP ⚡'
   },
   {
     id: 'module',
@@ -78,8 +78,36 @@ export const ALL_SUB_FOLDERS: SubFolderItem[] = [
     iconName: 'PlayCircle',
     dpGradient: 'from-cyan-600 via-sky-700 to-blue-800',
     symbol: 'LEC 🎬'
+  },
+  {
+    id: 'qna',
+    title: 'Q and A',
+    code: 'QNA-SEC',
+    description: 'Important Questions and Answers, Doubt Solving & Detailed Solutions',
+    gradient: 'from-amber-600 via-orange-600 to-rose-600',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'HelpCircle',
+    dpGradient: 'from-amber-600 via-orange-700 to-rose-800',
+    symbol: 'Q&A ❓'
+  },
+  {
+    id: 'sample_papers',
+    title: 'Sample papers 💀',
+    code: 'SMP-PAPER',
+    description: 'Board Exam Pattern Sample Papers, Practice Question Sets & Solutions',
+    gradient: 'from-purple-900 via-stone-900 to-rose-950',
+    accentHex: '#e11d48',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'FileCheck',
+    dpGradient: 'from-purple-950 via-rose-950 to-black',
+    symbol: 'SMP 💀'
   }
 ];
+
+export const STANDARD_SUB_FOLDERS: SubFolderId[] = ['acp', 'module', 'notes', 'dpp', 'test', 'lecture', 'qna', 'sample_papers'];
 
 export const THE_SUBJECTS: SubjectItem[] = [
   {
@@ -193,13 +221,57 @@ export const THE_SUBJECTS: SubjectItem[] = [
     dpGradient: 'from-cyan-600 via-teal-700 to-blue-800',
     symbol: '</> 💻',
     allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
+  },
+  {
+    id: 'marathon',
+    title: 'Marathon',
+    code: 'MAR-501',
+    description: 'Special Marathon video sessions and intensive revision lectures (Video playback only; PDF datas excluded).',
+    gradient: 'from-amber-600 via-rose-600 to-red-600',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'Flame',
+    dpGradient: 'from-amber-600 via-rose-700 to-red-800',
+    symbol: '🏃 🎬',
+    allowedSubFolders: ['lecture']
+  },
+  {
+    id: 'mms',
+    title: 'MMS 💀',
+    code: 'MMS-101',
+    description: 'Exclusive MMS video lectures & special sessions. Protected folder (Video playback only; PDF datas excluded).',
+    gradient: 'from-purple-900 via-stone-900 to-rose-950',
+    accentHex: '#e11d48',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'Skull',
+    dpGradient: 'from-purple-950 via-rose-950 to-black',
+    symbol: '💀',
+    avatarUrl: '/Girl.jpg',
+    allowedSubFolders: ['lecture'],
+    isProtected: true
+  },
+  {
+    id: 'mps_works',
+    title: 'MPS works 🥀',
+    code: 'MPS-101',
+    description: 'Exclusive MPS works folder containing Lectures, Notes, Q and A, and Sample papers 💀.',
+    gradient: 'from-rose-800 via-pink-900 to-purple-950',
+    accentHex: '#f43f5e',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'Flower2',
+    dpGradient: 'from-rose-900 via-pink-950 to-purple-950',
+    symbol: 'MPS 🥀',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'sample_papers']
   }
 ];
 
 // Backwards compatibility alias
 export const THE_SIX_SUBJECTS = THE_SUBJECTS;
 
-// Clean slate: Zero dummy files or trash. Real files are managed live via Firestore or Admin Portal
+// Clean slate: Zero dummy files or trash. Real materials are managed live via Firestore or Admin Portal
 export const INITIAL_STUDY_MATERIALS: StudyMaterial[] = [];
 
 export function generateRandomKey(tier: 'normal' | 'vip'): string {

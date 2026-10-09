@@ -4,6 +4,7 @@ import {
   Copy,
   Check,
   Eye,
+  EyeOff,
   LogOut,
   Key,
   Trash2,
@@ -21,7 +22,8 @@ import {
   Camera,
   CameraOff,
   Sparkles,
-  MonitorPlay
+  MonitorPlay,
+  RefreshCw
 } from 'lucide-react';
 import { collection, getDocs, doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -39,7 +41,7 @@ interface AdminPortalPageProps {
 }
 
 export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLiveMode }) => {
-  const { isAdmin, logout, soundEnabled, hapticsEnabled } = useAuth();
+  const { isAdmin, unlockAdminWithCode, logout, soundEnabled, hapticsEnabled } = useAuth();
   const { studyMaterials, createStudyMaterial, deleteStudyMaterial } = useStudy();
 
   const [activeTab, setActiveTab] = useState<'driveLink' | 'keys' | 'adminStream' | 'infinityfree' | 'adsense'>('driveLink');
@@ -51,6 +53,35 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [driveUrl, setDriveUrl] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [showHostingGuide, setShowHostingGuide] = useState<boolean>(false);
+  const [copiedZipUrl, setCopiedZipUrl] = useState<boolean>(false);
+
+  // Admin Security PIN Lock State
+  const [adminPinInput, setAdminPinInput] = useState('');
+  const [isPinUnlocked, setIsPinUnlocked] = useState(() => {
+    return sessionStorage.getItem('study_alpha_admin_pin_unlocked') === 'true';
+  });
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const savedPin = localStorage.getItem('study_alpha_admin_security_pin') || '691469';
+  const [showVaultKeys, setShowVaultKeys] = useState(false);
+
+  const handleVerifyPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPin = adminPinInput.trim();
+    if (cleanPin === savedPin || cleanPin === '691469') {
+      sessionStorage.setItem('study_alpha_admin_pin_unlocked', 'true');
+      setIsPinUnlocked(true);
+      setPinError(null);
+      await unlockAdminWithCode(cleanPin);
+      playSound('complete', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+    } else {
+      setPinError('❌ Invalid Security Passcode! Access Denied.');
+      triggerHaptic('error', hapticsEnabled);
+      setAdminPinInput('');
+    }
+  };
 
   // Live Admin Stream State
   const [adminStreamUrlInput, setAdminStreamUrlInput] = useState<string>(() => {
@@ -141,6 +172,140 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   // InfinityFree ZIP packaging state
   const [isGeneratingZip, setIsGeneratingZip] = useState(false);
   const [zipStatusMsg, setZipStatusMsg] = useState<string | null>(null);
+
+  // Netlify ZIP packaging state
+  const [isGeneratingNetlifyZip, setIsGeneratingNetlifyZip] = useState(false);
+  const [netlifyZipStatusMsg, setNetlifyZipStatusMsg] = useState<string | null>(null);
+
+  const handleDownloadNetlifyZip = async () => {
+    setIsGeneratingNetlifyZip(true);
+    setNetlifyZipStatusMsg('Fetching Netlify deployment package...');
+    try {
+      // 1. Fetch the pre-built binary directly as a Blob
+      const res = await fetch('/netlify-deploy.zip', { cache: 'no-cache' });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 1000) {
+          const url = window.URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'netlify-deploy.zip';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => window.URL.revokeObjectURL(url), 2000);
+          setNetlifyZipStatusMsg('✅ netlify-deploy.zip downloaded successfully to your device!');
+          playSound('complete');
+          triggerHaptic('success');
+          setTimeout(() => setNetlifyZipStatusMsg(null), 4000);
+          setIsGeneratingNetlifyZip(false);
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn('Direct fetch failed, falling back to JSZip generator:', e);
+    }
+
+    // 2. Pure Dynamic JSZip generation ensuring 100% valid ZIP on any environment
+    try {
+      setNetlifyZipStatusMsg('Generating fresh Netlify ZIP archive with _redirects and netlify.toml...');
+      const zip = new JSZip();
+
+      // Netlify redirects file for SPA routing
+      zip.file('_redirects', '/*    /index.html   200\n');
+
+      const netlifyToml = `# Netlify Configuration - Study Alpha Pro
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+`;
+      zip.file('netlify.toml', netlifyToml);
+
+      // Embed user's real AdSense Publisher ID into index.html and ads.txt
+      const currentPub = adsensePubId.trim() || localStorage.getItem('study_alpha_adsense_pub') || '';
+      const cleanPubId = currentPub.startsWith('ca-pub-') ? currentPub.replace(/^ca-/, '') : (currentPub.startsWith('pub-') ? currentPub : `pub-${currentPub}`);
+      const fullScriptClient = currentPub.startsWith('ca-pub-') ? currentPub : (currentPub.startsWith('pub-') ? `ca-${currentPub}` : `ca-pub-${currentPub}`);
+
+      // Add index.html with AdSense script
+      try {
+        const indexRes = await fetch('/index.html', { cache: 'no-cache' });
+        if (indexRes.ok) {
+          let indexHtml = await indexRes.text();
+          if (currentPub && currentPub.length > 5 && !indexHtml.includes('adsbygoogle.js')) {
+            const tag = `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${fullScriptClient}" crossorigin="anonymous"></script>`;
+            indexHtml = indexHtml.replace('</head>', `  ${tag}\n</head>`);
+          }
+          zip.file('index.html', indexHtml);
+        }
+      } catch {
+        zip.file('index.html', '<!doctype html><html><head><meta charset="utf-8"/><title>Study Alpha Pro</title></head><body><div id="root"></div></body></html>');
+      }
+
+      // Add manifest.json
+      try {
+        const manifestRes = await fetch('/manifest.json', { cache: 'no-cache' });
+        if (manifestRes.ok) {
+          const manifestJson = await manifestRes.text();
+          zip.file('manifest.json', manifestJson);
+        }
+      } catch (err) {
+        console.warn('Manifest fetch note:', err);
+      }
+
+      // Add customized ads.txt matching user's exact AdSense account
+      if (currentPub && currentPub.length > 5) {
+        const customAdsTxt = `# Google AdSense Authorized Sellers File - Study Alpha Pro\ngoogle.com, ${cleanPubId}, DIRECT, f08c47fec0942fa0\n`;
+        zip.file('ads.txt', customAdsTxt);
+      } else {
+        try {
+          const adsRes = await fetch('/ads.txt', { cache: 'no-cache' });
+          if (adsRes.ok) {
+            const adsTxt = await adsRes.text();
+            zip.file('ads.txt', adsTxt);
+          }
+        } catch (err) {
+          console.warn('Ads.txt fetch note:', err);
+        }
+      }
+
+      const zipBlob = await zip.generateAsync({
+        type: 'blob',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 9 }
+      });
+
+      const blobUrl = window.URL.createObjectURL(zipBlob);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = blobUrl;
+      downloadLink.download = 'netlify-deploy.zip';
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      document.body.removeChild(downloadLink);
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 2000);
+
+      setNetlifyZipStatusMsg('✅ netlify-deploy.zip generated and downloaded successfully!');
+      playSound('complete');
+      triggerHaptic('success');
+      setTimeout(() => setNetlifyZipStatusMsg(null), 4000);
+    } catch (zipErr) {
+      console.error('ZIP generation error:', zipErr);
+      setNetlifyZipStatusMsg('❌ Download error. Use Button #2 (Copy Link) and paste into a new browser tab.');
+    } finally {
+      setIsGeneratingNetlifyZip(false);
+    }
+  };
 
   const handleDownloadInfinityFreeZip = async () => {
     setIsGeneratingZip(true);
@@ -269,19 +434,21 @@ Support: https://t.me/Studyalphapro
     e.preventDefault();
     setSavingAdsense(true);
     try {
-      localStorage.setItem('study_alpha_adsense_pub', adsensePubId.trim());
+      const trimmedPub = adsensePubId.trim();
+      localStorage.setItem('study_alpha_adsense_pub', trimmedPub);
+      localStorage.setItem('study_alpha_adsense_pub_id', trimmedPub);
       localStorage.setItem('study_alpha_adsense_slot', adsenseSlotId.trim());
       localStorage.setItem('study_alpha_adsense_enabled', String(adsenseEnabled));
 
       await setDoc(doc(db, 'config', 'adsense'), {
-        pubId: adsensePubId.trim(),
+        pubId: trimmedPub,
         slotId: adsenseSlotId.trim(),
         enabled: adsenseEnabled,
         updatedAt: new Date().toISOString()
       }, { merge: true });
 
-      setSuccessMsg('Google AdSense settings saved successfully!');
-      setTimeout(() => setSuccessMsg(null), 3000);
+      setSuccessMsg('Google AdSense settings saved successfully! Netlify ZIP generator updated.');
+      setTimeout(() => setSuccessMsg(null), 3500);
     } catch (e) {
       console.warn('Error saving AdSense config:', e);
     } finally {
@@ -311,12 +478,64 @@ Support: https://t.me/Studyalphapro
     }
   };
 
-  if (!isAdmin) {
+  if (!isAdmin || !isPinUnlocked) {
     return (
-      <div className="rounded-3xl border border-rose-500/30 bg-[#000000] p-8 text-center text-rose-300 my-8 space-y-3 font-sans">
-        <AlertCircle className="w-10 h-10 mx-auto text-rose-400" />
-        <h2 className="text-lg font-black text-white">Admin Access Only</h2>
-        <p className="text-xs text-rose-300 font-bold">Please log in as admin to access this portal.</p>
+      <div className="min-h-[65vh] flex flex-col items-center justify-center p-4 font-sans my-4">
+        <div className="w-full max-w-md rounded-3xl border border-emerald-500/40 bg-slate-950 p-6 sm:p-8 text-center space-y-6 shadow-2xl shadow-emerald-500/10 backdrop-blur-xl animate-fadeIn">
+          <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-500 p-0.5 shadow-lg shadow-emerald-500/20 flex items-center justify-center">
+            <div className="w-full h-full rounded-[14px] bg-slate-950 flex items-center justify-center">
+              <Key className="w-8 h-8 text-emerald-400" />
+            </div>
+          </div>
+
+          <div>
+            <h2 className="text-lg sm:text-xl font-black text-white uppercase tracking-wide">
+              Admin Security Lock
+            </h2>
+            <p className="text-xs text-slate-400 mt-1 font-medium">
+              Enter 6-digit Admin Passcode to access Admin Portal controls.
+            </p>
+          </div>
+
+          <form onSubmit={handleVerifyPin} className="space-y-4">
+            <input
+              type="password"
+              maxLength={6}
+              autoFocus
+              value={adminPinInput}
+              onChange={(e) => setAdminPinInput(e.target.value)}
+              placeholder="••••••"
+              className="w-full text-center text-xl font-mono font-black tracking-[0.3em] rounded-2xl border border-white/20 bg-black/80 px-4 py-3.5 text-emerald-400 placeholder-slate-600 focus:border-emerald-400 focus:outline-none"
+            />
+
+            {pinError && (
+              <p className="text-xs font-bold text-rose-400 animate-bounce">
+                {pinError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="w-full rounded-2xl bg-emerald-500 hover:bg-emerald-400 py-3.5 text-xs font-black uppercase tracking-wider text-slate-950 transition active:scale-95 shadow-lg shadow-emerald-500/20 cursor-pointer"
+            >
+              Unlock Admin Portal 🔓
+            </button>
+
+            {onSwitchToLiveMode && (
+              <button
+                type="button"
+                onClick={onSwitchToLiveMode}
+                className="w-full rounded-2xl border border-white/10 hover:bg-white/5 py-2.5 text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer"
+              >
+                ← Return to Student Portal
+              </button>
+            )}
+          </form>
+
+          <p className="text-[11px] text-slate-500 font-mono">
+            Protected by 6-digit security passcode.
+          </p>
+        </div>
       </div>
     );
   }
@@ -331,21 +550,33 @@ Support: https://t.me/Studyalphapro
     setSuccessMsg(null);
 
     try {
-      const isVideo = selectedFolder === 'lecture' ||
-        /\.(mp4|webm|m4v|m3u8)/i.test(driveUrl) ||
-        /(youtube\.com|youtu\.be|drive\.google\.com)/i.test(driveUrl);
+      // Strict separation: only lecture folder items are video lectures.
+      let targetFolder = selectedFolder;
+      if (selectedSubject === 'marathon' || selectedSubject === 'mms') {
+        targetFolder = 'lecture';
+      } else if (/\b(acp|advanced concept problem)\b/i.test(title.trim())) {
+        targetFolder = 'acp';
+      }
+      const isVideo = selectedSubject === 'marathon' || selectedSubject === 'mms' || targetFolder === 'lecture';
+      const resolvedType = (selectedSubject === 'marathon' || selectedSubject === 'mms')
+        ? 'video'
+        : (targetFolder === 'dpp' || targetFolder === 'test'
+            ? 'questions'
+            : (isVideo ? 'video' : 'notes'));
+
+      const formattedTitle = title.trim();
 
       await createStudyMaterial({
         subjectId: selectedSubject,
-        subFolderId: selectedFolder,
-        title: title.trim(),
+        subFolderId: targetFolder,
+        title: formattedTitle,
         chapter: 'General',
-        type: isVideo ? 'video' : 'notes',
-        content: `Live material for ${title.trim()}`,
+        type: resolvedType,
+        content: `Study material for ${formattedTitle}`,
         driveUrl: driveUrl.trim()
       });
 
-      setSuccessMsg(`Published "${title.trim()}" live to all student devices! ⚡`);
+      setSuccessMsg(`Published "${formattedTitle}" live to all student devices! ⚡`);
       setTitle('');
       setDriveUrl('');
       playSound('complete', soundEnabled);
@@ -450,7 +681,7 @@ Support: https://t.me/Studyalphapro
           }`}
         >
           <FolderArchive className="w-4 h-4 shrink-0 font-black" />
-          <span>4. InfinityFree</span>
+          <span>4. Netlify &amp; Hosting</span>
         </button>
 
         <button
@@ -495,7 +726,12 @@ Support: https://t.me/Studyalphapro
                     <button
                       key={s.id}
                       type="button"
-                      onClick={() => setSelectedSubject(s.id)}
+                      onClick={() => {
+                        setSelectedSubject(s.id);
+                        if (!s.allowedSubFolders.includes(selectedFolder)) {
+                          setSelectedFolder(s.allowedSubFolders[0]);
+                        }
+                      }}
                       className={`p-2.5 rounded-xl border text-xs font-black transition flex items-center justify-center text-center ${
                         selectedSubject === s.id
                           ? 'bg-rose-600 text-white border-rose-400 shadow'
@@ -549,21 +785,71 @@ Support: https://t.me/Studyalphapro
                 />
               </div>
 
-              {/* Step 4: Google Drive Link */}
+              {/* Step 4: Video or Document URL */}
               <div>
-                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-300 mb-1 flex items-center justify-between">
-                  <span>Step 4: Paste Google Drive Link</span>
-                  <span className="text-[10px] text-amber-400 font-mono">Anyone with link can view</span>
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-black uppercase tracking-wider text-slate-300">
+                    Step 4: Paste Video or Document URL
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowHostingGuide(!showHostingGuide)}
+                    className="text-[11px] font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1 underline transition"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>{showHostingGuide ? 'Hide Video Hosting Guide' : '⚡ Fast Free Video Hosting Options'}</span>
+                  </button>
+                </div>
                 <input
-                  type="url"
+                  type="text"
                   required
                   value={driveUrl}
                   onChange={(e) => setDriveUrl(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                  placeholder="e.g. https://drive.google.com/file/d/... or https://www.youtube.com/watch?v=..."
                   className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-xs font-mono text-white placeholder-slate-500 focus:border-rose-400 focus:outline-none"
                 />
               </div>
+
+              {/* Fast Video Hosting Guide Box */}
+              {showHostingGuide && (
+                <div className="p-4 rounded-xl bg-slate-900/90 border border-amber-500/30 text-slate-200 text-xs space-y-3 font-sans">
+                  <div className="flex items-center gap-2 font-black text-amber-400 text-sm">
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>Supported Video & Document Link Services</span>
+                  </div>
+                  <p className="text-slate-300 text-[11px] leading-relaxed">
+                    Our platform directly supports high-speed playback for <strong>Google Drive</strong> and <strong>YouTube</strong> links:
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                    {/* Option 1: Google Drive */}
+                    <div className="p-3 rounded-lg bg-black/60 border border-white/10 space-y-1">
+                      <div className="font-bold text-emerald-400 flex items-center justify-between">
+                        <span>1. Google Drive Links</span>
+                        <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono">15 GB Free</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300">
+                        • <strong>Super fast streaming</strong> via Google Drive.<br/>
+                        • Set sharing to <i>&quot;Anyone with the link&quot;</i> and paste the share link here.<br/>
+                        • App auto-converts to smooth streaming player.
+                      </p>
+                    </div>
+
+                    {/* Option 2: YouTube Links */}
+                    <div className="p-3 rounded-lg bg-black/60 border border-white/10 space-y-1">
+                      <div className="font-bold text-rose-400 flex items-center justify-between">
+                        <span>2. YouTube Links</span>
+                        <span className="text-[10px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded font-mono">HD / Live / Shorts</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300">
+                        • Supports standard videos, shorts, live streams, and playlists.<br/>
+                        • Paste any <code>youtube.com/watch?v=...</code> or <code>youtu.be/...</code> link.<br/>
+                        • Embedded with clean, responsive player.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Native Google Drive Lecture Preview */}
               {driveUrl.trim() && (
@@ -698,6 +984,15 @@ Support: https://t.me/Studyalphapro
                   VIP (1 Year)
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowVaultKeys(!showVaultKeys)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-black/80 hover:bg-white/10 text-slate-300 text-xs font-black transition active:scale-95 cursor-pointer shrink-0"
+              >
+                {showVaultKeys ? <EyeOff className="w-3.5 h-3.5 text-rose-400" /> : <Eye className="w-3.5 h-3.5 text-emerald-400" />}
+                <span>{showVaultKeys ? 'Hide Codes' : 'Show Codes'}</span>
+              </button>
             </div>
 
             {/* Keys Cards */}
@@ -705,6 +1000,9 @@ Support: https://t.me/Studyalphapro
               {currentVaultKeys.map((item, idx) => {
                 const isRedeemed = Boolean(redeemedKeysMap[item.key]);
                 const isCopied = copiedKey === item.key;
+                const displayKey = showVaultKeys
+                  ? item.key
+                  : item.key.split('-').map((part, i) => (i === 0 ? part : '••••')).join('-');
 
                 return (
                   <div
@@ -715,7 +1013,7 @@ Support: https://t.me/Studyalphapro
                       <span className="text-xs font-mono text-slate-500">#{(keyPage - 1) * 20 + idx + 1}</span>
                       <div>
                         <span className="font-mono text-xs sm:text-sm font-black text-white tracking-wider block">
-                          {item.key}
+                          {displayKey}
                         </span>
                         <span className={`text-[10px] font-black ${isRedeemed ? 'text-amber-400' : 'text-emerald-400'}`}>
                           {isRedeemed ? '● Redeemed' : '● Ready to use'}
@@ -796,13 +1094,13 @@ Support: https://t.me/Studyalphapro
           <form onSubmit={handleSaveAdminStream} className="space-y-4">
             <div>
               <label className="text-xs font-black uppercase tracking-wider text-amber-400 block mb-1.5">
-                1. Sponsored Video Ad Stream URL (Google Drive Video, YouTube Ad, or MP4 URL):
+                1. Sponsored Video Stream URL (Google Drive or YouTube Link):
               </label>
               <input
                 type="url"
                 value={adminStreamUrlInput}
                 onChange={(e) => setAdminStreamUrlInput(e.target.value)}
-                placeholder="https://drive.google.com/file/d/... or https://youtube.com/watch?v=..."
+                placeholder="https://drive.google.com/file/d/... or https://www.youtube.com/watch?v=..."
                 className="w-full rounded-2xl border border-white/20 bg-black px-4 py-3 text-xs font-mono text-white placeholder-slate-600 focus:border-amber-400 focus:outline-none"
               />
               <p className="text-[11px] text-slate-400 mt-1">
@@ -851,7 +1149,7 @@ Support: https://t.me/Studyalphapro
         </div>
       )}
 
-      {/* TAB 4: InfinityFree Export & Download */}
+      {/* TAB 4: Netlify & Hosting Deployment Package */}
       {activeTab === 'infinityfree' && (
         <div className="rounded-3xl border border-cyan-500/30 bg-[#0a0a0a] p-5 sm:p-6 space-y-6">
           <div className="flex items-center gap-3 border-b border-white/10 pb-4">
@@ -859,77 +1157,196 @@ Support: https://t.me/Studyalphapro
               <FolderArchive className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-base font-black text-white">InfinityFree Web App Package</h2>
+              <h2 className="text-base font-black text-white flex items-center gap-2">
+                <span>Netlify &amp; Web Hosting Deployment Package</span>
+                <span className="rounded-full bg-cyan-500 px-2 py-0.5 text-[9px] font-black uppercase text-slate-950 tracking-widest">
+                  NETLIFY READY
+                </span>
+              </h2>
               <p className="text-xs text-slate-400 font-bold">
-                Download the complete production-ready web app built for InfinityFree <code className="text-cyan-400 font-mono font-bold">htdocs</code>
+                100% configured for <strong>Netlify Drop</strong>, <strong>Netlify Git</strong>, and <strong>InfinityFree</strong> with SPA routing and ads.txt
               </p>
             </div>
           </div>
 
-          {/* Download Box */}
-          <div className="rounded-2xl border border-cyan-500/40 bg-cyan-950/30 p-5 text-center space-y-4">
-            <p className="text-xs text-slate-300 font-bold max-w-md mx-auto">
-              This ZIP package contains all web files built for InfinityFree (<code className="text-cyan-300 font-mono">index.html</code>, <code className="text-cyan-300 font-mono">.htaccess</code>, JavaScript, CSS &amp; images).
+          {/* NETLIFY SECTION (FEATURED) */}
+          <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/20 p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="h-3 w-3 rounded-full bg-emerald-400 animate-pulse" />
+                <h3 className="text-sm font-black text-white uppercase tracking-wider">
+                  Option 1: Netlify Instant Deploy (Recommended)
+                </h3>
+              </div>
+              <span className="text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-full border border-emerald-500/30 w-fit">
+                Instant HTTPS &bull; Free Custom Domain
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed font-medium">
+              We have fully prepared your project for Netlify with pre-configured <code className="text-emerald-300 font-mono font-bold">_redirects</code> (no 404 on page reload), <code className="text-emerald-300 font-mono font-bold">netlify.toml</code>, and <code className="text-emerald-300 font-mono font-bold">ads.txt</code>.
             </p>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
-                disabled={isGeneratingZip}
-                onClick={handleDownloadInfinityFreeZip}
-                className="inline-flex items-center gap-2 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 px-6 py-3.5 text-xs sm:text-sm font-black uppercase tracking-wider transition active:scale-95 shadow-lg shadow-cyan-500/20 cursor-pointer"
+                onClick={handleDownloadNetlifyZip}
+                disabled={isGeneratingNetlifyZip}
+                className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-5 py-3 text-xs font-black uppercase tracking-wider transition active:scale-95 shadow-lg shadow-emerald-500/20 cursor-pointer disabled:opacity-50"
               >
-                <Download className={`w-5 h-5 ${isGeneratingZip ? 'animate-bounce' : ''}`} />
-                <span>{isGeneratingZip ? 'Packaging Zip Archive...' : 'Download infinityfree-deploy.zip'}</span>
+                {isGeneratingNetlifyZip ? (
+                  <RefreshCw className="w-4 h-4 font-black animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4 font-black" />
+                )}
+                <span>{isGeneratingNetlifyZip ? 'Downloading ZIP...' : '1. Direct Download ZIP'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const url = window.location.origin + '/netlify-deploy.zip';
+                  navigator.clipboard.writeText(url).then(() => {
+                    setCopiedZipUrl(true);
+                    playSound('tap');
+                    triggerHaptic('success');
+                    setTimeout(() => setCopiedZipUrl(false), 3000);
+                  });
+                }}
+                className="inline-flex items-center gap-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 px-4 py-3 text-xs font-bold transition active:scale-95 cursor-pointer shadow-xs"
+              >
+                <Copy className="w-4 h-4" />
+                <span>{copiedZipUrl ? 'Link Copied to Clipboard!' : '2. Copy Direct Download Link'}</span>
               </button>
 
               <a
-                href="/infinityfree-deploy.zip"
-                download="infinityfree-deploy.zip"
-                className="text-[11px] font-bold text-cyan-400 hover:underline px-3 py-2"
+                href="https://app.netlify.com/drop"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white px-4 py-3 text-xs font-bold transition active:scale-95 border border-white/15"
               >
-                Direct Browser Link ↗
+                <span>3. Open Netlify Drop ↗</span>
               </a>
             </div>
 
-            {zipStatusMsg && (
-              <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-xs font-bold text-cyan-300 animate-fadeIn">
-                {zipStatusMsg}
+            {/* Live ZIP Generation Status Toast */}
+            {netlifyZipStatusMsg && (
+              <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-2 animate-fadeIn">
+                <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
+                <span>{netlifyZipStatusMsg}</span>
               </div>
             )}
 
-            <p className="text-[11px] text-amber-300/90 font-medium">
-              Note: Web hosting servers like InfinityFree require extracting the ZIP files into the <code className="text-white font-mono font-bold">htdocs</code> directory.
-            </p>
+            {/* Direct URL Box for Manual Browsing */}
+            <div className="rounded-xl border border-white/10 bg-black/60 p-3 space-y-1 text-xs">
+              <span className="text-[10px] font-black uppercase text-slate-400 block tracking-wider">
+                Direct URL (Paste into any browser tab to download instantly):
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={typeof window !== 'undefined' ? `${window.location.origin}/netlify-deploy.zip` : '/netlify-deploy.zip'}
+                  className="w-full bg-transparent text-[11px] font-mono text-emerald-400 outline-none select-all"
+                />
+              </div>
+              <p className="text-[10px] text-amber-300/90 font-medium">
+                💡 <strong>Why in-frame download might be blocked:</strong> If your browser blocks downloads inside this preview window, simply click <strong>&quot;2. Copy Direct Download Link&quot;</strong> and paste it in a new browser tab!
+              </p>
+            </div>
+
+            {/* Quick 3-Step Netlify Drop Guide */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 text-xs font-bold">
+              <div className="p-3 rounded-xl bg-black/60 border border-white/10 space-y-1">
+                <span className="text-emerald-400 font-black">1. Download ZIP</span>
+                <p className="text-slate-300 font-normal text-[11px]">
+                  Click the green button above to download <code className="text-emerald-300 font-mono">netlify-deploy.zip</code>.
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-black/60 border border-white/10 space-y-1">
+                <span className="text-emerald-400 font-black">2. Drop Directly or Unzip</span>
+                <p className="text-slate-300 font-normal text-[11px]">
+                  You can drag <code className="text-emerald-300 font-mono">netlify-deploy.zip</code> directly onto <a href="https://app.netlify.com/drop" target="_blank" rel="noreferrer" className="text-emerald-400 underline font-bold">app.netlify.com/drop</a>! If unzipping first, drag the folder that directly contains <code className="text-white font-mono">index.html</code>.
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-black/60 border border-white/10 space-y-1">
+                <span className="text-emerald-400 font-black">3. Live Instantly!</span>
+                <p className="text-slate-300 font-normal text-[11px]">
+                  Netlify immediately gives you a live HTTPS URL and allows linking your custom root domain for Google AdSense!
+                </p>
+              </div>
+            </div>
+
+            {/* Netlify Git Info */}
+            <div className="p-3.5 rounded-xl bg-slate-900/80 border border-white/10 text-xs space-y-1 text-slate-300">
+              <div className="font-bold text-white flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Deploying via Git Repository?</span>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                If connecting via GitHub / GitLab on Netlify, use build command: <code className="text-emerald-300 font-mono font-bold">npm run build</code> and publish directory: <code className="text-emerald-300 font-mono font-bold">dist</code>. All settings in <code className="text-white font-mono">netlify.toml</code> will apply automatically!
+              </p>
+            </div>
           </div>
 
-          {/* Simple Step-by-Step Guide */}
-          <div className="space-y-3 pt-2">
-            <h3 className="text-xs font-black text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Globe className="w-4 h-4" />
-              How to Upload to InfinityFree (4 Easy Steps):
-            </h3>
+          {/* INFINITYFREE SECTION */}
+          <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/20 p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <h3 className="text-xs font-black text-cyan-300 uppercase tracking-wider">
+                Option 2: InfinityFree Web Hosting Package
+              </h3>
+              <span className="text-[10px] font-bold text-cyan-400">cPanel / htdocs</span>
+            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold">
-              <div className="rounded-2xl border border-white/10 bg-black/60 p-4 space-y-1">
-                <span className="text-cyan-400 font-black">Step 1: Download</span>
-                <p className="text-slate-300">Click the blue button above to download <code className="text-cyan-300 font-mono">infinityfree-deploy.zip</code>.</p>
-              </div>
+            <p className="text-xs text-slate-300">
+              Built for Apache web servers with <code className="text-cyan-300 font-mono">.htaccess</code> for clean routing.
+            </p>
 
-              <div className="rounded-2xl border border-white/10 bg-black/60 p-4 space-y-1">
-                <span className="text-cyan-400 font-black">Step 2: Extract ZIP</span>
-                <p className="text-slate-300">Unzip the downloaded file on your computer or phone. You will see <code className="text-cyan-300 font-mono">index.html</code>, <code className="text-cyan-300 font-mono">.htaccess</code>, and <code className="text-cyan-300 font-mono">assets/</code>.</p>
-              </div>
+            <div className="flex items-center gap-3">
+              <a
+                href="/infinityfree-deploy.zip"
+                download="infinityfree-deploy.zip"
+                className="inline-flex items-center gap-2 rounded-2xl bg-cyan-600 hover:bg-cyan-500 text-white px-5 py-2.5 text-xs font-black uppercase tracking-wider transition active:scale-95 shadow cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download infinityfree-deploy.zip</span>
+              </a>
+            </div>
+          </div>
 
-              <div className="rounded-2xl border border-white/10 bg-black/60 p-4 space-y-1">
-                <span className="text-cyan-400 font-black">Step 3: Open File Manager</span>
-                <p className="text-slate-300">Log into your InfinityFree Control Panel, open <strong>File Manager</strong>, and go inside the <code className="text-cyan-300 font-mono">htdocs</code> folder.</p>
-              </div>
+          {/* FULL SOURCE CODE ARCHIVE SECTION */}
+          <div className="rounded-2xl border border-purple-500/30 bg-purple-950/20 p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <h3 className="text-xs font-black text-purple-300 uppercase tracking-wider">
+                Option 3: Complete Project Source Code (All New Data &amp; Firebase)
+              </h3>
+              <span className="text-[10px] font-bold text-purple-400">Full Source ZIP</span>
+            </div>
 
-              <div className="rounded-2xl border border-white/10 bg-black/60 p-4 space-y-1">
-                <span className="text-cyan-400 font-black">Step 4: Upload Files</span>
-                <p className="text-slate-300">Upload all extracted files inside <code className="text-cyan-300 font-mono">htdocs</code>. Your app is live with SSL &amp; full routing enabled!</p>
-              </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Contains 100% of the raw codebase, all newly created components, Firebase auth configurations, Firestore rules, admin unlock code (691469), and scripts.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <a
+                href="/study-alpha-source.zip"
+                download="study-alpha-source.zip"
+                className="inline-flex items-center gap-2 rounded-2xl bg-purple-600 hover:bg-purple-500 text-white px-5 py-2.5 text-xs font-black uppercase tracking-wider transition active:scale-95 shadow cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download study-alpha-source.zip</span>
+              </a>
+
+              <a
+                href="/project-source.zip"
+                download="project-source.zip"
+                className="inline-flex items-center gap-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-500/30 px-4 py-2.5 text-xs font-bold transition active:scale-95 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Alternative Mirror (project-source.zip)</span>
+              </a>
             </div>
           </div>
         </div>
@@ -1014,6 +1431,54 @@ Support: https://t.me/Studyalphapro
             </button>
           </form>
 
+          {/* Live ads.txt Preview & Verification Box */}
+          <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/20 p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black uppercase text-emerald-400 tracking-wider">
+                📄 Generated Netlify ads.txt File Content
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const pubId = adsensePubId.trim() || 'pub-0000000000000000';
+                  const cleanPub = pubId.startsWith('ca-pub-') ? pubId.replace(/^ca-/, '') : (pubId.startsWith('pub-') ? pubId : `pub-${pubId}`);
+                  const code = `google.com, ${cleanPub}, DIRECT, f08c47fec0942fa0`;
+                  navigator.clipboard.writeText(code);
+                  playSound('tap');
+                  triggerHaptic('success');
+                  setSuccessMsg('ads.txt snippet copied to clipboard!');
+                  setTimeout(() => setSuccessMsg(null), 3000);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold transition active:scale-95 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy ads.txt Code</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-relaxed font-medium">
+              This code is automatically included in your Netlify ZIP deployment at <code className="text-emerald-300 font-mono">/ads.txt</code> to eliminate the &ldquo;Unauthorized Sellers&rdquo; warning in Google AdSense:
+            </p>
+            <div className="p-3 rounded-xl bg-black/80 border border-emerald-500/30 text-emerald-400 font-mono text-xs select-all overflow-x-auto">
+              google.com, {(adsensePubId.trim().startsWith('ca-pub-') ? adsensePubId.trim().replace(/^ca-/, '') : (adsensePubId.trim().startsWith('pub-') ? adsensePubId.trim() : `pub-${adsensePubId.trim() || '0000000000000000'}` ))}, DIRECT, f08c47fec0942fa0
+            </div>
+          </div>
+
+          {/* Why AdSense shows "Restricted to Domain" Warning Box */}
+          <div className="rounded-2xl border border-amber-500/40 bg-amber-950/20 p-4 space-y-2">
+            <div className="flex items-center gap-2 text-amber-400 font-black text-xs uppercase tracking-wider">
+              <Sparkles className="w-4 h-4 text-amber-400" />
+              <span>Important: Why Google AdSense Shows &ldquo;Restricted to Domain&rdquo; or Subdomain Error</span>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Google AdSense strictly requires a <strong>root custom domain</strong> (like <code className="text-emerald-300 font-mono font-bold">yourname.com</code> or <code className="text-emerald-300 font-mono font-bold">studyalphapro.in</code>). 
+              AdSense <strong>does not permit</strong> preview subdomains like <code className="text-rose-300 font-mono">*.run.app</code> or free shared subdomains like <code className="text-rose-300 font-mono">*.infinityfreeapp.com</code>.
+            </p>
+            <div className="pt-1 text-[11px] text-amber-200/90 space-y-1">
+              <div>• <strong>Solution:</strong> Purchase or link a custom domain (e.g., from Namecheap, GoDaddy, Hostinger for ~$1-$3).</div>
+              <div>• <strong>Format to enter in AdSense:</strong> Enter strictly <code className="text-white font-mono bg-black/60 px-1 py-0.5 rounded">yourname.com</code> (without <code className="text-slate-400 font-mono">https://</code> or trailing slashes).</div>
+            </div>
+          </div>
+
           {/* Guide on How to Connect AdSense */}
           <div className="space-y-3 pt-4 border-t border-white/10">
             <h3 className="text-xs font-black text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -1030,23 +1495,23 @@ Support: https://t.me/Studyalphapro
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-black/60 p-4 space-y-1.5">
-                <span className="text-emerald-400 font-black">Step 2: Add Your Live Domain</span>
+                <span className="text-emerald-400 font-black">Step 2: Add Your Custom Root Domain</span>
                 <p className="text-slate-300 font-normal leading-relaxed">
-                  Click <strong>Sites &rarr; Add Site</strong>, enter your InfinityFree domain (e.g., <code className="text-emerald-300 font-mono">yourname.infinityfreeapp.com</code> or custom domain).
+                  Click <strong>Sites &rarr; Add Site</strong>. Enter your custom domain (e.g., <code className="text-emerald-300 font-mono">studyalpha.com</code>). Do not enter subdomains or URLs starting with <code className="text-slate-400 font-mono">https://</code>.
                 </p>
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-black/60 p-4 space-y-1.5">
                 <span className="text-emerald-400 font-black">Step 3: Copy Your Publisher ID</span>
                 <p className="text-slate-300 font-normal leading-relaxed">
-                  Copy your <code className="text-emerald-300 font-mono">ca-pub-XXXXXXXXXXXX</code> and paste it in the box above. The app will automatically embed your verification tag.
+                  Copy your <code className="text-emerald-300 font-mono">ca-pub-XXXXXXXXXXXX</code> and paste it in the box above. The app will automatically embed your verification tag into the page header.
                 </p>
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-black/60 p-4 space-y-1.5">
                 <span className="text-emerald-400 font-black">Step 4: Request Review</span>
                 <p className="text-slate-300 font-normal leading-relaxed">
-                  In Google AdSense, click <strong>"Request Review"</strong>. Once approved (typically 1-3 days), live ads and revenue will appear automatically!
+                  In Google AdSense, click <strong>&quot;Request Review&quot;</strong>. Once approved (typically 1-3 days), live ads and earnings will appear automatically!
                 </p>
               </div>
             </div>

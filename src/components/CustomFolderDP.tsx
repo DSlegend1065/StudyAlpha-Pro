@@ -8,12 +8,17 @@ import {
   Feather,
   Globe,
   Terminal,
+  Flame,
+  Skull,
   Zap,
   Layers,
   FileText,
   CheckSquare,
   Award,
   PlayCircle,
+  HelpCircle,
+  FileCheck,
+  Flower2,
   LucideIcon
 } from 'lucide-react';
 import { SubjectId, SubFolderId } from '../types';
@@ -26,6 +31,7 @@ interface CustomFolderDPProps {
   accentHex: string;
   symbol: string;
   iconName?: string;
+  avatarUrl?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   isHovered?: boolean;
 }
@@ -38,9 +44,12 @@ export const CustomFolderDP: React.FC<CustomFolderDPProps> = ({
   accentHex,
   symbol,
   iconName,
+  avatarUrl,
   size = 'md',
   isHovered = false
 }) => {
+  const [imageError, setImageError] = React.useState(false);
+
   const getIcon = (): LucideIcon => {
     switch (id) {
       // Subjects
@@ -52,6 +61,9 @@ export const CustomFolderDP: React.FC<CustomFolderDPProps> = ({
       case 'hindi': return Feather;
       case 'sst': return Globe;
       case 'it': return Terminal;
+      case 'marathon': return Flame;
+      case 'mms': return Skull;
+      case 'mps_works': return Flower2;
 
       // Sub-folders
       case 'acp': return Zap;
@@ -60,6 +72,8 @@ export const CustomFolderDP: React.FC<CustomFolderDPProps> = ({
       case 'dpp': return CheckSquare;
       case 'test': return Award;
       case 'lecture': return PlayCircle;
+      case 'qna': return HelpCircle;
+      case 'sample_papers': return FileCheck;
 
       default: return FileText;
     }
@@ -83,52 +97,30 @@ export const CustomFolderDP: React.FC<CustomFolderDPProps> = ({
 
   return (
     <div
-      className={`relative shrink-0 flex items-center justify-center select-none overflow-hidden transition-all duration-300 ${sizeClasses[size]}`}
+      className={`relative shrink-0 flex items-center justify-center select-none overflow-hidden transition-all duration-200 ${sizeClasses[size]} shadow-sm group-hover:scale-105`}
       style={{
-        boxShadow: isHovered
-          ? `0 0 28px ${accentHex}88, inset 0 0 12px ${accentHex}55`
-          : `0 4px 16px rgba(0,0,0,0.6), 0 0 10px ${accentHex}33`
+        backgroundColor: accentHex,
       }}
     >
-      {/* Background Gradient Layer */}
-      <div className={`absolute inset-0 bg-gradient-to-tr ${gradient} opacity-95 transition-transform duration-300 ${isHovered ? 'scale-110' : 'scale-100'}`} />
+      {/* Smooth clean gradient matching the folder's signature color */}
+      <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-95`} />
 
-      {/* Cyber Hexagon / Micro Pattern Overlay */}
-      <div
-        className="absolute inset-0 opacity-20 pointer-events-none mix-blend-overlay"
-        style={{
-          backgroundImage: `radial-gradient(circle at 50% 50%, white 1px, transparent 1px)`,
-          backgroundSize: '8px 8px'
-        }}
-      />
+      {/* Profile Picture Image or Crisp White Icon */}
+      {(avatarUrl || id === 'mms') && !imageError ? (
+        <img
+          src={avatarUrl || '/Girl.jpg'}
+          alt={title}
+          onError={() => setImageError(true)}
+          className="relative z-10 w-full h-full object-cover rounded-[inherit]"
+        />
+      ) : (
+        <div className="relative z-10 text-white flex items-center justify-center">
+          <IconComponent className={iconSizes[size]} strokeWidth={2.2} />
+        </div>
+      )}
 
-      {/* Top Gloss Flare (Glossy DP Effect) */}
-      <div className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/30 to-transparent pointer-events-none" />
-
-      {/* Center 3D Icon with Glowing Shadow */}
-      <div className={`relative z-10 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] transition-transform duration-300 ${isHovered ? 'scale-110 rotate-3' : 'scale-100'}`}>
-        <IconComponent className={iconSizes[size]} />
-      </div>
-
-      {/* Custom Monogram / Formula Symbol Floating Badge in DP */}
-      <div
-        className={`absolute bottom-1 right-1 z-20 px-1.5 py-0.2 rounded-md font-black tracking-tight text-[9px] sm:text-[10px] text-white border border-white/30 shadow-md backdrop-blur-md transition-all duration-300 ${
-          isHovered ? 'scale-105 bg-black/80 text-yellow-300' : 'bg-black/60'
-        }`}
-        style={{
-          borderColor: isHovered ? accentHex : 'rgba(255,255,255,0.25)'
-        }}
-      >
-        <span className="font-mono leading-none">{symbol}</span>
-      </div>
-
-      {/* Inner Border Ring */}
-      <div
-        className="absolute inset-0 rounded-[inherit] border transition-colors duration-300 pointer-events-none"
-        style={{
-          borderColor: isHovered ? 'rgba(255, 255, 255, 0.6)' : 'rgba(255, 255, 255, 0.2)'
-        }}
-      />
+      {/* Subtle crisp inner border */}
+      <div className="absolute inset-0 rounded-[inherit] border border-white/25 pointer-events-none" />
     </div>
   );
 };

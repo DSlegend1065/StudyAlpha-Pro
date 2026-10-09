@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Folder,
   PlayCircle,
+  Play,
   FileText,
   Download,
   ChevronRight,
@@ -17,15 +18,23 @@ import {
   Filter,
   CheckSquare,
   Share2,
-  Bookmark
+  Bookmark,
+  Maximize,
+  Maximize2
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { SubjectId, SubFolderId, StudyMaterial } from '../types';
 import { ALL_SUB_FOLDERS, THE_SUBJECTS } from '../utils/initialData';
 import { ContentLoadingSpinner } from '../components/ContentLoadingSpinner';
+import { CustomFolderDP } from '../components/CustomFolderDP';
 import { browserAgent } from '../utils/browserAgent';
 import { LecturePlayerModal } from '../components/LecturePlayerModal';
+import { downloadStudyMaterial } from '../utils/downloadUtils';
+import { isMmsUnlocked } from '../utils/mmsSecurity';
+import { MmsAccessModal } from '../components/MmsAccessModal';
+import { FullScreenImageModal } from '../components/FullScreenImageModal';
 
 interface SubjectMaterialsPageProps {
   subjectId: SubjectId;
@@ -40,36 +49,84 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 }) => {
   const { studyMaterials } = useStudy();
   const { isAccessExpired, isAdmin } = useAuth();
+  const { showToast } = useToast();
 
   const currentSubject = THE_SUBJECTS.find((s) => s.id === subjectId) || THE_SUBJECTS[0];
 
-  // Batch navigation tabs: Course Overview | Learning Materials | Recorded Lectures
-  const [activeTab, setActiveTab] = useState<'overview' | 'materials' | 'recorded'>('materials');
+  // Batch navigation tabs: Course Overview | Learning Materials
+  const [activeTab, setActiveTab] = useState<'overview' | 'materials'>('materials');
 
   // Folder navigation state: null = root subfolders, otherwise active subfolder ID (e.g. 'lecture', 'notes')
   const [selectedSubFolder, setSelectedSubFolder] = useState<SubFolderId | null>(null);
 
-  // Chapter filter state for Recorded Lectures tab & Lecture subfolder
+  // Chapter filter state for Lecture subfolder
   const [selectedChapterFilter, setSelectedChapterFilter] = useState<string>('all');
-  const [searchLectureQuery, setSearchLectureQuery] = useState<string>('');
 
   // Loading animation state for folder / file transitions
   const [isLoadingTransition, setIsLoadingTransition] = useState(false);
   const [loadingMsg, setLoadingMsg] = useState({ title: 'Fetching course contents...', subtitle: 'Organizing modules and chapters' });
 
-  // Video / Material preview modal
+  // Video / Material preview modal and fullscreen reader mode
   const [activePreviewMaterial, setActivePreviewMaterial] = useState<StudyMaterial | null>(null);
+  const [previewFullscreen, setPreviewFullscreen] = useState(false);
+
+  // MMS 💀 Protected Access Modal State
+  const [isMmsModalOpen, setIsMmsModalOpen] = useState<boolean>(
+    subjectId === 'mms' && !isMmsUnlocked()
+  );
+
+  // Full Screen Profile Picture Lightbox State
+  const [fullScreenImageSrc, setFullScreenImageSrc] = useState<string | null>(null);
+
+  // Download notification toast
+  const [downloadNotification, setDownloadNotification] = useState<string | null>(null);
 
   const subjectMaterials = studyMaterials.filter((m) => m.subjectId === subjectId);
 
-  // All lectures for this subject (materials in 'lecture' folder or of type 'video')
-  const allSubjectLectures = subjectMaterials.filter(
-    (m) => m.subFolderId === 'lecture' || m.type === 'video'
-  );
+  // Helper to accurately filter materials per subfolder, preventing ACP from ever being counted as lecture
+  const getMaterialsForFolder = (folderId: SubFolderId) => {
+    if (subjectId === 'marathon' || subjectId === 'mms') {
+      if (folderId !== 'lecture') return [];
+      // Inside Marathon or MMS folder, only video lectures can be played; filter out pure PDF/notes items
+      return subjectMaterials.filter((m) => {
+        const isPdf = m.type === 'notes' || (m.pdfUrl && !m.driveUrl && !m.type?.includes('video'));
+        return !isPdf;
+      });
+    }
+
+    return subjectMaterials.filter((m) => {
+      if (folderId === 'acp') {
+        return m.subFolderId === 'acp' || /\b(acp)\b/i.test(m.title);
+      }
+      if (folderId === 'module') {
+        return m.subFolderId === 'module' || /\b(module)\b/i.test(m.title);
+      }
+      if (folderId === 'lecture') {
+        return (
+          m.subFolderId === 'lecture' &&
+          !/\b(acp|module)\b/i.test(m.title) &&
+          !['acp', 'notes', 'dpp', 'module', 'test'].includes(m.subFolderId || '')
+        );
+      }
+      if (folderId === 'dpp') {
+        return m.subFolderId === 'dpp' || /\b(dpp)\b/i.test(m.title);
+      }
+      if (folderId === 'notes') {
+        return (
+          (m.subFolderId === 'notes' || (!m.subFolderId && m.type !== 'video')) &&
+          !/\b(acp|dpp|module)\b/i.test(m.title)
+        );
+      }
+      return m.subFolderId === folderId;
+    });
+  };
+
+  // All lectures for this subject: STRICTLY materials in 'lecture' subfolder (notes/ACP/DPP are excluded)
+  const allSubjectLectures = getMaterialsForFolder('lecture');
 
   // Filter materials for the selected subfolder
   const activeFolderMaterials = selectedSubFolder
-    ? subjectMaterials.filter((m) => m.subFolderId === selectedSubFolder)
+    ? getMaterialsForFolder(selectedSubFolder)
     : [];
 
   // Get distinct chapters for this subject's lectures
@@ -84,7 +141,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     });
     setIsLoadingTransition(true);
 
-    const relevant = subjectMaterials.filter((m) => m.subFolderId === folderId);
+    const relevant = getMaterialsForFolder(folderId);
     browserAgent.auditDriveStreams(relevant);
     browserAgent.optimizeNotesReading(relevant);
 
@@ -106,226 +163,169 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     }, 250);
   };
 
-  const handleOpenMaterial = (mat: StudyMaterial) => {
+  const handleOpenMaterial = (mat: StudyMaterial, fullscreen: boolean = false) => {
     if (isAccessExpired && !isAdmin) {
       onOpenKeyModal();
       return;
     }
 
-    setLoadingMsg({
-      title: `Preparing ${mat.title}...`,
-      subtitle: 'Bypassing stream latency & buffering'
+    if (subjectId === 'marathon' || subjectId === 'mms') {
+      const isPdfData = mat.type === 'notes' || (mat.pdfUrl && !mat.driveUrl && mat.type !== 'video');
+      if (isPdfData) {
+        showToast(
+          `PDF datas cannot be played in ${subjectId === 'mms' ? 'MMS 💀' : 'Marathon'} folder. Only video lectures are supported!`,
+          'info'
+        );
+        return;
+      }
+    }
+
+    // Open immediately in real time ("life format") without jarring background page reload
+    setActivePreviewMaterial(mat);
+    setPreviewFullscreen(fullscreen);
+  };
+
+  // Direct download handler bypassing Google Drive web interface
+  const handleDownload = async (mat: StudyMaterial) => {
+    if (isAccessExpired && !isAdmin) {
+      onOpenKeyModal();
+      return;
+    }
+
+    await downloadStudyMaterial(mat, currentSubject.title, (msg) => {
+      setDownloadNotification(msg);
+      showToast(msg, 'download');
+      setTimeout(() => setDownloadNotification(null), 3500);
     });
-    setIsLoadingTransition(true);
-
-    setTimeout(() => {
-      setIsLoadingTransition(false);
-      setActivePreviewMaterial(mat);
-    }, 300);
   };
 
-  // Direct 1-Tap opening of handwritten lecture notes attached to this lecture
-  const handleOpenNotes = (mat: StudyMaterial) => {
-    if (isAccessExpired && !isAdmin) {
-      onOpenKeyModal();
-      return;
-    }
-
-    // Try finding explicit matching notes in notes subfolder first
-    const existingNotes = subjectMaterials.find(
-      (m) => m.subFolderId === 'notes' && m.chapter === mat.chapter
-    );
-
-    const cleanTitle = mat.title.replace(/^Lecture\s*\d+\s*:\s*/i, '');
-    const notesMat: StudyMaterial = existingNotes || {
-      id: `${mat.id}-notes`,
-      subjectId: mat.subjectId,
-      subFolderId: 'notes',
-      title: `${cleanTitle} - PDF`,
-      chapter: mat.chapter,
-      type: 'notes',
-      content: `Handwritten Revision Notes & Formula Sheet for ${mat.title}.\n\n• Class 10th Aarambh 2.0 Academic Batch\n• Chapter: ${mat.chapter}\n• Complete NCERT textbook line-by-line summary, key definitions, diagrams, and board exam formula cheat sheet.\n• High-yield topper handwritten notes.`,
-      driveUrl: mat.pdfNotesUrl || mat.pdfUrl || mat.driveUrl,
-      pdfUrl: mat.pdfNotesUrl || mat.pdfUrl,
-      createdAt: mat.createdAt
-    };
-
-    setActivePreviewMaterial(notesMat);
-  };
-
-  // Direct 1-Tap opening of Daily Practice Problem (DPP)
-  const handleOpenDpp = (mat: StudyMaterial) => {
-    if (isAccessExpired && !isAdmin) {
-      onOpenKeyModal();
-      return;
-    }
-
-    const existingDpp = subjectMaterials.find(
-      (m) => m.subFolderId === 'dpp' && m.chapter === mat.chapter
-    );
-
-    const cleanTitle = mat.title.replace(/^Lecture\s*\d+\s*:\s*/i, '');
-    const dppMat: StudyMaterial = existingDpp || {
-      id: `${mat.id}-dpp`,
-      subjectId: mat.subjectId,
-      subFolderId: 'dpp',
-      title: `${cleanTitle} - DPP Practice Problems`,
-      chapter: mat.chapter,
-      type: 'questions',
-      content: `Daily Practice Problem (DPP) Worksheet for ${mat.title}.\n\n• 25 Important Questions (MCQs + Assertion Reason + Case Study)\n• Class 10th CBSE & State Boards pattern\n• Includes complete step-by-step solutions and answer keys.`,
-      driveUrl: mat.dppUrl || mat.driveUrl,
-      pdfUrl: mat.dppUrl,
-      createdAt: mat.createdAt
-    };
-
-    setActivePreviewMaterial(dppMat);
-  };
-
-  // Filter lectures based on chapter selector and search term
+  // Filter lectures based on chapter selector
   const filterLecturesList = (lectures: StudyMaterial[]) => {
     return lectures.filter((l) => {
       const matchChapter =
         selectedChapterFilter === 'all' || l.chapter === selectedChapterFilter;
-      const matchSearch =
-        !searchLectureQuery ||
-        l.title.toLowerCase().includes(searchLectureQuery.toLowerCase()) ||
-        l.chapter.toLowerCase().includes(searchLectureQuery.toLowerCase());
-      return matchChapter && matchSearch;
+      return matchChapter;
     });
   };
 
+  // Helper to format real-time publish date under lecture title
+  const formatPublishDate = (uploadDate?: string, createdAt?: string) => {
+    const raw = uploadDate || createdAt;
+    if (!raw) {
+      return new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      });
+    }
+    try {
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric'
+        });
+      }
+      return raw;
+    } catch {
+      return raw;
+    }
+  };
+
   /**
-   * Renders a lecture in the exact PW / Aarambh mobile app lecture card format (the "3rd image")
+   * Renders each lecture as a distinct modern video window inspired by the provided reference
+   * Blank educational backdrop (no teacher photo), top-left Lecture badge, centered circular play button,
+   * duration pill, exact admin-written title, real-time publish date below it, and direct download.
    */
-  const renderLectureCard3rdImageFormat = (mat: StudyMaterial, idx: number) => {
-    const numVal = Number(mat.lectureNumber || idx + 1);
-    const formattedNum = !isNaN(numVal) && numVal < 10 ? `0${numVal}` : `${numVal || idx + 1}`;
-    const duration = mat.duration || '58:20';
-    const faculty = mat.faculty || 'Master Faculty (Aarambh Team)';
-    const lecTag = `Lec ${formattedNum}`;
+  const renderLectureWindowCard = (mat: StudyMaterial, idx: number) => {
+    const duration = mat.duration;
+    const publishDate = formatPublishDate(mat.uploadDate, mat.createdAt);
 
     return (
       <div
         key={mat.id}
-        className="group relative flex flex-col md:flex-row items-stretch gap-4 sm:gap-5 rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs hover:border-blue-500 hover:shadow-xl transition-all duration-300 overflow-hidden font-sans"
+        onClick={() => handleOpenMaterial(mat)}
+        className="group relative flex flex-col rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-xs hover:shadow-xl hover:border-blue-500/60 dark:hover:border-blue-500/60 transition-all duration-300 overflow-hidden font-sans cursor-pointer"
       >
-        {/* 1. Left Thumbnail Preview (16:9 Aspect Ratio) */}
-        <div
-          onClick={() => handleOpenMaterial(mat)}
-          className="relative w-full md:w-64 lg:w-72 aspect-video rounded-2xl overflow-hidden bg-slate-950 shrink-0 group/thumb cursor-pointer shadow-sm border border-slate-200/60"
-        >
-          {/* Background Artwork */}
-          <img
-            src="/aarambh-batch.jpeg"
-            alt={mat.title}
-            className="w-full h-full object-cover object-top group-hover/thumb:scale-105 transition-transform duration-500 opacity-80"
-            onError={(e) => {
-              const target = e.target as HTMLImageElement;
-              if (!target.src.endsWith('/aarambh-batch.jpeg')) {
-                target.src = '/aarambh-batch.jpeg';
-              }
-            }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-slate-950/20" />
+        {/* 1. Top Thumbnail Window (16:9 Aspect Ratio) */}
+        <div className="relative aspect-video w-full overflow-hidden bg-slate-950 flex items-center justify-center group-hover:brightness-105 transition">
+          {/* Blank sleek dark educational backdrop (No teacher photo, as explicitly requested) */}
+          {mat.thumbnailUrl ? (
+            <img
+              src={mat.thumbnailUrl}
+              alt={mat.title}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            />
+          ) : (
+            <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-slate-950 to-black flex items-center justify-center p-3 select-none">
+              {/* Subtle ambient lighting */}
+              <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-blue-600/20 blur-xl pointer-events-none" />
+              <div className="absolute -left-8 -bottom-8 h-28 w-28 rounded-full bg-indigo-600/20 blur-xl pointer-events-none" />
 
-          {/* Top-Left Lecture Tag */}
-          <div className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-lg bg-blue-600 text-white text-[10px] font-black px-2.5 py-0.5 shadow-md uppercase tracking-wider">
-            <Sparkles className="w-3 h-3 text-amber-300 fill-amber-300" />
-            <span>{lecTag}</span>
+              {/* Minimalist subject & chapter typography inside blank thumbnail */}
+              <div className="relative z-10 text-left w-full pl-2">
+                <span className="block text-[11px] font-black text-amber-300/90 tracking-wide uppercase line-clamp-1">
+                  {mat.chapter || currentSubject.title}
+                </span>
+                <span className="block text-xs sm:text-sm font-black text-white/90 tracking-tight mt-0.5 line-clamp-1">
+                  {mat.title}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Top-Left Pill Badge: "▶ Lecture" */}
+          <div className="absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-3 py-1 text-[11px] font-black text-slate-900 dark:text-white shadow-md border border-white/20 dark:border-white/10">
+            <Play className="w-3 h-3 text-blue-600 fill-blue-600" />
+            <span>Lecture</span>
           </div>
 
-          {/* Top-Right FHD Badge */}
-          <div className="absolute top-2.5 right-2.5 rounded-md bg-slate-950/80 backdrop-blur-xs text-sky-300 text-[9px] font-mono font-black px-2 py-0.5 border border-white/15">
-            1080p FHD
-          </div>
-
-          {/* Center Prominent Play Button */}
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-blue-600/95 text-white shadow-xl border-2 border-white/40 group-hover/thumb:scale-115 group-hover/thumb:bg-blue-500 transition-all duration-300">
-              <PlayCircle className="w-7 h-7 sm:w-8 sm:h-8 fill-current translate-x-0.5" />
+          {/* Center Prominent Circular White Play Button */}
+          <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+            <div className="flex h-12 w-12 sm:h-13 sm:w-13 items-center justify-center rounded-full bg-white text-blue-600 shadow-2xl group-hover:scale-115 transition-all duration-300 border-2 border-white/60">
+              <Play className="w-5 h-5 text-blue-600 fill-blue-600 ml-0.5" />
             </div>
           </div>
 
-          {/* Bottom Banner Info */}
-          <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-white">
-            <span className="text-[9px] font-mono font-bold text-sky-300 uppercase tracking-wider truncate max-w-[130px]">
-              AARAMBH 2.0 &bull; 26-27
-            </span>
-            <span className="inline-flex items-center gap-1 text-[10px] font-mono font-black bg-black/80 backdrop-blur-xs px-2 py-0.5 rounded-md text-slate-100 border border-white/10">
-              <Clock className="w-3 h-3 text-sky-300" />
-              {duration}
-            </span>
-          </div>
+          {/* Bottom-Right Duration Badge */}
+          {duration && (
+            <div className="absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-mono font-bold bg-black/85 backdrop-blur-md px-2 py-0.5 rounded-md text-white border border-white/15 shadow-sm">
+              <Clock className="w-3 h-3 text-sky-400" />
+              <span>{duration}</span>
+            </div>
+          )}
         </div>
 
-        {/* 2. Right Lecture Metadata & The 3rd Image Dual Action Buttons */}
-        <div className="flex-1 flex flex-col justify-between py-1 min-w-0 space-y-3">
+        {/* 2. Bottom Content Section */}
+        <div className="p-4 sm:p-5 flex flex-col justify-between flex-1 space-y-3">
           <div>
-            {/* Top Row: Lecture Tag + Chapter */}
-            <div className="flex flex-wrap items-center gap-2 mb-1.5">
-              <span className="rounded-md bg-blue-50 border border-blue-200/80 text-blue-700 text-[10px] font-black px-2.5 py-0.5 uppercase tracking-wide">
-                LECTURE {formattedNum}
-              </span>
-              <span className="text-xs font-bold text-slate-500 truncate max-w-xs">
-                {mat.chapter}
-              </span>
-              <span className="hidden sm:inline text-slate-300">•</span>
-              <span className="hidden sm:inline text-[11px] font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                FREE CONTENT
-              </span>
-            </div>
-
-            {/* Lecture Main Title (Weighted Bold Vivo Sans) */}
+            {/* Lecture Title (exact text written in admin portal) */}
             <h3
-              onClick={() => handleOpenMaterial(mat)}
-              className="text-sm sm:text-base md:text-lg font-black text-slate-900 hover:text-blue-600 transition tracking-tight line-clamp-2 cursor-pointer"
+              className="text-sm sm:text-base font-black text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition line-clamp-2 leading-snug tracking-tight"
+              title={mat.title}
             >
               {mat.title}
             </h3>
 
-            {/* Teacher / Faculty Line */}
-            <div className="flex items-center gap-2 mt-2 text-xs font-bold text-slate-500">
-              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-[10px] font-black">
-                ✓
-              </div>
-              <span className="font-bold text-slate-700">{faculty}</span>
-              <span className="text-slate-300">•</span>
-              <span className="text-[11px] text-slate-400 font-mono">
-                Academic Year 2026-27
-              </span>
-            </div>
+            {/* Date of Published in real-time method */}
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-2">
+              {publishDate}
+            </p>
           </div>
 
-          {/* 3. Action Buttons Row (The Signature PW / Aarambh Lecture Format with Dual Watch & Notes!) */}
-          <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
-            {/* [ ▶ Watch Video ] */}
+          {/* Action Control: Watch Video (Download is restricted to Notes, ACP, DPP, Module, Test only) */}
+          <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center">
             <button
               type="button"
-              onClick={() => handleOpenMaterial(mat)}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 text-xs sm:text-sm font-black transition active:scale-95 shadow-md shadow-blue-500/20 cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenMaterial(mat);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white py-2 px-3 text-xs font-black shadow-xs transition active:scale-95 cursor-pointer"
             >
-              <PlayCircle className="w-4 h-4 fill-current" />
+              <Play className="w-3.5 h-3.5 fill-current" />
               <span>Watch Video</span>
-            </button>
-
-            {/* [ 📄 Lecture Notes (PDF) ] */}
-            <button
-              type="button"
-              onClick={() => handleOpenNotes(mat)}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-4 py-2.5 text-xs sm:text-sm font-black transition active:scale-95 cursor-pointer"
-            >
-              <FileText className="w-4 h-4 text-emerald-600" />
-              <span>Notes (PDF)</span>
-            </button>
-
-            {/* [ 📝 DPP Worksheet ] */}
-            <button
-              type="button"
-              onClick={() => handleOpenDpp(mat)}
-              className="hidden xs:inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3.5 py-2.5 text-xs font-black transition active:scale-95 cursor-pointer"
-            >
-              <CheckSquare className="w-3.5 h-3.5 text-amber-600" />
-              <span>DPP</span>
             </button>
           </div>
         </div>
@@ -333,44 +333,67 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     );
   };
 
+  // Backwards compatibility alias
+  const renderLectureCard3rdImageFormat = renderLectureWindowCard;
+
   return (
     <div className="space-y-6 pb-24 md:pb-12 max-w-7xl mx-auto select-none font-sans">
       
       {/* 1. BATCH HEADER BANNER */}
-      <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs">
+      <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-6 sm:p-8 shadow-xs transition-colors">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           
-          {/* Left: Academic Batch Title & Meta */}
+          {/* Left: Subject Title & Meta */}
           <div className="space-y-2 max-w-2xl">
             <div className="flex items-center gap-2">
-              <span className="rounded-md bg-blue-50 border border-blue-100 px-2.5 py-0.5 text-[10px] font-black text-blue-600 uppercase">
-                ACADEMIC BATCH
+              <span className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900/50 px-2.5 py-0.5 text-[10px] font-black text-blue-600 dark:text-blue-400 uppercase">
+                CLASS 10TH
               </span>
-              <span className="rounded-md bg-emerald-50 border border-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-700 uppercase">
+              <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-100 dark:border-emerald-900/50 px-2.5 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-400 uppercase">
                 FREE CONTENT
               </span>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 uppercase tracking-tight">
-              {currentSubject.title} AARAMBH 2.0 10TH BATCH 26-27
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tight">
+              {currentSubject.title}
             </h1>
 
-            <p className="text-xs text-slate-500 font-bold">
-              Browse chapters, video lectures, practice tests, and study notes below.
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
+              {subjectId === 'marathon'
+                ? '🎬 Special Marathon Folder — Video lectures playback only (PDF datas are excluded).'
+                : subjectId === 'mms'
+                ? '💀 Special MMS Folder — Video lectures playback only (PDF datas are excluded). Protected by Key.'
+                : 'Browse chapters, video lectures, practice tests, and study notes below.'}
             </p>
+
+            {subjectId === 'mms' && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setFullScreenImageSrc('/Girl.jpg')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-600 hover:to-rose-700 text-white px-3.5 py-1.5 text-xs font-black shadow-md transition active:scale-95 cursor-pointer border border-amber-300/30"
+                >
+                  <Maximize2 className="w-3.5 h-3.5 text-amber-200" />
+                  <span>View MMS Profile Picture in Native Full Screen</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Right: Banner Artwork / Profile Picture */}
-          <div className="relative h-24 w-48 sm:h-28 sm:w-64 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/90 shadow-sm shrink-0 group">
+          <div
+            onClick={() => setFullScreenImageSrc(currentSubject.avatarUrl || (subjectId === 'mms' ? '/Girl.jpg' : '/aarambh-batch.jpeg'))}
+            className="relative h-24 w-48 sm:h-28 sm:w-64 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/90 dark:border-white/15 shadow-sm shrink-0 group cursor-pointer"
+            title="Click to view full screen actual size profile image"
+          >
             <img
-              src="/aarambh-batch.jpeg"
-              alt="Aarambh Batch Class 10th Profile"
+              src={currentSubject.avatarUrl || (subjectId === 'mms' ? '/Girl.jpg' : '/aarambh-batch.jpeg')}
+              alt={currentSubject.title}
               className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
               onError={(e) => {
                 const target = e.target as HTMLImageElement;
-                if (!target.src.endsWith('/aarambh-batch.jpeg')) {
-                  target.src = '/aarambh-batch.jpeg';
-                }
+                target.onerror = null;
+                target.src = 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&auto=format&fit=crop&q=80';
               }}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
@@ -379,6 +402,19 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               <Sparkles className="w-3 h-3 text-amber-300 fill-amber-300" />
               <span>{currentSubject.title} 10TH</span>
             </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setFullScreenImageSrc(currentSubject.avatarUrl || (subjectId === 'mms' ? '/Girl.jpg' : '/aarambh-batch.jpeg'));
+              }}
+              className="absolute top-2 right-2 z-20 flex items-center gap-1 bg-black/80 hover:bg-black text-amber-300 border border-amber-400/40 px-2 py-0.5 rounded-lg text-[9px] font-black transition active:scale-95 cursor-pointer backdrop-blur-xs"
+              title="View Full Screen Image in Actual Size"
+            >
+              <Maximize2 className="w-3 h-3 text-amber-300" />
+              <span>FULLSCREEN</span>
+            </button>
 
             <div className="absolute bottom-2 left-2.5 right-2.5 text-white">
               <span className="block text-[8px] font-mono text-sky-300 font-bold uppercase tracking-wider">
@@ -393,14 +429,14 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         </div>
       </div>
 
-      {/* 2. SUB-NAVIGATION TABS (Course Overview | Learning Materials | Recorded Lectures) */}
-      <div className="border-b border-slate-200/80 flex items-center gap-6 text-xs sm:text-sm font-black text-slate-500">
+      {/* 2. SUB-NAVIGATION TABS (Course Overview | Learning Materials) */}
+      <div className="border-b border-slate-200/80 dark:border-white/10 flex items-center gap-6 text-xs sm:text-sm font-black text-slate-500 dark:text-slate-400">
         <button
           onClick={() => setActiveTab('overview')}
           className={`pb-3 transition flex items-center gap-2 cursor-pointer ${
             activeTab === 'overview'
-              ? 'border-b-2 border-blue-600 text-blue-600 font-black'
-              : 'hover:text-slate-800'
+              ? 'border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 font-black'
+              : 'hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <Layers className="w-4 h-4" />
@@ -411,96 +447,81 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           onClick={() => setActiveTab('materials')}
           className={`pb-3 transition flex items-center gap-2 cursor-pointer ${
             activeTab === 'materials'
-              ? 'border-b-2 border-blue-600 text-blue-600 font-black'
-              : 'hover:text-slate-800'
+              ? 'border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 font-black'
+              : 'hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <Folder className="w-4 h-4 text-blue-600" />
+          <Folder className="w-4 h-4 text-blue-600 dark:text-blue-400" />
           <span>Learning Materials</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('recorded')}
-          className={`pb-3 transition flex items-center gap-2 cursor-pointer ${
-            activeTab === 'recorded'
-              ? 'border-b-2 border-blue-600 text-blue-600 font-black'
-              : 'hover:text-slate-800'
-          }`}
-        >
-          <Video className="w-4 h-4 text-blue-500" />
-          <span>Recorded Lectures</span>
-          <span className="rounded-full bg-blue-100 text-blue-700 text-[10px] font-black px-2 py-0.2">
-            {allSubjectLectures.length}
-          </span>
         </button>
       </div>
 
       {/* 3. BREADCRUMBS BAR */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs flex items-center justify-between text-xs font-bold text-slate-600">
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none">
+      <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/95 dark:bg-[#090909]/95 backdrop-blur-md p-3 sm:p-3.5 shadow-2xs flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300 transition-all">
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
           <button
             onClick={() => {
               setSelectedSubFolder(null);
               if (activeTab !== 'materials') setActiveTab('materials');
             }}
-            className="flex items-center gap-1.5 text-blue-600 hover:text-blue-700 shrink-0 font-black cursor-pointer"
+            className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 shrink-0 font-black cursor-pointer hover:underline underline-offset-2 transition"
           >
-            <Folder className="w-4 h-4 text-blue-500" />
+            <Folder className="w-4 h-4 text-blue-500 fill-blue-500/20" />
             <span>Course Content</span>
           </button>
 
-          <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+          <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-600 shrink-0" />
 
-          <span className="text-slate-800 font-black shrink-0">{currentSubject.title}</span>
-
-          {activeTab === 'recorded' && (
-            <>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-              <span className="text-blue-600 font-black shrink-0">Recorded Lectures</span>
-            </>
-          )}
+          <span className="text-slate-900 dark:text-white font-black shrink-0 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-900/80 border border-slate-200/60 dark:border-white/5">
+            {currentSubject.title}
+          </span>
 
           {activeTab === 'materials' && selectedSubFolder && (
             <>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-              <span className="text-blue-600 font-black shrink-0 capitalize">
-                {ALL_SUB_FOLDERS.find((f) => f.id === selectedSubFolder)?.title || selectedSubFolder}
-              </span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-600 shrink-0" />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-blue-600 dark:text-sky-400 font-black capitalize px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/70 border border-blue-200/80 dark:border-blue-900/50">
+                  {ALL_SUB_FOLDERS.find((f) => f.id === selectedSubFolder)?.title || selectedSubFolder}
+                </span>
+                <span className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded-md">
+                  {activeFolderMaterials.length} {selectedSubFolder === 'lecture' ? (activeFolderMaterials.length === 1 ? 'lecture' : 'lectures') : (activeFolderMaterials.length === 1 ? 'file' : 'files')}
+                </span>
+              </div>
             </>
           )}
         </div>
 
-        {((activeTab === 'materials' && selectedSubFolder) || activeTab === 'recorded') && (
+        {selectedSubFolder && (
           <button
             onClick={handleBackToFolders}
-            className="flex items-center gap-1 text-[11px] font-black text-slate-500 hover:text-slate-900 shrink-0 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition cursor-pointer"
+            className="flex items-center gap-1.5 text-[11px] font-black text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-white shrink-0 bg-slate-100 dark:bg-slate-900/90 hover:bg-slate-200 dark:hover:bg-slate-800 px-3 py-1.5 rounded-xl transition cursor-pointer border border-slate-200/90 dark:border-white/10 active:scale-95 shadow-2xs"
+            title="Return to main folders"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
-            <span>Back</span>
+            <span>Back to Folders</span>
           </button>
         )}
       </div>
 
       {/* 4. MAIN CONTENT AREA WITH LOADING TRANSITION */}
       {isLoadingTransition ? (
-        <div className="rounded-3xl border border-slate-200 bg-white shadow-xs">
+        <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-xs">
           <ContentLoadingSpinner title={loadingMsg.title} subtitle={loadingMsg.subtitle} />
         </div>
       ) : activeTab === 'overview' ? (
         
         /* COURSE OVERVIEW TAB */
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 space-y-6 font-sans">
+        <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-6 sm:p-8 space-y-6 font-sans transition-colors">
           <div className="flex flex-col lg:flex-row items-center gap-6">
-            <div className="relative w-full lg:w-72 h-48 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 shadow-md shrink-0">
+            <div className="relative w-full lg:w-72 h-48 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/80 dark:border-white/10 shadow-md shrink-0">
               <img
                 src="/aarambh-batch.jpeg"
                 alt="Aarambh Batch Class 10th Profile"
                 className="w-full h-full object-cover object-top"
                 onError={(e) => {
                   const target = e.target as HTMLImageElement;
-                  if (!target.src.endsWith('/aarambh-batch.jpeg')) {
-                    target.src = '/aarambh-batch.jpeg';
-                  }
+                  target.onerror = null;
+                  target.src = 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&auto=format&fit=crop&q=80';
                 }}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-black/30" />
@@ -519,113 +540,25 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </div>
 
             <div className="flex-1 space-y-3">
-              <h3 className="text-lg font-black text-slate-900">About {currentSubject.title} Batch Content</h3>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed font-bold">
-                This comprehensive academic batch covers the complete syllabus for {currentSubject.title} Class 10th (2026-27). Features interactive chapter lectures, structured PDF revision notes, DPPs, and formula cheat sheets.
+              <h3 className="text-lg font-black text-slate-900 dark:text-white">About {currentSubject.title}</h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed font-bold">
+                This comprehensive curriculum covers the complete syllabus for {currentSubject.title} Class 10th (2026-27). Features interactive chapter lectures, structured PDF revision notes, DPPs, and formula cheat sheets.
               </p>
               <div className="pt-2 flex flex-wrap items-center gap-3 text-xs font-black text-slate-500">
-                <span className="rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-700 px-2.5 py-1">✓ 100% Free Access</span>
-                <span className="rounded-lg bg-blue-50 border border-blue-100 text-blue-700 px-2.5 py-1">✓ Full Video Lectures</span>
-                <span className="rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-700 px-2.5 py-1">✓ Instant Notes Download</span>
+                <span className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-100 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300 px-2.5 py-1">✓ 100% Free Access</span>
+                <span className="rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-800/50 text-blue-700 dark:text-blue-300 px-2.5 py-1">✓ Full Video Lectures</span>
+                <span className="rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-100 dark:border-indigo-800/50 text-indigo-700 dark:text-indigo-300 px-2.5 py-1">✓ Instant Notes Download</span>
               </div>
             </div>
           </div>
-        </div>
-
-      ) : activeTab === 'recorded' ? (
-        
-        /* ------------------------------------------------------------- */
-        /* RECORDED LECTURES TAB (Direct 3rd Image Format Listing!)      */
-        /* ------------------------------------------------------------- */
-        <div className="space-y-5 font-sans">
-          {/* Top Control Bar: Chapter Filter + Search */}
-          <div className="rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-                  <Video className="w-5 h-5 text-blue-600" />
-                  <span>Full HD Recorded Lectures &bull; {currentSubject.title}</span>
-                </h2>
-                <p className="text-xs text-slate-500 font-bold mt-0.5">
-                  Showing {filterLecturesList(allSubjectLectures).length} lectures &bull; Aarambh 2.0 Class 10th Batch
-                </p>
-              </div>
-
-              {/* Search Bar */}
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchLectureQuery}
-                  onChange={(e) => setSearchLectureQuery(e.target.value)}
-                  placeholder="Search lecture or topic..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 bg-slate-50/50"
-                />
-              </div>
-            </div>
-
-            {/* Chapter Filter Pills */}
-            {distinctChapters.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pt-1">
-                <span className="text-[11px] font-black text-slate-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
-                  <Filter className="w-3 h-3" />
-                  Chapter:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedChapterFilter('all')}
-                  className={`px-3 py-1 rounded-xl text-xs font-black shrink-0 transition cursor-pointer ${
-                    selectedChapterFilter === 'all'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  All Chapters
-                </button>
-                {distinctChapters.map((chap) => (
-                  <button
-                    key={chap}
-                    type="button"
-                    onClick={() => setSelectedChapterFilter(chap)}
-                    className={`px-3 py-1 rounded-xl text-xs font-black shrink-0 transition cursor-pointer truncate max-w-[220px] ${
-                      selectedChapterFilter === chap
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {chap}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* List of Lectures in the 3rd Image Format */}
-          {filterLecturesList(allSubjectLectures).length === 0 ? (
-            <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center space-y-3">
-              <Video className="w-10 h-10 mx-auto text-slate-300" />
-              <h3 className="text-base font-black text-slate-800">No Lectures Found</h3>
-              <p className="text-xs text-slate-400 font-bold">
-                {searchLectureQuery
-                  ? 'No lectures matching your search. Try another topic or clear the search.'
-                  : 'New lectures are being recorded for this chapter. Check back soon!'}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {filterLecturesList(allSubjectLectures).map((mat, idx) =>
-                renderLectureCard3rdImageFormat(mat, idx)
-              )}
-            </div>
-          )}
         </div>
 
       ) : selectedSubFolder === null ? (
 
-        /* ROOT SUBFOLDERS GRID (Overview of PDF, Module, Notes, DPP, Test, Lecture) */
+        /* ROOT SUBFOLDERS GRID (Overview of ACP, Module, Notes, DPP, Test, Lecture) */
         <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4 font-sans">
-          {ALL_SUB_FOLDERS.map((folder) => {
-            const folderMats = subjectMaterials.filter((m) => m.subFolderId === folder.id);
+          {ALL_SUB_FOLDERS.filter((folder) => currentSubject.allowedSubFolders.includes(folder.id)).map((folder) => {
+            const folderMats = getMaterialsForFolder(folder.id);
             const count = folderMats.length;
             const isLectureFolder = folder.id === 'lecture';
 
@@ -633,23 +566,30 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               <div
                 key={folder.id}
                 onClick={() => handleOpenFolder(folder.id, folder.title)}
-                className="group folder-hover-premium relative aspect-square flex flex-col items-center justify-between p-3.5 sm:p-4 text-center rounded-2xl border border-slate-200/90 bg-white shadow-2xs hover:border-blue-500 hover:shadow-md cursor-pointer overflow-hidden"
+                className="group folder-hover-premium relative aspect-square flex flex-col items-center justify-between p-3.5 sm:p-4 text-center rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-2xs hover:border-blue-500 hover:shadow-lg cursor-pointer overflow-hidden transition-all duration-300"
               >
-                {/* Curved Corner Folder Icon Box */}
-                <div className="flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl bg-sky-50 text-sky-500 border border-sky-100 group-hover:bg-blue-600 group-hover:text-white group-hover:scale-105 transition duration-300">
-                  <Folder className="w-6 h-6 sm:w-7 sm:h-7 fill-sky-500/20 group-hover:fill-white transition" />
+                {/* Premium Unique Custom Folder DP according to name & color */}
+                <div className="my-auto flex items-center justify-center">
+                  <CustomFolderDP
+                    type="subfolder"
+                    id={folder.id}
+                    title={folder.title}
+                    gradient={folder.gradient}
+                    accentHex={folder.accentHex}
+                    symbol={folder.symbol}
+                    size="lg"
+                  />
                 </div>
 
-                {/* Folder Info */}
-                <div className="min-w-0 w-full px-1 text-center my-1">
-                  <h4 className="text-xs sm:text-sm font-black text-slate-900 group-hover:text-blue-600 transition truncate">
+                {/* Folder Title */}
+                <div className="min-w-0 w-full px-1 text-center mb-0.5">
+                  <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white group-hover:text-blue-500 transition truncate">
                     {folder.title}
                   </h4>
+                  <p className="text-[10px] font-bold text-slate-400 font-mono truncate mt-0.5">
+                    {count > 0 ? (isLectureFolder ? `${count} Lectures` : `${count} Files`) : '0 Files'}
+                  </p>
                 </div>
-
-                <span className="text-[9px] sm:text-[10px] font-black font-mono text-slate-500 bg-slate-100 group-hover:bg-blue-50 group-hover:text-blue-600 px-2.5 py-0.5 rounded-full transition">
-                  {count > 0 ? (isLectureFolder ? `${count} Lec` : `${count} PDF`) : '0 PDF'}
-                </span>
               </div>
             );
           })}
@@ -660,87 +600,186 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         /* MATERIALS / LECTURES INSIDE SELECTED SUBFOLDER */
         <div className="space-y-4 font-sans">
           {activeFolderMaterials.length === 0 ? (
-            <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center space-y-3">
-              <Folder className="w-10 h-10 mx-auto text-slate-300" />
-              <h3 className="text-base font-black text-slate-800">Coming Soon</h3>
+            <div className="rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-12 text-center space-y-3">
+              {selectedSubFolder === 'lecture' ? (
+                <Video className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+              ) : (
+                <Folder className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+              )}
+              <h3 className="text-base font-black text-slate-800 dark:text-white">Coming Soon</h3>
               <p className="text-xs text-slate-400 font-bold">
-                No files uploaded to this folder yet. Check back soon for new materials and notes!
+                {selectedSubFolder === 'lecture'
+                  ? 'No lectures uploaded to this folder yet. Check back soon for new video lectures!'
+                  : 'No files uploaded to this folder yet. Check back soon for new materials and notes!'}
               </p>
             </div>
           ) : selectedSubFolder === 'lecture' ? (
             
-            /* LECTURES SUBFOLDER: Renders in the EXACT 3rd Image Lecture Format */
+            /* LECTURES SUBFOLDER: Arranged in the Multiple Windows Grid Format */
             <div className="space-y-4">
-              <div className="flex items-center justify-between pb-1">
-                <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
-                  <Video className="w-4 h-4 text-blue-600" />
-                  <span>Available Lectures ({activeFolderMaterials.length})</span>
-                </h3>
-                <span className="text-xs text-slate-500 font-bold">
-                  Class 10th Aarambh 2.0
-                </span>
+              {/* Top Control Bar: Lectures Header and Chapter Selector (Search bar removed per user instructions) */}
+              <div className="rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-4 sm:p-5 shadow-xs space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+                      <Video className="w-5 h-5 text-blue-600" />
+                      <span>{currentSubject.title} Lectures</span>
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-bold mt-0.5">
+                      Showing {filterLecturesList(activeFolderMaterials).length} of {activeFolderMaterials.length} lectures
+                    </p>
+                  </div>
+                </div>
+
+                {/* Chapter Filter Pills if multiple chapters exist */}
+                {distinctChapters.length > 0 && (
+                  <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pt-1">
+                    <span className="text-[11px] font-black text-slate-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
+                      <Filter className="w-3 h-3" />
+                      Chapter:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedChapterFilter('all')}
+                      className={`px-3 py-1 rounded-xl text-xs font-black shrink-0 transition cursor-pointer ${
+                        selectedChapterFilter === 'all'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      All Chapters
+                    </button>
+                    {distinctChapters.map((chap) => (
+                      <button
+                        key={chap}
+                        type="button"
+                        onClick={() => setSelectedChapterFilter(chap)}
+                        className={`px-3 py-1 rounded-xl text-xs font-black shrink-0 transition cursor-pointer truncate max-w-[220px] ${
+                          selectedChapterFilter === chap
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {chap}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              {activeFolderMaterials.map((mat, idx) =>
-                renderLectureCard3rdImageFormat(mat, idx)
+
+              {filterLecturesList(activeFolderMaterials).length === 0 ? (
+                <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-12 text-center space-y-3">
+                  <Video className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+                  <h3 className="text-base font-black text-slate-800 dark:text-white">No Lectures Found</h3>
+                  <p className="text-xs text-slate-400 font-bold">
+                    No lectures found for this chapter filter.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
+                  {filterLecturesList(activeFolderMaterials).map((mat, idx) =>
+                    renderLectureWindowCard(mat, idx)
+                  )}
+                </div>
               )}
             </div>
 
           ) : (
 
             /* PDF / NOTES / ACP / MODULE / DPP / TEST SUBFOLDERS (Strictly PDF documents, NEVER "recorded lecture") */
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
               {activeFolderMaterials.map((mat, idx) => {
-                // Determine accurate badge based on subfolder
                 const getFolderBadge = () => {
-                  return 'PDF';
+                  if (mat.subFolderId === 'dpp') return 'DPP PRACTICE';
+                  if (mat.subFolderId === 'acp') return 'ACP CONCEPT';
+                  if (mat.subFolderId === 'module') return 'MODULE GUIDE';
+                  if (mat.subFolderId === 'test') return 'TEST PAPER';
+                  return 'PDF NOTES';
                 };
 
                 return (
                   <div
                     key={mat.id}
-                    onClick={() => handleOpenMaterial(mat)}
-                    className="group folder-hover-premium relative flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs hover:border-blue-400 cursor-pointer"
+                    onClick={() => handleOpenMaterial(mat, false)}
+                    className="group folder-hover-premium relative flex flex-col justify-between rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-5 shadow-xs hover:border-blue-500/80 dark:hover:border-blue-500/80 hover:shadow-lg cursor-pointer transition-all duration-300"
                   >
                     <div>
-                      {/* Top Badge: Clear PDF Label */}
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="rounded bg-rose-50 border border-rose-100 px-2 py-0.5 text-[9px] font-black text-rose-600 uppercase tracking-wide">
-                          {getFolderBadge()}
+                      {/* Top Badge: PDF Format Label & Number Index */}
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/60 px-2.5 py-1 text-[10px] font-black text-blue-700 dark:text-blue-300 uppercase tracking-wider flex items-center gap-1.5">
+                          <FileText className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                          <span>{getFolderBadge()}</span>
                         </span>
-                        <span className="text-[10px] text-slate-400 font-mono font-bold">
-                          #{idx + 1}
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono font-black bg-slate-100 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-slate-200/60 dark:border-white/10">
+                          #{idx + 1 < 10 ? `0${idx + 1}` : idx + 1}
                         </span>
                       </div>
 
                       {/* Title & Document Content Preview */}
-                      <div className="flex items-start gap-3 my-2">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-500 border border-rose-100">
-                          <FileText className="w-5 h-5" />
+                      <div className="flex items-start gap-3.5 my-2">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-rose-500/10 via-rose-500/15 to-orange-500/10 dark:from-rose-500/20 dark:to-orange-500/15 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-900/50 group-hover:scale-105 transition-transform">
+                          <BookOpen className="w-6 h-6" />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <h4 className="text-xs sm:text-sm font-black text-slate-900 group-hover:text-blue-600 transition truncate">
+                          <h4 className="text-sm font-black text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition line-clamp-2 leading-snug">
                             {mat.title}
                           </h4>
-                          <p className="text-[10px] text-slate-400 truncate mt-0.5 font-bold">
-                            {mat.chapter || 'Study Notes & PDF Material'}
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 font-bold">
+                            {mat.chapter || currentSubject.title}
                           </p>
+                          {mat.content && (
+                            <p className="text-[11px] text-slate-400 dark:text-slate-500 line-clamp-1 mt-1 font-mono">
+                              {mat.content.replace(/[\n\r#=═]+/g, ' ').slice(0, 70)}...
+                            </p>
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    {/* Bottom Action: Open PDF View / Read */}
-                    <div className="mt-3 flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold">
-                      <span className="text-[10px] text-blue-600 font-black">Open PDF</span>
+                    {/* Bottom Action Area: Unconfusing, crystal-clear buttons for Reading, Full Screen & Download */}
+                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/10 flex flex-col gap-2">
+                      <div className="flex items-center gap-2">
+                        {/* Primary Opener Button: Open PDF Reader */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenMaterial(mat, false);
+                          }}
+                          className="flex-1 flex items-center justify-center gap-1.5 text-xs font-black text-white bg-blue-600 hover:bg-blue-500 active:scale-95 py-2.5 px-3 rounded-xl transition cursor-pointer shadow-xs"
+                          title="Open PDF in Reader Mode"
+                        >
+                          <BookOpen className="w-3.5 h-3.5" />
+                          <span>Open PDF</span>
+                        </button>
+
+                        {/* Full Screen Reading Button */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenMaterial(mat, true);
+                          }}
+                          className="flex items-center justify-center gap-1.5 text-xs font-black text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900 active:scale-95 py-2.5 px-3 rounded-xl transition cursor-pointer border border-sky-200 dark:border-sky-800/40"
+                          title="Open PDF directly in Full Screen"
+                        >
+                          <Maximize className="w-3.5 h-3.5" />
+                          <span>Full Screen</span>
+                        </button>
+                      </div>
+
+                      {/* Secondary Download Button */}
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleOpenMaterial(mat);
+                          handleDownload(mat);
                         }}
-                        className="flex items-center gap-1 text-[11px] font-black text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded-lg transition cursor-pointer"
+                        className="w-full flex items-center justify-center gap-1.5 text-[11px] font-black text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 active:scale-95 py-1.5 px-3 rounded-xl transition cursor-pointer border border-slate-200/80 dark:border-white/10"
+                        title="Download file directly to your device"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>View / Read</span>
+                        <Download className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
+                        <span>Download to Device</span>
                       </button>
                     </div>
                   </div>
@@ -751,13 +790,47 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         </div>
       )}
 
+      {/* Floating Download Notification Toast */}
+      {downloadNotification && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-blue-500/50 text-white px-4 py-3 shadow-2xl text-xs font-black animate-slideUp">
+          <Download className="w-4 h-4 text-sky-400 animate-bounce" />
+          <span>{downloadNotification}</span>
+        </div>
+      )}
+
       {/* 5. NATIVE FULLSCREEN HD LECTURE & DOCUMENT PLAYER MODAL */}
       {activePreviewMaterial && (
         <LecturePlayerModal
           material={activePreviewMaterial}
-          onClose={() => setActivePreviewMaterial(null)}
+          initialFullscreen={previewFullscreen}
+          onClose={() => {
+            setActivePreviewMaterial(null);
+            setPreviewFullscreen(false);
+          }}
         />
       )}
+
+      {/* MMS 💀 Protected Lock Passcode Modal */}
+      <MmsAccessModal
+        isOpen={isMmsModalOpen}
+        onClose={() => {
+          setIsMmsModalOpen(false);
+          if (!isMmsUnlocked()) {
+            onBack();
+          }
+        }}
+        onSuccess={() => {
+          setIsMmsModalOpen(false);
+        }}
+      />
+
+      {/* Full Screen Image Lightbox Modal */}
+      <FullScreenImageModal
+        isOpen={!!fullScreenImageSrc}
+        onClose={() => setFullScreenImageSrc(null)}
+        src={fullScreenImageSrc || '/Girl.jpg'}
+        title={`${currentSubject.title} Profile Picture — Full Resolution`}
+      />
 
     </div>
   );

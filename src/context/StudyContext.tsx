@@ -27,25 +27,145 @@ interface StudyContextType {
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
 
-const LOCAL_STORAGE_KEY = 'study_alpha_synced_materials_v2';
+const LOCAL_STORAGE_KEY = 'study_alpha_synced_materials_v3';
+
+const DUMMY_MATERIAL_IDS = new Set([
+  'chem-notes-ch1', 'bio-notes-ch6', 'chem-dpp-01', 'phy-acp-01', 'chem-lec-01',
+  'math-notes-ch1', 'math-notes-ch2', 'math-dpp-01', 'math-acp-01', 'math-lec-01',
+  'sst-notes-ch1', 'eng-notes-ch1', 'hindi-notes-ch1', 'it-notes-ch1',
+  'sci-notes-ch1', 'sci-notes-ch6', 'sci-dpp-01', 'sci-acp-01', 'sci-lec-01'
+]);
 
 // Helper to merge materials without duplicates, preserving initial materials and developer additions
 function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
   const map = new Map<string, StudyMaterial>();
 
-  // 1. Base default curriculum materials
+  // 1. Base default curriculum materials (strictly excluding dummy items)
   for (const item of INITIAL_STUDY_MATERIALS) {
-    map.set(item.id, item);
-  }
-
-  // 2. Cloud materials created/updated by developer override or append
-  for (const item of cloudMaterials) {
-    if (item && item.id) {
+    if (!DUMMY_MATERIAL_IDS.has(item.id)) {
       map.set(item.id, item);
     }
   }
 
-  const result = Array.from(map.values());
+  // 2. Cloud materials created/updated by developer override or append
+  for (const item of cloudMaterials) {
+    if (item && item.id && !DUMMY_MATERIAL_IDS.has(item.id)) {
+      const titleLower = (item.title || '').toLowerCase();
+      const idLower = (item.id || '').toLowerCase();
+      const contentLower = (item.content || '').toLowerCase();
+
+      const isTrash =
+        titleLower.includes('dummy') ||
+        titleLower.includes('trash') ||
+        titleLower.includes('sample material') ||
+        idLower.includes('dummy') ||
+        idLower.includes('trash') ||
+        contentLower.includes('dummy content') ||
+        contentLower.includes('trash file');
+
+      if (!isTrash) {
+        map.set(item.id, item);
+      }
+    }
+  }
+
+  const result = Array.from(map.values()).map((item) => {
+    // 1. Strictly normalize ACP materials: If title, id, or subFolderId indicates ACP, assign to 'acp'
+    const isAcp =
+      item.subFolderId === 'acp' ||
+      /\b(acp|advanced concept problem)\b/i.test(item.title) ||
+      item.id.toLowerCase().includes('acp');
+
+    if (isAcp) {
+      return {
+        ...item,
+        subFolderId: 'acp' as const,
+        type: 'notes' as const
+      };
+    }
+
+    // 2. Strictly normalize DPP materials
+    const isDpp =
+      item.subFolderId === 'dpp' ||
+      /\b(dpp|daily practice problem)\b/i.test(item.title) ||
+      item.id.toLowerCase().includes('dpp');
+
+    if (isDpp) {
+      return {
+        ...item,
+        subFolderId: 'dpp' as const,
+        type: 'questions' as const
+      };
+    }
+
+    // 3. Strictly normalize Module materials
+    const isModule =
+      item.subFolderId === 'module' ||
+      /\b(module|theory compendium)\b/i.test(item.title) ||
+      item.id.toLowerCase().includes('module');
+
+    if (isModule) {
+      return {
+        ...item,
+        subFolderId: 'module' as const,
+        type: 'notes' as const
+      };
+    }
+
+    // 4. Strictly normalize Test materials
+    const isTest =
+      item.subFolderId === 'test' ||
+      /\b(mock test|unit test|test paper|pyq)\b/i.test(item.title) ||
+      item.id.toLowerCase().includes('test');
+
+    if (isTest) {
+      return {
+        ...item,
+        subFolderId: 'test' as const,
+        type: 'questions' as const
+      };
+    }
+
+    // 5. Strictly normalize Notes materials
+    const isNotes =
+      item.subFolderId === 'notes' ||
+      /\b(handwritten notes|revision notes|formula sheet|cheat sheet)\b/i.test(item.title) ||
+      item.id.toLowerCase().includes('note');
+
+    if (isNotes && item.subFolderId !== 'lecture') {
+      return {
+        ...item,
+        subFolderId: 'notes' as const,
+        type: 'notes' as const
+      };
+    }
+
+    // 6. Prevent non-lecture folders from ever being video type
+    if (item.subFolderId && item.subFolderId !== 'lecture' && item.type === 'video') {
+      return {
+        ...item,
+        type: item.subFolderId === 'dpp' ? ('questions' as const) : ('notes' as const)
+      };
+    }
+
+    // 7. If subFolderId is missing, resolve appropriately
+    if (!item.subFolderId) {
+      if (item.type === 'video' || /\b(lecture|lec|video|class)\b/i.test(item.title)) {
+        return {
+          ...item,
+          subFolderId: 'lecture' as const,
+          type: 'video' as const
+        };
+      }
+      return {
+        ...item,
+        subFolderId: 'notes' as const,
+        type: 'notes' as const
+      };
+    }
+
+    return item;
+  });
   // Sort with newly created materials on top
   result.sort((a, b) => {
     const timeA = new Date(a.createdAt || 0).getTime();
@@ -124,22 +244,19 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // One-time check on mount to seed or sync if cloud is completely empty
+  // One-time check on mount to ensure clean cloud state: purge any dummy/trash materials
   useEffect(() => {
-    const ensureCloudSync = async () => {
+    const purgeDummyCloudMaterials = async () => {
       try {
-        const snap = await getDocs(collection(db, 'studyMaterials'));
-        if (snap.empty) {
-          // Cloud collection is fresh - sync initial materials to Firestore so all devices see them
-          for (const item of INITIAL_STUDY_MATERIALS.slice(0, 8)) {
-            await setDoc(doc(db, 'studyMaterials', item.id), item).catch(() => {});
-          }
+        const dummyIds = Array.from(DUMMY_MATERIAL_IDS);
+        for (const id of dummyIds) {
+          await deleteDoc(doc(db, 'studyMaterials', id)).catch(() => {});
         }
       } catch (e) {
-        console.warn('Initial cloud materials sync check note:', e);
+        console.warn('Dummy cleanup note:', e);
       }
     };
-    ensureCloudSync();
+    purgeDummyCloudMaterials();
   }, []);
 
   const syncCloudMaterialsNow = async () => {
@@ -158,15 +275,32 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const createStudyMaterial = async (mat: Omit<StudyMaterial, 'id' | 'createdAt'>) => {
-    // If it's a lecture or video link, ensure type is 'video' for native lecture player
-    const isVideo = mat.subFolderId === 'lecture' ||
+    // Auto-detect ACP, DPP, Module, Test, or Lecture from title and folder
+    let targetSubFolder = mat.subFolderId;
+    if (/\b(acp|advanced concept problem)\b/i.test(mat.title)) {
+      targetSubFolder = 'acp';
+    } else if (/\b(dpp|daily practice problem)\b/i.test(mat.title)) {
+      targetSubFolder = 'dpp';
+    }
+
+    // Strict separation: only items in lecture folder or explicit video links are 'video'.
+    // Notes, ACP, DPP, Module, Test must NEVER be formatted as video lectures.
+    const isNotesCategory = ['notes', 'acp', 'dpp', 'module', 'test'].includes(targetSubFolder || '');
+    const isVideo = !isNotesCategory && (
+      targetSubFolder === 'lecture' ||
       mat.type === 'video' ||
       /\.(mp4|webm|m4v|m3u8)/i.test(mat.driveUrl || '') ||
-      /(youtube\.com|youtu\.be|drive\.google\.com)/i.test(mat.driveUrl || '');
+      /(youtube\.com|youtu\.be)/i.test(mat.driveUrl || '')
+    );
+
+    const resolvedType = isNotesCategory
+      ? (targetSubFolder === 'dpp' || targetSubFolder === 'test' ? ('questions' as const) : ('notes' as const))
+      : (isVideo ? ('video' as const) : (mat.type || 'notes'));
 
     const newMat: StudyMaterial = {
       ...mat,
-      type: isVideo ? 'video' : mat.type,
+      subFolderId: targetSubFolder,
+      type: resolvedType,
       id: `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       createdAt: new Date().toISOString()
     };

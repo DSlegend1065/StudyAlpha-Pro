@@ -19,6 +19,8 @@ setLogLevel('silent');
 
 const app = initializeApp(firebaseConfig);
 
+const configObj = firebaseConfig as Record<string, string>;
+
 // Initialize Firestore with robust local caching
 export const db = initializeFirestore(
   app,
@@ -27,7 +29,7 @@ export const db = initializeFirestore(
       tabManager: persistentMultipleTabManager()
     })
   },
-  firebaseConfig.firestoreDatabaseId
+  configObj.firestoreDatabaseId
 );
 
 export const auth = getAuth(app);
@@ -54,8 +56,9 @@ export const GOOGLE_OAUTH_CLIENT_ID = firebaseConfig.oAuthClientId || '109773441
  */
 export const REALTIME_SERVER_INFO = {
   portalName: 'Study Alpha Pro',
-  databaseId: firebaseConfig.firestoreDatabaseId,
-  engine: 'Cloud Firestore Realtime Stream',
+  databaseId: configObj.firestoreDatabaseId || 'Study Alpha Pro',
+  databaseDisplayName: 'Study Alpha Pro',
+  engine: 'Cloud Firestore Realtime Stream (Study Alpha Pro)',
   syncProtocol: 'HTTP Long-Polling / WebChannel',
   status: 'Online & Realtime Active',
   isSufficient: true,

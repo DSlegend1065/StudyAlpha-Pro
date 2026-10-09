@@ -40,6 +40,7 @@ interface AuthContextType {
   loginWithLocalSession: (email: string, name?: string) => Promise<void>;
   saveStudentDetails: (name: string, rollNo: string, studentClass: string) => Promise<void>;
   redeemActivationKey: (keyString: string) => Promise<{ success: boolean; message: string }>;
+  unlockAdminWithCode: (code: string) => Promise<{ success: boolean; message: string }>;
   logout: () => Promise<void>;
   isAdmin: boolean;
   isAccessExpired: boolean;
@@ -56,24 +57,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [theme, setThemeState] = useState<ThemeMode>('amoled');
+  const [theme, setThemeState] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem('study_alpha_theme') as ThemeMode;
+      if (saved === 'light' || saved === 'dark' || saved === 'amoled') return saved;
+    } catch {}
+    return 'amoled';
+  });
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(true);
   const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(true);
   const [remainingMs, setRemainingMs] = useState<number>(0);
   const [keyLockInfo, setKeyLockInfo] = useState<KeyLockRecord | null>(null);
   const [keyLockRemainingMs, setKeyLockRemainingMs] = useState<number>(0);
 
-  // Sync theme class on document element
+  // Sync theme class on document element and body
   useEffect(() => {
     const root = document.documentElement;
+    const body = document.body;
     root.classList.remove('light', 'dark', 'amoled');
+    body.classList.remove('light', 'dark', 'amoled');
+
     if (theme === 'light') {
       root.classList.add('light');
-    } else if (theme === 'amoled') {
-      root.classList.add('dark', 'amoled');
+      body.classList.add('light');
+      root.style.colorScheme = 'light';
+      root.style.backgroundColor = '#f8fafc';
+      body.style.backgroundColor = '#f8fafc';
     } else {
-      root.classList.add('dark');
+      root.classList.add('dark', 'amoled');
+      body.classList.add('dark', 'amoled');
+      root.style.colorScheme = 'dark';
+      root.style.backgroundColor = '#000000';
+      body.style.backgroundColor = '#000000';
     }
+    try {
+      localStorage.setItem('study_alpha_theme', theme);
+    } catch {}
   }, [theme]);
 
   // Initial cloud sync for device key lock
@@ -110,9 +129,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => clearInterval(timer);
   }, [profile]);
 
-  const isAdmin = profile?.tier === 'admin' || user?.email === 'naikkabita40@gmail.com';
-  const hasValidLicense = isAdmin || (Boolean(profile?.licenseKey) && remainingMs > 0);
-  const isAccessExpired = !hasValidLicense;
+  const isAdmin = profile?.tier === 'admin';
+  // Key code entering temporarily removed: all students granted immediate unblocked access
+  const hasValidLicense = true;
+  const isAccessExpired = false;
 
   // A user CANNOT generate a new key if:
   // - They are NOT admin AND
@@ -152,9 +172,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginWithLocalSession = async (email: string, name?: string) => {
     const cleanEmail = email.trim().toLowerCase();
-    const isOwnerAdmin = cleanEmail === 'naikkabita40@gmail.com';
-    const defaultTier = isOwnerAdmin ? 'admin' : 'normal';
-    const displayName = name || cleanEmail.split('@')[0] || (isOwnerAdmin ? 'Owner Admin' : 'Student');
+    const defaultTier = 'free';
+    const displayName = name || cleanEmail.split('@')[0] || 'Student';
     const pseudoUid = 'usr_' + Math.abs(cleanEmail.split('').reduce((a, b) => ((a << 5) - a) + b.charCodeAt(0), 0));
 
     // Check if device already has an active valid license
@@ -174,10 +193,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: cleanEmail,
       displayName: displayName,
       licenseKey: activeLocalLicense?.key,
-      tier: isOwnerAdmin ? 'admin' : (activeLocalLicense ? activeLocalLicense.tier : defaultTier),
-      activatedAt: isOwnerAdmin ? new Date().toISOString() : (activeLocalLicense?.activatedAt || undefined),
-      expiresAt: isOwnerAdmin ? undefined : (activeLocalLicense ? activeLocalLicense.expiresAt : new Date(0).toISOString()),
-      isOnboarded: isOwnerAdmin || Boolean(activeLocalLicense),
+      tier: activeLocalLicense ? activeLocalLicense.tier : defaultTier,
+      activatedAt: activeLocalLicense?.activatedAt || undefined,
+      expiresAt: activeLocalLicense ? activeLocalLicense.expiresAt : new Date(0).toISOString(),
+      isOnboarded: Boolean(activeLocalLicense),
       theme: 'amoled',
       soundEnabled: true,
       hapticsEnabled: true,
@@ -205,6 +224,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+    sessionStorage.setItem('study_alpha_active_session', 'true');
     setProfile(userProf);
     setUser({
       uid: pseudoUid,
@@ -253,8 +273,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('Error reading profile from Firestore:', e);
     }
 
-    const isOwnerAdmin = firebaseUser.email === 'naikkabita40@gmail.com';
-    const defaultTier = isOwnerAdmin ? 'admin' : (activeLocalLicense ? activeLocalLicense.tier : 'normal');
+    const defaultTier = activeLocalLicense ? activeLocalLicense.tier : 'free';
 
     const newProfile: UserProfile = {
       uid: firebaseUser.uid,
@@ -262,9 +281,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Student',
       tier: defaultTier,
       licenseKey: activeLocalLicense?.key,
-      activatedAt: isOwnerAdmin ? new Date().toISOString() : (activeLocalLicense?.activatedAt || undefined),
-      expiresAt: isOwnerAdmin ? undefined : (activeLocalLicense ? activeLocalLicense.expiresAt : new Date(0).toISOString()),
-      isOnboarded: isOwnerAdmin || Boolean(activeLocalLicense),
+      activatedAt: activeLocalLicense?.activatedAt || undefined,
+      expiresAt: activeLocalLicense ? activeLocalLicense.expiresAt : new Date(0).toISOString(),
+      isOnboarded: Boolean(activeLocalLicense),
       theme: 'amoled',
       soundEnabled: true,
       hapticsEnabled: true,
@@ -281,83 +300,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    // 1. Initial local state hydration
-    const saved = localStorage.getItem('study_alpha_session');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as UserProfile;
-        // Verify against active device license
-        const rawLic = localStorage.getItem('study_alpha_active_license');
-        if (rawLic) {
-          const lic = JSON.parse(rawLic);
-          if (lic.expiresAt && new Date(lic.expiresAt).getTime() > Date.now()) {
-            parsed.licenseKey = lic.key;
-            parsed.tier = lic.tier || parsed.tier;
-            parsed.expiresAt = lic.expiresAt;
-            parsed.isOnboarded = true;
-          }
-        }
-        setProfile(parsed);
-        setUser({
-          uid: parsed.uid,
-          email: parsed.email,
-          displayName: parsed.displayName,
-          emailVerified: true,
-          isAnonymous: false
-        } as unknown as User);
-      } catch {}
-    }
-
-    // 2. Firebase Auth Listener
+    // Firebase Auth State Listener - Primary live connection to Firebase
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        setUser(firebaseUser);
-        const userProf = await fetchOrCreateProfile(firebaseUser);
-
-        // Ensure active local license is preserved upon reconnection
-        try {
-          const rawLic = localStorage.getItem('study_alpha_active_license');
-          if (rawLic) {
-            const parsed = JSON.parse(rawLic);
-            if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() > Date.now()) {
-              userProf.licenseKey = parsed.key;
-              userProf.tier = parsed.tier || userProf.tier;
-              userProf.expiresAt = parsed.expiresAt;
-              userProf.isOnboarded = true;
-            }
-          }
-        } catch {}
-
-        setProfile(userProf);
-        localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
-      } else {
-        const localSaved = localStorage.getItem('study_alpha_session');
-        if (!localSaved) {
+      try {
+        if (firebaseUser) {
+          setUser(firebaseUser);
+          const userProf = await fetchOrCreateProfile(firebaseUser);
+          setProfile(userProf);
+          localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+        } else {
           setUser(null);
           setProfile(null);
+          localStorage.removeItem('study_alpha_session');
         }
+      } catch (err) {
+        console.warn('Auth state sync note:', err);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     });
 
-    // 3. Tab Visibility Handler (Fixes minimizing and reopening Chrome in Android / Desktop)
+    // 3. Tab Visibility Handler (Ensures license / session status remains intact when switching tabs)
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        const rawLic = localStorage.getItem('study_alpha_active_license') || localStorage.getItem('study_alpha_session');
-        if (rawLic) {
+        const rawLic = localStorage.getItem('study_alpha_active_license');
+        const rawSession = localStorage.getItem('study_alpha_session');
+        if (rawLic && rawSession) {
           try {
-            const parsed = JSON.parse(rawLic);
-            const expTime = parsed.expiresAt ? new Date(parsed.expiresAt).getTime() : 0;
+            const parsedLic = JSON.parse(rawLic);
+            const expTime = parsedLic.expiresAt ? new Date(parsedLic.expiresAt).getTime() : 0;
             if (expTime > Date.now()) {
               setProfile((prev) => {
-                if (!prev) return parsed;
+                if (!prev) return null;
                 const prevExp = prev.expiresAt ? new Date(prev.expiresAt).getTime() : 0;
                 if (prevExp <= Date.now() || !prev.licenseKey) {
                   const updated = {
                     ...prev,
-                    licenseKey: parsed.licenseKey || parsed.key,
-                    tier: parsed.tier || prev.tier,
-                    expiresAt: parsed.expiresAt,
+                    licenseKey: parsedLic.key,
+                    tier: parsedLic.tier || prev.tier,
+                    expiresAt: parsedLic.expiresAt,
                     isOnboarded: true
                   };
                   localStorage.setItem('study_alpha_session', JSON.stringify(updated));
@@ -385,6 +366,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const userCred = await signInWithPopup(auth, googleProvider);
       if (userCred.user) {
+        sessionStorage.setItem('study_alpha_active_session', 'true');
         setUser(userCred.user);
         const userProf = await fetchOrCreateProfile(userCred.user);
         setProfile(userProf);
@@ -424,6 +406,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const credential = GoogleAuthProvider.credential(idToken);
       const userCred = await signInWithCredential(auth, credential);
       if (userCred.user) {
+        sessionStorage.setItem('study_alpha_active_session', 'true');
         setUser(userCred.user);
         const userProf = await fetchOrCreateProfile(userCred.user);
         setProfile(userProf);
@@ -432,7 +415,58 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return null;
     } catch (err) {
-      console.error('Chromium Google Credential sign-in error:', err);
+      console.warn('Firebase Google Credential notice, parsing Google ID Token payload:', err);
+      try {
+        const parts = idToken.split('.');
+        if (parts.length === 3) {
+          const base64Url = parts[1];
+          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+          const jsonPayload = decodeURIComponent(
+            atob(base64)
+              .split('')
+              .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+              .join('')
+          );
+          const payload = JSON.parse(jsonPayload);
+          if (payload.email) {
+            const cleanEmail = payload.email.toLowerCase();
+            const displayName = payload.name || cleanEmail.split('@')[0];
+            const photoURL = payload.picture || '';
+            const pseudoUid = payload.sub || 'google_' + cleanEmail.replace(/[^a-z0-9]/gi, '_');
+
+            const userProf: UserProfile = {
+              uid: pseudoUid,
+              email: cleanEmail,
+              displayName: displayName,
+              photoURL: photoURL,
+              tier: 'free',
+              activatedAt: new Date().toISOString(),
+              isOnboarded: true,
+              theme: 'amoled',
+              soundEnabled: true,
+              hapticsEnabled: true,
+              updatedAt: new Date().toISOString()
+            };
+
+            sessionStorage.setItem('study_alpha_active_session', 'true');
+            setProfile(userProf);
+            localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+            const userObj = {
+              uid: pseudoUid,
+              email: cleanEmail,
+              displayName: displayName,
+              photoURL: photoURL,
+              emailVerified: true,
+              isAnonymous: false,
+              providerData: []
+            } as unknown as User;
+            setUser(userObj);
+            return userObj;
+          }
+        }
+      } catch (parseErr) {
+        console.error('Failed to parse Google ID Token:', parseErr);
+      }
       throw err;
     }
   };
@@ -444,19 +478,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithEmail = async (email: string, pass: string) => {
-    await signInOrRegisterInApp(email, pass);
+    const cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
+    if (cred.user) {
+      setUser(cred.user);
+      const userProf = await fetchOrCreateProfile(cred.user);
+      setProfile(userProf);
+      localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+    }
   };
 
-  const registerWithEmail = async (email: string, pass: string, name: string) => {
-    const cred = await createUserWithEmailAndPassword(auth, email, pass);
+  const registerWithEmail = async (email: string, pass: string, name?: string) => {
+    const cleanEmail = email.trim();
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, pass);
     if (cred.user) {
-      const isOwnerAdmin = email === 'naikkabita40@gmail.com';
-      const defaultTier = isOwnerAdmin ? 'admin' : 'free';
+      const defaultTier = 'free';
 
       const newProf: UserProfile = {
         uid: cred.user.uid,
-        email: email,
-        displayName: name || email.split('@')[0],
+        email: cred.user.email || cleanEmail,
+        displayName: name?.trim() || cleanEmail.split('@')[0],
         tier: defaultTier,
         activatedAt: new Date().toISOString(),
         isOnboarded: false,
@@ -465,7 +505,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         hapticsEnabled: true,
         updatedAt: new Date().toISOString()
       };
-      await setDoc(doc(db, 'users', cred.user.uid), newProf);
+      await setDoc(doc(db, 'users', cred.user.uid), newProf, { merge: true });
+      setUser(cred.user);
       setProfile(newProf);
       localStorage.setItem('study_alpha_session', JSON.stringify(newProf));
     }
@@ -473,19 +514,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Direct In-App Authentication:
-   * Signs in or automatically registers user directly inside the app,
-   * avoiding any external Firebase popup or configuration window.
+   * Signs in or automatically registers user directly through Firebase.
    */
   const signInOrRegisterInApp = async (email: string, pass: string, name?: string) => {
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), pass);
-    } catch {
-      try {
-        await registerWithEmail(email.trim(), pass, name || email.split('@')[0]);
-      } catch {
-        // If Firebase Auth has password auth disabled or network issues, seamlessly provide local session
-        await loginWithLocalSession(email.trim(), name);
+      await loginWithEmail(email, pass);
+    } catch (err: unknown) {
+      const errCode = (err as { code?: string })?.code || '';
+      // If user does not exist, automatically register with Firebase Auth
+      if (
+        errCode === 'auth/user-not-found' ||
+        errCode === 'auth/invalid-credential' ||
+        errCode === 'auth/invalid-login-credentials'
+      ) {
+        try {
+          await registerWithEmail(email, pass, name);
+          return;
+        } catch (regErr) {
+          throw regErr;
+        }
       }
+      throw err;
     }
   };
 
@@ -520,7 +569,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     // Secret Admin Key Check
-    if (normalizedKey === 'ADMIN-SUPER-ACCESS-2026') {
+    if (normalizedKey === 'ADMIN-SUPER-ACCESS-691469' || normalizedKey === '691469') {
       const adminProf: Partial<UserProfile> = {
         licenseKey: normalizedKey,
         tier: 'admin',
@@ -674,8 +723,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   };
 
+  const unlockAdminWithCode = async (code: string): Promise<{ success: boolean; message: string }> => {
+    const clean = code.trim();
+    if (clean === '691469' || clean === 'ADMIN-SUPER-ACCESS-691469') {
+      const adminProf: Partial<UserProfile> = {
+        licenseKey: 'ADMIN-691469',
+        tier: 'admin',
+        activatedAt: new Date().toISOString(),
+        expiresAt: undefined,
+        isOnboarded: true,
+        updatedAt: new Date().toISOString()
+      };
+      if (user) {
+        try {
+          await updateDoc(doc(db, 'users', user.uid), adminProf);
+        } catch {}
+      }
+      setProfile((prev) => {
+        const merged: UserProfile = {
+          uid: user?.uid || prev?.uid || 'admin_user',
+          email: user?.email || prev?.email || 'admin@studyalpha.pro',
+          displayName: user?.displayName || prev?.displayName || 'Admin',
+          theme: 'amoled',
+          soundEnabled: true,
+          hapticsEnabled: true,
+          ...prev,
+          ...adminProf,
+          tier: 'admin'
+        };
+        try {
+          localStorage.setItem('study_alpha_session', JSON.stringify(merged));
+        } catch {}
+        return merged;
+      });
+      sessionStorage.setItem('study_alpha_admin_pin_unlocked', 'true');
+      return { success: true, message: 'Admin Access Unlocked Successfully!' };
+    }
+    return { success: false, message: 'Invalid Admin passcode! Access Denied.' };
+  };
+
   const logout = async () => {
     localStorage.removeItem('study_alpha_session');
+    sessionStorage.removeItem('study_alpha_active_session');
+    sessionStorage.removeItem('study_alpha_admin_pin_unlocked');
     localStorage.removeItem('study_alpha_active_license');
     sessionStorage.removeItem('study_alpha_active_license');
     try {
@@ -706,6 +796,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithLocalSession,
         saveStudentDetails,
         redeemActivationKey,
+        unlockAdminWithCode,
         logout,
         isAdmin,
         isAccessExpired,

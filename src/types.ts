@@ -1,8 +1,8 @@
 export type ThemeMode = 'dark' | 'amoled' | 'light';
 
-export type SubjectId = 'math' | 'physics' | 'chemistry' | 'biology' | 'english' | 'hindi' | 'sst' | 'it';
+export type SubjectId = 'math' | 'physics' | 'chemistry' | 'biology' | 'english' | 'hindi' | 'sst' | 'it' | 'marathon' | 'mms' | 'mps_works';
 
-export type SubFolderId = 'acp' | 'module' | 'notes' | 'dpp' | 'test' | 'lecture';
+export type SubFolderId = 'acp' | 'module' | 'notes' | 'dpp' | 'test' | 'lecture' | 'qna' | 'sample_papers';
 
 export interface UserProfile {
   uid: string;
@@ -50,6 +50,8 @@ export interface SubjectItem {
   dpGradient: string;
   symbol: string;
   allowedSubFolders: SubFolderId[];
+  avatarUrl?: string;
+  isProtected?: boolean;
 }
 
 export interface StudyMaterial {

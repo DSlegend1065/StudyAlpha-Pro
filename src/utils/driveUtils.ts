@@ -1,8 +1,7 @@
 /**
  * Unified Video & Document Stream Utilities - Study Alpha Pro
  * 
- * Converts Google Drive, YouTube, Vimeo, Telegram, and direct video URLs to optimal playable stream URLs.
- * Provides multi-bridge streaming to ensure 100% playback across all devices, mobile browsers, and networks.
+ * Supports Google Drive and YouTube links exclusively.
  */
 
 export type VideoSourceType = 'youtube' | 'gdrive' | 'direct_video' | 'iframe' | 'document';
@@ -31,6 +30,19 @@ export function parseVideoSource(url?: string): ParsedVideoSource {
   }
 
   const trimmed = url.trim();
+
+  // If input is not a URL (e.g. plain text note content), return document type with no streamUrl
+  const isWebUrl = /^https?:\/\//i.test(trimmed) || /^\/\w/i.test(trimmed);
+  if (!isWebUrl) {
+    return {
+      type: 'document',
+      streamUrl: '',
+      openInNativeUrl: '',
+      originalUrl: trimmed,
+      isDirectVideo: false,
+      canEmbed: false
+    };
+  }
 
   // 1. YouTube Detection
   // Matches: youtube.com/watch?v=ID, youtu.be/ID, youtube.com/embed/ID, youtube.com/shorts/ID, youtube.com/live/ID
@@ -66,11 +78,8 @@ export function parseVideoSource(url?: string): ParsedVideoSource {
     return {
       type: 'gdrive',
       fileId: gdriveId,
-      // Preview embed works inside iframe
       streamUrl: `https://drive.google.com/file/d/${gdriveId}/preview`,
-      // Direct stream link for HTML5 or direct streaming
       directStreamUrl: `https://drive.google.com/uc?export=download&id=${gdriveId}`,
-      // Direct native app open link (opens in Google Drive app on Android/iOS)
       openInNativeUrl: `https://drive.google.com/file/d/${gdriveId}/view?usp=sharing`,
       originalUrl: trimmed,
       isDirectVideo: false,
@@ -93,8 +102,8 @@ export function parseVideoSource(url?: string): ParsedVideoSource {
     };
   }
 
-  // 3. Direct HTML5 Video Files (.mp4, .webm, .ogg, .m4v, .m3u8)
-  const isDirect = /\.(mp4|webm|ogg|m4v|m3u8)(\?.*)?$/i.test(trimmed);
+  // 3. Direct HTML5 Local Video Paths or direct MP4 files
+  const isDirect = /\.(mp4|webm|ogg|m4v|m3u8)(\?.*)?$/i.test(trimmed) || trimmed.startsWith('/videos/') || trimmed.startsWith('./videos/');
   if (isDirect) {
     return {
       type: 'direct_video',
@@ -107,22 +116,7 @@ export function parseVideoSource(url?: string): ParsedVideoSource {
     };
   }
 
-  // 4. Vimeo Detection
-  const vimeoMatch = trimmed.match(/vimeo\.com\/(?:video\/)?([0-9]+)/i);
-  if (vimeoMatch && vimeoMatch[1]) {
-    const vId = vimeoMatch[1];
-    return {
-      type: 'iframe',
-      fileId: vId,
-      streamUrl: `https://player.vimeo.com/video/${vId}?autoplay=1&title=0&byline=0`,
-      openInNativeUrl: `https://vimeo.com/${vId}`,
-      originalUrl: trimmed,
-      isDirectVideo: false,
-      canEmbed: true
-    };
-  }
-
-  // 5. Generic Iframe / URL Fallback
+  // Generic Google Drive / Web iframe fallback
   return {
     type: 'iframe',
     streamUrl: trimmed,
