@@ -110,7 +110,7 @@ export const MmsAccessModal: React.FC<MmsAccessModalProps> = ({
           <div>
             <label className="block text-[11px] font-black uppercase tracking-wider text-slate-300 mb-1.5 flex items-center gap-1.5">
               <KeyRound className="w-3.5 h-3.5 text-rose-400" />
-              <span>Enter Key Code</span>
+              <span>Folder Security Passcode</span>
             </label>
             <div className="relative">
               <input

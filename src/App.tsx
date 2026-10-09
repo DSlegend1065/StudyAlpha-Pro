@@ -4,7 +4,6 @@ import { StudyProvider } from './context/StudyContext';
 import { ToastProvider } from './context/ToastContext';
 import { Header } from './components/Header';
 import { OfflineBanner } from './components/OfflineBanner';
-import { ActivationKeyModal } from './components/ActivationKeyModal';
 import { StudentOnboardingModal } from './components/StudentOnboardingModal';
 import { WatchAdRewardModal } from './components/WatchAdRewardModal';
 import { TelegramWelcomeModal } from './components/TelegramWelcomeModal';
@@ -190,18 +189,11 @@ function MainAppContent() {
         ) : (
           <HomeSubjectsPage
             onSelectSubject={handleSelectSubject}
-            onOpenKeyModal={() => setShowKeyModal(true)}
+            onOpenKeyModal={() => {}}
             onOpenAdModal={() => setShowAdModal(true)}
           />
         )}
       </main>
-
-      {/* Key Redemption Modal */}
-      <ActivationKeyModal
-        isOpen={showKeyModal}
-        onClose={() => setShowKeyModal(false)}
-        onOpenAdModal={() => setShowAdModal(true)}
-      />
 
       {/* Admin Security Unlock Passcode Modal (Code: 691469) */}
       <AdminPasscodeModal

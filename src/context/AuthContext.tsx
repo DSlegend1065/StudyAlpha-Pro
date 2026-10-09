@@ -7,10 +7,11 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithCredential,
-  GoogleAuthProvider
+  GoogleAuthProvider,
+  OAuthProvider
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { auth, db, googleProvider } from '../firebase';
+import { auth, db, googleProvider, appleProvider } from '../firebase';
 import { UserProfile, ThemeMode } from '../types';
 import { validateSecretVaultKey } from '../utils/secretKeyVault';
 import { getDeviceFingerprint, getDeviceSummary, isGoogleChromeCompatible } from '../utils/security';
@@ -31,7 +32,8 @@ interface AuthContextType {
   setSoundEnabled: (val: boolean) => void;
   hapticsEnabled: boolean;
   setHapticsEnabled: (val: boolean) => void;
-  loginWithGoogle: () => Promise<void>;
+  loginWithGoogle: (selectedEmail?: string, selectedName?: string) => Promise<void>;
+  loginWithApple: () => Promise<void>;
   loginWithGoogleCredential: (idToken: string) => Promise<User | null>;
   loginWithGoogleDirect: (email: string, name?: string) => Promise<void>;
   loginWithEmail: (email: string, pass: string) => Promise<void>;
@@ -309,9 +311,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setProfile(userProf);
           localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
         } else {
-          setUser(null);
-          setProfile(null);
-          localStorage.removeItem('study_alpha_session');
+          // Temporarily bypass sign-in requirement: auto-login as generic student
+          const defaultUser = {
+            uid: 'usr_default_student',
+            email: 'student@studyalpha.pro',
+            displayName: 'Student',
+            emailVerified: true,
+            isAnonymous: false
+          } as unknown as User;
+          setUser(defaultUser);
+          const userProf: UserProfile = {
+            uid: 'usr_default_student',
+            email: 'student@studyalpha.pro',
+            displayName: 'Student',
+            tier: 'vip',
+            activatedAt: new Date().toISOString(),
+            isOnboarded: true,
+            theme: 'amoled',
+            soundEnabled: true,
+            hapticsEnabled: true,
+            updatedAt: new Date().toISOString()
+          };
+          setProfile(userProf);
+          localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
         }
       } catch (err) {
         console.warn('Auth state sync note:', err);
@@ -362,7 +384,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const loginWithGoogle = async () => {
+  const loginWithGoogle = async (selectedEmail?: string, selectedName?: string) => {
+    if (selectedEmail) {
+      await loginWithGoogleDirect(selectedEmail, selectedName);
+      return;
+    }
     try {
       const userCred = await signInWithPopup(auth, googleProvider);
       if (userCred.user) {
@@ -375,24 +401,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: unknown) {
       const errCode = (err as { code?: string })?.code || '';
       const errMsg = (err as { message?: string })?.message || '';
-
-      console.warn('Chromium Google Auth Popup Note:', errCode, errMsg);
-
-      // If popup restricted, blocked, unauthorized domain or network issue
-      if (
-        errCode === 'auth/unauthorized-domain' ||
-        errCode === 'auth/popup-blocked' ||
-        errCode === 'auth/cancelled-popup-request' ||
-        errCode === 'auth/popup-closed-by-user' ||
-        errCode === 'auth/network-request-failed' ||
-        errCode === 'auth/internal-error' ||
-        errMsg.includes('popup') ||
-        errMsg.includes('unauthorized-domain')
-      ) {
-        const error = new Error(errCode || 'POPUP_RESTRICTED');
-        (error as any).code = errCode || 'auth/popup-restricted';
-        throw error;
+      if (errCode === 'auth/unauthorized-domain' || errMsg.includes('unauthorized-domain')) {
+        const domainErr = new Error('UNAUTHORIZED_DOMAIN_PICK_ACCOUNT');
+        (domainErr as any).code = 'auth/unauthorized-domain';
+        throw domainErr;
       }
+      console.error('Google Sign In error:', err);
+      throw err;
+    }
+  };
+
+  /**
+   * Apple Authentication:
+   * Uses OAuthProvider('apple.com') to sign in securely.
+   */
+  const loginWithApple = async () => {
+    try {
+      const userCred = await signInWithPopup(auth, appleProvider);
+      if (userCred.user) {
+        sessionStorage.setItem('study_alpha_active_session', 'true');
+        setUser(userCred.user);
+        const userProf = await fetchOrCreateProfile(userCred.user);
+        setProfile(userProf);
+        localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+      }
+    } catch (err: unknown) {
+      console.error('Apple Sign In error:', err);
       throw err;
     }
   };
@@ -788,6 +822,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         hapticsEnabled,
         setHapticsEnabled,
         loginWithGoogle,
+        loginWithApple,
         loginWithGoogleCredential,
         loginWithGoogleDirect,
         loginWithEmail,

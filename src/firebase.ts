@@ -1,7 +1,9 @@
 import { initializeApp } from 'firebase/app';
+import { getAnalytics, isSupported, Analytics } from 'firebase/analytics';
 import {
   getAuth,
   GoogleAuthProvider,
+  OAuthProvider,
   setPersistence,
   indexedDBLocalPersistence,
   browserLocalPersistence
@@ -12,26 +14,42 @@ import {
   persistentMultipleTabManager,
   setLogLevel
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
 
-// Suppress transient connection warnings and offline logs
+// Your web app's Firebase configuration
+export const firebaseConfig = {
+  apiKey: "AIzaSyBjgeCnY4E8cW6RYuy6wGbVWo-UNXsq760",
+  authDomain: "studyalpha-pro.firebaseapp.com",
+  projectId: "studyalpha-pro",
+  storageBucket: "studyalpha-pro.firebasestorage.app",
+  messagingSenderId: "727984144868",
+  appId: "1:727984144868:web:cb48dc725f6f1b99b0c7f1",
+  measurementId: "G-B23SNNK3F6"
+};
+
+// Initialize Firebase
+export const app = initializeApp(firebaseConfig);
+
+// Initialize Firebase Analytics (safe for browser environments)
+export let analytics: Analytics | null = null;
+if (typeof window !== 'undefined') {
+  isSupported().then((supported) => {
+    if (supported) {
+      analytics = getAnalytics(app);
+    }
+  }).catch(() => {});
+}
+
+// Suppress transient offline logs in dev console
 setLogLevel('silent');
 
-const app = initializeApp(firebaseConfig);
+// Initialize Cloud Firestore with persistent local cache
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager()
+  })
+});
 
-const configObj = firebaseConfig as Record<string, string>;
-
-// Initialize Firestore with robust local caching
-export const db = initializeFirestore(
-  app,
-  {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager()
-    })
-  },
-  configObj.firestoreDatabaseId
-);
-
+// Initialize Firebase Auth
 export const auth = getAuth(app);
 
 // Enforce robust Chromium session persistence in IndexedDB & LocalStorage
@@ -39,6 +57,7 @@ setPersistence(auth, indexedDBLocalPersistence).catch(() => {
   setPersistence(auth, browserLocalPersistence).catch(() => {});
 });
 
+// 1. Google Authentication Provider
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('email');
 googleProvider.addScope('profile');
@@ -48,25 +67,24 @@ googleProvider.setCustomParameters({
   display: 'popup'
 });
 
-export const GOOGLE_OAUTH_CLIENT_ID = firebaseConfig.oAuthClientId || '1097734418792-53llq5lbve1l8os24uo9k9qttt7ndk2n.apps.googleusercontent.com';
+// 2. Apple Authentication Provider
+export const appleProvider = new OAuthProvider('apple.com');
+appleProvider.addScope('email');
+appleProvider.addScope('name');
+appleProvider.setCustomParameters({
+  locale: 'en'
+});
 
 /**
- * Study Alpha Pro Dedicated Realtime Database Server Configuration
- * Powered by Google Cloud Firestore Live Realtime WebChannel Sync
+ * Study Alpha Pro Live Realtime Cloud Configuration
  */
 export const REALTIME_SERVER_INFO = {
   portalName: 'Study Alpha Pro',
-  databaseId: configObj.firestoreDatabaseId || 'Study Alpha Pro',
-  databaseDisplayName: 'Study Alpha Pro',
-  engine: 'Cloud Firestore Realtime Stream (Study Alpha Pro)',
+  databaseId: 'studyalpha-pro',
+  projectId: 'studyalpha-pro',
+  databaseDisplayName: 'Study Alpha Pro (studyalpha-pro)',
+  engine: 'Google Cloud Firestore Realtime Engine',
   syncProtocol: 'HTTP Long-Polling / WebChannel',
   status: 'Online & Realtime Active',
-  isSufficient: true,
-  freeTierStatus: '100% Free Forever Tier Active (No billing required)',
-  capacity: {
-    dailyReads: '50,000 Free Daily Document Reads',
-    dailyWrites: '20,000 Free Daily Document Writes',
-    cloudStorage: '1.0 GB Free Cloud Storage',
-    concurrentConnections: '100 Simultaneous Realtime Student Sessions'
-  }
+  authMethods: ['Google', 'Apple', 'Gmail / Password']
 };

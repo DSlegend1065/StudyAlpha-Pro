@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { ActivationKeyModal } from './ActivationKeyModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { forcePurgeCacheAndReload } from '../utils/versionSync';
 
@@ -41,9 +40,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAdmin,
   onOpenAdModal
 }) => {
-  const { user, profile, isAdmin, isAccessExpired, remainingMs, canGenerateKey, logout, theme, setTheme } = useAuth();
+  const { user, profile, isAdmin, logout, theme, setTheme } = useAuth();
   const { showToast } = useToast();
-  const [showKeyModal, setShowKeyModal] = useState(false);
   const [showAccountMenu, setShowAccountMenu] = useState(false);
 
   const isDarkMode = theme === 'dark' || theme === 'amoled';
@@ -66,7 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
     return `${totalHours}h ${totalMins}m left`;
   };
 
-  const hasAccess = isAdmin || (!isAccessExpired && remainingMs > 0);
+  const hasAccess = true;
 
   return (
     <>
@@ -158,26 +156,6 @@ export const Header: React.FC<HeaderProps> = ({
               <span>Telegram</span>
             </a>
 
-            {/* Quick 25h Ad Key Button */}
-            {onOpenAdModal && (
-              <button
-                onClick={onOpenAdModal}
-                className={`hidden lg:flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-black transition active:scale-95 shadow-2xs cursor-pointer ${
-                  canGenerateKey
-                    ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-900 dark:text-amber-300'
-                    : 'border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-850 text-slate-700 dark:text-slate-400'
-                }`}
-                title={canGenerateKey ? "Watch 4-Minute Sponsored Video & Pop-Up Ads for 25 Hours Free Access" : "Key Active (Locked until current key expires)"}
-              >
-                {canGenerateKey ? (
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                ) : (
-                  <span className="text-xs">🔒</span>
-                )}
-                <span>{canGenerateKey ? '25h Free Key' : 'Key Active'}</span>
-              </button>
-            )}
-
             {/* Light / AMOLED Dark Mode Toggle Button */}
             <button
               onClick={toggleTheme}
@@ -213,31 +191,19 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* Access Status Badge */}
-            {hasAccess ? (
-              <div
-                onClick={() => setShowKeyModal(true)}
-                className="flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300 cursor-pointer hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition shadow-2xs"
-                title={isAdmin ? 'Unlimited Admin Access' : `Validity: ${formatTimeRemaining(remainingMs)}`}
-              >
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                </span>
-                <span className="hidden sm:inline">Verified access</span>
-                <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 hidden md:inline">
-                  ({isAdmin ? 'Admin' : formatTimeRemaining(remainingMs)})
-                </span>
-              </div>
-            ) : (
-              <button
-                onClick={() => setShowKeyModal(true)}
-                className="flex items-center gap-1.5 rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 px-2.5 py-1.5 text-[11px] font-black text-amber-800 dark:text-amber-300 transition shadow-2xs cursor-pointer"
-              >
-                <Key className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Enter Key</span>
-              </button>
-            )}
+            {/* Access Status Badge - Unlocked for All Students */}
+            <div
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300 shadow-2xs"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
+              <span className="hidden sm:inline">Student Access</span>
+              <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 hidden md:inline">
+                {isAdmin ? '(Admin)' : '(Active)'}
+              </span>
+            </div>
 
             {/* Account Profile / Dropdown */}
             <div className="relative">
@@ -263,8 +229,8 @@ export const Header: React.FC<HeaderProps> = ({
                   <div className="px-3 py-2 border-b border-slate-100 dark:border-white/10">
                     <p className="font-black text-slate-900 dark:text-white truncate">{profile?.displayName || 'Student'}</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user?.email || 'student@studyalpha.pro'}</p>
-                    <p className="text-[10px] font-mono text-blue-600 dark:text-blue-400 mt-1 font-bold">
-                      {isAdmin ? '👑 Super Admin' : hasAccess ? '⭐ Active Student Key' : '🔒 Access Expired'}
+                    <p className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 mt-1 font-bold">
+                      {isAdmin ? '👑 Super Admin' : '⭐ Active Student Access'}
                     </p>
                   </div>
 
@@ -292,17 +258,6 @@ export const Header: React.FC<HeaderProps> = ({
                         )}
                       </button>
                     )}
-
-                    <button
-                      onClick={() => {
-                        setShowAccountMenu(false);
-                        setShowKeyModal(true);
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left hover:bg-slate-50 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-200 font-bold transition cursor-pointer"
-                    >
-                      <Key className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{hasAccess ? 'View License Key' : 'Activate Access Key'}</span>
-                    </button>
 
                     <button
                       onClick={async () => {
@@ -345,12 +300,6 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       </header>
-
-      <ActivationKeyModal
-        isOpen={showKeyModal}
-        onClose={() => setShowKeyModal(false)}
-        onOpenAdModal={onOpenAdModal}
-      />
     </>
   );
 };

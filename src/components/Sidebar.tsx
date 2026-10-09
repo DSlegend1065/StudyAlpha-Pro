@@ -1,15 +1,15 @@
 import React from 'react';
-import { Home, User, ShieldCheck, Key, Sparkles, Flame } from 'lucide-react';
+import { Home, User, ShieldCheck, Sparkles, Flame, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
 interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
-  onOpenKeyModal: () => void;
+  onOpenKeyModal?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, onOpenKeyModal }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => {
   const { profile, soundEnabled, hapticsEnabled, isAdmin } = useAuth();
 
   const handleTabClick = (id: string) => {
@@ -98,21 +98,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, onOpe
         </div>
       </div>
 
-      {/* Key Status Footer Action */}
+      {/* Permanent Unlocked Status Footer */}
       <div className="pt-4 border-t border-slate-800/80">
-        <button
-          onClick={onOpenKeyModal}
-          className="w-full rounded-xl bg-gradient-to-r from-violet-950/60 via-slate-900 to-black border border-violet-500/30 p-3 flex items-center gap-2.5 text-left hover:border-violet-500/50 transition group"
-        >
-          <Key className="w-4 h-4 text-amber-400 shrink-0 group-hover:rotate-12 transition-transform" />
+        <div className="w-full rounded-xl bg-gradient-to-r from-emerald-950/40 via-slate-900 to-black border border-emerald-500/30 p-3 flex items-center gap-2.5 text-left">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <div className="min-w-0 flex-1">
-            <span className="text-xs font-bold text-white block truncate">License Key Status</span>
-            <span className="text-[10px] text-slate-400 flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-violet-400" />
-              {profile?.licenseKey ? `Key: ${profile.licenseKey}` : 'Redeem Key Code'}
+            <span className="text-xs font-bold text-white block truncate">Student Access</span>
+            <span className="text-[10px] text-emerald-400 flex items-center gap-1 font-medium">
+              <Sparkles className="w-3 h-3 text-emerald-400" />
+              <span>100% Free &amp; Unlocked</span>
             </span>
           </div>
-        </button>
+        </div>
       </div>
     </aside>
   );
