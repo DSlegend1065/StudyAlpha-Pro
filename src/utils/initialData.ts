@@ -236,22 +236,7 @@ export const THE_SUBJECTS: SubjectItem[] = [
     symbol: '🏃 🎬',
     allowedSubFolders: ['lecture']
   },
-  {
-    id: 'mms',
-    title: 'MMS 💀',
-    code: 'MMS-101',
-    description: 'Exclusive MMS video lectures & special sessions. Protected folder (Video playback only; PDF datas excluded).',
-    gradient: 'from-purple-900 via-stone-900 to-rose-950',
-    accentHex: '#e11d48',
-    badgeBg: 'bg-rose-500/15 border-rose-500/30',
-    badgeText: 'text-rose-400',
-    iconName: 'Skull',
-    dpGradient: 'from-purple-950 via-rose-950 to-black',
-    symbol: '💀',
-    avatarUrl: '/Girl.jpg',
-    allowedSubFolders: ['lecture'],
-    isProtected: true
-  },
+  // MMS folder temporarily removed from web as requested
   {
     id: 'mps_works',
     title: 'MPS works 🥀',

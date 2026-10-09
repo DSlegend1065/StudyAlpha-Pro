@@ -27,12 +27,12 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
     const clean = passcode.trim();
 
     if (!clean) {
-      setErrorMsg('Please enter the 6-digit passcode.');
+      setErrorMsg('Please enter the admin passcode.');
       return;
     }
 
-    if (clean.length !== 6 && clean !== 'ADMIN-SUPER-ACCESS-691469') {
-      setErrorMsg('Passcode must be exactly 6 digits.');
+    if (clean !== '8249953796' && clean !== 'ADMIN-SUPER-ACCESS-8249953796' && clean !== '691469' && clean.length !== 6) {
+      setErrorMsg('Invalid passcode! Please enter 8249953796.');
       triggerHaptic('error', hapticsEnabled);
       playSound('wrong', soundEnabled);
       return;

@@ -35,7 +35,6 @@ interface HomeSubjectsPageProps {
 
 const AARAMBH_CATEGORY_TABS = [
   'All (Class 10th)',
-  'MMS 💀',
   'Marathon 🏃',
   'Science (Phy/Chem/Bio)',
   'Mathematics',
@@ -74,9 +73,7 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
   };
 
   const handleExploreSubjectClick = (subjectId: SubjectId) => {
-    if (subjectId === 'mms' && !isMmsUnlocked()) {
-      setPendingMmsSubjectId('mms');
-      setIsMmsModalOpen(true);
+    if (subjectId === 'mms') {
       return;
     }
 
@@ -96,6 +93,9 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
 
   // Filter subjects based on active batch, search & category
   const filteredSubjects = subjects.filter((subj) => {
+    // Temporarily remove MMS folder from the web as requested
+    if (subj.id === 'mms') return false;
+
     if (activeBatch === 'aarambh' && subj.id === 'mps_works') return false;
     if (activeBatch === 'mps' && subj.id !== 'mps_works') return false;
 
@@ -108,7 +108,6 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
 
     if (activeBatch === 'aarambh') {
       if (selectedCategory === 'All (Class 10th)') return true;
-      if (selectedCategory === 'MMS 💀') return subj.id === 'mms';
       if (selectedCategory === 'Marathon 🏃') return subj.id === 'marathon';
       if (selectedCategory === 'Science (Phy/Chem/Bio)') return subj.id === 'physics' || subj.id === 'chemistry' || subj.id === 'biology';
       if (selectedCategory === 'Mathematics') return subj.id === 'math';

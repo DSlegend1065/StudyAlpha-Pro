@@ -186,21 +186,7 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </button>
 
-            {/* Admin Option - Unlocked via 8249953796 passcode */}
-            {onOpenAdmin && (
-              <button
-                onClick={onOpenAdmin}
-                className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition active:scale-95 shadow-2xs cursor-pointer shrink-0 ${
-                  isAdmin
-                    ? 'border-emerald-500/50 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
-                    : 'border-blue-300 dark:border-blue-600/40 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50'
-                }`}
-                title={isAdmin ? "Super Admin Mode Active" : "Admin Option (Unlock with Passcode 8249953796)"}
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
-                <span>{isAdmin ? 'Admin Portal ⚡' : 'Admin 🔒'}</span>
-              </button>
-            )}
+
 
             {/* Access Status Badge - Unlocked for All Students */}
             <div

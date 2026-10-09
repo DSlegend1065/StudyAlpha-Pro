@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Folder,
   PlayCircle,
@@ -56,6 +56,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   // Batch navigation tabs: Course Overview | Learning Materials
   const [activeTab, setActiveTab] = useState<'overview' | 'materials'>('materials');
+
+  // If user tries to open MMS folder directly, return back immediately as MMS is temporarily removed
+  useEffect(() => {
+    if (subjectId === 'mms') {
+      onBack();
+    }
+  }, [subjectId, onBack]);
 
   // Folder navigation state: null = root subfolders, otherwise active subfolder ID (e.g. 'lecture', 'notes')
   const [selectedSubFolder, setSelectedSubFolder] = useState<SubFolderId | null>(null);

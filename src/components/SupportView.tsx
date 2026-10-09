@@ -86,35 +86,7 @@ export const SupportView: React.FC<SupportViewProps> = ({ onOpenKeyModal, onOpen
           </button>
         </div>
 
-        {/* Card 3: Permanent Google Drive Cloud Vault */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl border border-emerald-200/80 dark:border-emerald-500/30 bg-gradient-to-r from-emerald-50/50 via-white to-teal-50/30 dark:from-emerald-950/20 dark:via-[#0a0a0a] dark:to-teal-950/20 shadow-xs hover:shadow-md transition">
-          <div className="flex items-start sm:items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 font-black">
-              📁
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-black text-slate-900 dark:text-white">Permanent Google Drive Vault</h3>
-                <span className="rounded bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300 uppercase">
-                  ANTI-WIPE STORAGE
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium leading-relaxed">
-                All Class 10th PDF notes, formula sheets, test papers, and links are synchronized in real-time with Google Cloud Firestore and backed up in our shared Google Drive folder.
-              </p>
-            </div>
-          </div>
 
-          <a
-            href="https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 px-6 py-3 text-xs font-black uppercase tracking-wider transition active:scale-95 shadow-md shadow-emerald-500/20 shrink-0 cursor-pointer"
-          >
-            <span>OPEN DRIVE VAULT</span>
-            <ExternalLink className="w-4 h-4" />
-          </a>
-        </div>
 
       </div>
 

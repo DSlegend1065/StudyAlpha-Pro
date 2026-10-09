@@ -6,6 +6,7 @@ import {
   User,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signInWithCredential,
   GoogleAuthProvider,
   OAuthProvider
@@ -37,7 +38,8 @@ interface AuthContextType {
   loginWithGoogleCredential: (idToken: string) => Promise<User | null>;
   loginWithGoogleDirect: (email: string, name?: string) => Promise<void>;
   loginWithEmail: (email: string, pass: string) => Promise<void>;
-  registerWithEmail: (email: string, pass: string, name: string) => Promise<void>;
+  registerWithEmail: (email: string, pass: string, name?: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   signInOrRegisterInApp: (email: string, pass: string, name?: string) => Promise<void>;
   loginWithLocalSession: (email: string, name?: string) => Promise<void>;
   saveStudentDetails: (name: string, rollNo: string, studentClass: string) => Promise<void>;
@@ -132,9 +134,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [profile]);
 
   const isAdmin = profile?.tier === 'admin';
-  // Key code entering temporarily removed: all students granted immediate unblocked access
-  const hasValidLicense = true;
-  const isAccessExpired = false;
+  // Restored: Key code system with single-device hardware lock, no proxy, and secure direct validation
+  const hasValidLicense = isAdmin || (Boolean(profile?.licenseKey) && (remainingMs > 0 || !profile?.expiresAt));
+  const isAccessExpired = !isAdmin && (!hasValidLicense || remainingMs <= 0);
 
   // A user CANNOT generate a new key if:
   // - They are NOT admin AND
@@ -227,6 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
     sessionStorage.setItem('study_alpha_active_session', 'true');
+    sessionStorage.setItem('study_alpha_session_active', 'true');
     setProfile(userProf);
     setUser({
       uid: pseudoUid,
@@ -302,38 +305,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
+    // Failsafe timer: Never block the UI on auth loading for more than 200ms
+    const failsafeTimer = setTimeout(() => {
+      setLoading(false);
+    }, 200);
+
     // Firebase Auth State Listener - Primary live connection to Firebase
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      clearTimeout(failsafeTimer);
       try {
         if (firebaseUser) {
-          setUser(firebaseUser);
-          const userProf = await fetchOrCreateProfile(firebaseUser);
-          setProfile(userProf);
-          localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+          const isSessionActive = sessionStorage.getItem('study_alpha_session_active') === 'true';
+          if (isSessionActive) {
+            setUser(firebaseUser);
+            const userProf = await fetchOrCreateProfile(firebaseUser);
+            setProfile(userProf);
+            localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+          } else {
+            // Not actively signed in this session: user will see clean AuthPage
+            setUser(null);
+            setProfile(null);
+          }
         } else {
-          // Temporarily bypass sign-in requirement: auto-login as generic student
-          const defaultUser = {
-            uid: 'usr_default_student',
-            email: 'student@studyalpha.pro',
-            displayName: 'Student',
-            emailVerified: true,
-            isAnonymous: false
-          } as unknown as User;
-          setUser(defaultUser);
-          const userProf: UserProfile = {
-            uid: 'usr_default_student',
-            email: 'student@studyalpha.pro',
-            displayName: 'Student',
-            tier: 'vip',
-            activatedAt: new Date().toISOString(),
-            isOnboarded: true,
-            theme: 'amoled',
-            soundEnabled: true,
-            hapticsEnabled: true,
-            updatedAt: new Date().toISOString()
-          };
-          setProfile(userProf);
-          localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+          // No user logged in: clear state so AuthPage sign-in box is shown
+          setUser(null);
+          setProfile(null);
+          localStorage.removeItem('study_alpha_session');
+          sessionStorage.removeItem('study_alpha_active_session');
+          sessionStorage.removeItem('study_alpha_session_active');
         }
       } catch (err) {
         console.warn('Auth state sync note:', err);
@@ -393,6 +392,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const userCred = await signInWithPopup(auth, googleProvider);
       if (userCred.user) {
         sessionStorage.setItem('study_alpha_active_session', 'true');
+        sessionStorage.setItem('study_alpha_session_active', 'true');
         setUser(userCred.user);
         const userProf = await fetchOrCreateProfile(userCred.user);
         setProfile(userProf);
@@ -514,6 +514,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithEmail = async (email: string, pass: string) => {
     const cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
     if (cred.user) {
+      sessionStorage.setItem('study_alpha_active_session', 'true');
+      sessionStorage.setItem('study_alpha_session_active', 'true');
       setUser(cred.user);
       const userProf = await fetchOrCreateProfile(cred.user);
       setProfile(userProf);
@@ -525,6 +527,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cleanEmail = email.trim();
     const cred = await createUserWithEmailAndPassword(auth, cleanEmail, pass);
     if (cred.user) {
+      sessionStorage.setItem('study_alpha_active_session', 'true');
+      sessionStorage.setItem('study_alpha_session_active', 'true');
       const defaultTier = 'free';
 
       const newProf: UserProfile = {
@@ -544,6 +548,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProfile(newProf);
       localStorage.setItem('study_alpha_session', JSON.stringify(newProf));
     }
+  };
+
+  const resetPassword = async (email: string) => {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) throw new Error('Please enter your email address first.');
+    await sendPasswordResetEmail(auth, cleanEmail);
   };
 
   /**
@@ -627,6 +637,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProfile(newMerged);
         localStorage.setItem('study_alpha_session', JSON.stringify(newMerged));
       }
+      sessionStorage.setItem('study_alpha_admin_pin_unlocked', 'true');
       return { success: true, message: 'Secret Admin Privileges Activated! Unlimited Access Granted.' };
     }
 
@@ -808,6 +819,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     localStorage.removeItem('study_alpha_session');
     sessionStorage.removeItem('study_alpha_active_session');
+    sessionStorage.removeItem('study_alpha_session_active');
     sessionStorage.removeItem('study_alpha_admin_pin_unlocked');
     localStorage.removeItem('study_alpha_active_license');
     sessionStorage.removeItem('study_alpha_active_license');
@@ -836,6 +848,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithGoogleDirect,
         loginWithEmail,
         registerWithEmail,
+        resetPassword,
         signInOrRegisterInApp,
         loginWithLocalSession,
         saveStudentDetails,

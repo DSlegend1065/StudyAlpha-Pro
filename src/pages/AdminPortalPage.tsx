@@ -779,6 +779,38 @@ Support: https://t.me/Studyalphapro
       {/* TAB 1: ADD GOOGLE DRIVE LINK */}
       {activeTab === 'driveLink' && (
         <div className="space-y-4">
+          {/* Permanent Google Drive Cloud Vault for Admin */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-[#0a0a0a] to-teal-950/30 shadow-md">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-xl font-black">
+                📁
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-black text-white">Permanent Google Drive Cloud Vault</h3>
+                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black text-emerald-300 uppercase border border-emerald-500/30">
+                    ANTI-WIPE MASTER STORAGE
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5 font-medium leading-relaxed">
+                  Direct master Google Drive folder where all Class 10th lecture videos, PDF notes, and materials are stored and backed up.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href="https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2.5 text-xs font-black uppercase tracking-wider transition active:scale-95 shadow cursor-pointer"
+              >
+                <span>OPEN DRIVE VAULT</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+
           <div className="rounded-2xl border border-rose-500/30 bg-[#0a0a0a] p-4 sm:p-5 shadow-lg space-y-4">
             <h2 className="text-sm font-black text-white uppercase flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-red-500 inline-block animate-ping" />

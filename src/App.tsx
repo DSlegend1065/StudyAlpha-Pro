@@ -5,6 +5,7 @@ import { ToastProvider } from './context/ToastContext';
 import { Header } from './components/Header';
 import { OfflineBanner } from './components/OfflineBanner';
 import { StudentOnboardingModal } from './components/StudentOnboardingModal';
+import { ActivationKeyModal } from './components/ActivationKeyModal';
 import { WatchAdRewardModal } from './components/WatchAdRewardModal';
 import { TelegramWelcomeModal } from './components/TelegramWelcomeModal';
 import { SupportView } from './components/SupportView';
@@ -88,24 +89,21 @@ function MainAppContent() {
     } catch {}
   };
 
-  // 1. If still loading initial authentication state, show loading screen
-  if (loading) {
-    return <AppLoadingScreen onSkip={handleSkipIntro} />;
-  }
-
-  // 2. If finished loading and user is not authenticated, display Sign In Screen (AuthPage)
-  if (!user) {
+  // 1. Force the clean Sign In Screen (AuthPage) to display immediately whenever the user is not authenticated in this session
+  // No loading screen interception, no splash delays, no silent bypasses - forces the Sign In box to show instantly!
+  const isSessionActive = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_session_active') === 'true';
+  if (!user || !isSessionActive) {
     return <AuthPage />;
   }
 
-  // 3. If user is authenticated, show short start loading screen
+  // 2. If user is actively authenticated, show short start loading screen on initial start
   if (initialLoadingTimer && !isSkipped) {
     return <AppLoadingScreen onSkip={handleSkipIntro} />;
   }
 
   const isOwnerAdmin = profile?.tier === 'admin';
-  // Key code entering temporarily removed as requested
-  const needsKeyInput = false;
+  // Bring back key code box: non-admin students without a key must activate securely
+  const needsKeyInput = !isOwnerAdmin && !profile?.licenseKey;
 
   const handleOpenAdmin = () => {
     const isUnlocked = isOwnerAdmin || sessionStorage.getItem('study_alpha_admin_pin_unlocked') === 'true';
@@ -127,7 +125,7 @@ function MainAppContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-black text-slate-900 dark:text-white font-sans antialiased flex flex-col selection:bg-blue-500 selection:text-white relative">
+    <div className="min-h-screen bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative">
       
       {/* Top Header */}
       <Header
@@ -144,32 +142,6 @@ function MainAppContent() {
       />
 
       <OfflineBanner />
-
-      {/* Admin Quick Switcher Strip */}
-      {isOwnerAdmin && !isAdminView && (
-        <div className="mx-auto w-full max-w-7xl px-4 pt-3">
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white dark:bg-[#0a0a0a] border border-emerald-200 dark:border-emerald-800/60 px-4 py-2 shadow-xs transition-colors">
-            <div className="flex items-center gap-2">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-              </span>
-              <span className="text-xs font-black text-emerald-800 dark:text-emerald-300">Admin Mode Active</span>
-              <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400">
-                — Full privileges to publish Google Drive links &amp; manage keys
-              </span>
-            </div>
-
-            <button
-              onClick={() => setIsAdminView(true)}
-              className="flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 px-3.5 py-1 text-xs font-black text-white shadow-xs transition active:scale-95 shrink-0"
-            >
-              <span>Admin Portal</span>
-              <span>⚡</span>
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Main Content Area */}
       <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 min-w-0">
@@ -189,13 +161,13 @@ function MainAppContent() {
         ) : (
           <HomeSubjectsPage
             onSelectSubject={handleSelectSubject}
-            onOpenKeyModal={() => {}}
+            onOpenKeyModal={() => setShowKeyModal(true)}
             onOpenAdModal={() => setShowAdModal(true)}
           />
         )}
       </main>
 
-      {/* Admin Security Unlock Passcode Modal (Code: 691469) */}
+      {/* Admin Security Unlock Passcode Modal */}
       <AdminPasscodeModal
         isOpen={showAdminPasscodeModal}
         onClose={() => setShowAdminPasscodeModal(false)}
@@ -204,11 +176,23 @@ function MainAppContent() {
         }}
       />
 
-      {/* Starting Key Gate */}
+      {/* Starting Key Gate (Single-device lock, no proxy, with admin option) */}
       <StudentOnboardingModal
         isOpen={needsKeyInput}
         onComplete={() => {}}
         onOpenAdModal={() => setShowAdModal(true)}
+        onOpenAdminPortal={() => setIsAdminView(true)}
+      />
+
+      {/* Activation Key Modal for entering / checking key code */}
+      <ActivationKeyModal
+        isOpen={showKeyModal}
+        onClose={() => setShowKeyModal(false)}
+        onOpenAdModal={() => setShowAdModal(true)}
+        onOpenAdminPortal={() => {
+          setShowKeyModal(false);
+          setIsAdminView(true);
+        }}
       />
 
       {/* 4-Minute Ad Watching Reward Modal (Free 25-Hour Key) */}

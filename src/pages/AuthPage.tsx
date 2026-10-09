@@ -1,41 +1,39 @@
 import React, { useState } from 'react';
 import {
   Mail,
-  Lock,
+  Key,
   Eye,
   EyeOff,
-  ArrowRight,
   AlertCircle,
-  ShieldCheck,
   CheckCircle2,
-  RefreshCw,
+  Loader2,
   X,
-  Sparkles
+  ArrowRight,
+  ExternalLink
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { NeonOrbitalBackground } from '../components/NeonOrbitalBackground';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
 export const AuthPage: React.FC = () => {
   const {
+    loginWithEmail,
     signInOrRegisterInApp,
     loginWithGoogle,
-    loginWithLocalSession,
     soundEnabled,
     hapticsEnabled
   } = useAuth();
 
-  // Email form state
+  // Form fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Common UI state
+  // Status & Feedback
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Handle Google Sign-In
+  // Handle Google Sign In
   const handleGoogleSubmit = async () => {
     playSound('tap', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
@@ -51,25 +49,31 @@ export const AuthPage: React.FC = () => {
       triggerHaptic('error', hapticsEnabled);
       const errObj = err as { code?: string; message?: string };
       const errCode = errObj?.code || '';
-      if (errCode === 'auth/unauthorized-domain' || errObj?.message?.includes('unauthorized-domain')) {
-        setErrorMsg('Google Sign-In: Domain not authorized in Firebase Console. Please add your Netlify/App domain under Firebase Auth > Settings > Authorized Domains.');
+      const errMsg = errObj?.message || '';
+
+      if (
+        errCode === 'auth/unauthorized-domain' ||
+        errCode === 'auth/access-blocked' ||
+        errMsg.includes('unauthorized-domain') ||
+        errMsg.includes('access_blocked')
+      ) {
+        setErrorMsg('Google Sign-In is restricted here. Please sign in with Email & Password above.');
       } else if (errCode === 'auth/popup-closed-by-user') {
-        setErrorMsg('Google Sign-In popup was closed before completion.');
-      } else if (errCode === 'auth/popup-blocked') {
-        setErrorMsg('Google Sign-In popup was blocked by browser. Please allow popups.');
+        setErrorMsg('Sign-in popup closed.');
       } else {
-        setErrorMsg(`Google Sign-In notice: ${errObj?.message || 'Unable to sign in with Google.'}`);
+        setErrorMsg('Google Sign-In unavailable. Use Email & Password.');
       }
     } finally {
       setLoading(false);
     }
   };
 
-  // Handle Standard Email & Password Sign-In
+  // Handle Email & Password Submit
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) {
-      setErrorMsg('Please enter both email and password.');
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      setErrorMsg('Please enter your email and password.');
       return;
     }
 
@@ -80,23 +84,24 @@ export const AuthPage: React.FC = () => {
     setSuccessMsg(null);
 
     try {
-      await signInOrRegisterInApp(email.trim(), password);
+      try {
+        await loginWithEmail(cleanEmail, password);
+      } catch (signInErr: unknown) {
+        const sErrCode = (signInErr as { code?: string })?.code || '';
+        if (sErrCode === 'auth/wrong-password' || sErrCode === 'auth/invalid-credential' || sErrCode === 'auth/invalid-login-credentials') {
+          throw signInErr;
+        }
+        await signInOrRegisterInApp(cleanEmail, password);
+      }
       playSound('complete', soundEnabled);
     } catch (err: unknown) {
       playSound('wrong', soundEnabled);
       triggerHaptic('error', hapticsEnabled);
       const errObj = err as { code?: string; message?: string };
       const errCode = errObj?.code || '';
-      let friendlyMsg = 'Sign in failed. Please check credentials.';
-      if (errCode === 'auth/invalid-credential' || errCode === 'auth/invalid-login-credentials') {
-        friendlyMsg = 'Invalid email or password. Please verify credentials.';
-      } else if (errCode === 'auth/wrong-password') {
-        friendlyMsg = 'Incorrect password. Please try again.';
-      } else if (errCode === 'auth/user-not-found') {
-        friendlyMsg = 'No account found with this email.';
-      } else if (errCode === 'auth/weak-password') {
-        friendlyMsg = 'Password is too weak. Please use at least 6 characters.';
-      } else if (errCode === 'auth/invalid-email') {
+
+      let friendlyMsg = 'Invalid credentials. Please verify your email and password.';
+      if (errCode === 'auth/invalid-email') {
         friendlyMsg = 'Please enter a valid email address.';
       } else if (err instanceof Error) {
         friendlyMsg = err.message;
@@ -107,92 +112,157 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  // Instant Guest Access
-  const handleInstantAccess = async () => {
-    playSound('tap', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-    setLoading(true);
-    try {
-      await loginWithLocalSession('student@studyalpha.pro', 'Class 10th Student');
-      playSound('complete', soundEnabled);
-    } catch {
-      // ignore
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#000000] p-4 sm:p-6 relative overflow-hidden select-none">
-      {/* Neon Orbital Background */}
-      <NeonOrbitalBackground />
+    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#050811] p-4 select-none relative overflow-hidden font-sans">
+      
+      {/* Deep Blue Space Nebula Vignette Matching Provided Video and Photo */}
+      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_35%,#0d1d36_0%,#070d1a_45%,#04070e_100%)]" />
+      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[340px] h-[340px] bg-cyan-500/10 rounded-full blur-[90px] pointer-events-none" />
 
-      {/* Floating Center Card */}
-      <div className="relative z-10 w-full max-w-[390px] sm:max-w-[430px] rounded-[32px] sm:rounded-[38px] border border-white/20 bg-[#000000]/95 p-6 sm:p-7 shadow-[0_0_60px_rgba(37,99,235,0.3)] backdrop-blur-3xl text-slate-100 flex flex-col justify-between my-auto">
+      {/* COMPACT & SMALL Card Container matching IMG-20261010-WA0000.jpg */}
+      <div className="relative group/box transition-all duration-300 hover:-translate-y-1 w-full max-w-[310px] sm:max-w-[320px] z-10">
         
-        {/* Header Branding */}
-        <div className="flex flex-col items-center justify-center text-center mb-5">
-          <div className="relative h-14 w-14 sm:h-16 sm:w-16 rounded-2xl p-0.5 bg-gradient-to-tr from-cyan-400 via-blue-500 to-indigo-600 shadow-xl mb-2.5 overflow-hidden shrink-0">
-            <img
-              src="/a_polished_high_contrast_futuristic_neon_gaming.png"
-              alt="Study Alpha Pro Logo"
-              className="h-full w-full object-cover rounded-xl"
-              referrerPolicy="no-referrer"
-            />
-          </div>
+        {/* Soft Ambient Refraction Glow Behind Box */}
+        <div className="absolute -inset-0.5 rounded-[30px] bg-gradient-to-b from-cyan-500/25 via-blue-600/15 to-transparent blur-md opacity-75 group-hover/box:opacity-100 transition duration-300 pointer-events-none" />
 
-          <h1 className="text-lg sm:text-xl font-black tracking-widest text-white uppercase font-sans">
-            STUDY ALPHA <span className="text-yellow-400 font-black drop-shadow-[0_0_12px_rgba(250,204,21,0.5)]">PRO</span>
-          </h1>
-          <p className="text-[11px] text-slate-400 font-medium mt-0.5">
-            Class 10th Study Portal &bull; Aarambh 2.0
-          </p>
-        </div>
+        {/* The Exact Dark Frosted Card from Uploaded Photo */}
+        <div className="relative rounded-[26px] border border-slate-700/60 bg-[#0c1322]/90 backdrop-blur-2xl p-5 sm:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.85),0_0_30px_rgba(0,210,255,0.12)] group-hover/box:shadow-[0_25px_60px_rgba(0,0,0,0.9),0_0_40px_rgba(0,210,255,0.25)] group-hover/box:border-cyan-400/50 transition-all duration-300 overflow-hidden text-slate-100 flex flex-col">
+          
+          {/* Specular Refraction Top Line */}
+          <div className="pointer-events-none absolute -top-px left-8 right-8 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent shadow-[0_0_12px_#00d2ff]" />
 
-        {/* Error Notice */}
-        {errorMsg && (
-          <div className="mb-3 rounded-xl bg-rose-500/15 border border-rose-500/30 p-2.5 text-xs text-rose-300 animate-fadeIn flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-              <span className="leading-snug break-words">{errorMsg}</span>
+          {/* Top Circular Logo with Glowing Concentric Rings matching image */}
+          <div className="flex flex-col items-center text-center mb-5 relative z-10">
+            <div className="relative flex items-center justify-center mb-2.5">
+              {/* Outer Cyan Ring */}
+              <div className="absolute -inset-1 rounded-full border border-cyan-400/40 shadow-[0_0_15px_rgba(0,210,255,0.4)] animate-pulse" />
+              {/* Inner Circular Logo */}
+              <div className="relative h-14 w-14 rounded-full overflow-hidden bg-black p-0.5 border border-white/20 shadow-md">
+                <img
+                  src="/a_polished_high_contrast_futuristic_neon_gaming.png"
+                  alt="Study Alpha"
+                  className="h-full w-full object-cover rounded-full"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setErrorMsg(null)}
-              className="text-rose-400 hover:text-white p-1 rounded-lg transition shrink-0 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
 
-        {/* Success Notice */}
-        {successMsg && (
-          <div className="mb-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 p-2.5 text-xs text-emerald-300 animate-fadeIn flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            {/* Title: STUDYALPHA (All Caps, Bold, Tracking) */}
+            <h1 className="text-base sm:text-lg font-black tracking-widest text-white uppercase font-sans">
+              STUDYALPHA
+            </h1>
+            
+            {/* Subtitle from user's photo */}
+            <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+              Sign in to access exclusive content
+            </p>
+          </div>
+
+          {/* Error Alert */}
+          {errorMsg && (
+            <div className="mb-3 rounded-xl bg-rose-500/15 border border-rose-500/30 p-2.5 text-[11px] text-rose-300 flex items-start justify-between gap-1.5 relative z-10 animate-fadeIn">
+              <div className="flex items-start gap-1.5 min-w-0">
+                <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                <span className="leading-snug break-words">{errorMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                className="text-rose-400 hover:text-white p-0.5 rounded transition shrink-0 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Success Alert */}
+          {successMsg && (
+            <div className="mb-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 p-2.5 text-[11px] text-emerald-300 flex items-start gap-1.5 relative z-10 animate-fadeIn">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
               <span className="leading-snug break-words">{successMsg}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setSuccessMsg(null)}
-              className="text-emerald-400 hover:text-white p-1 rounded-lg transition shrink-0 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+          )}
 
-        {/* Sign In Options */}
-        <div className="mb-4 space-y-2.5">
-          {/* Google Sign In Button */}
+          {/* Exact Form Layout from Photo */}
+          <form onSubmit={handleEmailSubmit} className="space-y-3 relative z-10">
+            {/* Email Field */}
+            <div className="relative">
+              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder="Email"
+                className="w-full rounded-2xl border border-slate-700/70 bg-[#0f172a]/90 pl-10 pr-3.5 py-2.5 text-xs text-white placeholder-slate-400/80 transition-all duration-200 hover:border-slate-600 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 focus:outline-none"
+              />
+            </div>
+
+            {/* Password Field with Key icon and Eye toggle */}
+            <div className="relative">
+              <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder="Password"
+                className="w-full rounded-2xl border border-slate-700/70 bg-[#0f172a]/90 pl-10 pr-10 py-2.5 text-xs text-white placeholder-slate-400/80 transition-all duration-200 hover:border-slate-600 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition cursor-pointer"
+                title={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {/* Exact Bright Cyan Sign In Button from Photo */}
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full mt-2 rounded-2xl bg-[#00d2ff] hover:bg-[#2fe0ff] active:bg-[#00b8e6] text-slate-950 py-2.5 px-4 text-xs font-black tracking-wide shadow-[0_0_20px_rgba(0,210,255,0.45)] hover:shadow-[0_0_28px_rgba(0,210,255,0.7)] transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-950" />
+                  <span>Signing in...</span>
+                </>
+              ) : (
+                <>
+                  <span>Sign In</span>
+                  <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                </>
+              )}
+            </button>
+          </form>
+
+          {/* Clean OR Divider */}
+          <div className="relative my-3 z-10">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-slate-800" />
+            </div>
+            <div className="relative flex justify-center text-[10px] uppercase">
+              <span className="bg-[#0c1322] px-2 text-slate-500 font-bold">or</span>
+            </div>
+          </div>
+
+          {/* Google Sign In */}
           <button
             type="button"
             onClick={handleGoogleSubmit}
             disabled={loading}
-            className="w-full rounded-2xl bg-white hover:bg-slate-100 py-3 px-4 text-xs font-black text-slate-900 uppercase tracking-wider shadow-lg shadow-white/10 hover:shadow-[0_0_25px_rgba(255,255,255,0.4)] transition-all duration-300 hover:scale-[1.015] active:scale-[0.98] cursor-pointer border border-white/40 flex items-center justify-center gap-2.5"
+            className="relative w-full rounded-2xl bg-white/5 hover:bg-white/10 border border-slate-700/60 hover:border-slate-500 text-white py-2 px-3 text-xs font-bold transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 z-10"
           >
-            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
               <path
                 fill="#4285F4"
                 d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -210,94 +280,25 @@ export const AuthPage: React.FC = () => {
                 d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
               />
             </svg>
-            <span>Continue with Google</span>
+            <span className="text-slate-200">Continue with Google</span>
           </button>
 
-          {/* Instant Access Button */}
-          <button
-            type="button"
-            onClick={handleInstantAccess}
-            disabled={loading}
-            className="w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-yellow-500 py-3 px-4 text-xs font-black text-slate-950 uppercase tracking-wider shadow-lg shadow-yellow-500/25 hover:shadow-[0_0_30px_rgba(250,204,21,0.6)] transition-all duration-300 hover:scale-[1.015] active:scale-[0.98] cursor-pointer border border-amber-300 flex items-center justify-center gap-2"
-          >
-            <Sparkles className="w-4 h-4 text-slate-950 fill-slate-950" />
-            <span>Enter Study Portal Directly ⚡</span>
-          </button>
-        </div>
-
-        {/* Divider */}
-        <div className="relative mb-4">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-white/10" />
-          </div>
-          <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
-            <span className="bg-[#000000] px-3 text-slate-500 font-bold">or sign in with email</span>
-          </div>
-        </div>
-
-        {/* EMAIL & PASSWORD SIGN-IN */}
-        <form onSubmit={handleEmailSubmit} className="space-y-2.5">
-          {/* Email Input */}
-          <div className="relative group">
-            <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400 transition group-focus-within:text-cyan-300" />
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                if (errorMsg) setErrorMsg(null);
-              }}
-              placeholder="Email address (e.g. name@gmail.com)"
-              className="w-full rounded-xl border border-white/15 bg-slate-950/90 pl-10 pr-4 py-2.5 sm:py-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/25 focus:shadow-[0_0_15px_rgba(6,182,212,0.35)] focus:outline-none transition shadow-inner"
-            />
-          </div>
-
-          {/* Password Input */}
-          <div className="relative group">
-            <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400 transition group-focus-within:text-cyan-300" />
-            <input
-              type={showPassword ? 'text' : 'password'}
-              required
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (errorMsg) setErrorMsg(null);
-              }}
-              placeholder="Password"
-              className="w-full rounded-xl border border-white/15 bg-slate-950/90 pl-10 pr-10 py-2.5 sm:py-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/25 focus:shadow-[0_0_15px_rgba(6,182,212,0.35)] focus:outline-none transition shadow-inner"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-cyan-300 transition p-1 cursor-pointer"
-              title={showPassword ? 'Hide password' : 'Show password'}
+          {/* Requested Quote: "If you don't have keys contact ......." */}
+          <div className="mt-3.5 pt-3 border-t border-slate-800/80 text-center z-10">
+            <a
+              href="https://t.me/STUDY_ALPHA_ADMIN_BOT"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-cyan-300 transition group/link font-medium"
             >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+              <span>If you don't have a key, contact Telegram</span>
+              <ExternalLink className="w-2.5 h-2.5 text-cyan-400 group-hover/link:translate-x-0.5 transition-transform" />
+            </a>
           </div>
 
-          {/* Sign In Button with Vivid Neon Cyan Glow on Hover */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 py-2.5 sm:py-3 text-xs font-black text-slate-950 uppercase tracking-wider shadow-lg shadow-cyan-500/25 hover:shadow-[0_0_28px_rgba(6,182,212,0.7)] hover:border-cyan-300 transition-all duration-300 hover:scale-[1.015] active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer border border-cyan-400/30"
-          >
-            {loading ? (
-              <RefreshCw className="w-4 h-4 animate-spin" />
-            ) : (
-              <span>Sign In with Email</span>
-            )}
-            {!loading && <ArrowRight className="w-4 h-4" />}
-          </button>
-        </form>
-
-        {/* Clean Footer Note inside box */}
-        <p className="mt-5 text-center text-[10px] text-slate-500 font-sans flex items-center justify-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Study Alpha Pro &bull; Cloud Authenticated &bull; Free Access</span>
-        </p>
+        </div>
       </div>
+
     </div>
   );
 };
