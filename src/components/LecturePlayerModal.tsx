@@ -393,6 +393,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 onError={() => setStreamError(true)}
               />
 
+              {/* Mobile Streaming Fallback / Native Player Action Bar Overlay */}
+              <div className="absolute bottom-3 right-3 z-30 flex items-center gap-2">
+                {parsedSource.openInNativeUrl && (
+                  <a
+                    href={parsedSource.openInNativeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 bg-black/80 hover:bg-black text-white px-3 py-2 rounded-xl text-xs font-black backdrop-blur-md border border-white/20 shadow-xl transition active:scale-95 cursor-pointer"
+                    title="Open video in native YouTube or Drive app for smooth mobile playback"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Open in App / Native Player</span>
+                  </a>
+                )}
+              </div>
+
               {streamError && (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-6 bg-slate-950/95 text-center space-y-4">
                   <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-400">

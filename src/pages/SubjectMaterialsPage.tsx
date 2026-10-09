@@ -180,9 +180,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       }
     }
 
-    // Open immediately in real time ("life format") without jarring background page reload
+    // Open immediately in real time ("life format") without jarring background page reload and force fullscreen
     setActivePreviewMaterial(mat);
-    setPreviewFullscreen(fullscreen);
+    setPreviewFullscreen(true);
   };
 
   // Direct download handler bypassing Google Drive web interface

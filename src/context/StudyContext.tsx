@@ -338,7 +338,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
 
     try {
-      await updateDoc(doc(db, 'studyMaterials', id), { ...mat, updatedAt });
+      await setDoc(doc(db, 'studyMaterials', id), { ...mat, updatedAt }, { merge: true });
     } catch (err) {
       console.error('Error updating study material on cloud:', err);
     }
