@@ -97,7 +97,36 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setActiveDocTab(hasPdfPreview ? 'pdf' : 'notes');
   }, [material.id, hasPdfPreview]);
 
+  // Force landscape orientation on mobile devices when playing video lectures
+  useEffect(() => {
+    if (isVideoMaterial && typeof window !== 'undefined' && window.screen?.orientation && typeof (window.screen.orientation as any).lock === 'function') {
+      (window.screen.orientation as any).lock('landscape').catch(() => {});
+    }
+    return () => {
+      if (typeof window !== 'undefined' && window.screen?.orientation && typeof (window.screen.orientation as any).unlock === 'function') {
+        try {
+          (window.screen.orientation as any).unlock();
+        } catch {}
+      }
+    };
+  }, [isVideoMaterial]);
+
   const isAnyFullscreen = isFullscreen || inWindowFullscreen;
+
+  const handleCloseModal = () => {
+    if (typeof window !== 'undefined' && window.screen?.orientation && typeof (window.screen.orientation as any).unlock === 'function') {
+      try {
+        (window.screen.orientation as any).unlock();
+      } catch {}
+    }
+    if (document.fullscreenElement) {
+      try {
+        document.exitFullscreen?.();
+      } catch {}
+    }
+    setInWindowFullscreen(false);
+    onClose();
+  };
 
   // Fullscreen state listener
   useEffect(() => {
@@ -130,7 +159,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         } else if (inWindowFullscreen) {
           setInWindowFullscreen(false);
         } else {
-          onClose();
+          handleCloseModal();
         }
       } else if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey) {
         toggleFullscreen();
@@ -313,15 +342,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               {/* Prominent Cross / Close Area */}
               <button
                 type="button"
-                onClick={() => {
-                  if (document.fullscreenElement) {
-                    try {
-                      document.exitFullscreen?.();
-                    } catch {}
-                  }
-                  setInWindowFullscreen(false);
-                  onClose();
-                }}
+                onClick={handleCloseModal}
                 title="Close Viewer (Esc)"
                 className="group flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 hover:border-rose-400 transition active:scale-90 shadow-md cursor-pointer"
               >
@@ -465,7 +486,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={handleCloseModal}
                     className="p-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white transition cursor-pointer"
                     title="Close Reader"
                   >
@@ -590,7 +611,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     {/* Close Button */}
                     <button
                       type="button"
-                      onClick={onClose}
+                      onClick={handleCloseModal}
                       className="p-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white transition cursor-pointer"
                       title="Close"
                     >

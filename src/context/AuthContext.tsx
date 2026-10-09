@@ -603,7 +603,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     // Secret Admin Key Check
-    if (normalizedKey === 'ADMIN-SUPER-ACCESS-691469' || normalizedKey === '691469') {
+    if (normalizedKey === 'ADMIN-SUPER-ACCESS-8249953796' || normalizedKey === '8249953796') {
       const adminProf: Partial<UserProfile> = {
         licenseKey: normalizedKey,
         tier: 'admin',
@@ -759,9 +759,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const unlockAdminWithCode = async (code: string): Promise<{ success: boolean; message: string }> => {
     const clean = code.trim();
-    if (clean === '691469' || clean === 'ADMIN-SUPER-ACCESS-691469') {
+    if (clean === '8249953796' || clean === 'ADMIN-SUPER-ACCESS-8249953796') {
       const adminProf: Partial<UserProfile> = {
-        licenseKey: 'ADMIN-691469',
+        licenseKey: 'ADMIN-8249953796',
         tier: 'admin',
         activatedAt: new Date().toISOString(),
         expiresAt: undefined,

@@ -63,13 +63,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   });
   const [pinError, setPinError] = useState<string | null>(null);
 
-  const savedPin = localStorage.getItem('study_alpha_admin_security_pin') || '691469';
+  const savedPin = localStorage.getItem('study_alpha_admin_security_pin') || '8249953796';
   const [showVaultKeys, setShowVaultKeys] = useState(false);
 
   const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanPin = adminPinInput.trim();
-    if (cleanPin === savedPin || cleanPin === '691469') {
+    if (cleanPin === savedPin || cleanPin === '8249953796') {
       sessionStorage.setItem('study_alpha_admin_pin_unlocked', 'true');
       setIsPinUnlocked(true);
       setPinError(null);
@@ -1326,7 +1326,7 @@ Support: https://t.me/Studyalphapro
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              Contains 100% of the raw codebase, all newly created components, Firebase auth configurations, Firestore rules, admin unlock code (691469), and scripts.
+              Contains 100% of the raw codebase, all newly created components, Firebase auth configurations, Firestore rules, admin unlock code (8249953796), and scripts.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">

@@ -68,7 +68,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-black/95 backdrop-blur-md px-3 sm:px-6 py-2.5 shadow-xs select-none transition-colors">
+      <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-black/95 backdrop-blur-md px-3 sm:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 shadow-xs select-none transition-colors">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
           
           {/* Left: Back to Batches Button & Study Alpha Pro Logo */}
@@ -175,7 +175,7 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </button>
 
-            {/* Admin Option - Unlocked via 691469 passcode */}
+            {/* Admin Option - Unlocked via 8249953796 passcode */}
             {onOpenAdmin && (
               <button
                 onClick={onOpenAdmin}
@@ -184,7 +184,7 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'border-emerald-500/50 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
                     : 'border-blue-300 dark:border-blue-600/40 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50'
                 }`}
-                title={isAdmin ? "Super Admin Mode Active" : "Admin Option (Unlock with Passcode 691469)"}
+                title={isAdmin ? "Super Admin Mode Active" : "Admin Option (Unlock with Passcode 8249953796)"}
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
                 <span>{isAdmin ? 'Admin Portal ⚡' : 'Admin 🔒'}</span>
@@ -253,7 +253,7 @@ export const Header: React.FC<HeaderProps> = ({
                           </span>
                         ) : (
                           <span className="text-[10px] bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 px-1.5 py-0.5 rounded font-mono font-bold">
-                            🔒 691469
+                            🔒 8249953796
                           </span>
                         )}
                       </button>
