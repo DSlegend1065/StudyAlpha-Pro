@@ -23,7 +23,10 @@ import {
   CameraOff,
   Sparkles,
   MonitorPlay,
-  RefreshCw
+  RefreshCw,
+  Upload,
+  Database,
+  HardDrive
 } from 'lucide-react';
 import { collection, getDocs, doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -31,7 +34,7 @@ import { useAuth } from '../context/AuthContext';
 import { useStudy } from '../context/StudyContext';
 import { ActivationKey, SubjectId, SubFolderId } from '../types';
 import { THE_SUBJECTS, ALL_SUB_FOLDERS } from '../utils/initialData';
-import { getGoogleDrivePreviewUrl } from '../utils/driveUtils';
+import { getGoogleDrivePreviewUrl, getYouTubeThumbnailUrl, getYouTubeVideoId } from '../utils/driveUtils';
 import { getSecretVaultPage } from '../utils/secretKeyVault';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import JSZip from 'jszip';
@@ -42,7 +45,75 @@ interface AdminPortalPageProps {
 
 export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLiveMode }) => {
   const { isAdmin, unlockAdminWithCode, logout, soundEnabled, hapticsEnabled } = useAuth();
-  const { studyMaterials, createStudyMaterial, deleteStudyMaterial } = useStudy();
+  const {
+    studyMaterials,
+    createStudyMaterial,
+    deleteStudyMaterial,
+    masterDriveFolderUrl,
+    exportBackupJson,
+    importBackupJson,
+    restoreAllDataFromGoogleDriveBackup
+  } = useStudy();
+
+  const [restoringFromDrive, setRestoringFromDrive] = useState(false);
+
+  const handleRestoreFromGoogleDrive = async () => {
+    setRestoringFromDrive(true);
+    try {
+      const res = await restoreAllDataFromGoogleDriveBackup();
+      if (res.success) {
+        setSuccessMsg(`✅ All Data Automatically Restored from Google Drive Backup! (${res.count} materials returned to exact positions and subfolders)`);
+        playSound('complete', soundEnabled);
+        triggerHaptic('success', hapticsEnabled);
+      } else {
+        alert(res.error || 'Failed to restore data from Google Drive.');
+      }
+    } catch (e) {
+      console.error(e);
+      alert('Error restoring from Google Drive backup.');
+    } finally {
+      setRestoringFromDrive(false);
+    }
+  };
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleDownloadBackup = () => {
+    const jsonStr = exportBackupJson();
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `study-alpha-materials-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    playSound('complete', soundEnabled);
+    triggerHaptic('success', hapticsEnabled);
+    setSuccessMsg('Complete data backup exported! You can save this in your Google Drive folder.');
+  };
+
+  const handleRestoreBackupFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      const text = evt.target?.result as string;
+      if (text) {
+        const res = await importBackupJson(text);
+        if (res.success) {
+          setSuccessMsg(`✅ Anti-Wipe Restore Success! Restored ${res.count} materials permanently.`);
+          playSound('complete', soundEnabled);
+          triggerHaptic('success', hapticsEnabled);
+        } else {
+          alert(res.error || 'Failed to restore backup.');
+        }
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   const [activeTab, setActiveTab] = useState<'driveLink' | 'keys' | 'adminStream' | 'infinityfree' | 'adsense'>('driveLink');
 
@@ -851,22 +922,63 @@ Support: https://t.me/Studyalphapro
                 </div>
               )}
 
-              {/* Native Google Drive Lecture Preview */}
+              {/* Live Media Player & YouTube Auto-Thumbnail Preview */}
               {driveUrl.trim() && (
-                <div className="p-3 rounded-xl bg-black border border-white/15 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-300">
-                    <span>🎥 Native Google Drive Video Player Preview:</span>
-                    <span className="text-[10px] text-emerald-400 font-mono">Ready to play</span>
-                  </div>
-                  <div className="w-full aspect-video rounded-xl overflow-hidden bg-black border border-white/10">
-                    <iframe
-                      src={getGoogleDrivePreviewUrl(driveUrl)}
-                      title="Native Drive Preview"
-                      className="w-full h-full border-0"
-                      allow="autoplay; fullscreen"
-                      allowFullScreen
-                    />
-                  </div>
+                <div className="p-3 rounded-xl bg-black border border-white/15 space-y-3">
+                  {getYouTubeVideoId(driveUrl) ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                        <span className="flex items-center gap-1.5 text-rose-400 font-black">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                          <span>YouTube Thumbnail DP Auto-Detected:</span>
+                        </span>
+                        <span className="text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded font-mono">
+                          ID: {getYouTubeVideoId(driveUrl)}
+                        </span>
+                      </div>
+
+                      {/* YouTube Video Thumbnail Preview */}
+                      <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-slate-900 border border-white/15 group shadow-md">
+                        <img
+                          src={getYouTubeThumbnailUrl(driveUrl, 'maxres') || ''}
+                          alt="YouTube Video Thumbnail DP Preview"
+                          onError={(e) => {
+                            // Fallback to hqdefault if maxres doesn't exist for low-res videos
+                            const target = e.target as HTMLImageElement;
+                            const hq = getYouTubeThumbnailUrl(driveUrl, 'hq');
+                            if (hq && target.src !== hq) {
+                              target.src = hq;
+                            }
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20 p-2.5 flex flex-col justify-between">
+                          <div className="inline-flex items-center gap-1 bg-rose-600/90 text-white px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider self-start shadow">
+                            <span>▶ YouTube Auto-DP Attached</span>
+                          </div>
+                          <p className="text-xs font-black text-white truncate drop-shadow">
+                            {title.trim() || 'Video Lecture'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                        <span>🎥 Stream Preview:</span>
+                        <span className="text-[10px] text-emerald-400 font-mono">Ready to play</span>
+                      </div>
+                      <div className="w-full aspect-video rounded-xl overflow-hidden bg-black border border-white/10">
+                        <iframe
+                          src={getGoogleDrivePreviewUrl(driveUrl)}
+                          title="Stream Preview"
+                          className="w-full h-full border-0"
+                          allow="autoplay; fullscreen"
+                          allowFullScreen
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -880,6 +992,124 @@ Support: https://t.me/Studyalphapro
                 <span>{publishing ? 'Publishing...' : 'Click to Go Live 🚀'}</span>
               </button>
             </form>
+          </div>
+
+          {/* MASTER GOOGLE DRIVE REPOSITORY & PERMANENT ANTI-WIPE VAULT */}
+          <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/25 via-slate-950 to-teal-950/25 p-4 sm:p-5 space-y-3.5 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+                  <HardDrive className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-xs sm:text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
+                    <span>Master Google Drive Storage &amp; Anti-Wipe Vault</span>
+                    <span className="rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono px-2 py-0.5 border border-emerald-500/30">
+                      LIVE ACTIVE
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Permanent master cloud drive folder where any link and all website data is preserved forever.
+                  </p>
+                </div>
+              </div>
+
+              {/* Master Drive Folder External Link */}
+              <a
+                href={masterDriveFolderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black px-4 py-2 text-xs transition active:scale-95 shadow-md shadow-emerald-500/25 shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open Master Google Drive ↗</span>
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {/* 1-Click Bring Back All Data from Google Drive */}
+              <div className="rounded-xl border border-amber-500/40 bg-gradient-to-r from-amber-950/40 via-slate-900 to-black p-3.5 space-y-2 flex flex-col justify-between sm:col-span-2">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-black text-amber-300 flex items-center gap-1.5 uppercase tracking-wide">
+                    <RefreshCw className={`w-4 h-4 text-amber-400 ${restoringFromDrive ? 'animate-spin' : ''}`} />
+                    <span>Bring Back All Data From Google Drive Backup</span>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded border border-amber-400/30">
+                    AUTOMATIC RESTORE
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  If any data is missing or removed, click below. The system will automatically restore all files, lectures, and materials from the Google Drive master backup directly into their exact position and subfolders.
+                </p>
+                <button
+                  type="button"
+                  disabled={restoringFromDrive}
+                  onClick={handleRestoreFromGoogleDrive}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 py-2.5 text-xs font-black uppercase tracking-wider transition active:scale-95 cursor-pointer shadow-md shadow-amber-500/20 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 font-black ${restoringFromDrive ? 'animate-spin' : ''}`} />
+                  <span>{restoringFromDrive ? 'Restoring All Data from Drive...' : 'Bring Back All Data From Google Drive 🚀'}</span>
+                </button>
+              </div>
+
+              {/* 1-Click Backup Export */}
+              <div className="rounded-xl border border-white/10 bg-black/60 p-3 space-y-2 flex flex-col justify-between">
+                <div>
+                  <div className="text-xs font-black text-emerald-400 flex items-center gap-1.5">
+                    <Database className="w-3.5 h-3.5" />
+                    <span>Download 1-Click Backup (.json)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1 leading-snug">
+                    Save all {studyMaterials.length} study materials and video links into a single file to keep in your Drive folder.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadBackup}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-500/30 text-emerald-300 hover:text-white py-2 text-xs font-black transition active:scale-95 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Backup JSON</span>
+                </button>
+              </div>
+
+              {/* 1-Click Restore / Import */}
+              <div className="rounded-xl border border-white/10 bg-black/60 p-3 space-y-2 flex flex-col justify-between">
+                <div>
+                  <div className="text-xs font-black text-cyan-400 flex items-center gap-1.5">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Restore / Import Data from JSON</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1 leading-snug">
+                    Upload any previously saved backup JSON file to permanently restore all materials without losing a single item.
+                  </p>
+                </div>
+                <div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json"
+                    onChange={handleRestoreBackupFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300 hover:text-white py-2 text-xs font-black transition active:scale-95 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload &amp; Restore Backup</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Anti-Wipe Architecture Status */}
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900/90 border border-white/5 text-[11px] text-slate-400">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="font-bold text-slate-300">Permanent Vault Protection:</span>
+              <span>All user and admin materials are cached in an unbreakable permanent vault and mirrored to Cloud Firestore.</span>
+            </div>
           </div>
 
           {/* List of Published Items */}

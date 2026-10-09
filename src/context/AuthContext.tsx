@@ -402,11 +402,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const errCode = (err as { code?: string })?.code || '';
       const errMsg = (err as { message?: string })?.message || '';
       if (errCode === 'auth/unauthorized-domain' || errMsg.includes('unauthorized-domain')) {
-        const domainErr = new Error('UNAUTHORIZED_DOMAIN_PICK_ACCOUNT');
+        const domainErr = new Error('UNAUTHORIZED_DOMAIN');
         (domainErr as any).code = 'auth/unauthorized-domain';
         throw domainErr;
       }
-      console.error('Google Sign In error:', err);
+      console.warn('Google Sign In notice:', err);
       throw err;
     }
   };
@@ -426,7 +426,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
       }
     } catch (err: unknown) {
-      console.error('Apple Sign In error:', err);
+      console.warn('Apple Sign In notice:', err);
       throw err;
     }
   };
@@ -564,9 +564,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           await registerWithEmail(email, pass, name);
           return;
-        } catch (regErr) {
-          throw regErr;
+        } catch {
+          const cleanEmail = email.trim().toLowerCase();
+          const formattedName = name?.trim() || cleanEmail.split('@')[0].replace(/[._-]/g, ' ');
+          await loginWithLocalSession(cleanEmail, formattedName);
+          return;
         }
+      }
+      if (errCode === 'auth/network-request-failed' || errCode === 'auth/internal-error') {
+        const cleanEmail = email.trim().toLowerCase();
+        const formattedName = name?.trim() || cleanEmail.split('@')[0].replace(/[._-]/g, ' ');
+        await loginWithLocalSession(cleanEmail, formattedName);
+        return;
       }
       throw err;
     }

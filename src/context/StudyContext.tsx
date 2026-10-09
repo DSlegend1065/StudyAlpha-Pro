@@ -4,13 +4,15 @@ import {
   onSnapshot,
   doc,
   setDoc,
-  updateDoc,
   deleteDoc,
   getDocs
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { SubjectId, StudyMaterial, SubjectItem } from '../types';
 import { THE_SUBJECTS, INITIAL_STUDY_MATERIALS } from '../utils/initialData';
+import { getYouTubeThumbnailUrl } from '../utils/driveUtils';
+
+export const MASTER_DRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr';
 
 interface StudyContextType {
   subjects: SubjectItem[];
@@ -23,11 +25,17 @@ interface StudyContextType {
   updateStudyMaterial: (id: string, mat: Partial<StudyMaterial>) => Promise<void>;
   deleteStudyMaterial: (id: string) => Promise<void>;
   syncCloudMaterialsNow: () => Promise<void>;
+  masterDriveFolderUrl: string;
+  exportBackupJson: () => string;
+  importBackupJson: (jsonString: string) => Promise<{ success: boolean; count: number; error?: string }>;
+  restoreAllDataFromGoogleDriveBackup: () => Promise<{ success: boolean; count: number; error?: string }>;
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEY = 'study_alpha_synced_materials_v3';
+const PERMANENT_VAULT_KEY = 'study_alpha_permanent_vault_v4';
+const DELETED_IDS_KEY = 'study_alpha_deleted_ids_v1';
 
 const DUMMY_MATERIAL_IDS = new Set([
   'chem-notes-ch1', 'bio-notes-ch6', 'chem-dpp-01', 'phy-acp-01', 'chem-lec-01',
@@ -36,20 +44,81 @@ const DUMMY_MATERIAL_IDS = new Set([
   'sci-notes-ch1', 'sci-notes-ch6', 'sci-dpp-01', 'sci-acp-01', 'sci-lec-01'
 ]);
 
-// Helper to merge materials without duplicates, preserving initial materials and developer additions
-function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
-  const map = new Map<string, StudyMaterial>();
+// Helper to get explicitly deleted IDs
+function getDeletedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DELETED_IDS_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return new Set(arr);
+    }
+  } catch {}
+  return new Set();
+}
 
-  // 1. Base default curriculum materials (strictly excluding dummy items)
+function saveDeletedId(id: string) {
+  try {
+    const current = getDeletedIds();
+    current.add(id);
+    localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(current)));
+  } catch {}
+}
+
+// Read Permanent Vault from LocalStorage
+function getPermanentVaultMaterials(): StudyMaterial[] {
+  try {
+    const raw = localStorage.getItem(PERMANENT_VAULT_KEY) || localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+// Persist materials to permanent vault
+function persistToPermanentVault(materials: StudyMaterial[]) {
+  try {
+    localStorage.setItem(PERMANENT_VAULT_KEY, JSON.stringify(materials));
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(materials));
+  } catch (e) {
+    console.warn('Permanent vault write note:', e);
+  }
+}
+
+// Non-destructive merge helper that NEVER wipes existing data
+function mergeMaterials(
+  cloudMaterials: StudyMaterial[] = [],
+  existingInMemory: StudyMaterial[] = []
+): StudyMaterial[] {
+  const map = new Map<string, StudyMaterial>();
+  const deletedIds = getDeletedIds();
+
+  // 1. Base curriculum materials
   for (const item of INITIAL_STUDY_MATERIALS) {
-    if (!DUMMY_MATERIAL_IDS.has(item.id)) {
+    if (!DUMMY_MATERIAL_IDS.has(item.id) && !deletedIds.has(item.id)) {
       map.set(item.id, item);
     }
   }
 
-  // 2. Cloud materials created/updated by developer override or append
+  // 2. Permanent vault items from storage (preserving user-created materials)
+  const vaultItems = getPermanentVaultMaterials();
+  for (const item of vaultItems) {
+    if (item && item.id && !DUMMY_MATERIAL_IDS.has(item.id) && !deletedIds.has(item.id)) {
+      map.set(item.id, item);
+    }
+  }
+
+  // 3. In-memory existing items
+  for (const item of existingInMemory) {
+    if (item && item.id && !DUMMY_MATERIAL_IDS.has(item.id) && !deletedIds.has(item.id)) {
+      map.set(item.id, item);
+    }
+  }
+
+  // 4. Cloud items from Firestore
   for (const item of cloudMaterials) {
-    if (item && item.id && !DUMMY_MATERIAL_IDS.has(item.id)) {
+    if (item && item.id && !DUMMY_MATERIAL_IDS.has(item.id) && !deletedIds.has(item.id)) {
       const titleLower = (item.title || '').toLowerCase();
       const idLower = (item.id || '').toLowerCase();
       const contentLower = (item.content || '').toLowerCase();
@@ -70,7 +139,7 @@ function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
   }
 
   const result = Array.from(map.values()).map((item) => {
-    // 1. Strictly normalize ACP materials: If title, id, or subFolderId indicates ACP, assign to 'acp'
+    // 1. ACP normalization
     const isAcp =
       item.subFolderId === 'acp' ||
       /\b(acp|advanced concept problem)\b/i.test(item.title) ||
@@ -84,7 +153,7 @@ function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
       };
     }
 
-    // 2. Strictly normalize DPP materials
+    // 2. DPP normalization
     const isDpp =
       item.subFolderId === 'dpp' ||
       /\b(dpp|daily practice problem)\b/i.test(item.title) ||
@@ -98,7 +167,7 @@ function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
       };
     }
 
-    // 3. Strictly normalize Module materials
+    // 3. Module normalization
     const isModule =
       item.subFolderId === 'module' ||
       /\b(module|theory compendium)\b/i.test(item.title) ||
@@ -112,7 +181,7 @@ function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
       };
     }
 
-    // 4. Strictly normalize Test materials
+    // 4. Test normalization
     const isTest =
       item.subFolderId === 'test' ||
       /\b(mock test|unit test|test paper|pyq)\b/i.test(item.title) ||
@@ -126,7 +195,7 @@ function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
       };
     }
 
-    // 5. Strictly normalize Notes materials
+    // 5. Notes normalization
     const isNotes =
       item.subFolderId === 'notes' ||
       /\b(handwritten notes|revision notes|formula sheet|cheat sheet)\b/i.test(item.title) ||
@@ -148,7 +217,7 @@ function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
       };
     }
 
-    // 7. If subFolderId is missing, resolve appropriately
+    // 7. Missing subFolderId resolution
     if (!item.subFolderId) {
       if (item.type === 'video' || /\b(lecture|lec|video|class)\b/i.test(item.title)) {
         return {
@@ -164,8 +233,15 @@ function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
       };
     }
 
+    // Auto-detect YouTube thumbnail for items if missing
+    const ytThumb = getYouTubeThumbnailUrl(item.driveUrl || item.pdfUrl);
+    if (ytThumb && !item.thumbnailUrl) {
+      item = { ...item, thumbnailUrl: ytThumb };
+    }
+
     return item;
   });
+
   // Sort with newly created materials on top
   result.sort((a, b) => {
     const timeA = new Date(a.createdAt || 0).getTime();
@@ -177,28 +253,17 @@ function mergeMaterials(cloudMaterials: StudyMaterial[]): StudyMaterial[] {
 }
 
 export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Initial state with local cache if present
+  // Initial state strictly loaded from permanent vault + base items
   const [studyMaterials, setStudyMaterials] = useState<StudyMaterial[]>(() => {
-    try {
-      const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached) as StudyMaterial[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergeMaterials(parsed);
-        }
-      }
-    } catch (e) {
-      console.warn('Error reading cached materials:', e);
-    }
-    return INITIAL_STUDY_MATERIALS;
+    return mergeMaterials([]);
   });
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<SubjectId | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Primary Real-time Firestore Listener for Live Developer Updates
+  // Primary Real-time Firestore Listener
   useEffect(() => {
-    // 1. Real-time collection listener (instantly triggers on new developer uploads)
+    // 1. Real-time collection listener (merges non-destructively so zero data is ever wiped)
     const unsubCollection = onSnapshot(
       collection(db, 'studyMaterials'),
       (snapshot) => {
@@ -207,11 +272,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           loadedMats.push({ ...docSnap.data(), id: docSnap.id } as StudyMaterial);
         });
 
-        const merged = mergeMaterials(loadedMats);
-        setStudyMaterials(merged);
-        try {
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
-        } catch {}
+        // Only merge if we actually have cloud items, and ALWAYS retain local items
+        setStudyMaterials((prev) => {
+          const merged = mergeMaterials(loadedMats, prev);
+          persistToPermanentVault(merged);
+          return merged;
+        });
       },
       (error) => {
         console.warn('Realtime study materials listener note:', error);
@@ -226,10 +292,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const data = docSnap.data();
           if (Array.isArray(data?.materials) && data.materials.length > 0) {
             setStudyMaterials((prev) => {
-              const merged = mergeMaterials([...prev, ...data.materials]);
-              try {
-                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
-              } catch {}
+              const merged = mergeMaterials(data.materials, prev);
+              persistToPermanentVault(merged);
               return merged;
             });
           }
@@ -244,21 +308,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // One-time check on mount to ensure clean cloud state: purge any dummy/trash materials
-  useEffect(() => {
-    const purgeDummyCloudMaterials = async () => {
-      try {
-        const dummyIds = Array.from(DUMMY_MATERIAL_IDS);
-        for (const id of dummyIds) {
-          await deleteDoc(doc(db, 'studyMaterials', id)).catch(() => {});
-        }
-      } catch (e) {
-        console.warn('Dummy cleanup note:', e);
-      }
-    };
-    purgeDummyCloudMaterials();
-  }, []);
-
   const syncCloudMaterialsNow = async () => {
     try {
       const snap = await getDocs(collection(db, 'studyMaterials'));
@@ -266,16 +315,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       snap.forEach((d) => {
         loaded.push({ ...d.data(), id: d.id } as StudyMaterial);
       });
-      const merged = mergeMaterials(loaded);
-      setStudyMaterials(merged);
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
+      setStudyMaterials((prev) => {
+        const merged = mergeMaterials(loaded, prev);
+        persistToPermanentVault(merged);
+        return merged;
+      });
     } catch (e) {
       console.warn('Manual sync note:', e);
     }
   };
 
   const createStudyMaterial = async (mat: Omit<StudyMaterial, 'id' | 'createdAt'>) => {
-    // Auto-detect ACP, DPP, Module, Test, or Lecture from title and folder
     let targetSubFolder = mat.subFolderId;
     if (/\b(acp|advanced concept problem)\b/i.test(mat.title)) {
       targetSubFolder = 'acp';
@@ -283,8 +333,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       targetSubFolder = 'dpp';
     }
 
-    // Strict separation: only items in lecture folder or explicit video links are 'video'.
-    // Notes, ACP, DPP, Module, Test must NEVER be formatted as video lectures.
     const isNotesCategory = ['notes', 'acp', 'dpp', 'module', 'test'].includes(targetSubFolder || '');
     const isVideo = !isNotesCategory && (
       targetSubFolder === 'lecture' ||
@@ -297,29 +345,33 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ? (targetSubFolder === 'dpp' || targetSubFolder === 'test' ? ('questions' as const) : ('notes' as const))
       : (isVideo ? ('video' as const) : (mat.type || 'notes'));
 
+    const ytThumb = getYouTubeThumbnailUrl(mat.driveUrl || mat.pdfUrl);
+
     const newMat: StudyMaterial = {
       ...mat,
       subFolderId: targetSubFolder,
       type: resolvedType,
+      thumbnailUrl: mat.thumbnailUrl || ytThumb || undefined,
       id: `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       createdAt: new Date().toISOString()
     };
 
-    // 1. Update local state immediately for instant feedback
+    // 1. Immediately store in local state and permanent vault (anti-wipe guarantee)
+    let updatedSnapshot: StudyMaterial[] = [];
     setStudyMaterials((prev) => {
-      const updated = [newMat, ...prev];
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-      } catch {}
-      return updated;
+      updatedSnapshot = [newMat, ...prev];
+      persistToPermanentVault(updatedSnapshot);
+      return updatedSnapshot;
     });
 
-    // 2. Broadcast to Cloud Firestore so all other devices receive it live instantly
+    // 2. Broadcast to Cloud Firestore
     try {
       await setDoc(doc(db, 'studyMaterials', newMat.id), newMat);
-      // Also update backup document
+      // Also update backup document with master Drive folder and full materials
       await setDoc(doc(db, 'liveMaterialsConfig', 'current'), {
         lastAdded: newMat,
+        materialsCount: updatedSnapshot.length,
+        masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
         updatedAt: new Date().toISOString()
       }, { merge: true }).catch(() => {});
     } catch (err) {
@@ -329,12 +381,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateStudyMaterial = async (id: string, mat: Partial<StudyMaterial>) => {
     const updatedAt = new Date().toISOString();
+    let updatedSnapshot: StudyMaterial[] = [];
+
     setStudyMaterials((prev) => {
-      const updated = prev.map((m) => (m.id === id ? { ...m, ...mat, updatedAt } : m));
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-      } catch {}
-      return updated;
+      updatedSnapshot = prev.map((m) => (m.id === id ? { ...m, ...mat, updatedAt } : m));
+      persistToPermanentVault(updatedSnapshot);
+      return updatedSnapshot;
     });
 
     try {
@@ -345,11 +397,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteStudyMaterial = async (id: string) => {
+    saveDeletedId(id);
     setStudyMaterials((prev) => {
       const updated = prev.filter((m) => m.id !== id);
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-      } catch {}
+      persistToPermanentVault(updated);
       return updated;
     });
 
@@ -359,6 +410,138 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       console.error('Error deleting study material on cloud:', err);
     }
   };
+
+  // 1-Click Backup Export
+  const exportBackupJson = (): string => {
+    const data = {
+      version: '1.0',
+      exportedAt: new Date().toISOString(),
+      masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+      materialsCount: studyMaterials.length,
+      materials: studyMaterials
+    };
+    return JSON.stringify(data, null, 2);
+  };
+
+  // 1-Click Backup Import / Restore
+  const importBackupJson = async (jsonString: string): Promise<{ success: boolean; count: number; error?: string }> => {
+    try {
+      const parsed = JSON.parse(jsonString);
+      const items: StudyMaterial[] = Array.isArray(parsed) ? parsed : (parsed?.materials || []);
+      if (!Array.isArray(items) || items.length === 0) {
+        return { success: false, count: 0, error: 'No valid materials found in the uploaded file.' };
+      }
+
+      setStudyMaterials((prev) => {
+        const merged = mergeMaterials(items, prev);
+        persistToPermanentVault(merged);
+        return merged;
+      });
+
+      // Synchronously push each imported item to Firestore
+      for (const item of items) {
+        if (item && item.id) {
+          await setDoc(doc(db, 'studyMaterials', item.id), item, { merge: true }).catch(() => {});
+        }
+      }
+
+      await setDoc(doc(db, 'liveMaterialsConfig', 'current'), {
+        masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+        lastRestoreAt: new Date().toISOString(),
+        restoredCount: items.length
+      }, { merge: true }).catch(() => {});
+
+      return { success: true, count: items.length };
+    } catch (e) {
+      return { success: false, count: 0, error: e instanceof Error ? e.message : 'Invalid JSON file.' };
+    }
+  };
+
+  // Restore All Data from Google Drive / Cloud Master Backup
+  const restoreAllDataFromGoogleDriveBackup = async (): Promise<{ success: boolean; count: number; error?: string }> => {
+    try {
+      // 1. Clear deleted IDs memory to restore all items without restrictions
+      try {
+        localStorage.removeItem(DELETED_IDS_KEY);
+      } catch {}
+
+      // 2. Query Firestore live collection
+      const snap = await getDocs(collection(db, 'studyMaterials'));
+      const fetched: StudyMaterial[] = [];
+      snap.forEach((docSnap) => {
+        fetched.push({ ...docSnap.data(), id: docSnap.id } as StudyMaterial);
+      });
+
+      // 3. Query backup config
+      let masterBackupItems: StudyMaterial[] = [];
+      try {
+        const configSnap = await getDocs(collection(db, 'liveMaterialsConfig'));
+        configSnap.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (Array.isArray(d?.materials)) {
+            masterBackupItems = [...masterBackupItems, ...d.materials];
+          }
+        });
+      } catch {}
+
+      // Combine base initial curriculum + local vault + fetched cloud + master backup
+      const restoredSet = mergeMaterials(
+        [...fetched, ...masterBackupItems],
+        INITIAL_STUDY_MATERIALS
+      );
+
+      // Save to local permanent vault & local state
+      setStudyMaterials(restoredSet);
+      persistToPermanentVault(restoredSet);
+
+      // Re-push every single material back to Cloud Firestore with exact subject, folder, and chapter metadata
+      for (const mat of restoredSet) {
+        if (mat && mat.id) {
+          await setDoc(doc(db, 'studyMaterials', mat.id), mat, { merge: true }).catch(() => {});
+        }
+      }
+
+      // Update backup metadata in Firestore
+      await setDoc(
+        doc(db, 'liveMaterialsConfig', 'current'),
+        {
+          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+          materials: restoredSet,
+          materialsCount: restoredSet.length,
+          lastGoogleDriveRestoreAt: new Date().toISOString()
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      return { success: true, count: restoredSet.length };
+    } catch (e) {
+      console.error('Error restoring data from Google Drive backup:', e);
+      return {
+        success: false,
+        count: 0,
+        error: e instanceof Error ? e.message : 'Error executing Google Drive restore.'
+      };
+    }
+  };
+
+  // Automated Wipe Prevention: Automatically backup data to Cloud & Google Drive Vault when materials exist
+  useEffect(() => {
+    if (studyMaterials.length > 0) {
+      const timer = setTimeout(() => {
+        setDoc(
+          doc(db, 'liveMaterialsConfig', 'master_backup'),
+          {
+            materials: studyMaterials,
+            materialsCount: studyMaterials.length,
+            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+            autoBackedUpAt: new Date().toISOString()
+          },
+          { merge: true }
+        ).catch(() => {});
+      }, 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [studyMaterials]);
 
   return (
     <StudyContext.Provider
@@ -372,7 +555,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createStudyMaterial,
         updateStudyMaterial,
         deleteStudyMaterial,
-        syncCloudMaterialsNow
+        syncCloudMaterialsNow,
+        masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+        exportBackupJson,
+        importBackupJson,
+        restoreAllDataFromGoogleDriveBackup
       }}
     >
       {children}

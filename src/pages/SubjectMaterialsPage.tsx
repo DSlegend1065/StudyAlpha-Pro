@@ -28,6 +28,7 @@ import { useToast } from '../context/ToastContext';
 import { SubjectId, SubFolderId, StudyMaterial } from '../types';
 import { ALL_SUB_FOLDERS, THE_SUBJECTS } from '../utils/initialData';
 import { ContentLoadingSpinner } from '../components/ContentLoadingSpinner';
+import { SmartLectureThumbnail } from '../components/SmartLectureThumbnail';
 import { CustomFolderDP } from '../components/CustomFolderDP';
 import { browserAgent } from '../utils/browserAgent';
 import { LecturePlayerModal } from '../components/LecturePlayerModal';
@@ -250,30 +251,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       >
         {/* 1. Top Thumbnail Window (16:9 Aspect Ratio) */}
         <div className="relative aspect-video w-full overflow-hidden bg-slate-950 flex items-center justify-center group-hover:brightness-105 transition">
-          {/* Blank sleek dark educational backdrop (No teacher photo, as explicitly requested) */}
-          {mat.thumbnailUrl ? (
-            <img
-              src={mat.thumbnailUrl}
-              alt={mat.title}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            />
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-slate-950 to-black flex items-center justify-center p-3 select-none">
-              {/* Subtle ambient lighting */}
-              <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-blue-600/20 blur-xl pointer-events-none" />
-              <div className="absolute -left-8 -bottom-8 h-28 w-28 rounded-full bg-indigo-600/20 blur-xl pointer-events-none" />
-
-              {/* Minimalist subject & chapter typography inside blank thumbnail */}
-              <div className="relative z-10 text-left w-full pl-2">
-                <span className="block text-[11px] font-black text-amber-300/90 tracking-wide uppercase line-clamp-1">
-                  {mat.chapter || currentSubject.title}
-                </span>
-                <span className="block text-xs sm:text-sm font-black text-white/90 tracking-tight mt-0.5 line-clamp-1">
-                  {mat.title}
-                </span>
-              </div>
-            </div>
-          )}
+          {/* Smart YouTube Auto-Thumbnail or Educational Backdrop */}
+          <SmartLectureThumbnail
+            url={mat.driveUrl || mat.pdfUrl}
+            thumbnailUrl={mat.thumbnailUrl}
+            title={mat.title}
+            chapter={mat.chapter || currentSubject.title}
+          />
 
           {/* Top-Left Pill Badge: "▶ Lecture" */}
           <div className="absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-3 py-1 text-[11px] font-black text-slate-900 dark:text-white shadow-md border border-white/20 dark:border-white/10">
@@ -583,9 +567,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
                 {/* Folder Title */}
                 <div className="min-w-0 w-full px-1 text-center mb-0.5">
-                  <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white group-hover:text-blue-500 transition truncate">
+                  <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white group-hover:text-blue-500 transition truncate block tracking-wider uppercase">
                     {folder.title}
-                  </h4>
+                  </span>
                   <p className="text-[10px] font-bold text-slate-400 font-mono truncate mt-0.5">
                     {count > 0 ? (isLectureFolder ? `${count} Lectures` : `${count} Files`) : '0 Files'}
                   </p>

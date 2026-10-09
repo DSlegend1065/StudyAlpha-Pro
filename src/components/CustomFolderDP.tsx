@@ -95,6 +95,38 @@ export const CustomFolderDP: React.FC<CustomFolderDPProps> = ({
     xl: 'w-10 h-10 sm:w-12 sm:h-12'
   };
 
+  if (type === 'subfolder') {
+    return (
+      <div className="relative shrink-0 flex items-center justify-center select-none py-1 group/dp">
+        {/* Glowing Blue Outer Ambient Aura */}
+        <div className="absolute inset-0 rounded-2xl bg-blue-500/20 blur-md group-hover:bg-blue-400/35 transition-all duration-300 pointer-events-none" />
+
+        {/* 📂 Frosted Design Glass Folder Graphic */}
+        <div className="relative w-16 h-14 sm:w-20 sm:h-16 flex items-center justify-center">
+          
+          {/* Back Tab of Folder 📂 */}
+          <div className="absolute top-0 left-1 w-8 sm:w-10 h-3.5 sm:h-4.5 rounded-t-lg bg-blue-600/60 dark:bg-blue-500/50 backdrop-blur-md border-t-2 border-x-2 border-blue-400/80 shadow-[0_0_10px_rgba(59,130,246,0.4)]" />
+
+          {/* Front Pocket/Panel of Folder 📂 - Frosted Glass Container */}
+          <div className="absolute bottom-0 inset-x-0 h-11 sm:h-13 rounded-2xl bg-gradient-to-br from-blue-500/30 via-sky-500/20 to-indigo-600/30 dark:from-blue-600/40 dark:via-sky-600/20 dark:to-indigo-800/40 backdrop-blur-xl border-2 border-blue-400 dark:border-blue-400/90 shadow-[0_0_18px_rgba(59,130,246,0.55)] group-hover:shadow-[0_0_28px_rgba(59,130,246,0.85)] group-hover:border-blue-300 transition-all duration-300 flex items-center justify-center overflow-hidden">
+            
+            {/* Glossy Frosted Reflection Sheen */}
+            <div className="absolute top-0 inset-x-0 h-1/2 bg-gradient-to-b from-white/30 via-white/10 to-transparent pointer-events-none" />
+
+            {/* Folder Icon inside the Frosted Folder 📂 */}
+            <div className="relative z-10 text-blue-200 dark:text-blue-100 drop-shadow-[0_2px_8px_rgba(59,130,246,0.8)] flex items-center justify-center">
+              <IconComponent className={iconSizes[size]} strokeWidth={2.2} />
+            </div>
+
+            {/* Glowing Inner Border Edge */}
+            <div className="absolute inset-0 rounded-2xl border border-blue-300/40 pointer-events-none" />
+          </div>
+
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`relative shrink-0 flex items-center justify-center select-none overflow-hidden transition-all duration-200 ${sizeClasses[size]} shadow-sm group-hover:scale-105`}

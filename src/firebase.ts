@@ -14,19 +14,20 @@ import {
   persistentMultipleTabManager,
   setLogLevel
 } from 'firebase/firestore';
+import appletConfig from '../firebase-applet-config.json';
 
-// Your web app's Firebase configuration
+// Your web app's Firebase configuration loaded from firebase-applet-config.json
 export const firebaseConfig = {
-  apiKey: "AIzaSyBjgeCnY4E8cW6RYuy6wGbVWo-UNXsq760",
-  authDomain: "studyalpha-pro.firebaseapp.com",
-  projectId: "studyalpha-pro",
-  storageBucket: "studyalpha-pro.firebasestorage.app",
-  messagingSenderId: "727984144868",
-  appId: "1:727984144868:web:cb48dc725f6f1b99b0c7f1",
-  measurementId: "G-B23SNNK3F6"
+  apiKey: appletConfig.apiKey,
+  authDomain: appletConfig.authDomain,
+  projectId: appletConfig.projectId,
+  storageBucket: appletConfig.storageBucket,
+  messagingSenderId: appletConfig.messagingSenderId,
+  appId: appletConfig.appId,
+  measurementId: appletConfig.measurementId || ""
 };
 
-// Initialize Firebase
+// Initialize Firebase App
 export const app = initializeApp(firebaseConfig);
 
 // Initialize Firebase Analytics (safe for browser environments)
@@ -42,12 +43,16 @@ if (typeof window !== 'undefined') {
 // Suppress transient offline logs in dev console
 setLogLevel('silent');
 
-// Initialize Cloud Firestore with persistent local cache
-export const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager()
-  })
-});
+// Initialize Cloud Firestore with persistent local cache and target database ID
+export const db = initializeFirestore(
+  app,
+  {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager()
+    })
+  },
+  appletConfig.firestoreDatabaseId
+);
 
 // Initialize Firebase Auth
 export const auth = getAuth(app);

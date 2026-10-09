@@ -131,6 +131,27 @@ export function getGoogleDrivePreviewUrl(url?: string): string {
   return parseVideoSource(url).streamUrl;
 }
 
+export function getYouTubeVideoId(url?: string): string | null {
+  if (!url) return null;
+  const parsed = parseVideoSource(url);
+  if (parsed.type === 'youtube' && parsed.fileId) {
+    return parsed.fileId;
+  }
+  return null;
+}
+
+export function getYouTubeThumbnailUrl(url?: string, quality: 'maxres' | 'hq' | 'mq' = 'maxres'): string | null {
+  const videoId = getYouTubeVideoId(url);
+  if (!videoId) return null;
+  if (quality === 'maxres') {
+    return `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`;
+  }
+  if (quality === 'mq') {
+    return `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
+  }
+  return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+}
+
 export function isValidGoogleDriveUrl(url?: string): boolean {
   if (!url) return false;
   const lower = url.toLowerCase().trim();

@@ -109,36 +109,47 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Center Navigation Tabs (Class 10th Batch, Support) */}
-          <nav className="hidden md:flex items-center gap-1 rounded-2xl bg-slate-100/80 dark:bg-slate-900/80 p-1 border border-slate-200/60 dark:border-white/10 text-xs font-bold text-slate-600 dark:text-slate-400">
+          {/* Center Navigation Tabs (Class 10th, Support) with Yellow Sliding Indicator */}
+          <nav className="relative flex items-center p-1 rounded-2xl bg-slate-950/90 border border-yellow-500/50 shadow-[0_0_15px_rgba(250,204,21,0.25)] text-xs font-bold shrink-0 select-none">
+            {/* Sliding Yellow Key/Bar Indicator */}
+            <div
+              className={`absolute top-1 bottom-1 w-[calc(50%-0.25rem)] rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-yellow-500 shadow-[0_0_18px_rgba(250,204,21,0.75)] transition-all duration-300 ease-out z-0 ${
+                activeNavTab === 'explore' ? 'left-1' : 'left-[calc(50%+0.125rem)]'
+              }`}
+            />
+
+            {/* Button 1: Class 10th */}
             <button
+              type="button"
               onClick={() => {
                 if (onBackToBatches) onBackToBatches();
                 setActiveNavTab('explore');
               }}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl transition cursor-pointer ${
+              className={`relative z-10 flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl transition-colors duration-200 cursor-pointer ${
                 activeNavTab === 'explore'
-                  ? 'bg-white dark:bg-black text-blue-600 dark:text-blue-400 shadow-xs font-black'
-                  : 'hover:text-slate-900 dark:hover:text-white'
+                  ? 'text-slate-950 font-black'
+                  : 'text-slate-300 hover:text-white font-bold'
               }`}
             >
-              <GraduationCap className="w-4 h-4" />
-              <span>Class 10th</span>
+              <GraduationCap className={`w-4 h-4 ${activeNavTab === 'explore' ? 'text-slate-950' : 'text-amber-400'}`} />
+              <span className="whitespace-nowrap">Class 10th</span>
             </button>
 
+            {/* Button 2: Support */}
             <button
+              type="button"
               onClick={() => {
                 if (onBackToBatches) onBackToBatches();
                 setActiveNavTab('support');
               }}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl transition cursor-pointer ${
+              className={`relative z-10 flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl transition-colors duration-200 cursor-pointer ${
                 activeNavTab === 'support'
-                  ? 'bg-white dark:bg-black text-blue-600 dark:text-blue-400 shadow-xs font-black'
-                  : 'hover:text-slate-900 dark:hover:text-white'
+                  ? 'text-slate-950 font-black'
+                  : 'text-slate-300 hover:text-white font-bold'
               }`}
             >
-              <Headphones className="w-4 h-4" />
-              <span>Support</span>
+              <Headphones className={`w-4 h-4 ${activeNavTab === 'support' ? 'text-slate-950' : 'text-amber-400'}`} />
+              <span className="whitespace-nowrap">Support</span>
             </button>
           </nav>
 
