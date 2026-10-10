@@ -1,2 +1,0 @@
-# Google AdSense ads.txt for Study Alpha Pro
-google.com, pub-8507188004147251, DIRECT, f08c47fec0942fa0

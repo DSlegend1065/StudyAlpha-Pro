@@ -8,116 +8,107 @@ interface AppLoadingScreenProps {
 
 export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ onComplete, onSkip }) => {
   const [progress, setProgress] = useState(0);
-  const [isFadingOut, setIsFadingOut] = useState(false);
-  const [speedBoost, setSpeedBoost] = useState(false);
-  const [rotationDegree, setRotationDegree] = useState(0);
+  const [speedMultiplier, setSpeedMultiplier] = useState(1);
+  const [isDone, setIsDone] = useState(false);
 
-  // Smooth rotation animation loop & progress counter
   useEffect(() => {
-    let currentProgress = 0;
-    const duration = speedBoost ? 400 : 1800; // Accelerated on tap/interaction
-    const startTime = Date.now();
-
     const interval = setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      currentProgress = Math.min(100, Math.round((elapsed / duration) * 100));
-      setProgress(currentProgress);
-
-      if (currentProgress >= 100) {
-        clearInterval(interval);
-        setIsFadingOut(true);
-        const exitTimer = setTimeout(() => {
-          if (onComplete) onComplete();
-          if (onSkip) onSkip();
-        }, 300);
-        return () => clearTimeout(exitTimer);
-      }
-    }, 16);
+      setProgress((prev) => {
+        const increment = (Math.random() * 4 + 3) * speedMultiplier;
+        const next = prev + increment;
+        if (next >= 100) {
+          clearInterval(interval);
+          setIsDone(true);
+          setTimeout(() => {
+            if (onComplete) onComplete();
+          }, 350);
+          return 100;
+        }
+        return next;
+      });
+    }, 60);
 
     return () => clearInterval(interval);
-  }, [speedBoost, onComplete, onSkip]);
+  }, [speedMultiplier, onComplete]);
 
-  // Gentle continuous rotation effect
-  useEffect(() => {
-    const rotInterval = setInterval(() => {
-      setRotationDegree((prev) => (prev + (speedBoost ? 12 : 4)) % 360);
-    }, 16);
-    return () => clearInterval(rotInterval);
-  }, [speedBoost]);
-
-  // Interactive tap / click anywhere to boost loading speed
-  const handleInteraction = () => {
-    try {
-      playSound('tap');
-      triggerHaptic('light');
-    } catch {}
-    setSpeedBoost(true);
+  const handleTap = () => {
+    triggerHaptic('medium');
+    playSound('pop');
+    setSpeedMultiplier(4);
+    if (onSkip && progress > 20) {
+      setProgress(100);
+      setIsDone(true);
+      setTimeout(() => {
+        onSkip();
+      }, 150);
+    }
   };
 
   return (
     <div
-      onClick={handleInteraction}
-      className={`fixed inset-0 z-[99999] flex flex-col items-center justify-center bg-[#050811] select-none font-sans overflow-hidden transition-all duration-300 ease-out cursor-pointer ${
-        isFadingOut ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'
+      onClick={handleTap}
+      className={`fixed inset-0 z-[10000] flex flex-col items-center justify-center bg-slate-950 text-white cursor-pointer select-none transition-opacity duration-500 ${
+        isDone ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* Background Subtle Ambient Glow */}
-      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_50%,#0f223d_0%,#050811_70%)]" />
+      {/* Background radial glow */}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-indigo-900/30 via-slate-950 to-slate-950" />
 
-      {/* Main Interactive Rotating Loading Container */}
-      <div className="relative z-10 flex flex-col items-center justify-center p-6 space-y-6 text-center">
-        
-        {/* Simple & Interactive Rotating Spinner Ring */}
-        <div className="relative flex items-center justify-center group">
-          {/* Outer Rotating Gradient Arc */}
+      <div className="relative z-10 flex flex-col items-center max-w-sm px-6 text-center">
+        {/* Rotating Spinner Ring Container */}
+        <div className="relative w-32 h-32 mb-8 flex items-center justify-center">
+          {/* Outer Rotating Arc */}
           <div
-            className="w-28 h-28 sm:w-32 sm:h-32 rounded-full border-4 border-transparent border-t-cyan-400 border-r-blue-500 border-b-cyan-500/30 transition-transform duration-75"
-            style={{ transform: `rotate(${rotationDegree}deg)` }}
+            className="absolute inset-0 rounded-full border-4 border-transparent border-t-indigo-500 border-r-cyan-400 animate-spin"
+            style={{ animationDuration: `${1.8 / speedMultiplier}s` }}
           />
 
-          {/* Inner Counter-Rotating Ring */}
+          {/* Inner Counter-Rotating Arc */}
           <div
-            className="absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full border-2 border-transparent border-t-blue-400/80 border-l-cyan-300/60"
-            style={{ transform: `rotate(-${rotationDegree * 1.5}deg)` }}
+            className="absolute inset-2 rounded-full border-4 border-transparent border-b-purple-500 border-l-pink-500 animate-spin"
+            style={{
+              animationDuration: `${2.4 / speedMultiplier}s`,
+              animationDirection: 'reverse'
+            }}
           />
 
-          {/* Center App Icon Badge */}
-          <div className="absolute w-20 h-20 sm:w-22 sm:h-22 rounded-full overflow-hidden bg-black p-1 shadow-2xl border border-white/20 group-hover:scale-105 transition-transform">
-            <img
-              src="/a_polished_high_contrast_futuristic_neon_gaming.png"
-              alt="Study Alpha Pro"
-              loading="eager"
-              decoding="async"
-              className="w-full h-full object-cover rounded-full"
-            />
+          {/* Inner Glowing Badge */}
+          <div className="w-20 h-20 rounded-2xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 p-0.5 shadow-xl shadow-indigo-500/20 flex items-center justify-center">
+            <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center">
+              <span className="text-2xl font-black tracking-wider bg-gradient-to-r from-indigo-400 via-cyan-300 to-emerald-400 bg-clip-text text-transparent">
+                α
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Clean Title & Percentage */}
-        <div className="space-y-1.5">
-          <h1 className="text-xl sm:text-2xl font-black tracking-wider text-white uppercase">
-            STUDY ALPHA <span className="text-cyan-400">PRO</span>
-          </h1>
-          <p className="text-xs font-mono font-bold text-cyan-400 tracking-widest">
-            {progress}%
-          </p>
-        </div>
+        {/* Title */}
+        <h1 className="text-xl font-bold tracking-wider text-slate-100 uppercase mb-1">
+          STUDY<span className="text-indigo-400">PULSE</span> ALPHA PRO
+        </h1>
+        <p className="text-xs text-slate-400 mb-6 font-medium">
+          Loading Live Study Materials & Notes...
+        </p>
 
-        {/* Minimal Progress Line */}
-        <div className="w-48 sm:w-56 h-1 bg-slate-900 rounded-full overflow-hidden border border-white/10">
+        {/* Minimal Progress Bar */}
+        <div className="w-full bg-slate-800/80 rounded-full h-1.5 overflow-hidden mb-3 p-0.5 border border-slate-700/50">
           <div
-            className="h-full bg-gradient-to-r from-blue-500 to-cyan-400 rounded-full transition-all duration-150 ease-out"
-            style={{ width: `${progress}%` }}
+            className="bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-400 h-full rounded-full transition-all duration-100 ease-out shadow-lg shadow-cyan-500/50"
+            style={{ width: `${Math.min(100, Math.round(progress))}%` }}
           />
         </div>
 
-        {/* Interactive Hint */}
-        <p className="text-[11px] font-medium text-slate-400 hover:text-white transition">
-          {speedBoost ? '⚡ Fast loading...' : 'Tap anywhere to jump in →'}
-        </p>
+        {/* Percentage Counter */}
+        <div className="flex items-center justify-between w-full text-xs font-mono text-slate-400">
+          <span>SYNCING CLOUD</span>
+          <span className="font-bold text-cyan-400">{Math.min(100, Math.round(progress))}%</span>
+        </div>
 
+        {/* Tap to skip prompt */}
+        <div className="mt-8 text-[11px] text-slate-500 tracking-wide uppercase font-semibold animate-pulse">
+          Tap anywhere to enter fast ⚡
+        </div>
       </div>
     </div>
   );
 };
-

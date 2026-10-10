@@ -7,31 +7,16 @@ interface ContentLoadingSpinnerProps {
 
 export const ContentLoadingSpinner: React.FC<ContentLoadingSpinnerProps> = ({
   title = 'Loading contents...',
-  subtitle = 'Organizing files'
+  subtitle = 'Organizing files & notes in real-time'
 }) => {
   return (
-    <div className="min-h-[220px] flex flex-col items-center justify-center p-6 text-center space-y-3 animate-fadeIn select-none font-sans">
-      
-      {/* Smooth Rotating Dual Ring */}
-      <div className="relative h-12 w-12 flex items-center justify-center">
-        {/* Subtle Base Ring */}
-        <div className="absolute inset-0 rounded-full border-2 border-slate-200/80 dark:border-white/10" />
-        
-        {/* Smooth Rotating Gradient Arc */}
-        <div className="h-12 w-12 rounded-full border-2 border-transparent border-t-cyan-400 border-r-blue-500 animate-spin" />
+    <div className="flex flex-col items-center justify-center p-12 text-center">
+      <div className="relative w-12 h-12 mb-4 flex items-center justify-center">
+        <div className="absolute inset-0 rounded-full border-2 border-slate-700 border-t-indigo-500 animate-spin" />
+        <div className="absolute inset-1.5 rounded-full border-2 border-transparent border-b-cyan-400 animate-spin" style={{ animationDirection: 'reverse' }} />
       </div>
-
-      <div className="space-y-0.5 max-w-sm">
-        <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-white tracking-wide">
-          {title}
-        </p>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-          {subtitle}
-        </p>
-      </div>
-
+      <h3 className="text-sm font-semibold text-slate-200 mb-1">{title}</h3>
+      <p className="text-xs text-slate-400">{subtitle}</p>
     </div>
   );
 };
-
-

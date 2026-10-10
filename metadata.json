@@ -1,6 +1,4 @@
 {
-  "name": "Study Alpha Pro",
-  "description": "Study Alpha Pro - Premium Study Companion with Mathematics, Physics, Chemistry, Biology, English, Hindi, SST, and IT study materials.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "StudyPulse Alpha Pro",
+  "description": "Premium real-time study notes, video lectures, and live study materials app with admin portal for instant live reordering."
 }
