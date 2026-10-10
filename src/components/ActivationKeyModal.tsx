@@ -7,7 +7,9 @@ import {
   AlertCircle,
   CheckCircle2,
   X,
-  Tv
+  Tv,
+  Mail,
+  LogOut
 } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { TelegramIcon } from './TelegramIcon';
@@ -36,7 +38,9 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
     redeemActivationKey,
     unlockAdminWithCode,
     soundEnabled,
-    hapticsEnabled
+    hapticsEnabled,
+    openSignInBox,
+    logout
   } = useAuth();
 
   // 'key' = unified key code card, 'admin' = new dedicated admin verification page area
@@ -328,6 +332,38 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
             <span>If you are admin click here</span>
           </button>
 
+          {/* Subtle Separator */}
+          <div className="h-px bg-white/10 my-2" />
+
+          {/* 5. Direct Sign In Box Opener & Account Switcher */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                playSound('tap', soundEnabled);
+                triggerHaptic('light', hapticsEnabled);
+                openSignInBox();
+              }}
+              className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-[11px] font-black text-cyan-300 transition cursor-pointer"
+            >
+              <Mail className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Sign In with Gmail / Password</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                playSound('tap', soundEnabled);
+                triggerHaptic('medium', hapticsEnabled);
+                await logout();
+              }}
+              className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[11px] font-bold text-rose-300 transition cursor-pointer shrink-0"
+              title="Log Out & Switch User"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Log Out</span>
+            </button>
+          </div>
 
         </div>
       ) : (

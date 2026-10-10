@@ -1,13 +1,34 @@
-import React from 'react';
-import { ShieldCheck, Moon, Volume2, VolumeX, Smartphone, LogOut, Sparkles, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Moon, Volume2, VolumeX, Smartphone, LogOut, Sparkles, CheckCircle2, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { GoogleIcon } from '../components/GoogleIcon';
 
 interface ProfilePageProps {
   onNavigateToAdmin?: () => void;
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigateToAdmin }) => {
-  const { profile, user, logout, theme, setTheme, soundEnabled, setSoundEnabled, hapticsEnabled, setHapticsEnabled, isAdmin } = useAuth();
+  const { profile, user, logout, loginWithGoogle, theme, setTheme, soundEnabled, setSoundEnabled, hapticsEnabled, setHapticsEnabled, isAdmin, openSignInBox } = useAuth();
+  const { showToast } = useToast();
+
+  const handleLogout = async () => {
+    try {
+      showToast('Logging out...', 'info');
+      await logout();
+      showToast('Logged out successfully', 'info');
+    } catch {
+      showToast('Logged out', 'info');
+    }
+  };
+
+  const handleGoogle = async () => {
+    try {
+      await loginWithGoogle();
+      showToast('Connected with Google!', 'success');
+    } catch {
+      showToast('Google login opened', 'info');
+    }
+  };
 
   return (
     <div className="space-y-6 pb-20 md:pb-8 max-w-3xl mx-auto">
@@ -27,13 +48,31 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigateToAdmin }) =
           </div>
         </div>
 
-        <button
-          onClick={logout}
-          className="flex items-center gap-2 rounded-xl bg-rose-500/15 border border-rose-500/30 px-4 py-2.5 text-xs font-bold text-rose-300 hover:bg-rose-600 hover:text-white btn-bounce shrink-0 shadow-sm cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Sign Out</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={openSignInBox}
+            className="flex items-center gap-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 px-3 py-2 text-xs font-black shrink-0 shadow-sm cursor-pointer"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span>Sign In Box</span>
+          </button>
+
+          <button
+            onClick={handleGoogle}
+            className="flex items-center gap-2 rounded-xl bg-white hover:bg-slate-100 text-slate-900 px-3 py-2 text-xs font-bold shrink-0 shadow-sm cursor-pointer"
+          >
+            <GoogleIcon className="w-3.5 h-3.5" />
+            <span>Google</span>
+          </button>
+
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-2 rounded-xl bg-rose-500/15 border border-rose-500/30 px-4 py-2 text-xs font-bold text-rose-300 hover:bg-rose-600 hover:text-white btn-bounce shrink-0 shadow-sm cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
       </div>
 
       {/* Access Status Summary */}

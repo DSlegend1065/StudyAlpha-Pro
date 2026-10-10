@@ -54,6 +54,9 @@ interface AuthContextType {
   keyLockInfo: KeyLockRecord | null;
   keyLockRemainingMs: number;
   lockKeyGeneration: (key: string, validityHours: number) => Promise<KeyLockRecord>;
+  showAuthModal: boolean;
+  setShowAuthModal: (val: boolean) => void;
+  openSignInBox: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -102,6 +105,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [remainingMs, setRemainingMs] = useState<number>(0);
   const [keyLockInfo, setKeyLockInfo] = useState<KeyLockRecord | null>(null);
   const [keyLockRemainingMs, setKeyLockRemainingMs] = useState<number>(0);
+  const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+
+  const openSignInBox = () => {
+    setShowAuthModal(true);
+  };
 
   // Sync dark amoled theme natively on document element and body
   useEffect(() => {
@@ -415,8 +423,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 setIsSignedIn(true);
                 sessionStorage.setItem('study_alpha_session_active', 'true');
                 sessionStorage.setItem('study_alpha_signed_in', 'true');
+              } else {
+                setUser(null);
+                setProfile(null);
+                setIsSignedIn(false);
               }
-            } catch {}
+            } catch {
+              setUser(null);
+              setProfile(null);
+              setIsSignedIn(false);
+            }
+          } else {
+            setUser(null);
+            setProfile(null);
+            setIsSignedIn(false);
           }
         }
       } catch (err) {
@@ -901,19 +921,72 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
-    localStorage.removeItem('study_alpha_session');
-    sessionStorage.removeItem('study_alpha_active_session');
-    sessionStorage.removeItem('study_alpha_session_active');
-    sessionStorage.removeItem('study_alpha_signed_in');
-    sessionStorage.removeItem('study_alpha_admin_pin_unlocked');
-    localStorage.removeItem('study_alpha_active_license');
-    sessionStorage.removeItem('study_alpha_active_license');
-    try {
-      await firebaseSignOut(auth);
-    } catch {}
+    // 1. Immediately reset all user & session state synchronously
     setUser(null);
     setProfile(null);
     setIsSignedIn(false);
+    setShowAuthModal(false);
+    setRemainingMs(0);
+    setKeyLockRemainingMs(0);
+    setKeyLockInfo(null);
+    setLoading(false);
+
+    // 2. Clear all session-related localStorage and sessionStorage keys
+    const sessionKeys = [
+      'study_alpha_session',
+      'study_alpha_active_session',
+      'study_alpha_session_active',
+      'study_alpha_signed_in',
+      'study_alpha_active_license',
+      'study_alpha_admin_pin_unlocked',
+      'study_alpha_mms_unlocked',
+      'study_alpha_telegram_welcomed',
+      'study_alpha_auth_mode',
+      'study_alpha_user_profile',
+      'study_alpha_login_provider',
+      'study_alpha_cached_user'
+    ];
+
+    try {
+      sessionKeys.forEach((key) => {
+        localStorage.removeItem(key);
+        sessionStorage.removeItem(key);
+      });
+
+      // Clear any dynamically generated session or auth tokens
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && (
+          key.startsWith('study_alpha_session') ||
+          key.startsWith('study_alpha_active') ||
+          key.startsWith('study_alpha_signed') ||
+          key.startsWith('firebase:authUser')
+        )) {
+          localStorage.removeItem(key);
+        }
+      }
+
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const key = sessionStorage.key(i);
+        if (key && (
+          key.startsWith('study_alpha_session') ||
+          key.startsWith('study_alpha_active') ||
+          key.startsWith('study_alpha_signed') ||
+          key.startsWith('firebase:authUser')
+        )) {
+          sessionStorage.removeItem(key);
+        }
+      }
+    } catch (e) {
+      console.warn('Storage clearance note during logout:', e);
+    }
+
+    // 3. Asynchronously sign out of Firebase Auth
+    try {
+      await firebaseSignOut(auth);
+    } catch (e) {
+      console.warn('Firebase signout note:', e);
+    }
   };
 
   return (
@@ -948,7 +1021,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canGenerateKey,
         keyLockInfo,
         keyLockRemainingMs,
-        lockKeyGeneration
+        lockKeyGeneration,
+        showAuthModal,
+        setShowAuthModal,
+        openSignInBox
       }}
     >
       {children}

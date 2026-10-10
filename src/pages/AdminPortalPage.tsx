@@ -26,7 +26,8 @@ import {
   RefreshCw,
   Upload,
   Database,
-  HardDrive
+  HardDrive,
+  Loader2
 } from 'lucide-react';
 import { collection, getDocs, doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -37,6 +38,7 @@ import { THE_SUBJECTS, ALL_SUB_FOLDERS } from '../utils/initialData';
 import { getGoogleDrivePreviewUrl, getYouTubeThumbnailUrl, getYouTubeVideoId } from '../utils/driveUtils';
 import { getSecretVaultPage } from '../utils/secretKeyVault';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { useToast } from '../context/ToastContext';
 import JSZip from 'jszip';
 
 interface AdminPortalPageProps {
@@ -49,13 +51,40 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     studyMaterials,
     createStudyMaterial,
     deleteStudyMaterial,
+    pushAllLocalMaterialsToCloud,
     masterDriveFolderUrl,
     exportBackupJson,
     importBackupJson,
     restoreAllDataFromGoogleDriveBackup
   } = useStudy();
+  const { showToast } = useToast();
 
   const [restoringFromDrive, setRestoringFromDrive] = useState(false);
+  const [syncingToCloud, setSyncingToCloud] = useState(false);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleBroadcastAllToCloud = async () => {
+    playSound('tap', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    setSyncingToCloud(true);
+    setSuccessMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await pushAllLocalMaterialsToCloud();
+      if (res.success) {
+        playSound('complete', soundEnabled);
+        triggerHaptic('success', hapticsEnabled);
+        setSuccessMsg(`🚀 Successfully broadcasted ${res.count} materials live to Cloud Firestore! All student devices will now receive them in real time.`);
+      } else {
+        setErrorMsg(res.error || 'Failed to broadcast to cloud.');
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Error syncing to cloud');
+    } finally {
+      setSyncingToCloud(false);
+    }
+  };
 
   const handleRestoreFromGoogleDrive = async () => {
     setRestoringFromDrive(true);
@@ -123,7 +152,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [title, setTitle] = useState('');
   const [driveUrl, setDriveUrl] = useState('');
   const [publishing, setPublishing] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [showHostingGuide, setShowHostingGuide] = useState<boolean>(false);
   const [copiedZipUrl, setCopiedZipUrl] = useState<boolean>(false);
 
@@ -646,13 +674,14 @@ Support: https://t.me/Studyalphapro
         driveUrl: driveUrl.trim()
       });
 
-      setSuccessMsg(`Published "${formattedTitle}" live to all student devices! ⚡`);
+      setSuccessMsg(`Published "${formattedTitle}" live to all student devices! ⚡ (Saved & Broadcast to Cloud)`);
       setTitle('');
       setDriveUrl('');
       playSound('complete', soundEnabled);
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch (e) {
       console.error('Publish error:', e);
+      setErrorMsg(`Failed to broadcast to cloud: ${e instanceof Error ? e.message : 'Please check internet connection'}`);
     } finally {
       setPublishing(false);
     }
@@ -775,6 +804,14 @@ Support: https://t.me/Studyalphapro
         </div>
       )}
 
+      {/* Error Notification */}
+      {errorMsg && (
+        <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 p-3 text-xs font-bold text-rose-300 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
       {/* TAB 1: ADD GOOGLE DRIVE LINK */}
       {activeTab === 'driveLink' && (
         <div className="space-y-4">
@@ -808,6 +845,45 @@ Support: https://t.me/Studyalphapro
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
+          </div>
+
+          {/* Cloud Firestore Live Broadcast Status & Manual Push Banner */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border border-sky-500/30 bg-gradient-to-r from-sky-950/40 via-[#0a0a0a] to-blue-950/30 shadow-md">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400 border border-sky-500/40 text-lg font-black">
+                ☁️
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-black text-white">Live Cloud Sync &amp; Broadcast</h3>
+                  <span className="rounded bg-sky-500/20 px-2 py-0.5 text-[9px] font-black text-sky-300 uppercase border border-sky-500/30">
+                    REALTIME FIRESTORE
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5 font-medium leading-relaxed">
+                  Broadcasts all newly added and existing materials directly to Google Cloud Firestore so they appear live on all student devices instantly.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleBroadcastAllToCloud}
+              disabled={syncingToCloud}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 px-4 py-2.5 text-xs font-black uppercase tracking-wider transition active:scale-95 shadow cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {syncingToCloud ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Syncing to Cloud...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Broadcast All to Cloud ⚡</span>
+                </>
+              )}
+            </button>
           </div>
 
           <div className="rounded-2xl border border-rose-500/30 bg-[#0a0a0a] p-4 sm:p-5 shadow-lg space-y-4">
@@ -1183,11 +1259,14 @@ Support: https://t.me/Studyalphapro
                       )}
 
                       <button
-                        onClick={() => {
-                          deleteStudyMaterial(mat.id);
+                        onClick={async () => {
                           playSound('tap', soundEnabled);
+                          triggerHaptic('medium', hapticsEnabled);
+                          await deleteStudyMaterial(mat.id);
+                          showToast(`Permanently deleted: ${mat.title}`, 'info');
                         }}
-                        className="flex items-center gap-1 rounded-lg bg-rose-950/40 border border-rose-500/30 px-2.5 py-1 text-[11px] font-black text-rose-300 hover:bg-rose-900/60"
+                        className="flex items-center gap-1 rounded-lg bg-rose-950/40 border border-rose-500/30 px-2.5 py-1 text-[11px] font-black text-rose-300 hover:bg-rose-900/60 transition cursor-pointer"
+                        title="Permanently Delete Material"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>Delete</span>

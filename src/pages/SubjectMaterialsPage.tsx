@@ -21,11 +21,14 @@ import {
   Share2,
   Bookmark,
   Maximize,
-  Maximize2
+  Maximize2,
+  ExternalLink,
+  Trash2
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { SubjectId, SubFolderId, StudyMaterial } from '../types';
 import { ALL_SUB_FOLDERS, THE_SUBJECTS } from '../utils/initialData';
 import { ContentLoadingSpinner } from '../components/ContentLoadingSpinner';
@@ -34,6 +37,7 @@ import { CustomFolderDP } from '../components/CustomFolderDP';
 import { browserAgent } from '../utils/browserAgent';
 import { LecturePlayerModal } from '../components/LecturePlayerModal';
 import { downloadStudyMaterial } from '../utils/downloadUtils';
+import { getYouTubeVideoId } from '../utils/driveUtils';
 import { isMmsUnlocked } from '../utils/mmsSecurity';
 import { MmsAccessModal } from '../components/MmsAccessModal';
 import { FullScreenImageModal } from '../components/FullScreenImageModal';
@@ -49,8 +53,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   onBack,
   onOpenKeyModal
 }) => {
-  const { studyMaterials } = useStudy();
-  const { isAccessExpired, isAdmin } = useAuth();
+  const { studyMaterials, deleteStudyMaterial } = useStudy();
+  const { isAccessExpired, isAdmin, soundEnabled, hapticsEnabled } = useAuth();
   const { showToast } = useToast();
 
   const currentSubject = THE_SUBJECTS.find((s) => s.id === subjectId) || THE_SUBJECTS[0];
@@ -339,20 +343,156 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </p>
           </div>
 
-          {/* Action Control: Play Video Button */}
-          <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center">
+          {/* Action Control: Play Video Button + Admin Delete */}
+          <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center gap-2">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleLectureClick(mat);
               }}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white py-2.5 px-3 text-xs font-black shadow-md transition active:scale-95 cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white py-2.5 px-3 text-xs font-black shadow-md transition active:scale-95 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>Play Video Lecture</span>
             </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  playSound('tap', soundEnabled);
+                  triggerHaptic('medium', hapticsEnabled);
+                  await deleteStudyMaterial(mat.id);
+                  showToast(`Permanently deleted: ${mat.title}`, 'info');
+                }}
+                className="flex items-center justify-center p-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 hover:text-white transition cursor-pointer shrink-0"
+                title="Permanently Delete (Admin)"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
           </div>
+        </div>
+      </div>
+    );
+  };
+
+  /**
+   * Renders Marathon YouTube stream lectures in a compact, sleek small file format
+   * matching the normal file format (Notes, DPP, etc.) so it's not oversized.
+   */
+  const renderMarathonSmallFileCard = (mat: StudyMaterial, idx: number) => {
+    const duration = mat.duration;
+    const publishDate = formatPublishDate(mat.uploadDate, mat.createdAt);
+    const ytVideoId = getYouTubeVideoId(mat.driveUrl || mat.pdfUrl);
+
+    return (
+      <div
+        key={mat.id}
+        onClick={() => handleLectureClick(mat)}
+        style={{ animationDelay: `${Math.min(idx * 45, 450)}ms` }}
+        className="group file-pop-item folder-hover-premium relative flex flex-col justify-between rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-4 sm:p-5 shadow-xs hover:border-amber-500/80 dark:hover:border-amber-500/80 hover:shadow-lg cursor-pointer transition-all duration-300 font-sans"
+      >
+        <div>
+          {/* Top Badges: Small Format Pill & Index */}
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="rounded-lg bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 text-[10px] font-black text-amber-500 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Play className="w-3 h-3 text-amber-500 fill-amber-500" />
+                <span>YOUTUBE STREAM</span>
+              </span>
+              {duration && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-900 px-2 py-0.5 rounded-md border border-slate-200/60 dark:border-white/10">
+                  <Clock className="w-3 h-3 text-amber-500" />
+                  <span>{duration}</span>
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono font-black bg-slate-100 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-slate-200/60 dark:border-white/10">
+              #{idx + 1 < 10 ? `0${idx + 1}` : idx + 1}
+            </span>
+          </div>
+
+          {/* Small File Format: Compact Thumbnail on Left + Title & Details on Right */}
+          <div className="flex items-start gap-3 my-2">
+            <div className="relative h-14 w-22 sm:h-16 sm:w-24 shrink-0 rounded-xl overflow-hidden bg-slate-950 border border-slate-200/80 dark:border-white/15 shadow-sm group-hover:scale-105 transition-transform flex items-center justify-center">
+              {mat.thumbnailUrl || (ytVideoId ? `https://img.youtube.com/vi/${ytVideoId}/hqdefault.jpg` : '') ? (
+                <img
+                  src={mat.thumbnailUrl || `https://img.youtube.com/vi/${ytVideoId}/hqdefault.jpg`}
+                  alt={mat.title}
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    target.onerror = null;
+                    target.style.display = 'none';
+                  }}
+                />
+              ) : null}
+              {/* Sleek Play Badge */}
+              <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                <div className="h-6 w-6 rounded-full bg-red-600 text-white flex items-center justify-center shadow-md">
+                  <Play className="w-3 h-3 fill-current ml-0.5" />
+                </div>
+              </div>
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white group-hover:text-amber-500 dark:group-hover:text-amber-400 transition line-clamp-2 leading-snug">
+                {mat.title}
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1 font-bold">
+                {mat.chapter || 'Marathon Session'} • {publishDate}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Action Area: Compact Action Buttons */}
+        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-white/10 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleLectureClick(mat);
+            }}
+            className="flex-1 flex items-center justify-center gap-1.5 text-xs font-black text-white bg-gradient-to-r from-amber-500 via-rose-600 to-red-600 hover:from-amber-600 hover:to-red-700 active:scale-95 py-2.5 px-3 rounded-xl transition cursor-pointer shadow-xs"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span>Play Stream</span>
+          </button>
+
+          {ytVideoId && (
+            <a
+              href={`https://www.youtube.com/watch?v=${ytVideoId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="flex items-center justify-center gap-1 text-[11px] font-black text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/60 active:scale-95 py-2.5 px-3 rounded-xl transition cursor-pointer border border-red-200 dark:border-red-900/40"
+              title="Open stream in YouTube"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>YouTube</span>
+            </a>
+          )}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={async (e) => {
+                e.stopPropagation();
+                playSound('tap', soundEnabled);
+                triggerHaptic('medium', hapticsEnabled);
+                await deleteStudyMaterial(mat.id);
+                showToast(`Permanently deleted: ${mat.title}`, 'info');
+              }}
+              className="flex items-center justify-center p-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 hover:text-white transition cursor-pointer shrink-0"
+              title="Permanently Delete (Admin)"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     );
@@ -707,6 +847,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     No lectures found for this chapter filter.
                   </p>
                 </div>
+              ) : subjectId === 'marathon' ? (
+                /* Small File Format for Marathon YouTube Stream (matching normal files!) */
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                  {filterLecturesList(activeFolderMaterials).map((mat, idx) =>
+                    renderMarathonSmallFileCard(mat, idx)
+                  )}
+                </div>
               ) : (
                 <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
                   {filterLecturesList(activeFolderMaterials).map((mat, idx) =>
@@ -801,19 +948,38 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         </button>
                       </div>
 
-                      {/* Secondary Download Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDownload(mat);
-                        }}
-                        className="w-full flex items-center justify-center gap-1.5 text-[11px] font-black text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 active:scale-95 py-1.5 px-3 rounded-xl transition cursor-pointer border border-slate-200/80 dark:border-white/10"
-                        title="Download file directly to your device"
-                      >
-                        <Download className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
-                        <span>Download to Device</span>
-                      </button>
+                      {/* Secondary Download Button + Admin Delete */}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDownload(mat);
+                          }}
+                          className="flex-1 flex items-center justify-center gap-1.5 text-[11px] font-black text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 active:scale-95 py-1.5 px-3 rounded-xl transition cursor-pointer border border-slate-200/80 dark:border-white/10"
+                          title="Download file directly to your device"
+                        >
+                          <Download className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
+                          <span>Download to Device</span>
+                        </button>
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              playSound('tap', soundEnabled);
+                              triggerHaptic('medium', hapticsEnabled);
+                              await deleteStudyMaterial(mat.id);
+                              showToast(`Permanently deleted: ${mat.title}`, 'info');
+                            }}
+                            className="flex items-center justify-center p-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 hover:text-white transition cursor-pointer shrink-0"
+                            title="Permanently Delete (Admin)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

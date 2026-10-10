@@ -20,10 +20,10 @@
     },
     "Subject": {
       "title": "Subject",
-      "description": "The exact six subjects (Math, Science, English, Hindi, SST, IT)",
+      "description": "The curriculum subjects (Math, Physics, Chemistry, Biology, English, Hindi, SST, IT, Marathon, MMS, MPS Works)",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "enum": ["math", "science", "english", "hindi", "sst", "it"] },
+        "id": { "type": "string", "enum": ["math", "physics", "chemistry", "biology", "english", "hindi", "sst", "it", "marathon", "mms", "mps_works"] },
         "title": { "type": "string" },
         "code": { "type": "string" },
         "description": { "type": "string" },
@@ -35,11 +35,11 @@
     },
     "StudyMaterial": {
       "title": "StudyMaterial",
-      "description": "Chapter notes, summaries, PDFs, and formula sheets",
+      "description": "Chapter notes, summaries, PDFs, video lectures, and revision materials",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "subjectId": { "type": "string", "enum": ["math", "science", "english", "hindi", "sst", "it"] },
+        "subjectId": { "type": "string", "enum": ["math", "physics", "chemistry", "biology", "english", "hindi", "sst", "it", "marathon", "mms", "mps_works"] },
         "title": { "type": "string" },
         "chapter": { "type": "string" },
         "type": { "type": "string", "enum": ["notes", "flashcards", "questions", "formula"] },

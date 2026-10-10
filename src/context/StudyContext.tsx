@@ -5,7 +5,8 @@ import {
   doc,
   setDoc,
   deleteDoc,
-  getDocs
+  getDocs,
+  getDoc
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { SubjectId, StudyMaterial, SubjectItem } from '../types';
@@ -26,6 +27,7 @@ interface StudyContextType {
   updateStudyMaterial: (id: string, mat: Partial<StudyMaterial>) => Promise<void>;
   deleteStudyMaterial: (id: string) => Promise<void>;
   syncCloudMaterialsNow: () => Promise<void>;
+  pushAllLocalMaterialsToCloud: () => Promise<{ success: boolean; count: number; error?: string }>;
   masterDriveFolderUrl: string;
   exportBackupJson: () => string;
   importBackupJson: (jsonString: string) => Promise<{ success: boolean; count: number; error?: string }>;
@@ -85,6 +87,21 @@ function persistToPermanentVault(materials: StudyMaterial[]) {
   } catch (e) {
     console.warn('Permanent vault write note:', e);
   }
+}
+
+// Helper to recursively strip undefined and null values before broadcasting to Firestore
+export function cleanForFirestore<T extends Record<string, any>>(obj: T): T {
+  const cleaned: Record<string, any> = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (val !== undefined && val !== null) {
+      if (typeof val === 'object' && !Array.isArray(val) && !(val instanceof Date)) {
+        cleaned[key] = cleanForFirestore(val);
+      } else {
+        cleaned[key] = val;
+      }
+    }
+  }
+  return cleaned as T;
 }
 
 // Non-destructive merge helper that NEVER wipes existing data
@@ -262,20 +279,62 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedSubjectId, setSelectedSubjectId] = useState<SubjectId | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Primary Real-time Firestore Listener
+  // Primary Real-time Firestore Listeners
   useEffect(() => {
+    // 0. Real-time Tombstone Deletion Listener across ALL user devices
+    const unsubDeleted = onSnapshot(
+      collection(db, 'deletedMaterials'),
+      (snapshot) => {
+        const deletedIdsList: string[] = [];
+        snapshot.forEach((docSnap) => {
+          deletedIdsList.push(docSnap.id);
+        });
+        if (deletedIdsList.length > 0) {
+          const currentDeleted = getDeletedIds();
+          let hasNew = false;
+          for (const dId of deletedIdsList) {
+            if (!currentDeleted.has(dId)) {
+              currentDeleted.add(dId);
+              hasNew = true;
+            }
+          }
+          if (hasNew) {
+            try {
+              localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(currentDeleted)));
+            } catch {}
+          }
+          // Expunge from local state & permanent vault on this device immediately
+          setStudyMaterials((prev) => {
+            const filtered = prev.filter((m) => !currentDeleted.has(m.id));
+            if (filtered.length !== prev.length) {
+              persistToPermanentVault(filtered);
+              return filtered;
+            }
+            return prev;
+          });
+        }
+      },
+      (error) => {
+        console.warn('Realtime deleted materials listener note:', error);
+      }
+    );
+
     // 1. Real-time collection listener (merges non-destructively so zero data is ever wiped)
     const unsubCollection = onSnapshot(
       collection(db, 'studyMaterials'),
       (snapshot) => {
+        const deletedIds = getDeletedIds();
         const loadedMats: StudyMaterial[] = [];
         snapshot.forEach((docSnap) => {
-          loadedMats.push({ ...docSnap.data(), id: docSnap.id } as StudyMaterial);
+          if (!deletedIds.has(docSnap.id)) {
+            loadedMats.push({ ...docSnap.data(), id: docSnap.id } as StudyMaterial);
+          }
         });
 
         // Only merge if we actually have cloud items, and ALWAYS retain local items
         setStudyMaterials((prev) => {
-          const merged = mergeMaterials(loadedMats, prev);
+          const filteredPrev = prev.filter((m) => !deletedIds.has(m.id));
+          const merged = mergeMaterials(loadedMats, filteredPrev);
           persistToPermanentVault(merged);
           return merged;
         });
@@ -291,9 +350,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       (docSnap) => {
         if (docSnap.exists()) {
           const data = docSnap.data();
+          const deletedIds = getDeletedIds();
           if (Array.isArray(data?.materials) && data.materials.length > 0) {
+            const cleanMaterials = data.materials.filter((m: any) => m && m.id && !deletedIds.has(m.id));
             setStudyMaterials((prev) => {
-              const merged = mergeMaterials(data.materials, prev);
+              const filteredPrev = prev.filter((m) => !deletedIds.has(m.id));
+              const merged = mergeMaterials(cleanMaterials, filteredPrev);
               persistToPermanentVault(merged);
               return merged;
             });
@@ -304,6 +366,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
 
     return () => {
+      unsubDeleted();
       unsubCollection();
       unsubConfig();
     };
@@ -357,26 +420,30 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: new Date().toISOString()
     };
 
+    const sanitizedMat = cleanForFirestore(newMat);
+
     // 1. Immediately store in local state and permanent vault (anti-wipe guarantee)
     let updatedSnapshot: StudyMaterial[] = [];
     setStudyMaterials((prev) => {
-      updatedSnapshot = [newMat, ...prev];
+      updatedSnapshot = [sanitizedMat, ...prev];
       persistToPermanentVault(updatedSnapshot);
       return updatedSnapshot;
     });
 
     // 2. Broadcast to Cloud Firestore
     try {
-      await setDoc(doc(db, 'studyMaterials', newMat.id), newMat);
+      await setDoc(doc(db, 'studyMaterials', sanitizedMat.id), sanitizedMat);
       // Also update backup document with master Drive folder and full materials
-      await setDoc(doc(db, 'liveMaterialsConfig', 'current'), {
-        lastAdded: newMat,
+      await setDoc(doc(db, 'liveMaterialsConfig', 'current'), cleanForFirestore({
+        lastAdded: sanitizedMat,
         materialsCount: updatedSnapshot.length,
         masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
         updatedAt: new Date().toISOString()
-      }, { merge: true }).catch(() => {});
+      }), { merge: true }).catch(() => {});
+      console.log('Successfully broadcasted material to Cloud Firestore:', sanitizedMat.id);
     } catch (err) {
       console.error('Error broadcasting study material to cloud server:', err);
+      throw err;
     }
   };
 
@@ -391,24 +458,105 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
 
     try {
-      await setDoc(doc(db, 'studyMaterials', id), { ...mat, updatedAt }, { merge: true });
+      const sanitized = cleanForFirestore({ ...mat, updatedAt });
+      await setDoc(doc(db, 'studyMaterials', id), sanitized, { merge: true });
     } catch (err) {
       console.error('Error updating study material on cloud:', err);
     }
   };
 
+  // Push all local materials from permanent vault to Cloud Firestore
+  const pushAllLocalMaterialsToCloud = async (): Promise<{ success: boolean; count: number; error?: string }> => {
+    try {
+      const deletedIds = getDeletedIds();
+      const allMaterials = getPermanentVaultMaterials().filter((m) => m && m.id && !deletedIds.has(m.id));
+      if (!allMaterials || allMaterials.length === 0) {
+        return { success: true, count: 0 };
+      }
+
+      let uploadedCount = 0;
+      for (const mat of allMaterials) {
+        if (mat && mat.id && !deletedIds.has(mat.id)) {
+          const sanitized = cleanForFirestore(mat);
+          await setDoc(doc(db, 'studyMaterials', mat.id), sanitized, { merge: true });
+          uploadedCount++;
+        }
+      }
+
+      await setDoc(
+        doc(db, 'liveMaterialsConfig', 'current'),
+        cleanForFirestore({
+          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+          materials: allMaterials.map(cleanForFirestore),
+          materialsCount: allMaterials.length,
+          lastLiveSyncAt: new Date().toISOString()
+        }),
+        { merge: true }
+      );
+
+      return { success: true, count: uploadedCount };
+    } catch (err) {
+      console.error('Error pushing local materials to cloud:', err);
+      return {
+        success: false,
+        count: 0,
+        error: err instanceof Error ? err.message : 'Unknown error uploading to cloud'
+      };
+    }
+  };
+
   const deleteStudyMaterial = async (id: string) => {
+    // 1. Immediately record in local deleted IDs set
     saveDeletedId(id);
+
+    // 2. Immediately purge from in-memory state
     setStudyMaterials((prev) => {
       const updated = prev.filter((m) => m.id !== id);
       persistToPermanentVault(updated);
       return updated;
     });
 
+    // 3. Immediately purge from permanent vaults in localStorage
     try {
-      await deleteDoc(doc(db, 'studyMaterials', id));
+      const vaultItems = getPermanentVaultMaterials().filter((m) => m && m.id !== id);
+      persistToPermanentVault(vaultItems);
+    } catch {}
+
+    // 4. Cloud Firestore: delete doc & write permanent tombstone so other devices never resurrect
+    try {
+      await Promise.all([
+        deleteDoc(doc(db, 'studyMaterials', id)).catch(() => {}),
+        setDoc(doc(db, 'deletedMaterials', id), {
+          id,
+          deletedAt: new Date().toISOString()
+        }, { merge: true }).catch(() => {})
+      ]);
+
+      // 5. Clean liveMaterialsConfig docs so backup channels never serve the deleted item
+      const cleanBackupDoc = async (docName: string) => {
+        try {
+          const snap = await getDoc(doc(db, 'liveMaterialsConfig', docName));
+          if (snap.exists()) {
+            const data = snap.data();
+            const filtered = Array.isArray(data?.materials)
+              ? data.materials.filter((m: any) => m && m.id !== id)
+              : [];
+            await setDoc(doc(db, 'liveMaterialsConfig', docName), {
+              ...data,
+              materials: filtered,
+              materialsCount: filtered.length,
+              lastDeletedAt: new Date().toISOString()
+            }, { merge: true });
+          }
+        } catch {}
+      };
+
+      await Promise.all([
+        cleanBackupDoc('current'),
+        cleanBackupDoc('master_backup')
+      ]);
     } catch (err) {
-      console.error('Error deleting study material on cloud:', err);
+      console.error('Error permanently deleting study material on cloud:', err);
     }
   };
 
@@ -558,6 +706,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [studyMaterials]);
 
+  // Background Auto-Sync to push any local vault materials to Cloud Firestore
+  useEffect(() => {
+    const localVault = getPermanentVaultMaterials();
+    if (localVault.length > 0) {
+      const syncTimer = setTimeout(() => {
+        pushAllLocalMaterialsToCloud().catch(() => {});
+      }, 2000);
+      return () => clearTimeout(syncTimer);
+    }
+  }, []);
+
   return (
     <StudyContext.Provider
       value={{
@@ -571,6 +730,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateStudyMaterial,
         deleteStudyMaterial,
         syncCloudMaterialsNow,
+        pushAllLocalMaterialsToCloud,
         masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
         exportBackupJson,
         importBackupJson,

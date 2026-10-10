@@ -21,7 +21,7 @@ import { AdminPasscodeModal } from './components/AdminPasscodeModal';
 import { MotionBlurProvider } from './components/MotionBlurProvider';
 
 function MainAppContent() {
-  const { user, profile, loading, isAccessExpired, isSignedIn } = useAuth();
+  const { user, profile, loading, isAccessExpired, isSignedIn, showAuthModal, setShowAuthModal } = useAuth();
   
   // Navigation tabs: 'explore' | 'support'
   const [activeNavTab, setActiveNavTab] = useState<'explore' | 'support'>('explore');
@@ -203,6 +203,11 @@ function MainAppContent() {
         isOpen={showTelegramWelcome}
         onClose={handleCloseTelegram}
       />
+
+      {/* Direct In-App Sign In Box Modal (Accessible anytime, never lost) */}
+      {showAuthModal && (
+        <AuthPage isModal={true} onClose={() => setShowAuthModal(false)} />
+      )}
 
       {/* Pure Bottom Footer */}
       <Footer />

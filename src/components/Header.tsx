@@ -8,13 +8,23 @@ import {
   RefreshCw,
   Sun,
   Moon,
-  LogOut
+  LogOut,
+  User,
+  CheckCircle2,
+  X,
+  Mail,
+  ArrowRight,
+  Loader2,
+  ShieldCheck,
+  Settings,
+  Key
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PWAInstallButton } from './PWAInstallButton';
 import { GoogleIcon } from './GoogleIcon';
 import { forcePurgeCacheAndReload } from '../utils/versionSync';
+import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
 interface HeaderProps {
   activeNavTab: 'explore' | 'support';
@@ -32,10 +42,34 @@ export const Header: React.FC<HeaderProps> = ({
   onBackToBatches,
   onOpenAdmin
 }) => {
-  const { user, profile, isAdmin, logout, theme, setTheme } = useAuth();
+  const {
+    user,
+    profile,
+    isAdmin,
+    logout,
+    loginWithGoogle,
+    loginWithGoogleDirect,
+    theme,
+    setTheme,
+    soundEnabled,
+    setSoundEnabled,
+    hapticsEnabled,
+    setHapticsEnabled,
+    openSignInBox
+  } = useAuth();
   const { showToast } = useToast();
+
   const [showAccountMenu, setShowAccountMenu] = useState(false);
-  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showGoogleModal, setShowGoogleModal] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [directGoogleEmail, setDirectGoogleEmail] = useState('');
+  const [googleError, setGoogleError] = useState<string | null>(null);
+
+  // Distinct refs for mobile and desktop containers to prevent ref overwrite bug
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const desktopMenuRef = useRef<HTMLDivElement>(null);
 
   const isDarkMode = theme === 'dark' || theme === 'amoled';
 
@@ -48,27 +82,99 @@ export const Header: React.FC<HeaderProps> = ({
     );
   };
 
-  // Close profile dropdown menu when clicking anywhere outside on mobile, tablet, or desktop
+  // Close profile dropdown menu when clicking anywhere outside
+  // Uses mousedown only (NOT touchstart) so mobile taps on buttons are never swallowed!
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent | TouchEvent) => {
+    if (!showAccountMenu) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
       if (
-        accountMenuRef.current &&
-        !accountMenuRef.current.contains(event.target as Node)
+        (mobileMenuRef.current && mobileMenuRef.current.contains(target)) ||
+        (desktopMenuRef.current && desktopMenuRef.current.contains(target))
       ) {
-        setShowAccountMenu(false);
+        return;
       }
+      setShowAccountMenu(false);
     };
 
-    if (showAccountMenu) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('touchstart', handleClickOutside);
-    }
-
+    document.addEventListener('mousedown', handleClickOutside);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('touchstart', handleClickOutside);
     };
   }, [showAccountMenu]);
+
+  // Real-life Logout Action
+  const handleLogout = async () => {
+    playSound('tap', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    setIsLoggingOut(true);
+    setShowAccountMenu(false);
+    setShowProfileModal(false);
+    showToast('Logging out...', 'info');
+
+    try {
+      await logout();
+      showToast('Logged out successfully', 'info');
+    } catch (err) {
+      console.warn('Logout notice:', err);
+      showToast('Logged out', 'info');
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
+  // Real-life Google Sign-In / Switch Account Action
+  const handleGoogleAction = async () => {
+    playSound('tap', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    setIsGoogleLoading(true);
+    setGoogleError(null);
+
+    try {
+      await loginWithGoogle();
+      showToast('Signed in with Google successfully!', 'success');
+      setShowAccountMenu(false);
+      setShowProfileModal(false);
+    } catch (err: unknown) {
+      console.warn('Google popup notice, opening account selector modal:', err);
+      // Popup blocked or unauthorized domain in iframe -> open dedicated Google modal
+      if (!directGoogleEmail) {
+        setDirectGoogleEmail(user?.email || profile?.email || 'naikkabita40@gmail.com');
+      }
+      setShowAccountMenu(false);
+      setShowGoogleModal(true);
+    } finally {
+      setIsGoogleLoading(false);
+    }
+  };
+
+  // Handle direct Google Email submit in fallback modal
+  const handleDirectGoogleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = directGoogleEmail.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setGoogleError('Please enter a valid Gmail address.');
+      return;
+    }
+
+    playSound('tap', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    setIsGoogleLoading(true);
+    setGoogleError(null);
+
+    try {
+      await loginWithGoogleDirect(cleanEmail);
+      showToast(`Signed in as ${cleanEmail}`, 'success');
+      setShowGoogleModal(false);
+      setShowProfileModal(false);
+      setDirectGoogleEmail('');
+    } catch (err: unknown) {
+      setGoogleError(err instanceof Error ? err.message : 'Error signing in with Google.');
+    } finally {
+      setIsGoogleLoading(false);
+    }
+  };
 
   // Reusable Nav Component for Class 10th & Support
   const NavigationTabs = ({ isMobile = false }: { isMobile?: boolean }) => (
@@ -134,19 +240,42 @@ export const Header: React.FC<HeaderProps> = ({
     </nav>
   );
 
+  // The Rich Profile Dropdown Menu Content
   const AccountDropdownContent = () => (
-    <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0a0a0a] p-2 shadow-2xl z-50 text-xs font-medium text-slate-700 dark:text-slate-200 animate-fadeIn">
-      <div className="px-3 py-2 border-b border-slate-100 dark:border-white/10">
-        <p className="font-black text-slate-900 dark:text-white truncate">{profile?.displayName || 'Student'}</p>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user?.email || 'student@studyalpha.pro'}</p>
-        <p className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 mt-1 font-bold">
-          {isAdmin ? '👑 Super Admin' : '⭐ Active Student Access'}
-        </p>
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="absolute right-0 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0a0a0a] p-2 shadow-2xl z-50 text-xs font-medium text-slate-700 dark:text-slate-200 animate-fadeIn"
+    >
+      {/* User Header Profile Info */}
+      <div className="px-3 py-2.5 border-b border-slate-100 dark:border-white/10 flex items-center gap-3">
+        <div className="relative h-10 w-10 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/15 shrink-0">
+          <img
+            src={profile?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${profile?.displayName || 'Student'}`}
+            alt="User"
+            className="h-full w-full object-cover"
+          />
+          <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-white dark:border-black" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-black text-slate-900 dark:text-white truncate text-xs sm:text-sm">
+            {profile?.displayName || 'Student User'}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {user?.email || profile?.email || 'student@studyalpha.pro'}
+          </p>
+          <p className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 font-bold flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block" />
+            <span>{isAdmin ? '👑 Super Admin' : '⭐ Student Pass Active'}</span>
+          </p>
+        </div>
       </div>
 
-      <div className="py-1 space-y-0.5">
+      {/* Menu Actions List */}
+      <div className="py-1.5 space-y-1">
+        {/* Admin Portal (if Admin) */}
         {isAdmin && onOpenAdmin && (
           <button
+            type="button"
             onClick={() => {
               setShowAccountMenu(false);
               onOpenAdmin();
@@ -154,7 +283,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-600 dark:text-blue-400 font-bold transition cursor-pointer"
           >
             <div className="flex items-center gap-2">
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-4 h-4" />
               <span>Admin Portal</span>
             </div>
             <span className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded font-mono font-bold">
@@ -163,37 +292,78 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
+        {/* View Profile & App Settings */}
         <button
+          type="button"
+          onClick={() => {
+            setShowAccountMenu(false);
+            setShowProfileModal(true);
+          }}
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-200 font-bold transition cursor-pointer"
+        >
+          <User className="w-4 h-4 text-violet-500" />
+          <span>Account & Settings</span>
+        </button>
+
+        {/* Sync Latest App Update */}
+        <button
+          type="button"
           onClick={async () => {
             setShowAccountMenu(false);
             await forcePurgeCacheAndReload();
           }}
           className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-600 dark:text-blue-400 font-bold transition cursor-pointer"
         >
-          <RefreshCw className="w-3.5 h-3.5 text-blue-500" />
+          <RefreshCw className="w-4 h-4 text-blue-500" />
           <span>Sync Latest Update ⚡</span>
         </button>
 
+        {/* Open Direct Sign In Box */}
         <button
-          onClick={async () => {
+          type="button"
+          onClick={() => {
             setShowAccountMenu(false);
-            await logout();
+            openSignInBox();
           }}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-600 dark:text-sky-400 font-bold transition cursor-pointer"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-cyan-50 dark:hover:bg-cyan-950/50 text-cyan-600 dark:text-cyan-400 font-bold transition cursor-pointer"
         >
-          <GoogleIcon className="w-3.5 h-3.5" />
-          <span>Switch Google Account</span>
+          <div className="flex items-center gap-2">
+            <Mail className="w-4 h-4 text-cyan-500" />
+            <span>Sign In / Switch Account</span>
+          </div>
+          <span className="text-[10px] bg-cyan-500/20 text-cyan-600 dark:text-cyan-400 px-1.5 py-0.5 rounded font-mono font-bold">
+            BOX
+          </span>
         </button>
 
+        {/* Sign In / Switch with Google */}
         <button
-          onClick={async () => {
-            setShowAccountMenu(false);
-            await logout();
-          }}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-bold transition cursor-pointer"
+          type="button"
+          onClick={handleGoogleAction}
+          disabled={isGoogleLoading}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-600 dark:text-sky-400 font-bold transition cursor-pointer disabled:opacity-50"
         >
-          <LogOut className="w-3.5 h-3.5 text-rose-500" />
-          <span>Log Out</span>
+          <div className="flex items-center gap-2">
+            <GoogleIcon className="w-4 h-4" />
+            <span>Sign Up / Switch Google</span>
+          </div>
+          {isGoogleLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-500" />}
+        </button>
+
+        <div className="my-1 border-t border-slate-100 dark:border-white/10" />
+
+        {/* Real Log Out Button */}
+        <button
+          type="button"
+          onClick={handleLogout}
+          disabled={isLoggingOut}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-bold transition cursor-pointer disabled:opacity-50"
+        >
+          <div className="flex items-center gap-2">
+            <LogOut className="w-4 h-4 text-rose-500" />
+            <span>Log Out</span>
+          </div>
+          {isLoggingOut && <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-500" />}
         </button>
       </div>
     </div>
@@ -201,12 +371,14 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      {/* Global Transparent Backdrop to dismiss dropdown menu when tapping anywhere outside */}
+      {/* Transparent Click-Dismiss Backdrop */}
       {showAccountMenu && (
         <div
-          className="fixed inset-0 z-40 bg-black/5 dark:bg-black/20 backdrop-blur-[1px]"
-          onClick={() => setShowAccountMenu(false)}
-          onTouchStart={() => setShowAccountMenu(false)}
+          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px]"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowAccountMenu(false);
+          }}
         />
       )}
 
@@ -285,11 +457,12 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="hidden min-[340px]:inline">Access</span>
                 </div>
 
-                {/* User Profile Avatar */}
-                <div ref={accountMenuRef} className="relative z-50">
+                {/* User Profile Avatar - Mobile Container */}
+                <div ref={mobileMenuRef} className="relative z-50">
                   <button
+                    type="button"
                     onClick={() => setShowAccountMenu(!showAccountMenu)}
-                    className="flex items-center justify-center h-7 w-7 rounded-xl border border-slate-200 dark:border-white/20 bg-white dark:bg-slate-900 p-0.5 shadow-2xs cursor-pointer active:scale-95 transition"
+                    className="flex items-center justify-center h-8 w-8 rounded-xl border border-slate-200 dark:border-white/20 bg-white dark:bg-slate-900 p-0.5 shadow-2xs cursor-pointer active:scale-95 transition hover:ring-2 hover:ring-cyan-400/50"
                     title={profile?.displayName || 'Student Account'}
                   >
                     <img
@@ -386,20 +559,21 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
 
-              {/* Account Profile / Dropdown */}
-              <div ref={accountMenuRef} className="relative z-50">
+              {/* User Profile Avatar - Desktop Container */}
+              <div ref={desktopMenuRef} className="relative z-50">
                 <button
+                  type="button"
                   onClick={() => setShowAccountMenu(!showAccountMenu)}
-                  className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 transition shadow-2xs cursor-pointer"
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 transition shadow-2xs cursor-pointer hover:ring-2 hover:ring-cyan-400/50"
                 >
-                  <div className="h-5 w-5 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/10 shrink-0">
+                  <div className="h-6 w-6 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/10 shrink-0">
                     <img
                       src={profile?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${profile?.displayName || 'Student'}`}
                       alt="User"
                       className="h-full w-full object-cover"
                     />
                   </div>
-                  <span className="hidden lg:inline max-w-[80px] truncate">
+                  <span className="hidden lg:inline max-w-[90px] truncate">
                     {profile?.displayName || 'Account'}
                   </span>
                 </button>
@@ -415,6 +589,249 @@ export const Header: React.FC<HeaderProps> = ({
 
         </div>
       </header>
+
+      {/* ============================================================== */}
+      {/* 3. FULL ACCOUNT PROFILE & SETTINGS MODAL                       */}
+      {/* ============================================================== */}
+      {showProfileModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-slate-700/70 bg-[#0c1322] p-6 shadow-2xl relative text-white flex flex-col space-y-5"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <Settings className="w-5 h-5 text-cyan-400" />
+                <h2 className="text-base font-black tracking-wide uppercase">Account & Settings</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Profile User Info Card */}
+            <div className="p-4 rounded-2xl border border-slate-800 bg-[#0f172a] flex items-center gap-4">
+              <div className="relative h-14 w-14 rounded-full overflow-hidden bg-slate-800 border border-cyan-400/40 shrink-0 shadow-md">
+                <img
+                  src={profile?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${profile?.displayName || 'Student'}`}
+                  alt="Profile"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="font-extrabold text-white text-base truncate">{profile?.displayName || 'Student'}</h3>
+                <p className="text-xs text-slate-400 truncate">{user?.email || profile?.email || 'student@studyalpha.pro'}</p>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                    <span>{isAdmin ? 'Super Admin' : 'Active Pass'}</span>
+                  </span>
+                  {profile?.licenseKey && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                      <Key className="w-3 h-3 text-cyan-400" />
+                      <span className="truncate max-w-[100px]">{profile.licenseKey}</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Quick App Preferences */}
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">App Preferences</p>
+              
+              {/* Theme Mode Toggle */}
+              <div className="flex items-center justify-between p-3 rounded-2xl bg-[#0f172a] border border-slate-800/80">
+                <div className="flex items-center gap-3">
+                  {isDarkMode ? <Moon className="w-4 h-4 text-violet-400" /> : <Sun className="w-4 h-4 text-amber-400" />}
+                  <div>
+                    <span className="text-xs font-bold text-white block">Theme Mode</span>
+                    <span className="text-[10px] text-slate-400">{isDarkMode ? 'AMOLED Dark Mode' : 'Light Mode'}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="px-3 py-1 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 text-violet-300 border border-violet-500/40 text-xs font-bold transition cursor-pointer"
+                >
+                  Switch
+                </button>
+              </div>
+
+              {/* Sound Audio Effects */}
+              <div className="flex items-center justify-between p-3 rounded-2xl bg-[#0f172a] border border-slate-800/80">
+                <div>
+                  <span className="text-xs font-bold text-white block">Sound & Vibrations</span>
+                  <span className="text-[10px] text-slate-400">Feedback for interactions</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSoundEnabled(!soundEnabled);
+                    setHapticsEnabled(!hapticsEnabled);
+                    showToast(soundEnabled ? 'Audio muted' : 'Audio enabled', 'info');
+                  }}
+                  className={`px-3 py-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    soundEnabled
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : 'bg-slate-800 text-slate-400 border-slate-700'
+                  }`}
+                >
+                  {soundEnabled ? 'Enabled' : 'Muted'}
+                </button>
+              </div>
+            </div>
+
+            {/* Action Buttons: Sign up / Switch with Google & Logout */}
+            <div className="pt-2 space-y-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProfileModal(false);
+                  openSignInBox();
+                }}
+                className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs sm:text-sm shadow-md transition cursor-pointer"
+              >
+                <Mail className="w-4 h-4 text-slate-950 stroke-[2.5]" />
+                <span>Open Sign In Box (Gmail & Password)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleGoogleAction}
+                disabled={isGoogleLoading}
+                className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm shadow-md transition cursor-pointer disabled:opacity-50"
+              >
+                <GoogleIcon className="w-4 h-4" />
+                <span>{isGoogleLoading ? 'Connecting...' : 'Sign In / Switch Google Account'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={isLoggingOut}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 hover:text-white font-bold text-xs sm:text-sm transition cursor-pointer disabled:opacity-50"
+              >
+                <LogOut className="w-4 h-4 text-rose-400" />
+                <span>{isLoggingOut ? 'Logging out...' : 'Log Out from Account'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* 4. GOOGLE ACCOUNT POPUP / DIRECT EMAIL CONNECT MODAL          */}
+      {/* ============================================================== */}
+      {showGoogleModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-slate-700/80 bg-[#0c1322] p-6 shadow-2xl relative text-white flex flex-col space-y-4"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <GoogleIcon className="w-5 h-5" />
+                <h2 className="text-sm sm:text-base font-black uppercase tracking-wide">Google Account</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowGoogleModal(false);
+                  setGoogleError(null);
+                }}
+                className="p-1 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300">
+              Sign in, sign up, or switch accounts with your Google Account:
+            </p>
+
+            {googleError && (
+              <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 leading-snug">
+                {googleError}
+              </div>
+            )}
+
+            {/* Option 1: 1-Click Google Popup */}
+            <button
+              type="button"
+              onClick={handleGoogleAction}
+              disabled={isGoogleLoading}
+              className="w-full rounded-2xl bg-white hover:bg-slate-100 text-slate-900 py-2.5 px-4 text-xs font-bold shadow-md transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {isGoogleLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-slate-900" />
+                  <span>Connecting to Google...</span>
+                </>
+              ) : (
+                <>
+                  <GoogleIcon className="w-4 h-4" />
+                  <span>Open Google Account Picker</span>
+                </>
+              )}
+            </button>
+
+            <div className="relative my-1">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-800" />
+              </div>
+              <div className="relative flex justify-center text-[10px] uppercase">
+                <span className="bg-[#0c1322] px-2 text-slate-500 font-bold">OR TYPE GMAIL</span>
+              </div>
+            </div>
+
+            {/* Option 2: Direct Gmail Input */}
+            <form onSubmit={handleDirectGoogleSubmit} className="space-y-3">
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400 pointer-events-none" />
+                <input
+                  type="email"
+                  required
+                  value={directGoogleEmail}
+                  onChange={(e) => setDirectGoogleEmail(e.target.value)}
+                  placeholder="Enter Gmail (e.g. name@gmail.com)"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#0f172a] pl-9 pr-18 py-2.5 text-xs text-white placeholder-slate-400 focus:border-cyan-400 focus:outline-none"
+                />
+                {directGoogleEmail.length > 2 && !directGoogleEmail.includes('@') && (
+                  <button
+                    type="button"
+                    onClick={() => setDirectGoogleEmail(directGoogleEmail.trim() + '@gmail.com')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[10px] font-bold border border-cyan-400/30 transition cursor-pointer"
+                  >
+                    +@gmail
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={isGoogleLoading || !directGoogleEmail}
+                className="w-full rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black py-2.5 text-xs uppercase tracking-wider transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                {isGoogleLoading ? (
+                  <span>Signing in...</span>
+                ) : (
+                  <>
+                    <span>Continue with Gmail</span>
+                    <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 };

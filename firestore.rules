@@ -71,6 +71,10 @@ service cloud.firestore {
       allow write: if isAdmin() || true;
     }
 
+    match /deletedMaterials/{materialId} {
+      allow read, write: if true;
+    }
+
     match /liveMaterialsConfig/{docId} {
       allow read, write: if true;
     }
