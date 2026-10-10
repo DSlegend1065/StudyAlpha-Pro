@@ -45,6 +45,9 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ onSkip }) =>
             <img
               src="/a_polished_high_contrast_futuristic_neon_gaming.png"
               alt="Study Alpha"
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
               className="h-full w-full object-cover rounded-full"
               referrerPolicy="no-referrer"
             />
@@ -53,8 +56,8 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ onSkip }) =>
 
         {/* Brand Text from Video */}
         <div className="space-y-2">
-          <h1 className="text-xl sm:text-2xl font-black tracking-widest text-white uppercase font-sans">
-            STUDYALPHA
+          <h1 className="text-xl sm:text-2xl font-black tracking-wider text-white uppercase font-sans">
+            STUDY ALPHA <span className="text-yellow-400 font-black drop-shadow-[0_0_14px_rgba(250,204,21,0.7)]">PRO</span>
           </h1>
           
           {/* Exclusive Content Pill from Video */}

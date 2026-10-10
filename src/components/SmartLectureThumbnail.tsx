@@ -37,6 +37,9 @@ export const SmartLectureThumbnail: React.FC<SmartLectureThumbnailProps> = ({
       <img
         src={imgSrc}
         alt={title}
+        loading="eager"
+        decoding="async"
+        fetchPriority="high"
         onError={handleError}
         className={className}
       />

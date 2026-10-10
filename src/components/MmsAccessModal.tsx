@@ -72,6 +72,9 @@ export const MmsAccessModal: React.FC<MmsAccessModalProps> = ({
               <img
                 src="/Girl.jpg"
                 alt="MMS Profile"
+                loading="eager"
+                decoding="async"
+                fetchPriority="high"
                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';

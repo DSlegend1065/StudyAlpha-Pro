@@ -564,19 +564,18 @@ Support: https://t.me/Studyalphapro
               Admin Security Lock
             </h2>
             <p className="text-xs text-slate-400 mt-1 font-medium">
-              Enter 6-digit Admin Passcode to access Admin Portal controls.
+              Enter Admin Passcode to access Admin Portal controls.
             </p>
           </div>
 
           <form onSubmit={handleVerifyPin} className="space-y-4">
             <input
               type="password"
-              maxLength={6}
               autoFocus
               value={adminPinInput}
               onChange={(e) => setAdminPinInput(e.target.value)}
-              placeholder="••••••"
-              className="w-full text-center text-xl font-mono font-black tracking-[0.3em] rounded-2xl border border-white/20 bg-black/80 px-4 py-3.5 text-emerald-400 placeholder-slate-600 focus:border-emerald-400 focus:outline-none"
+              placeholder=""
+              className="w-full text-center text-xl font-mono font-black tracking-[0.3em] rounded-2xl border border-white/20 bg-black/80 px-4 py-3.5 text-emerald-400 placeholder-transparent focus:border-emerald-400 focus:outline-none"
             />
 
             {pinError && (
@@ -1154,10 +1153,11 @@ Support: https://t.me/Studyalphapro
               <p className="text-xs text-slate-500 font-bold italic">No materials added yet.</p>
             ) : (
               <div className="space-y-2">
-                {studyMaterials.map((mat) => (
+                {studyMaterials.map((mat, idx) => (
                   <div
                     key={mat.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-white/10 bg-black/60"
+                    style={{ animationDelay: `${Math.min(idx * 30, 300)}ms` }}
+                    className="data-pop-item flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-white/10 bg-black/60"
                   >
                     <div>
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -1269,7 +1269,8 @@ Support: https://t.me/Studyalphapro
                 return (
                   <div
                     key={item.key}
-                    className="flex items-center justify-between p-3 rounded-xl border border-white/10 bg-black/60 gap-3"
+                    style={{ animationDelay: `${Math.min(idx * 25, 300)}ms` }}
+                    className="data-pop-item flex items-center justify-between p-3 rounded-xl border border-white/10 bg-black/60 gap-3"
                   >
                     <div className="flex items-center gap-2.5">
                       <span className="text-xs font-mono text-slate-500">#{(keyPage - 1) * 20 + idx + 1}</span>
@@ -1588,7 +1589,7 @@ Support: https://t.me/Studyalphapro
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              Contains 100% of the raw codebase, all newly created components, Firebase auth configurations, Firestore rules, admin unlock code (8249953796), and scripts.
+              Contains 100% of the raw codebase, all newly created components, Firebase auth configurations, Firestore rules, and scripts.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">

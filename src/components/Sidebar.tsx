@@ -27,6 +27,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
             <img
               src="/a_polished_high_contrast_futuristic_neon_gaming.png"
               alt="Study Alpha Logo"
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
               className="h-full w-full object-cover"
               referrerPolicy="no-referrer"
             />

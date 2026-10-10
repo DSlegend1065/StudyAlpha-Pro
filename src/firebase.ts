@@ -16,11 +16,15 @@ import {
 } from 'firebase/firestore';
 import appletConfig from '../firebase-applet-config.json';
 
+// Default Project ID for Study Alpha Pro
+export const DEFAULT_PROJECT_ID = 'Study Alpha pro';
+export const DEFAULT_FIREBASE_PROJECT_ID = 'Study Alpha pro';
+
 // Your web app's Firebase configuration loaded from firebase-applet-config.json
 export const firebaseConfig = {
   apiKey: appletConfig.apiKey,
   authDomain: appletConfig.authDomain,
-  projectId: appletConfig.projectId,
+  projectId: appletConfig.projectId || DEFAULT_PROJECT_ID,
   storageBucket: appletConfig.storageBucket,
   messagingSenderId: appletConfig.messagingSenderId,
   appId: appletConfig.appId,
@@ -86,8 +90,9 @@ appleProvider.setCustomParameters({
 export const REALTIME_SERVER_INFO = {
   portalName: 'Study Alpha Pro',
   databaseId: 'studyalpha-pro',
-  projectId: 'studyalpha-pro',
-  databaseDisplayName: 'Study Alpha Pro (studyalpha-pro)',
+  projectId: 'Study Alpha pro',
+  defaultProjectId: 'Study Alpha pro',
+  databaseDisplayName: 'Study Alpha pro',
   engine: 'Google Cloud Firestore Realtime Engine',
   syncProtocol: 'HTTP Long-Polling / WebChannel',
   status: 'Online & Realtime Active',

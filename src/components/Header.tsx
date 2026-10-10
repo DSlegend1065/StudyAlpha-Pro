@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PWAInstallButton } from './PWAInstallButton';
+import { GoogleIcon } from './GoogleIcon';
 import { forcePurgeCacheAndReload } from '../utils/versionSync';
 
 interface HeaderProps {
@@ -95,26 +96,37 @@ export const Header: React.FC<HeaderProps> = ({
                 <img
                   src="/a_polished_high_contrast_futuristic_neon_gaming.png"
                   alt="Study Alpha Logo"
+                  loading="eager"
+                  decoding="async"
+                  fetchPriority="high"
                   className="h-full w-full object-cover rounded-[10px]"
                 />
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white font-sans">
-                  Study<span className="text-blue-600 dark:text-blue-400">Alpha</span>
+                <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white font-sans uppercase">
+                  STUDY ALPHA
                 </span>
-                <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-white uppercase shadow-2xs">
+                <span className="text-yellow-400 font-black text-xs sm:text-sm drop-shadow-[0_0_8px_rgba(250,204,21,0.7)] uppercase tracking-wider">
                   PRO
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Center Navigation Tabs (Class 10th, Support) with Yellow Sliding Indicator */}
-          <nav className="relative flex items-center p-1 rounded-2xl bg-slate-950/90 border border-yellow-500/50 shadow-[0_0_15px_rgba(250,204,21,0.25)] text-xs font-bold shrink-0 select-none">
-            {/* Sliding Yellow Key/Bar Indicator */}
+          {/* Center Navigation Tabs (Class 10th: Yellow -> Support: Green Sliding Indicator) */}
+          <nav
+            className={`relative flex items-center p-1 rounded-2xl bg-slate-950/90 border text-xs font-bold shrink-0 select-none transition-all duration-300 ease-out ${
+              activeNavTab === 'explore'
+                ? 'border-yellow-400/60 shadow-[0_0_18px_rgba(250,204,21,0.3)]'
+                : 'border-emerald-400/60 shadow-[0_0_18px_rgba(52,211,153,0.3)]'
+            }`}
+          >
+            {/* Sliding Color-Shifting Bar Indicator (Yellow for Class 10th, Green for Support) */}
             <div
-              className={`absolute top-1 bottom-1 w-[calc(50%-0.25rem)] rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-yellow-500 shadow-[0_0_18px_rgba(250,204,21,0.75)] transition-all duration-300 ease-out z-0 ${
-                activeNavTab === 'explore' ? 'left-1' : 'left-[calc(50%+0.125rem)]'
+              className={`absolute top-1 bottom-1 w-[calc(50%-0.25rem)] rounded-xl transition-all duration-300 ease-out z-0 ${
+                activeNavTab === 'explore'
+                  ? 'left-1 bg-gradient-to-r from-amber-400 via-yellow-400 to-yellow-500 shadow-[0_0_22px_rgba(250,204,21,0.9)]'
+                  : 'left-[calc(50%+0.125rem)] bg-gradient-to-r from-emerald-400 via-green-400 to-emerald-500 shadow-[0_0_22px_rgba(52,211,153,0.9)]'
               }`}
             />
 
@@ -131,7 +143,7 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'text-slate-300 hover:text-white font-bold'
               }`}
             >
-              <GraduationCap className={`w-4 h-4 ${activeNavTab === 'explore' ? 'text-slate-950' : 'text-amber-400'}`} />
+              <GraduationCap className={`w-4 h-4 transition-colors duration-200 ${activeNavTab === 'explore' ? 'text-slate-950' : 'text-amber-400'}`} />
               <span className="whitespace-nowrap">Class 10th</span>
             </button>
 
@@ -148,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'text-slate-300 hover:text-white font-bold'
               }`}
             >
-              <Headphones className={`w-4 h-4 ${activeNavTab === 'support' ? 'text-slate-950' : 'text-amber-400'}`} />
+              <Headphones className={`w-4 h-4 transition-colors duration-200 ${activeNavTab === 'support' ? 'text-slate-950' : 'text-emerald-400'}`} />
               <span className="whitespace-nowrap">Support</span>
             </button>
           </nav>
@@ -232,7 +244,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
 
                   <div className="py-1 space-y-0.5">
-                    {onOpenAdmin && (
+                    {isAdmin && onOpenAdmin && (
                       <button
                         onClick={() => {
                           setShowAccountMenu(false);
@@ -244,15 +256,9 @@ export const Header: React.FC<HeaderProps> = ({
                           <Sparkles className="w-3.5 h-3.5" />
                           <span>Admin Portal</span>
                         </div>
-                        {isAdmin ? (
-                          <span className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded font-mono font-bold">
-                            ACTIVE
-                          </span>
-                        ) : (
-                          <span className="text-[10px] bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 px-1.5 py-0.5 rounded font-mono font-bold">
-                            🔒 8249953796
-                          </span>
-                        )}
+                        <span className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded font-mono font-bold">
+                          ACTIVE
+                        </span>
                       </button>
                     )}
 
@@ -267,6 +273,7 @@ export const Header: React.FC<HeaderProps> = ({
                       <span>Sync Latest Update ⚡</span>
                     </button>
 
+
                     <button
                       onClick={async () => {
                         setShowAccountMenu(false);
@@ -274,8 +281,8 @@ export const Header: React.FC<HeaderProps> = ({
                       }}
                       className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-600 dark:text-sky-400 font-bold transition cursor-pointer"
                     >
-                      <UserCheck className="w-3.5 h-3.5 text-sky-500" />
-                      <span>Sign In / Switch Account</span>
+                      <GoogleIcon className="w-3.5 h-3.5" />
+                      <span>Switch Google Account</span>
                     </button>
 
                     <button

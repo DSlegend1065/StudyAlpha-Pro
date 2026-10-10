@@ -18,6 +18,9 @@ import { HomeSubjectsPage } from './pages/HomeSubjectsPage';
 import { SubjectMaterialsPage } from './pages/SubjectMaterialsPage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
 import { AdminPasscodeModal } from './components/AdminPasscodeModal';
+import { MotionBlurProvider } from './components/MotionBlurProvider';
+import { LectureDownloadProvider } from './context/LectureDownloadContext';
+import { DownloadProgressHUD } from './components/DownloadProgressHUD';
 
 function MainAppContent() {
   const { user, profile, loading, isAccessExpired } = useAuth();
@@ -30,15 +33,8 @@ function MainAppContent() {
   const [showAdminPasscodeModal, setShowAdminPasscodeModal] = useState(false);
   const [showAdModal, setShowAdModal] = useState(false);
   const [showTelegramWelcome, setShowTelegramWelcome] = useState(false);
-  const [initialLoadingTimer, setInitialLoadingTimer] = useState(true);
-  const [isSkipped, setIsSkipped] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setInitialLoadingTimer(false);
-    }, 1000); // Quick 1-second start
-    return () => clearTimeout(timer);
-  }, []);
+  const [initialLoadingTimer, setInitialLoadingTimer] = useState(false);
+  const [isSkipped, setIsSkipped] = useState(true);
 
   const handleSkipIntro = () => {
     setInitialLoadingTimer(false);
@@ -89,14 +85,16 @@ function MainAppContent() {
     } catch {}
   };
 
-  // 1. Force the clean Sign In Screen (AuthPage) to display immediately whenever the user is not authenticated in this session
-  // No loading screen interception, no splash delays, no silent bypasses - forces the Sign In box to show instantly!
-  const isSessionActive = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_session_active') === 'true';
-  if (!user || !isSessionActive) {
+  // Check if actively authenticated in this session
+  const isSignedIn = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_signed_in') === 'true';
+
+  // If user is not authenticated in this session, render the Sign In Box immediately!
+  // No loading screen interception, no splash delay:
+  if (!user || !isSignedIn) {
     return <AuthPage />;
   }
 
-  // 2. If user is actively authenticated, show short start loading screen on initial start
+  // Once authenticated in session, show quick start screen on initial startup
   if (initialLoadingTimer && !isSkipped) {
     return <AppLoadingScreen onSkip={handleSkipIntro} />;
   }
@@ -125,7 +123,7 @@ function MainAppContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative">
+    <div className="min-h-screen w-full bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative swipe-motion-blur full-screen-motion-blur">
       
       {/* Top Header */}
       <Header
@@ -143,8 +141,8 @@ function MainAppContent() {
 
       <OfflineBanner />
 
-      {/* Main Content Area */}
-      <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 min-w-0">
+      {/* Main Content Area with Hard Motion Blur Slide Transition */}
+      <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 min-w-0 animate-motion-blur-slide">
         {isAdminView ? (
           <AdminPortalPage onSwitchToLiveMode={() => setIsAdminView(false)} />
         ) : activeSubjectId ? (
@@ -207,6 +205,9 @@ function MainAppContent() {
         onClose={handleCloseTelegram}
       />
 
+      {/* Active Lecture Downloads Live HUD */}
+      <DownloadProgressHUD />
+
       {/* Pure Bottom Footer */}
       <Footer />
 
@@ -219,7 +220,11 @@ export default function App() {
     <AuthProvider>
       <StudyProvider>
         <ToastProvider>
-          <MainAppContent />
+          <LectureDownloadProvider>
+            <MotionBlurProvider>
+              <MainAppContent />
+            </MotionBlurProvider>
+          </LectureDownloadProvider>
         </ToastProvider>
       </StudyProvider>
     </AuthProvider>

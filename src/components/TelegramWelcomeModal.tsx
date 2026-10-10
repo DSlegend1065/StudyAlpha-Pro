@@ -69,6 +69,9 @@ export const TelegramWelcomeModal: React.FC<TelegramWelcomeModalProps> = ({ isOp
             <img
               src="/Girl.jpg"
               alt="Study Alpha Pro Official Community"
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
               className="w-full h-full object-cover object-top scale-100"
             />
             

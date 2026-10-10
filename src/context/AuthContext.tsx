@@ -58,9 +58,43 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<UserProfile | null>(() => {
+    try {
+      const isSigned = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_signed_in') === 'true';
+      if (!isSigned) return null;
+      const saved = localStorage.getItem('study_alpha_session');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return null;
+  });
+  const [user, setUser] = useState<User | null>(() => {
+    try {
+      const isSigned = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_signed_in') === 'true';
+      if (!isSigned) return null;
+      const saved = localStorage.getItem('study_alpha_session');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.uid && parsed.email) {
+          return {
+            uid: parsed.uid,
+            email: parsed.email,
+            displayName: parsed.displayName,
+            emailVerified: true,
+            isAnonymous: false,
+            providerData: []
+          } as unknown as User;
+        }
+      }
+    } catch {}
+    return null;
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    try {
+      const isSigned = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_signed_in') === 'true';
+      if (!isSigned) return false;
+    } catch {}
+    return true;
+  });
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('study_alpha_theme') as ThemeMode;
@@ -230,6 +264,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
     sessionStorage.setItem('study_alpha_active_session', 'true');
     sessionStorage.setItem('study_alpha_session_active', 'true');
+    sessionStorage.setItem('study_alpha_signed_in', 'true');
     setProfile(userProf);
     setUser({
       uid: pseudoUid,
@@ -240,11 +275,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } as unknown as User);
   };
 
+  const createQuickProfile = (firebaseUser: User): UserProfile => {
+    let activeLocalLicense: { key: string; tier: 'normal' | 'vip' | 'admin'; expiresAt: string; activatedAt?: string } | null = null;
+    try {
+      const rawLic = localStorage.getItem('study_alpha_active_license') || sessionStorage.getItem('study_alpha_active_license');
+      if (rawLic) {
+        const parsed = JSON.parse(rawLic);
+        if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() > Date.now()) {
+          activeLocalLicense = parsed;
+        }
+      }
+    } catch {}
+
+    const cleanEmail = firebaseUser.email || 'user@studyalpha.pro';
+    const cleanName = firebaseUser.displayName || cleanEmail.split('@')[0] || 'Student';
+
+    return {
+      uid: firebaseUser.uid,
+      email: cleanEmail,
+      displayName: cleanName,
+      photoURL: firebaseUser.photoURL || undefined,
+      tier: activeLocalLicense?.tier || 'free',
+      licenseKey: activeLocalLicense?.key,
+      activatedAt: activeLocalLicense?.activatedAt || undefined,
+      expiresAt: activeLocalLicense ? activeLocalLicense.expiresAt : new Date(0).toISOString(),
+      isOnboarded: Boolean(activeLocalLicense),
+      theme: 'amoled',
+      soundEnabled: true,
+      hapticsEnabled: true,
+      updatedAt: new Date().toISOString()
+    };
+  };
+
   const fetchOrCreateProfile = async (firebaseUser: User): Promise<UserProfile> => {
     const userRef = doc(db, 'users', firebaseUser.uid);
 
-    // Read device-level verified license to ensure Chrome minimization never wipes key
-    let activeLocalLicense: { key: string; tier: 'normal' | 'vip'; expiresAt: string; activatedAt?: string } | null = null;
+    let activeLocalLicense: { key: string; tier: 'normal' | 'vip' | 'admin'; expiresAt: string; activatedAt?: string } | null = null;
     try {
       const rawLic = localStorage.getItem('study_alpha_active_license') || sessionStorage.getItem('study_alpha_active_license');
       if (rawLic) {
@@ -256,14 +322,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
 
     try {
-      const snap = await getDoc(userRef);
-      if (snap.exists()) {
-        const data = snap.data() as UserProfile;
+      // 1200ms timeout race to prevent slow Firestore networks from delaying login
+      const snapPromise = getDoc(userRef);
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200));
+      const snap = await Promise.race([snapPromise, timeoutPromise]);
+
+      if (snap && 'exists' in snap && (snap as any).exists()) {
+        const data = (snap as any).data() as UserProfile;
         if (data.theme) setThemeState(data.theme);
         if (data.soundEnabled !== undefined) setSoundEnabledState(data.soundEnabled);
         if (data.hapticsEnabled !== undefined) setHapticsEnabledState(data.hapticsEnabled);
 
-        // If local device has an active license that Firestore record is missing or expired, restore it!
         if (activeLocalLicense && (!data.licenseKey || !data.expiresAt || new Date(data.expiresAt).getTime() < new Date(activeLocalLicense.expiresAt).getTime())) {
           data.licenseKey = activeLocalLicense.key;
           data.tier = activeLocalLicense.tier || data.tier;
@@ -275,11 +344,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return data;
       }
     } catch (e) {
-      console.warn('Error reading profile from Firestore:', e);
+      console.warn('Fast profile sync note:', e);
     }
 
     const defaultTier = activeLocalLicense ? activeLocalLicense.tier : 'free';
-
     const newProfile: UserProfile = {
       uid: firebaseUser.uid,
       email: firebaseUser.email || 'user@studyalpha.pro',
@@ -295,44 +363,76 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updatedAt: new Date().toISOString()
     };
 
-    try {
-      await setDoc(userRef, newProfile, { merge: true });
-    } catch (e) {
-      console.warn('Error writing new profile:', e);
-    }
-
+    setDoc(userRef, newProfile, { merge: true }).catch(() => {});
     return newProfile;
   };
 
   useEffect(() => {
-    // Failsafe timer: Never block the UI on auth loading for more than 200ms
+    // Failsafe timer: Never block the UI on auth loading for more than 150ms
     const failsafeTimer = setTimeout(() => {
       setLoading(false);
-    }, 200);
+    }, 150);
 
-    // Firebase Auth State Listener - Primary live connection to Firebase
+    // Firebase Auth State Listener - Instantaneous sync
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       clearTimeout(failsafeTimer);
       try {
         if (firebaseUser) {
-          const isSessionActive = sessionStorage.getItem('study_alpha_session_active') === 'true';
-          if (isSessionActive) {
+          const isSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
+          if (isSigned) {
             setUser(firebaseUser);
-            const userProf = await fetchOrCreateProfile(firebaseUser);
-            setProfile(userProf);
-            localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+            // Instant profile from local cache or quick generation
+            const localSaved = localStorage.getItem('study_alpha_session');
+            if (localSaved) {
+              try {
+                setProfile(JSON.parse(localSaved));
+              } catch {
+                setProfile(createQuickProfile(firebaseUser));
+              }
+            } else {
+              setProfile(createQuickProfile(firebaseUser));
+            }
+            setLoading(false);
+            // Background sync with Firestore
+            fetchOrCreateProfile(firebaseUser).then((userProf) => {
+              setProfile(userProf);
+              localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+            }).catch(() => {});
           } else {
-            // Not actively signed in this session: user will see clean AuthPage
             setUser(null);
             setProfile(null);
           }
         } else {
-          // No user logged in: clear state so AuthPage sign-in box is shown
-          setUser(null);
-          setProfile(null);
-          localStorage.removeItem('study_alpha_session');
-          sessionStorage.removeItem('study_alpha_active_session');
-          sessionStorage.removeItem('study_alpha_session_active');
+          // If no Firebase user, check if active signed-in local offline session exists
+          const isSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
+          const localSaved = localStorage.getItem('study_alpha_session');
+          if (isSigned && localSaved) {
+            try {
+              const parsed = JSON.parse(localSaved);
+              if (parsed?.uid && parsed?.email) {
+                setProfile(parsed);
+                setUser({
+                  uid: parsed.uid,
+                  email: parsed.email,
+                  displayName: parsed.displayName,
+                  emailVerified: true,
+                  isAnonymous: false,
+                  providerData: []
+                } as unknown as User);
+                sessionStorage.setItem('study_alpha_session_active', 'true');
+                sessionStorage.setItem('study_alpha_signed_in', 'true');
+              } else {
+                setUser(null);
+                setProfile(null);
+              }
+            } catch {
+              setUser(null);
+              setProfile(null);
+            }
+          } else {
+            setUser(null);
+            setProfile(null);
+          }
         }
       } catch (err) {
         console.warn('Auth state sync note:', err);
@@ -393,10 +493,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (userCred.user) {
         sessionStorage.setItem('study_alpha_active_session', 'true');
         sessionStorage.setItem('study_alpha_session_active', 'true');
+        sessionStorage.setItem('study_alpha_signed_in', 'true');
         setUser(userCred.user);
-        const userProf = await fetchOrCreateProfile(userCred.user);
-        setProfile(userProf);
-        localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+        const quickProf = createQuickProfile(userCred.user);
+        setProfile(quickProf);
+        localStorage.setItem('study_alpha_session', JSON.stringify(quickProf));
+        fetchOrCreateProfile(userCred.user).then((cloudProf) => {
+          setProfile(cloudProf);
+          localStorage.setItem('study_alpha_session', JSON.stringify(cloudProf));
+        }).catch(() => {});
       }
     } catch (err: unknown) {
       const errCode = (err as { code?: string })?.code || '';
@@ -516,10 +621,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (cred.user) {
       sessionStorage.setItem('study_alpha_active_session', 'true');
       sessionStorage.setItem('study_alpha_session_active', 'true');
+      sessionStorage.setItem('study_alpha_signed_in', 'true');
       setUser(cred.user);
-      const userProf = await fetchOrCreateProfile(cred.user);
-      setProfile(userProf);
-      localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+      const quickProf = createQuickProfile(cred.user);
+      setProfile(quickProf);
+      localStorage.setItem('study_alpha_session', JSON.stringify(quickProf));
+      fetchOrCreateProfile(cred.user).then((cloudProf) => {
+        setProfile(cloudProf);
+        localStorage.setItem('study_alpha_session', JSON.stringify(cloudProf));
+      }).catch(() => {});
     }
   };
 
@@ -529,24 +639,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (cred.user) {
       sessionStorage.setItem('study_alpha_active_session', 'true');
       sessionStorage.setItem('study_alpha_session_active', 'true');
-      const defaultTier = 'free';
-
-      const newProf: UserProfile = {
-        uid: cred.user.uid,
-        email: cred.user.email || cleanEmail,
-        displayName: name?.trim() || cleanEmail.split('@')[0],
-        tier: defaultTier,
-        activatedAt: new Date().toISOString(),
-        isOnboarded: false,
-        theme: 'amoled',
-        soundEnabled: true,
-        hapticsEnabled: true,
-        updatedAt: new Date().toISOString()
-      };
-      await setDoc(doc(db, 'users', cred.user.uid), newProf, { merge: true });
+      sessionStorage.setItem('study_alpha_signed_in', 'true');
       setUser(cred.user);
-      setProfile(newProf);
-      localStorage.setItem('study_alpha_session', JSON.stringify(newProf));
+      const quickProf = createQuickProfile(cred.user);
+      if (name) quickProf.displayName = name.trim();
+      setProfile(quickProf);
+      localStorage.setItem('study_alpha_session', JSON.stringify(quickProf));
+      setDoc(doc(db, 'users', cred.user.uid), quickProf, { merge: true }).catch(() => {});
     }
   };
 
@@ -820,6 +919,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('study_alpha_session');
     sessionStorage.removeItem('study_alpha_active_session');
     sessionStorage.removeItem('study_alpha_session_active');
+    sessionStorage.removeItem('study_alpha_signed_in');
     sessionStorage.removeItem('study_alpha_admin_pin_unlocked');
     localStorage.removeItem('study_alpha_active_license');
     sessionStorage.removeItem('study_alpha_active_license');

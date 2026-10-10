@@ -142,6 +142,9 @@ export const CustomFolderDP: React.FC<CustomFolderDPProps> = ({
         <img
           src={avatarUrl || '/Girl.jpg'}
           alt={title}
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
           onError={() => setImageError(true)}
           className="relative z-10 w-full h-full object-cover rounded-[inherit]"
         />

@@ -30,12 +30,14 @@ interface LecturePlayerModalProps {
   material: StudyMaterial;
   onClose: () => void;
   initialFullscreen?: boolean;
+  selectedQuality?: string;
 }
 
 export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   material,
   onClose,
-  initialFullscreen = false
+  initialFullscreen = false,
+  selectedQuality
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -271,7 +273,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   {isVideoMaterial && (
                     <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-emerald-400 font-bold">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      1080p Ultra HD
+                      {selectedQuality ? `${selectedQuality}` : '1080p Ultra HD'}
                     </span>
                   )}
                   {!isVideoMaterial && isAnyFullscreen && (
@@ -414,18 +416,18 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 onError={() => setStreamError(true)}
               />
 
-              {/* Mobile Streaming Fallback / Native Player Action Bar Overlay */}
+              {/* Clean Stream Player Overlay (Only for external YouTube videos) */}
               <div className="absolute bottom-3 right-3 z-30 flex items-center gap-2">
-                {parsedSource.openInNativeUrl && (
+                {parsedSource.type === 'youtube' && parsedSource.openInNativeUrl && (
                   <a
                     href={parsedSource.openInNativeUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1.5 bg-black/80 hover:bg-black text-white px-3 py-2 rounded-xl text-xs font-black backdrop-blur-md border border-white/20 shadow-xl transition active:scale-95 cursor-pointer"
-                    title="Open video in native YouTube or Drive app for smooth mobile playback"
+                    title="Open in YouTube"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Open in App / Native Player</span>
+                    <span>Watch on YouTube</span>
                   </a>
                 )}
               </div>

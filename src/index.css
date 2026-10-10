@@ -584,3 +584,280 @@ button:active, [role="button"]:active {
   outline: 2px solid rgba(250, 204, 21, 0.8) !important;
   outline-offset: 2px !important;
 }
+
+/* ============================================================
+   HARD MOTION BLUR EFFECT (SWIPE, SCROLL & FULL SCREEN ENGINE)
+   Smooth native 60fps and 120Hz performance with GPU acceleration
+   ============================================================ */
+
+:root {
+  --mb-x: 0px;
+  --mb-y: 0px;
+  --mb-total: 0px;
+  --mb-vx: 0;
+  --mb-vy: 0;
+}
+
+/* Full Screen Edge-to-Edge Hard Motion Blur */
+.full-screen-motion-blur,
+.swipe-motion-blur {
+  width: 100%;
+  min-height: 100vh;
+  transform: translate3d(0, 0, 0);
+  will-change: transform, filter;
+  filter: blur(var(--mb-total));
+  transition: filter 0.03s cubic-bezier(0.1, 0.9, 0.2, 1);
+  backface-visibility: hidden;
+}
+
+.swipe-motion-blur-x {
+  transform: translate3d(0, 0, 0);
+  will-change: transform, filter;
+  filter: blur(var(--mb-x));
+  transition: filter 0.03s cubic-bezier(0.1, 0.9, 0.2, 1);
+  backface-visibility: hidden;
+}
+
+.swipe-motion-blur-y {
+  transform: translate3d(0, 0, 0);
+  will-change: transform, filter;
+  filter: blur(var(--mb-y));
+  transition: filter 0.03s cubic-bezier(0.1, 0.9, 0.2, 1);
+  backface-visibility: hidden;
+}
+
+/* Crisp tactile cards without smear */
+.interactive-card {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.interactive-card:active {
+  transform: scale(0.975) translate3d(0, 1px, 0);
+  transition: transform 0.08s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ============================================================
+   JUMPING & POPPING ANIMATION ENGINE (FOLDERS, FILES & DATA)
+   GPU-Accelerated spring physics with hardware translate3d
+   ============================================================ */
+
+@keyframes folderPopJump {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0) scale3d(0.84, 0.84, 1);
+    filter: blur(8px);
+  }
+  55% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale3d(1.04, 1.04, 1);
+    filter: blur(0px);
+  }
+  80% {
+    transform: translate3d(0, 2px, 0) scale3d(0.985, 0.985, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes fileItemPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale3d(0.88, 0.88, 1);
+    filter: blur(6px);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale3d(1.03, 1.03, 1);
+    filter: blur(0px);
+  }
+  85% {
+    transform: translate3d(0, 1px, 0) scale3d(0.99, 0.99, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes dataRowPopBounce {
+  0% {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0) scale3d(0.94, 0.94, 1);
+    filter: blur(6px);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(3px, 0, 0) scale3d(1.015, 1.015, 1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    filter: blur(0px);
+  }
+}
+
+.folder-pop-item {
+  animation: folderPopJump 0.38s cubic-bezier(0.175, 0.885, 0.32, 1.275) both;
+  will-change: transform, opacity, filter;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  perspective: 1000px;
+}
+
+.file-pop-item {
+  animation: fileItemPop 0.34s cubic-bezier(0.175, 0.885, 0.32, 1.25) both;
+  will-change: transform, opacity, filter;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  perspective: 1000px;
+}
+
+.data-pop-item {
+  animation: dataRowPopBounce 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, filter;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+}
+
+/* Premium folder hover & tap pop with spring dynamics */
+.folder-hover-premium {
+  transform: translate3d(0, 0, 0);
+  will-change: transform, box-shadow;
+  transition: transform 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+  backface-visibility: hidden;
+}
+
+.folder-hover-premium:hover {
+  transform: translate3d(0, -5px, 0) scale3d(1.025, 1.025, 1);
+}
+
+.folder-hover-premium:active {
+  transform: translate3d(0, 2px, 0) scale3d(0.97, 0.97, 1);
+  transition: transform 0.08s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Device GPU Tier Enhancements */
+[data-device-gpu="high"] .folder-hover-premium:hover {
+  transform: translate3d(0, -6px, 0) scale3d(1.03, 1.03, 1);
+  box-shadow: 0 20px 35px -10px rgba(0, 210, 255, 0.22), 0 0 20px rgba(0, 210, 255, 0.15);
+}
+
+[data-device-gpu="high"] .full-screen-motion-blur {
+  filter: blur(calc(var(--mb-total) * 1.15));
+}
+
+/* Centered Smartphone Toast Notification Pop */
+@keyframes toastCenterPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translate3d(0, 10px, 0);
+    filter: blur(8px);
+  }
+  65% {
+    transform: scale(1.02) translate3d(0, -1px, 0);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+    filter: blur(0px);
+  }
+}
+
+.animate-toastCenterPop {
+  animation: toastCenterPop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity, filter;
+}
+
+/* Keyframe Animations with Hard Motion Blur (Silky 60fps / 120Hz) */
+@keyframes hardMotionBlurSlideIn {
+  0% {
+    opacity: 0;
+    filter: blur(14px) contrast(125%);
+    transform: translate3d(0, 24px, 0) scale(0.98);
+  }
+  65% {
+    filter: blur(2px);
+    transform: translate3d(0, -1px, 0) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) contrast(100%);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hardMotionBlurHorizontalSwipe {
+  0% {
+    opacity: 0;
+    filter: blur(16px) contrast(130%);
+    transform: translate3d(36px, 0, 0);
+  }
+  65% {
+    filter: blur(2px);
+    transform: translate3d(-2px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) contrast(100%);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hardMotionBlurModalZoom {
+  0% {
+    opacity: 0;
+    filter: blur(16px) contrast(125%);
+    transform: scale(0.88) translate3d(0, 8px, 0);
+  }
+  70% {
+    filter: blur(2px);
+    transform: scale(1.015) translate3d(0, -1px, 0);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-motion-blur-slide {
+  animation: hardMotionBlurSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity, filter;
+}
+
+.animate-motion-blur-swipe {
+  animation: hardMotionBlurHorizontalSwipe 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity, filter;
+}
+
+.animate-motion-blur-modal {
+  animation: hardMotionBlurModalZoom 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity, filter;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .full-screen-motion-blur,
+  .swipe-motion-blur,
+  .swipe-motion-blur-x,
+  .swipe-motion-blur-y {
+    filter: none !important;
+  }
+  .animate-motion-blur-slide,
+  .animate-motion-blur-swipe,
+  .animate-motion-blur-modal,
+  .animate-toastCenterPop,
+  .folder-pop-item,
+  .file-pop-item,
+  .data-pop-item {
+    animation: none !important;
+  }
+}

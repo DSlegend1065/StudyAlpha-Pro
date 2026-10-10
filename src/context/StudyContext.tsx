@@ -11,6 +11,7 @@ import { db } from '../firebase';
 import { SubjectId, StudyMaterial, SubjectItem } from '../types';
 import { THE_SUBJECTS, INITIAL_STUDY_MATERIALS } from '../utils/initialData';
 import { getYouTubeThumbnailUrl } from '../utils/driveUtils';
+import { preloadBatchImages } from '../utils/imagePreloader';
 
 export const MASTER_DRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr';
 
@@ -540,6 +541,20 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ).catch(() => {});
       }, 5000);
       return () => clearTimeout(timer);
+    }
+  }, [studyMaterials]);
+
+  // Instant Preload: Pre-cache and GPU-decode any image thumbnails, subject avatars, or media
+  useEffect(() => {
+    const urls: string[] = [];
+    THE_SUBJECTS.forEach((s) => {
+      if (s.avatarUrl) urls.push(s.avatarUrl);
+    });
+    studyMaterials.forEach((m) => {
+      if (m.thumbnailUrl) urls.push(m.thumbnailUrl);
+    });
+    if (urls.length > 0) {
+      preloadBatchImages(urls);
     }
   }, [studyMaterials]);
 

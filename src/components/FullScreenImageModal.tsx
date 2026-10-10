@@ -135,6 +135,9 @@ export const FullScreenImageModal: React.FC<FullScreenImageModalProps> = ({
           <img
             src={src}
             alt={alt}
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
             className="max-w-full max-h-[85vh] sm:max-h-[90vh] w-auto h-auto object-contain rounded-2xl shadow-2xl border-2 border-white/20"
           />
         </div>

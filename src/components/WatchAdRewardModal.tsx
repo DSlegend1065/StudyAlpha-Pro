@@ -511,6 +511,8 @@ export const WatchAdRewardModal: React.FC<WatchAdRewardModalProps> = ({ isOpen, 
                             <img
                               src={activePopUpAd.imageUrl}
                               alt="Pop-Up Ad"
+                              loading="eager"
+                              decoding="async"
                               className="h-12 w-12 rounded-xl object-cover border border-amber-400/50 shrink-0"
                             />
                           )}

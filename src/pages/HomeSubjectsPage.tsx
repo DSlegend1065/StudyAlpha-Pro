@@ -204,7 +204,7 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
             {/* BATCH CARD 1: Aarambh Batch Class 10th */}
             <div
               onClick={() => handleOpenBatch('aarambh')}
-              className="group folder-hover-premium relative rounded-3xl border-2 border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-5 sm:p-6 shadow-sm cursor-pointer overflow-hidden transition-all flex flex-col justify-between"
+              className="group folder-hover-premium folder-pop-item interactive-card relative rounded-3xl border-2 border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-5 sm:p-6 shadow-sm cursor-pointer overflow-hidden transition-all flex flex-col justify-between"
             >
               {/* Click Loading Overlay */}
               {isBatchLoading === 'aarambh' && (
@@ -222,6 +222,9 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
                   <img
                     src="/aarambh-batch.jpeg"
                     alt="Aarambh Batch Class 10th Profile Picture"
+                    loading="eager"
+                    decoding="async"
+                    fetchPriority="high"
                     className="w-full h-full object-cover object-top group-hover/dp:scale-105 transition-transform duration-500"
                     onError={(e) => {
                       const target = e.target as HTMLImageElement;
@@ -287,7 +290,8 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
             {/* BATCH CARD 2: MPS Batch 🥀 */}
             <div
               onClick={() => handleOpenBatch('mps')}
-              className="group folder-hover-premium relative rounded-3xl border-2 border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-5 sm:p-6 shadow-sm cursor-pointer overflow-hidden transition-all flex flex-col justify-between"
+              style={{ animationDelay: '80ms' }}
+              className="group folder-hover-premium folder-pop-item interactive-card relative rounded-3xl border-2 border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-5 sm:p-6 shadow-sm cursor-pointer overflow-hidden transition-all flex flex-col justify-between"
             >
               {/* Click Loading Overlay */}
               {isBatchLoading === 'mps' && (
@@ -424,12 +428,12 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
 
             {/* Category Pills Bar for Aarambh Batch */}
             {activeBatch === 'aarambh' && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs font-bold swipe-motion-blur-x">
                 {AARAMBH_CATEGORY_TABS.map((cat) => (
                   <button
                     key={cat}
                     onClick={() => setSelectedCategory(cat)}
-                    className={`px-3.5 py-1.5 rounded-full whitespace-nowrap transition border cursor-pointer ${
+                    className={`px-3.5 py-1.5 rounded-full whitespace-nowrap transition border cursor-pointer interactive-card ${
                       selectedCategory === cat
                         ? 'bg-slate-900 dark:bg-blue-600 text-white border-slate-900 dark:border-blue-600 shadow-xs'
                         : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -469,7 +473,8 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
                   <div
                     key={subj.id}
                     onClick={() => handleExploreSubjectClick(subj.id)}
-                    className="group folder-hover-premium relative aspect-square flex flex-col justify-between rounded-3xl border-2 border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-4 sm:p-5 shadow-sm hover:border-blue-500 hover:shadow-xl transition-all duration-300 cursor-pointer overflow-hidden"
+                    style={{ animationDelay: `${Math.min(idx * 45, 450)}ms` }}
+                    className="group folder-hover-premium folder-pop-item interactive-card relative aspect-square flex flex-col justify-between rounded-3xl border-2 border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-4 sm:p-5 shadow-sm hover:border-blue-500 hover:shadow-xl transition-all duration-300 cursor-pointer overflow-hidden"
                   >
                     {/* Click Loading Overlay */}
                     {isCurrentLoading && (
@@ -498,6 +503,9 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
                           <img
                             src={subj.avatarUrl || '/Girl.jpg'}
                             alt={subj.title}
+                            loading="eager"
+                            decoding="async"
+                            fetchPriority="high"
                             className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-300"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
