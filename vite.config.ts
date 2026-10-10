@@ -11,6 +11,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
+        disable: process.env.NODE_ENV !== 'production',
         registerType: 'autoUpdate',
         injectRegister: false,
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],

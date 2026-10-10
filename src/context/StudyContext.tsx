@@ -32,6 +32,7 @@ interface StudyContextType {
   exportBackupJson: () => string;
   importBackupJson: (jsonString: string) => Promise<{ success: boolean; count: number; error?: string }>;
   restoreAllDataFromGoogleDriveBackup: () => Promise<{ success: boolean; count: number; error?: string }>;
+  reorderStudyMaterials: (reorderedMaterials: StudyMaterial[]) => Promise<{ success: boolean; count: number; error?: string }>;
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
@@ -270,8 +271,13 @@ function mergeMaterials(
     return item;
   });
 
-  // Sort with newly created materials on top
+  // Sort with custom orderIndex first (ascending), then newly created materials on top
   result.sort((a, b) => {
+    const orderA = typeof a.orderIndex === 'number' ? a.orderIndex : Infinity;
+    const orderB = typeof b.orderIndex === 'number' ? b.orderIndex : Infinity;
+    if (orderA !== orderB) {
+      return orderA - orderB;
+    }
     const timeA = new Date(a.createdAt || 0).getTime();
     const timeB = new Date(b.createdAt || 0).getTime();
     return timeB - timeA;
@@ -732,6 +738,85 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, []);
 
+  const reorderStudyMaterials = async (
+    reorderedMaterials: StudyMaterial[]
+  ): Promise<{ success: boolean; count: number; error?: string }> => {
+    try {
+      if (!reorderedMaterials || reorderedMaterials.length === 0) {
+        return { success: true, count: 0 };
+      }
+
+      const orderIndexMap = new Map<string, number>();
+      reorderedMaterials.forEach((item, index) => {
+        orderIndexMap.set(item.id, index);
+      });
+
+      let updatedSnapshot: StudyMaterial[] = [];
+      setStudyMaterials((prev) => {
+        const next = prev.map((item) => {
+          if (orderIndexMap.has(item.id)) {
+            return {
+              ...item,
+              orderIndex: orderIndexMap.get(item.id)
+            };
+          }
+          return item;
+        });
+
+        next.sort((a, b) => {
+          const orderA = typeof a.orderIndex === 'number' ? a.orderIndex : Infinity;
+          const orderB = typeof b.orderIndex === 'number' ? b.orderIndex : Infinity;
+          if (orderA !== orderB) {
+            return orderA - orderB;
+          }
+          const timeA = new Date(a.createdAt || 0).getTime();
+          const timeB = new Date(b.createdAt || 0).getTime();
+          return timeB - timeA;
+        });
+
+        updatedSnapshot = next;
+        persistToPermanentVault(updatedSnapshot);
+        return updatedSnapshot;
+      });
+
+      const updatePromises = reorderedMaterials.map((item, index) => {
+        const docRef = doc(db, 'studyMaterials', item.id);
+        const updatedItem = cleanForFirestore({
+          ...item,
+          orderIndex: index,
+          updatedAt: new Date().toISOString()
+        });
+        return setDoc(docRef, updatedItem, { merge: true });
+      });
+
+      await Promise.all(updatePromises);
+
+      try {
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          cleanForFirestore({
+            materials: updatedSnapshot,
+            materialsCount: updatedSnapshot.length,
+            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        );
+      } catch (e) {
+        console.warn('Backup sync note:', e);
+      }
+
+      return { success: true, count: reorderedMaterials.length };
+    } catch (err) {
+      console.error('Error reordering materials:', err);
+      return {
+        success: false,
+        count: 0,
+        error: err instanceof Error ? err.message : 'Failed to publish material order live'
+      };
+    }
+  };
+
   return (
     <StudyContext.Provider
       value={{
@@ -749,7 +834,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
         exportBackupJson,
         importBackupJson,
-        restoreAllDataFromGoogleDriveBackup
+        restoreAllDataFromGoogleDriveBackup,
+        reorderStudyMaterials
       }}
     >
       {children}

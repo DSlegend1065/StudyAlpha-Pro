@@ -74,6 +74,7 @@ export interface StudyMaterial {
   uploadDate?: string;
   viewsCount?: string;
   isVipOnly?: boolean;
+  orderIndex?: number;
   createdAt: string;
   updatedAt?: string;
 }

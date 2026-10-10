@@ -107,7 +107,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       });
     }
 
-    return subjectMaterials.filter((m) => {
+    const filtered = subjectMaterials.filter((m) => {
       if (folderId === 'acp') {
         return m.subFolderId === 'acp' || /\b(acp)\b/i.test(m.title);
       }
@@ -131,6 +131,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         );
       }
       return m.subFolderId === folderId;
+    });
+
+    return filtered.sort((a, b) => {
+      const orderA = typeof a.orderIndex === 'number' ? a.orderIndex : Infinity;
+      const orderB = typeof b.orderIndex === 'number' ? b.orderIndex : Infinity;
+      if (orderA !== orderB) return orderA - orderB;
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
     });
   };
 

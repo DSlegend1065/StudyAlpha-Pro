@@ -33,7 +33,7 @@ import { collection, getDocs, doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useStudy } from '../context/StudyContext';
-import { ActivationKey, SubjectId, SubFolderId } from '../types';
+import { ActivationKey, SubjectId, SubFolderId, StudyMaterial } from '../types';
 import { THE_SUBJECTS, ALL_SUB_FOLDERS } from '../utils/initialData';
 import { getGoogleDrivePreviewUrl, getYouTubeThumbnailUrl, getYouTubeVideoId } from '../utils/driveUtils';
 import { getSecretVaultPage } from '../utils/secretKeyVault';
@@ -55,7 +55,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     masterDriveFolderUrl,
     exportBackupJson,
     importBackupJson,
-    restoreAllDataFromGoogleDriveBackup
+    restoreAllDataFromGoogleDriveBackup,
+    reorderStudyMaterials
   } = useStudy();
   const { showToast } = useToast();
 
@@ -144,7 +145,94 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     e.target.value = '';
   };
 
-  const [activeTab, setActiveTab] = useState<'driveLink' | 'keys' | 'adminStream' | 'infinityfree' | 'adsense'>('driveLink');
+  const [activeTab, setActiveTab] = useState<'driveLink' | 'reorder' | 'keys' | 'adminStream' | 'infinityfree' | 'adsense'>('driveLink');
+
+  // Live File Rearranger State
+  const [reorderSubject, setReorderSubject] = useState<SubjectId>('physics');
+  const [reorderFolder, setReorderFolder] = useState<SubFolderId>('lecture');
+  const [stagedReorderList, setStagedReorderList] = useState<StudyMaterial[]>([]);
+  const [isPublishingReorder, setIsPublishingReorder] = useState(false);
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [isReorderDirty, setIsReorderDirty] = useState(false);
+
+  // Sync staged reorder list whenever selected subject/folder or studyMaterials change
+  useEffect(() => {
+    const filtered = studyMaterials.filter((m) => {
+      const matchSubj = m.subjectId === reorderSubject;
+      const matchFolder = m.subFolderId === reorderFolder || (!m.subFolderId && reorderFolder === 'lecture');
+      return matchSubj && matchFolder;
+    });
+
+    filtered.sort((a, b) => {
+      const orderA = typeof a.orderIndex === 'number' ? a.orderIndex : Infinity;
+      const orderB = typeof b.orderIndex === 'number' ? b.orderIndex : Infinity;
+      if (orderA !== orderB) return orderA - orderB;
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+
+    setStagedReorderList(filtered);
+    setIsReorderDirty(false);
+  }, [reorderSubject, reorderFolder, studyMaterials]);
+
+  const moveReorderUp = (index: number) => {
+    if (index <= 0) return;
+    playSound('tap', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    const updated = [...stagedReorderList];
+    const temp = updated[index - 1];
+    updated[index - 1] = updated[index];
+    updated[index] = temp;
+    setStagedReorderList(updated);
+    setIsReorderDirty(true);
+  };
+
+  const moveReorderDown = (index: number) => {
+    if (index >= stagedReorderList.length - 1) return;
+    playSound('tap', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    const updated = [...stagedReorderList];
+    const temp = updated[index + 1];
+    updated[index + 1] = updated[index];
+    updated[index] = temp;
+    setStagedReorderList(updated);
+    setIsReorderDirty(true);
+  };
+
+  const moveReorderPosition = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= stagedReorderList.length || fromIdx === toIdx) return;
+    playSound('tap', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    const updated = [...stagedReorderList];
+    const [moved] = updated.splice(fromIdx, 1);
+    updated.splice(toIdx, 0, moved);
+    setStagedReorderList(updated);
+    setIsReorderDirty(true);
+  };
+
+  const handlePublishReorderLive = async () => {
+    if (stagedReorderList.length === 0) return;
+    playSound('tap', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    setIsPublishingReorder(true);
+    setSuccessMsg(null);
+    setErrorMsg(null);
+
+    try {
+      const res = await reorderStudyMaterials(stagedReorderList);
+      if (res.success) {
+        playSound('complete', soundEnabled);
+        triggerHaptic('success', hapticsEnabled);
+        setIsReorderDirty(false);
+        setSuccessMsg(`🚀 Live material order published to Cloud Firestore! All student devices updated in real-time.`);
+      } else {
+        setErrorMsg(res.error || 'Failed to publish live order');
+      }
+    } catch (e) {
+      setErrorMsg('Error publishing live order to cloud');
+    } finally {
+      setIsPublishingReorder(false);
+    }
+  };
 
   // Super Simple Form State
   const [selectedSubject, setSelectedSubject] = useState<SubjectId>('physics');
@@ -733,66 +821,78 @@ Support: https://t.me/Studyalphapro
         </div>
       </div>
 
-      {/* 5 Big Clear Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-2xl bg-[#0a0a0a] p-1.5 border border-white/10 text-xs font-black">
+      {/* 6 Clear Tabs */}
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-1.5 rounded-2xl bg-[#0a0a0a] p-1.5 border border-white/10 text-[11px] font-black">
         <button
           onClick={() => setActiveTab('driveLink')}
-          className={`py-3 px-2 rounded-xl transition flex items-center justify-center gap-1.5 ${
+          className={`py-2.5 px-2 rounded-xl transition flex items-center justify-center gap-1 ${
             activeTab === 'driveLink'
               ? 'bg-rose-600 text-white shadow-md'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <PlayCircle className="w-4 h-4 shrink-0 font-black" />
-          <span>1. Add Drive Link</span>
+          <PlayCircle className="w-3.5 h-3.5 shrink-0 font-black" />
+          <span className="truncate">1. Add Link</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('reorder')}
+          className={`py-2.5 px-2 rounded-xl transition flex items-center justify-center gap-1 ${
+            activeTab === 'reorder'
+              ? 'bg-blue-600 text-white shadow-md'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 shrink-0 font-black text-cyan-300 animate-pulse" />
+          <span className="truncate">2. Live Reorder</span>
         </button>
 
         <button
           onClick={() => setActiveTab('keys')}
-          className={`py-3 px-2 rounded-xl transition flex items-center justify-center gap-1.5 ${
+          className={`py-2.5 px-2 rounded-xl transition flex items-center justify-center gap-1 ${
             activeTab === 'keys'
               ? 'bg-amber-500 text-slate-950 shadow-md'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Key className="w-4 h-4 shrink-0 font-black" />
-          <span>2. Student Keys</span>
+          <Key className="w-3.5 h-3.5 shrink-0 font-black" />
+          <span className="truncate">3. Keys</span>
         </button>
 
         <button
           onClick={() => setActiveTab('adminStream')}
-          className={`py-3 px-2 rounded-xl transition flex items-center justify-center gap-1.5 ${
+          className={`py-2.5 px-2 rounded-xl transition flex items-center justify-center gap-1 ${
             activeTab === 'adminStream'
               ? 'bg-amber-500 text-slate-950 shadow-md'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Tv className="w-4 h-4 shrink-0 font-black animate-pulse text-amber-950" />
-          <span>3. Video &amp; Pop-Up Ads</span>
+          <Tv className="w-3.5 h-3.5 shrink-0 font-black text-amber-950" />
+          <span className="truncate">4. Video Ads</span>
         </button>
 
         <button
           onClick={() => setActiveTab('infinityfree')}
-          className={`py-3 px-2 rounded-xl transition flex items-center justify-center gap-1.5 ${
+          className={`py-2.5 px-2 rounded-xl transition flex items-center justify-center gap-1 ${
             activeTab === 'infinityfree'
               ? 'bg-cyan-500 text-slate-950 shadow-md'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <FolderArchive className="w-4 h-4 shrink-0 font-black" />
-          <span>4. Netlify &amp; Hosting</span>
+          <FolderArchive className="w-3.5 h-3.5 shrink-0 font-black" />
+          <span className="truncate">5. Hosting</span>
         </button>
 
         <button
           onClick={() => setActiveTab('adsense')}
-          className={`py-3 px-2 rounded-xl transition flex items-center justify-center gap-1.5 ${
+          className={`py-2.5 px-2 rounded-xl transition flex items-center justify-center gap-1 ${
             activeTab === 'adsense'
               ? 'bg-emerald-500 text-slate-950 shadow-md'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Tv className="w-4 h-4 shrink-0 font-black" />
-          <span>5. AdSense</span>
+          <DollarSign className="w-3.5 h-3.5 shrink-0 font-black" />
+          <span className="truncate">6. AdSense</span>
         </button>
       </div>
 
@@ -809,6 +909,249 @@ Support: https://t.me/Studyalphapro
         <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 p-3 text-xs font-bold text-rose-300 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* TAB 2: LIVE FILE REARRANGER (DRAG & PLACE ORDERING ROOM) */}
+      {activeTab === 'reorder' && (
+        <div className="space-y-4 animate-fadeIn">
+          
+          {/* Header Cloud Live Banner */}
+          <div className="rounded-2xl border border-blue-500/40 bg-gradient-to-r from-blue-950/90 via-slate-900 to-indigo-950/90 p-4 sm:p-5 shadow-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-ping" />
+                  <h2 className="text-sm sm:text-base font-black text-white uppercase tracking-wider flex items-center gap-2">
+                    <span>⚡ Live File Rearranger & Order Room</span>
+                  </h2>
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-400/30">
+                    REALTIME CLOUD
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 font-medium mt-1">
+                  Rearrange uploaded files in any subject/folder. Click <span className="text-cyan-300 font-bold">"Publish Changes Live ⚡"</span> to broadcast the new order in real time to all student devices globally!
+                </p>
+              </div>
+
+              {/* Publish Button */}
+              <button
+                type="button"
+                onClick={handlePublishReorderLive}
+                disabled={isPublishingReorder || stagedReorderList.length === 0}
+                className={`flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-black text-xs shadow-lg transition-all active:scale-95 shrink-0 cursor-pointer disabled:opacity-50 ${
+                  isReorderDirty
+                    ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 text-slate-950 ring-2 ring-emerald-400 animate-pulse'
+                    : 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white'
+                }`}
+              >
+                {isPublishingReorder ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                    <span>Broadcasting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4 text-cyan-200" />
+                    <span>Publish Changes Live ⚡</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Selectors for Subject & Folder */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#0a0a0a] p-4 rounded-2xl border border-white/10">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                1. Select Subject Folder
+              </label>
+              <select
+                value={reorderSubject}
+                onChange={(e) => setReorderSubject(e.target.value as SubjectId)}
+                className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
+              >
+                {THE_SUBJECTS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title} ({s.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                2. Select Sub-Folder Room
+              </label>
+              <select
+                value={reorderFolder}
+                onChange={(e) => setReorderFolder(e.target.value as SubFolderId)}
+                className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
+              >
+                <option value="lecture">🎥 Video Lectures Room</option>
+                <option value="notes">📝 Handwritten Notes Room</option>
+                <option value="dpp">❓ DPP (Daily Practice Problems) Room</option>
+                <option value="acp">⚡ ACP (Advanced Concept Problems) Room</option>
+                <option value="module">📘 Theory Modules Compendium Room</option>
+                <option value="test">📄 Practice Tests / Mock Papers Room</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Preset Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] p-3 rounded-2xl border border-white/10 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-slate-400">Files in folder:</span>
+              <span className="font-mono font-black text-cyan-400 bg-cyan-950/60 px-2 py-0.5 rounded-lg border border-cyan-800/50">
+                {stagedReorderList.length} items
+              </span>
+              {isReorderDirty && (
+                <span className="font-bold text-amber-400 text-[11px] animate-pulse">
+                  ● Unsaved Order (Click Publish Live)
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const sorted = [...stagedReorderList].sort((a, b) => a.title.localeCompare(b.title));
+                  setStagedReorderList(sorted);
+                  setIsReorderDirty(true);
+                  playSound('tap', soundEnabled);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-bold transition text-[11px] cursor-pointer"
+              >
+                Sort A-Z
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const sorted = [...stagedReorderList].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+                  setStagedReorderList(sorted);
+                  setIsReorderDirty(true);
+                  playSound('tap', soundEnabled);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 font-bold transition text-[11px] cursor-pointer"
+              >
+                Sort Newest First
+              </button>
+            </div>
+          </div>
+
+          {/* Drag & Drop Reorder List */}
+          {stagedReorderList.length === 0 ? (
+            <div className="text-center py-12 rounded-2xl border border-dashed border-white/15 bg-slate-950/50 p-6 space-y-2">
+              <p className="text-xs sm:text-sm font-bold text-slate-400">No files found in this subfolder room.</p>
+              <p className="text-[11px] text-slate-500">Go to "1. Add Link" tab to publish materials into this folder first!</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {stagedReorderList.map((mat, idx) => (
+                <div
+                  key={mat.id}
+                  draggable
+                  onDragStart={(e) => {
+                    setDraggedIndex(idx);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (draggedIndex !== null && draggedIndex !== idx) {
+                      moveReorderPosition(draggedIndex, idx);
+                    }
+                    setDraggedIndex(null);
+                  }}
+                  className={`flex items-center justify-between gap-3 p-3 rounded-2xl border transition-all ${
+                    draggedIndex === idx
+                      ? 'border-cyan-400 bg-cyan-950/50 opacity-60 scale-[0.99]'
+                      : 'border-white/10 bg-[#0c121e] hover:border-cyan-500/30 hover:bg-[#0f172a]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className="cursor-grab active:cursor-grabbing text-slate-500 hover:text-cyan-400 p-1 rounded hover:bg-white/5 transition shrink-0 select-none font-mono"
+                      title="Drag and drop to rearrange"
+                    >
+                      ☰
+                    </div>
+
+                    <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-cyan-500/20 border border-cyan-400/30 text-cyan-300 font-mono font-black text-xs shrink-0">
+                      #{idx + 1}
+                    </div>
+
+                    <div className="min-w-0">
+                      <h4 className="text-xs sm:text-sm font-black text-white truncate">
+                        {mat.title}
+                      </h4>
+                      <p className="text-[10px] text-slate-400 font-medium truncate flex items-center gap-2">
+                        <span className="uppercase text-cyan-400 font-bold">{mat.type}</span>
+                        {mat.chapter && <span>• {mat.chapter}</span>}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => moveReorderUp(idx)}
+                      disabled={idx === 0}
+                      className="p-1.5 rounded-xl border border-white/10 bg-slate-900 hover:bg-slate-800 text-slate-200 disabled:opacity-30 transition active:scale-95 cursor-pointer text-xs font-bold"
+                      title="Move Up"
+                    >
+                      ⬆️
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => moveReorderDown(idx)}
+                      disabled={idx === stagedReorderList.length - 1}
+                      className="p-1.5 rounded-xl border border-white/10 bg-slate-900 hover:bg-slate-800 text-slate-200 disabled:opacity-30 transition active:scale-95 cursor-pointer text-xs font-bold"
+                      title="Move Down"
+                    >
+                      ⬇️
+                    </button>
+
+                    <input
+                      type="number"
+                      min="1"
+                      max={stagedReorderList.length}
+                      value={idx + 1}
+                      onChange={(e) => {
+                        const newPos = parseInt(e.target.value, 10) - 1;
+                        if (!isNaN(newPos)) moveReorderPosition(idx, newPos);
+                      }}
+                      className="w-10 bg-slate-900 border border-white/15 rounded-xl px-1 py-1 text-center font-mono font-bold text-xs text-cyan-300 focus:outline-none focus:border-cyan-400"
+                      title="Type position index to jump"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Bottom Go Live Bar */}
+          {stagedReorderList.length > 0 && (
+            <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-emerald-500/30 bg-emerald-950/20 backdrop-blur-md">
+              <p className="text-xs text-slate-300 font-medium">
+                Publish this custom arrangement live to all users?
+              </p>
+              <button
+                type="button"
+                onClick={handlePublishReorderLive}
+                disabled={isPublishingReorder}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-xs shadow-lg transition active:scale-95 shrink-0 cursor-pointer"
+              >
+                {isPublishingReorder ? 'Broadcasting...' : 'Publish Changes Live ⚡'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
