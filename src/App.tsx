@@ -96,8 +96,13 @@ function MainAppContent() {
   }
 
   const isOwnerAdmin = profile?.tier === 'admin';
+  const hasLocalActiveKey = Boolean(
+    profile?.licenseKey ||
+    localStorage.getItem('study_alpha_active_license') ||
+    localStorage.getItem('study_alpha_device_key_lock_v2')
+  );
   // Bring back key code box: non-admin students without a key must activate securely
-  const needsKeyInput = !isOwnerAdmin && !profile?.licenseKey;
+  const needsKeyInput = !isOwnerAdmin && !hasLocalActiveKey;
 
   const handleOpenAdmin = () => {
     const isUnlocked = isOwnerAdmin || sessionStorage.getItem('study_alpha_admin_pin_unlocked') === 'true';

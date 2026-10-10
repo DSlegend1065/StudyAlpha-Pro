@@ -14,6 +14,7 @@ import {
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { TelegramIcon } from './TelegramIcon';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
 
@@ -34,12 +35,12 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
   onOpenAdminPortal,
   isGate = false
 }) => {
+  const { showToast } = useToast();
   const {
     redeemActivationKey,
     unlockAdminWithCode,
     soundEnabled,
     hapticsEnabled,
-    openSignInBox,
     logout
   } = useAuth();
 
@@ -78,6 +79,7 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
       await unlockAdminWithCode(cleanKey);
       setLoading(false);
       setSuccessMsg('Admin Access Unlocked!');
+      showToast('Admin Access Unlocked!', 'success');
       setTimeout(() => {
         if (onOpenAdminPortal) onOpenAdminPortal();
         if (onClose) onClose();
@@ -97,6 +99,7 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
         playSound('complete', soundEnabled);
         triggerHaptic('success', hapticsEnabled);
         setSuccessMsg(res.message);
+        showToast(res.message, 'success');
         setKeyCode('');
         setTimeout(() => {
           if (onComplete) onComplete();
@@ -335,21 +338,8 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
           {/* Subtle Separator */}
           <div className="h-px bg-white/10 my-2" />
 
-          {/* 5. Direct Sign In Box Opener & Account Switcher */}
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                playSound('tap', soundEnabled);
-                triggerHaptic('light', hapticsEnabled);
-                openSignInBox();
-              }}
-              className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-[11px] font-black text-cyan-300 transition cursor-pointer"
-            >
-              <Mail className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Sign In with Gmail / Password</span>
-            </button>
-
+          {/* 5. Account Switcher / Log Out */}
+          <div className="flex items-center justify-center gap-2 pt-0.5">
             <button
               type="button"
               onClick={async () => {
@@ -357,11 +347,11 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
                 triggerHaptic('medium', hapticsEnabled);
                 await logout();
               }}
-              className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[11px] font-bold text-rose-300 transition cursor-pointer shrink-0"
+              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-bold text-rose-300 transition cursor-pointer"
               title="Log Out & Switch User"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Log Out</span>
+              <span>Log Out &amp; Switch Account</span>
             </button>
           </div>
 

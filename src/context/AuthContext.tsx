@@ -61,11 +61,79 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// Helper to get active unexpired license from localStorage / sessionStorage / device lock
+function getValidActiveLicense(): { key: string; tier?: 'admin' | 'free' | 'normal' | 'vip'; deviceId?: string; activatedAt?: string; expiresAt?: string } | null {
+  try {
+    const rawLic = localStorage.getItem('study_alpha_active_license') || sessionStorage.getItem('study_alpha_active_license');
+    if (rawLic) {
+      const parsed = JSON.parse(rawLic);
+      if (parsed.key) {
+        const expTime = parsed.expiresAt ? new Date(parsed.expiresAt).getTime() : 0;
+        if (!parsed.expiresAt || expTime > Date.now()) {
+          return parsed;
+        }
+      }
+    }
+  } catch {}
+
+  try {
+    const deviceId = getDeviceFingerprint();
+    const rawLock = localStorage.getItem(`study_alpha_device_key_lock_v2_${deviceId}`) || localStorage.getItem('study_alpha_device_key_lock_v2');
+    if (rawLock) {
+      const parsedLock = JSON.parse(rawLock);
+      if (parsedLock.key && parsedLock.expiresAtMs > Date.now()) {
+        return {
+          key: parsedLock.key,
+          tier: 'vip',
+          deviceId: parsedLock.deviceId || deviceId,
+          activatedAt: parsedLock.generatedAt,
+          expiresAt: parsedLock.expiresAt
+        };
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [profile, setProfile] = useState<UserProfile | null>(() => {
     try {
       const saved = localStorage.getItem('study_alpha_session');
-      if (saved) return JSON.parse(saved);
+      let prof: UserProfile | null = saved ? JSON.parse(saved) : null;
+      const activeLic = getValidActiveLicense();
+
+      if (activeLic) {
+        if (!prof) {
+          prof = {
+            uid: activeLic.deviceId || getDeviceFingerprint(),
+            email: 'student@studyalpha.pro',
+            displayName: 'Student User',
+            tier: (activeLic.tier as 'admin' | 'free' | 'normal' | 'vip') || 'vip',
+            licenseKey: activeLic.key,
+            activatedAt: activeLic.activatedAt || new Date().toISOString(),
+            expiresAt: activeLic.expiresAt,
+            isOnboarded: true,
+            theme: 'amoled',
+            soundEnabled: true,
+            hapticsEnabled: true,
+            updatedAt: new Date().toISOString()
+          };
+        } else if (!prof.licenseKey || prof.licenseKey !== activeLic.key || (activeLic.expiresAt && (!prof.expiresAt || new Date(prof.expiresAt).getTime() < new Date(activeLic.expiresAt).getTime()))) {
+          prof = {
+            ...prof,
+            licenseKey: activeLic.key,
+            tier: (activeLic.tier as 'admin' | 'free' | 'normal' | 'vip') || prof.tier,
+            expiresAt: activeLic.expiresAt || prof.expiresAt,
+            activatedAt: activeLic.activatedAt || prof.activatedAt,
+            isOnboarded: true
+          };
+        }
+        try {
+          localStorage.setItem('study_alpha_session', JSON.stringify(prof));
+        } catch {}
+      }
+      return prof;
     } catch {}
     return null;
   });
@@ -130,8 +198,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Initial cloud sync for device key lock
   useEffect(() => {
     syncDeviceKeyLockFromCloud().then((cloudLock) => {
-      if (cloudLock) {
+      if (cloudLock && cloudLock.expiresAtMs > Date.now()) {
         setKeyLockInfo(cloudLock);
+        setProfile((prev) => {
+          if (!prev) {
+            const newProf: UserProfile = {
+              uid: cloudLock.deviceId || getDeviceFingerprint(),
+              email: 'student@studyalpha.pro',
+              displayName: 'Student User',
+              tier: 'vip',
+              licenseKey: cloudLock.key,
+              activatedAt: cloudLock.generatedAt,
+              expiresAt: cloudLock.expiresAt,
+              isOnboarded: true,
+              theme: 'amoled',
+              soundEnabled: true,
+              hapticsEnabled: true,
+              updatedAt: new Date().toISOString()
+            };
+            localStorage.setItem('study_alpha_session', JSON.stringify(newProf));
+            return newProf;
+          }
+          if (!prev.licenseKey || !prev.expiresAt || new Date(prev.expiresAt).getTime() < cloudLock.expiresAtMs) {
+            const updated = {
+              ...prev,
+              licenseKey: cloudLock.key,
+              expiresAt: cloudLock.expiresAt,
+              isOnboarded: true
+            };
+            localStorage.setItem('study_alpha_session', JSON.stringify(updated));
+            return updated;
+          }
+          return prev;
+        });
       }
     });
   }, []);
@@ -360,7 +459,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       tier: defaultTier,
       licenseKey: activeLocalLicense?.key,
       activatedAt: activeLocalLicense?.activatedAt || undefined,
-      expiresAt: activeLocalLicense ? activeLocalLicense.expiresAt : new Date(0).toISOString(),
+      expiresAt: activeLocalLicense ? activeLocalLicense.expiresAt : undefined,
       isOnboarded: Boolean(activeLocalLicense),
       theme: 'amoled',
       soundEnabled: true,
@@ -446,35 +545,74 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
-    // 3. Tab Visibility Handler (Ensures license / session status remains intact when switching tabs)
+    // 3. Tab Visibility Handler (Ensures license & session remain 100% intact when minimizing Chrome or switching apps/tabs)
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        const rawLic = localStorage.getItem('study_alpha_active_license');
-        const rawSession = localStorage.getItem('study_alpha_session');
-        if (rawLic && rawSession) {
-          try {
-            const parsedLic = JSON.parse(rawLic);
-            const expTime = parsedLic.expiresAt ? new Date(parsedLic.expiresAt).getTime() : 0;
-            if (expTime > Date.now()) {
-              setProfile((prev) => {
-                if (!prev) return null;
-                const prevExp = prev.expiresAt ? new Date(prev.expiresAt).getTime() : 0;
-                if (prevExp <= Date.now() || !prev.licenseKey) {
-                  const updated = {
-                    ...prev,
-                    licenseKey: parsedLic.key,
-                    tier: parsedLic.tier || prev.tier,
-                    expiresAt: parsedLic.expiresAt,
-                    isOnboarded: true
-                  };
-                  localStorage.setItem('study_alpha_session', JSON.stringify(updated));
-                  return updated;
-                }
-                return prev;
-              });
+        const activeLic = getValidActiveLicense();
+        if (activeLic) {
+          setProfile((prev) => {
+            if (!prev) {
+              const newProf: UserProfile = {
+                uid: activeLic.deviceId || getDeviceFingerprint(),
+                email: 'student@studyalpha.pro',
+                displayName: 'Student User',
+                tier: (activeLic.tier as 'admin' | 'free' | 'normal' | 'vip') || 'vip',
+                licenseKey: activeLic.key,
+                activatedAt: activeLic.activatedAt || new Date().toISOString(),
+                expiresAt: activeLic.expiresAt,
+                isOnboarded: true,
+                theme: 'amoled',
+                soundEnabled: true,
+                hapticsEnabled: true,
+                updatedAt: new Date().toISOString()
+              };
+              localStorage.setItem('study_alpha_session', JSON.stringify(newProf));
+              return newProf;
             }
-          } catch {}
+            if (!prev.licenseKey || prev.licenseKey !== activeLic.key || (activeLic.expiresAt && (!prev.expiresAt || new Date(prev.expiresAt).getTime() < new Date(activeLic.expiresAt).getTime()))) {
+              const updated = {
+                ...prev,
+                licenseKey: activeLic.key,
+                tier: (activeLic.tier as 'admin' | 'free' | 'normal' | 'vip') || prev.tier,
+                expiresAt: activeLic.expiresAt || prev.expiresAt,
+                activatedAt: activeLic.activatedAt || prev.activatedAt,
+                isOnboarded: true
+              };
+              localStorage.setItem('study_alpha_session', JSON.stringify(updated));
+              return updated;
+            }
+            return prev;
+          });
         }
+
+        // Always re-sync cloud device key lock in background upon reopening Chrome
+        syncDeviceKeyLockFromCloud().then((cloudLock) => {
+          if (cloudLock && cloudLock.expiresAtMs > Date.now()) {
+            setKeyLockInfo(cloudLock);
+            setProfile((prev) => {
+              if (!prev || !prev.licenseKey) {
+                const updated = {
+                  ...(prev || {
+                    uid: cloudLock.deviceId || getDeviceFingerprint(),
+                    email: 'student@studyalpha.pro',
+                    displayName: 'Student User',
+                    tier: 'vip' as const,
+                    theme: 'amoled' as const,
+                    soundEnabled: true,
+                    hapticsEnabled: true,
+                    updatedAt: new Date().toISOString()
+                  }),
+                  licenseKey: cloudLock.key,
+                  expiresAt: cloudLock.expiresAt,
+                  isOnboarded: true
+                };
+                localStorage.setItem('study_alpha_session', JSON.stringify(updated));
+                return updated;
+              }
+              return prev;
+            });
+          }
+        });
       }
     };
 
@@ -774,7 +912,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (bData.boundDeviceId && bData.boundDeviceId !== currentDeviceId) {
           return {
             success: false,
-            message: '🚨 Single-Device Lock: This key code is already bound to another device. Key sharing across multiple devices or proxies is strictly blocked.'
+            message: 'Key has already been used !'
           };
         }
       }
@@ -792,7 +930,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (keyData.boundDeviceId && keyData.boundDeviceId !== currentDeviceId) {
             return {
               success: false,
-              message: '🚨 Single-Device Lock: This key code is already bound to another device. Key sharing across multiple devices or proxies is strictly blocked.'
+              message: 'Key has already been used !'
             };
           }
         }
@@ -877,7 +1015,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return {
       success: true,
-      message: `Key Verified! All study materials and video lectures are now unlocked for this device.`
+      message: 'verified key code ! Key is correct !'
     };
   };
 

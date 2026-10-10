@@ -73,7 +73,10 @@ function getPermanentVaultMaterials(): StudyMaterial[] {
     const raw = localStorage.getItem(PERMANENT_VAULT_KEY) || localStorage.getItem(LOCAL_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        const deletedIds = getDeletedIds();
+        return parsed.filter((m) => m && m.id && !deletedIds.has(m.id));
+      }
     }
   } catch {}
   return [];
@@ -82,8 +85,10 @@ function getPermanentVaultMaterials(): StudyMaterial[] {
 // Persist materials to permanent vault
 function persistToPermanentVault(materials: StudyMaterial[]) {
   try {
-    localStorage.setItem(PERMANENT_VAULT_KEY, JSON.stringify(materials));
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(materials));
+    const deletedIds = getDeletedIds();
+    const filtered = materials.filter((m) => m && m.id && !deletedIds.has(m.id));
+    localStorage.setItem(PERMANENT_VAULT_KEY, JSON.stringify(filtered));
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(filtered));
   } catch (e) {
     console.warn('Permanent vault write note:', e);
   }
@@ -468,6 +473,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Push all local materials from permanent vault to Cloud Firestore
   const pushAllLocalMaterialsToCloud = async (): Promise<{ success: boolean; count: number; error?: string }> => {
     try {
+      try {
+        const deletedSnap = await getDocs(collection(db, 'deletedMaterials'));
+        deletedSnap.forEach((dDoc) => saveDeletedId(dDoc.id));
+      } catch {}
+
       const deletedIds = getDeletedIds();
       const allMaterials = getPermanentVaultMaterials().filter((m) => m && m.id && !deletedIds.has(m.id));
       if (!allMaterials || allMaterials.length === 0) {
