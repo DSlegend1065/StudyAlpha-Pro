@@ -316,45 +316,43 @@ export const WatchAdRewardModal: React.FC<WatchAdRewardModalProps> = ({ isOpen, 
   const parsedSource = videoAdUrl ? parseVideoSource(videoAdUrl) : null;
 
   return (
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/95 backdrop-blur-2xl p-0 sm:p-4 select-none animate-fadeIn overflow-hidden">
+    <div className="fixed inset-0 z-[10000] w-full h-full bg-slate-950 text-white flex flex-col select-none animate-fadeIn overflow-hidden">
       <div
         ref={modalContainerRef}
-        className={`relative w-full max-w-4xl h-full sm:h-[92vh] sm:rounded-3xl border-0 sm:border border-white/20 bg-slate-950 shadow-2xl text-white flex flex-col transition-all overflow-hidden ${
-          isFullscreen ? 'fixed inset-0 max-w-none rounded-none h-full z-50' : ''
-        }`}
+        className="relative w-full h-full bg-slate-950 text-white flex flex-col overflow-hidden"
       >
         {/* ============================================================== */}
-        {/* STICKY TOP HEADER CONTROL BAR                                 */}
+        {/* STICKY TOP HEADER CONTROL BAR (FULL SCREEN)                   */}
         {/* ============================================================== */}
-        <div className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-xl border-b border-white/10 px-4 py-3 shrink-0 flex items-center justify-between gap-3 shadow-lg">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
+        <div className="sticky top-0 z-40 bg-slate-900/98 backdrop-blur-2xl border-b border-amber-500/30 px-3 sm:px-6 py-3 shrink-0 flex items-center justify-between gap-2 sm:gap-4 shadow-2xl">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className={`flex h-10 w-10 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl border ${
               adBlockerDetected
                 ? 'bg-rose-500/20 border-rose-500 text-rose-400 animate-bounce'
                 : isGenerationLocked
                 ? 'bg-rose-500/20 border-rose-400/40 text-rose-400'
                 : 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/30'
             }`}>
-              {adBlockerDetected ? <ShieldAlert className="w-5 h-5" /> : isGenerationLocked ? <Lock className="w-5 h-5" /> : <Flame className="w-5 h-5 animate-pulse" />}
+              {adBlockerDetected ? <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6" /> : isGenerationLocked ? <Lock className="w-5 h-5 sm:w-6 sm:h-6" /> : <Flame className="w-5 h-5 sm:w-6 sm:h-6 animate-pulse" />}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className={`flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider border ${
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span className={`flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[9px] sm:text-[10px] font-black uppercase tracking-wider border ${
                   adBlockerDetected
                     ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
                     : 'bg-amber-500/20 border-amber-500/40 text-amber-300'
                 }`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${adBlockerDetected ? 'bg-rose-500 animate-ping' : 'bg-amber-400 animate-ping'}`} />
+                  <span className={`h-2 w-2 rounded-full ${adBlockerDetected ? 'bg-rose-500 animate-ping' : 'bg-amber-400 animate-ping'}`} />
                   {adBlockerDetected ? '🚫 AD BLOCKER DETECTED' : '🎬 10k WORD AD & STUDY STREAM'}
                 </span>
 
                 <span className="text-[10px] font-mono text-cyan-400 font-bold hidden md:inline-flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3 text-emerald-400" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Secret AI Guard Active</span>
                 </span>
               </div>
 
-              <h3 className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
+              <h3 className="text-xs sm:text-base font-black text-white truncate mt-0.5">
                 {adBlockerDetected
                   ? 'PAUSED: Disable Ad Blocker to Resume'
                   : isGenerationLocked
@@ -364,27 +362,20 @@ export const WatchAdRewardModal: React.FC<WatchAdRewardModalProps> = ({ isOpen, 
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {!isGenerationLocked && !isCompleted && (
-              <div className="hidden sm:flex items-center gap-2 bg-black/60 border border-amber-500/30 px-3 py-1.5 rounded-2xl">
-                <Clock className="w-4 h-4 text-amber-400 animate-spin" />
-                <span className="font-mono text-xs font-black text-amber-300">{formattedTime}</span>
+              <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-950/90 border-2 border-amber-500/70 px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl shadow-lg shadow-amber-500/20">
+                <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 animate-spin shrink-0" />
+                <span className="font-mono text-xs sm:text-base font-black text-amber-300 tracking-wider">{formattedTime}</span>
               </div>
             )}
 
             <button
-              onClick={() => setIsFullscreen(!isFullscreen)}
-              className="rounded-xl p-2 text-slate-400 hover:text-white hover:bg-white/10 transition"
-              title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-            >
-              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-            </button>
-            <button
               onClick={onClose}
-              className="rounded-xl p-2 text-slate-400 hover:text-white hover:bg-white/10 transition"
-              title="Close"
+              className="rounded-2xl p-2 sm:p-2.5 bg-white/10 text-slate-300 hover:text-white hover:bg-white/20 transition cursor-pointer"
+              title="Close Full Screen"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5 sm:w-6 sm:h-6" />
             </button>
           </div>
         </div>

@@ -26,7 +26,6 @@ import {
 import { useStudy } from '../context/StudyContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { useLectureDownload, VideoQuality } from '../context/LectureDownloadContext';
 import { SubjectId, SubFolderId, StudyMaterial } from '../types';
 import { ALL_SUB_FOLDERS, THE_SUBJECTS } from '../utils/initialData';
 import { ContentLoadingSpinner } from '../components/ContentLoadingSpinner';
@@ -34,12 +33,10 @@ import { SmartLectureThumbnail } from '../components/SmartLectureThumbnail';
 import { CustomFolderDP } from '../components/CustomFolderDP';
 import { browserAgent } from '../utils/browserAgent';
 import { LecturePlayerModal } from '../components/LecturePlayerModal';
-import { LectureActionModal } from '../components/LectureActionModal';
 import { downloadStudyMaterial } from '../utils/downloadUtils';
 import { isMmsUnlocked } from '../utils/mmsSecurity';
 import { MmsAccessModal } from '../components/MmsAccessModal';
 import { FullScreenImageModal } from '../components/FullScreenImageModal';
-import { DedicatedDownloadAreaModal } from '../components/DedicatedDownloadAreaModal';
 
 interface SubjectMaterialsPageProps {
   subjectId: SubjectId;
@@ -90,18 +87,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   // Full Screen Profile Picture Lightbox State
   const [fullScreenImageSrc, setFullScreenImageSrc] = useState<string | null>(null);
 
-  // Download notification toast
-  const [downloadNotification, setDownloadNotification] = useState<string | null>(null);
-
-  // Lecture Action Modal (Play vs Download & Quality Selector)
-  const { startDownload, isDownloading, activeDownloads } = useLectureDownload();
-  const [actionModalMaterial, setActionModalMaterial] = useState<StudyMaterial | null>(null);
-  const [isActionModalOpen, setIsActionModalOpen] = useState<boolean>(false);
-  const [selectedQuality, setSelectedQuality] = useState<VideoQuality>('Auto');
-
-  // Dedicated Extraction & Download Area Modal State
-  const [dedicatedDownloadMaterial, setDedicatedDownloadMaterial] = useState<StudyMaterial | null>(null);
-  const [isDedicatedDownloadOpen, setIsDedicatedDownloadOpen] = useState<boolean>(false);
+  // Selected quality for video playback
+  const [selectedQuality, setSelectedQuality] = useState<string>('Auto');
 
   const subjectMaterials = studyMaterials.filter((m) => m.subjectId === subjectId);
 
@@ -207,7 +194,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     setPreviewFullscreen(true);
   };
 
-  // Open interactive Play vs Download action modal with Quality selection
+  // Play lecture directly in full-screen player (no download modal)
   const handleLectureClick = (mat: StudyMaterial) => {
     if (isAccessExpired && !isAdmin) {
       onOpenKeyModal();
@@ -225,35 +212,19 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       }
     }
 
-    setActionModalMaterial(mat);
-    setIsActionModalOpen(true);
-  };
-
-  const handlePlayFromModal = (mat: StudyMaterial, quality: VideoQuality) => {
-    setSelectedQuality(quality);
+    // Directly open video in full screen player
     setActivePreviewMaterial(mat);
     setPreviewFullscreen(true);
   };
 
-  const handleDownloadFromModal = (mat: StudyMaterial, quality: VideoQuality) => {
-    setSelectedQuality(quality);
-    startDownload(mat, quality);
-    setDedicatedDownloadMaterial(mat);
-    setIsDedicatedDownloadOpen(true);
-  };
-
-  // Direct download handler bypassing Google Drive web interface
+  // Direct download handler for study documents and PDF notes
   const handleDownload = async (mat: StudyMaterial) => {
     if (isAccessExpired && !isAdmin) {
       onOpenKeyModal();
       return;
     }
 
-    await downloadStudyMaterial(mat, currentSubject.title, (msg) => {
-      setDownloadNotification(msg);
-      showToast(msg, 'download');
-      setTimeout(() => setDownloadNotification(null), 3500);
-    });
+    await downloadStudyMaterial(mat, currentSubject.title);
   };
 
   // Filter lectures based on chapter selector
@@ -368,31 +339,18 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </p>
           </div>
 
-          {/* Action Controls: Play & Download Buttons */}
-          <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center gap-2">
+          {/* Action Control: Play Video Button */}
+          <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleLectureClick(mat);
               }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white py-2 px-3 text-xs font-black shadow-xs transition active:scale-95 cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white py-2.5 px-3 text-xs font-black shadow-md transition active:scale-95 cursor-pointer"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Play Video</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleLectureClick(mat);
-              }}
-              className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 text-slate-700 dark:text-slate-200 py-2 px-3 text-xs font-black transition active:scale-95 cursor-pointer"
-              title="Download lecture offline"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Download</span>
+              <Play className="w-4 h-4 fill-current" />
+              <span>Play Video Lecture</span>
             </button>
           </div>
         </div>
@@ -629,7 +587,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       ) : selectedSubFolder === null ? (
 
         /* ROOT SUBFOLDERS GRID (Overview of ACP, Module, Notes, DPP, Test, Lecture) */
-        <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4 font-sans">
+        <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2.5 sm:gap-3 font-sans">
           {ALL_SUB_FOLDERS.filter((folder) => currentSubject.allowedSubFolders.includes(folder.id)).map((folder, idx) => {
             const folderMats = getMaterialsForFolder(folder.id);
             const count = folderMats.length;
@@ -640,7 +598,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 key={folder.id}
                 onClick={() => handleOpenFolder(folder.id, folder.title)}
                 style={{ animationDelay: `${Math.min(idx * 40, 360)}ms` }}
-                className="group folder-pop-item folder-hover-premium relative aspect-square flex flex-col items-center justify-between p-3.5 sm:p-4 text-center rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-2xs hover:border-blue-500 hover:shadow-lg cursor-pointer overflow-hidden transition-all duration-300"
+                className="group folder-pop-item folder-hover-premium relative flex flex-col items-center justify-between p-2.5 sm:p-3 text-center rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-2xs hover:border-blue-500 hover:shadow-md cursor-pointer overflow-hidden transition-all duration-300"
               >
                 {/* Premium Unique Custom Folder DP according to name & color */}
                 <div className="my-auto flex items-center justify-center">
@@ -651,17 +609,17 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     gradient={folder.gradient}
                     accentHex={folder.accentHex}
                     symbol={folder.symbol}
-                    size="lg"
+                    size="md"
                   />
                 </div>
 
                 {/* Folder Title */}
-                <div className="min-w-0 w-full px-1 text-center mb-0.5">
-                  <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white group-hover:text-blue-500 transition truncate block tracking-wider uppercase">
+                <div className="min-w-0 w-full px-0.5 text-center mb-0.5">
+                  <span className="text-[11px] sm:text-xs font-black text-slate-900 dark:text-white group-hover:text-blue-500 transition truncate block tracking-wider uppercase">
                     {folder.title}
                   </span>
-                  <p className="text-[10px] font-bold text-slate-400 font-mono truncate mt-0.5">
-                    {count > 0 ? (isLectureFolder ? `${count} Lectures` : `${count} Files`) : '0 Files'}
+                  <p className="text-[9px] font-bold text-slate-400 font-mono truncate mt-0.5">
+                    {count > 0 ? (isLectureFolder ? `${count} Lects` : `${count} Files`) : '0 Files'}
                   </p>
                 </div>
               </div>
@@ -865,36 +823,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         </div>
       )}
 
-      {/* Floating Download Notification Toast */}
-      {downloadNotification && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-blue-500/50 text-white px-4 py-3 shadow-2xl text-xs font-black animate-slideUp">
-          <Download className="w-4 h-4 text-sky-400 animate-bounce" />
-          <span>{downloadNotification}</span>
-        </div>
-      )}
-
-      {/* 4. INTERACTIVE LECTURE ACTION MODAL (PLAY VS DOWNLOAD WITH QUALITY SELECTOR) */}
-      <LectureActionModal
-        material={actionModalMaterial}
-        isOpen={isActionModalOpen}
-        onClose={() => {
-          setIsActionModalOpen(false);
-          setActionModalMaterial(null);
-        }}
-        onPlay={handlePlayFromModal}
-        onDownload={handleDownloadFromModal}
-      />
-
-      {/* DEDICATED EXTRACTION & DOWNLOADING PANEL AREA MODAL */}
-      <DedicatedDownloadAreaModal
-        material={dedicatedDownloadMaterial}
-        activeDownload={activeDownloads.find((d) => d.material.id === dedicatedDownloadMaterial?.id) || activeDownloads[0] || null}
-        isOpen={isDedicatedDownloadOpen}
-        onClose={() => setIsDedicatedDownloadOpen(false)}
-        onPlayVideo={(mat, qual) => handlePlayFromModal(mat, qual)}
-      />
-
-      {/* 5. NATIVE FULLSCREEN HD LECTURE & DOCUMENT PLAYER MODAL */}
+      {/* NATIVE FULLSCREEN HD LECTURE & DOCUMENT PLAYER MODAL */}
       {activePreviewMaterial && (
         <LecturePlayerModal
           material={activePreviewMaterial}

@@ -19,8 +19,6 @@ import { SubjectMaterialsPage } from './pages/SubjectMaterialsPage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
 import { AdminPasscodeModal } from './components/AdminPasscodeModal';
 import { MotionBlurProvider } from './components/MotionBlurProvider';
-import { LectureDownloadProvider } from './context/LectureDownloadContext';
-import { DownloadProgressHUD } from './components/DownloadProgressHUD';
 
 function MainAppContent() {
   const { user, profile, loading, isAccessExpired, isSignedIn } = useAuth();
@@ -206,9 +204,6 @@ function MainAppContent() {
         onClose={handleCloseTelegram}
       />
 
-      {/* Active Lecture Downloads Live HUD */}
-      <DownloadProgressHUD />
-
       {/* Pure Bottom Footer */}
       <Footer />
 
@@ -221,11 +216,9 @@ export default function App() {
     <AuthProvider>
       <StudyProvider>
         <ToastProvider>
-          <LectureDownloadProvider>
-            <MotionBlurProvider>
-              <MainAppContent />
-            </MotionBlurProvider>
-          </LectureDownloadProvider>
+          <MotionBlurProvider>
+            <MainAppContent />
+          </MotionBlurProvider>
         </ToastProvider>
       </StudyProvider>
     </AuthProvider>

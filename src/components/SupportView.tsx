@@ -37,61 +37,41 @@ export const SupportView: React.FC<SupportViewProps> = ({ onOpenKeyModal, onOpen
         </p>
       </div>
 
-      {/* Top 2 Action Cards */}
+      {/* Top Action Card */}
       <div className="space-y-4">
-        
-        {/* Card 1: 25-Hour Free Key Pass (Watch Ad) */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl border border-amber-200/80 dark:border-amber-500/30 bg-gradient-to-r from-amber-50/50 via-white to-orange-50/30 dark:from-amber-950/20 dark:via-[#0a0a0a] dark:to-orange-950/20 shadow-xs hover:shadow-md transition">
-          <div className="flex items-start sm:items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60">
-              {canGenerateKey ? <Sparkles className="w-6 h-6" /> : <Lock className="w-6 h-6 text-rose-500" />}
+        {/* Card 1: 69-Hour Free Key Pass (Watch Ad) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl border border-amber-500/30 dark:border-amber-500/20 bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent shadow-xs">
+          <div className="space-y-1 max-w-xl">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold text-[10px] uppercase tracking-wider">
+              <Clock className="w-3 h-3" />
+              <span>Instant 69-Hour Pass</span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  {canGenerateKey ? '69-Hour Free Access Key' : 'Key Generation Locked'}
-                </h3>
-                <span className={`rounded px-2 py-0.5 text-[10px] font-black uppercase ${
-                  canGenerateKey ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300' : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
-                }`}>
-                  {canGenerateKey ? 'FREE 69 HOURS' : 'LOCKED UNTIL EXPIRY'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
-                {canGenerateKey
-                  ? 'Watch 4 minutes of sponsored video and pop-up ads to instantly unlock 69 hours of free full access.'
-                  : 'You already have an active access pass. Re-generating a key is locked until your current pass completely expires.'}
-              </p>
-            </div>
+            <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+              Get 69-Hour Free Access Key
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
+              Click below to watch a short sponsored ad page for 4 minutes and instantly unlock 69 hours of unrestricted full-app access.
+            </p>
           </div>
 
-          <button
-            onClick={onOpenAdModal || onOpenKeyModal}
-            className={`flex items-center justify-center gap-2 rounded-2xl px-6 py-3 text-xs font-black uppercase tracking-wider transition active:scale-95 shadow-md shrink-0 cursor-pointer ${
-              canGenerateKey
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-amber-500/20'
-                : 'bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white shadow-slate-900/20'
-            }`}
-          >
-            {canGenerateKey ? (
-              <>
-                <span>WATCH SPONSORED ADS (4 MIN)</span>
-                <ChevronRight className="w-4 h-4 font-black" />
-              </>
+          <div className="shrink-0 pt-2 sm:pt-0">
+            {onOpenAdModal && canGenerateKey ? (
+              <button
+                onClick={onOpenAdModal}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs shadow-md transition-all active:scale-95"
+              >
+                <Key className="w-4 h-4" />
+                <span>Get 69h Free Key</span>
+              </button>
             ) : (
-              <>
-                <Lock className="w-4 h-4 text-rose-400" />
-                <span>VIEW ACTIVE STATUS</span>
-              </>
+              <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
+                <ShieldCheck className="w-4 h-4" />
+                <span>69h Key Active</span>
+              </div>
             )}
-          </button>
+          </div>
         </div>
-
-
-
       </div>
-
-      {/* Official Channels List */}
       <div className="space-y-4">
         <h3 className="text-xs font-black uppercase tracking-wider text-slate-400">
           Official Support Channels
