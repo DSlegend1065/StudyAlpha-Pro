@@ -26,6 +26,7 @@ import {
 interface AuthContextType {
   user: User | null;
   profile: UserProfile | null;
+  isSignedIn: boolean;
   loading: boolean;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
@@ -60,8 +61,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [profile, setProfile] = useState<UserProfile | null>(() => {
     try {
-      const isSigned = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_signed_in') === 'true';
-      if (!isSigned) return null;
       const saved = localStorage.getItem('study_alpha_session');
       if (saved) return JSON.parse(saved);
     } catch {}
@@ -69,8 +68,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
   const [user, setUser] = useState<User | null>(() => {
     try {
-      const isSigned = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_signed_in') === 'true';
-      if (!isSigned) return null;
       const saved = localStorage.getItem('study_alpha_session');
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -88,50 +85,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
     return null;
   });
-  const [loading, setLoading] = useState<boolean>(() => {
+  const [isSignedIn, setIsSignedIn] = useState<boolean>(() => {
     try {
-      const isSigned = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_signed_in') === 'true';
-      if (!isSigned) return false;
-    } catch {}
-    return true;
+      if (typeof window === 'undefined') return false;
+      const isSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
+      const hasLocal = Boolean(localStorage.getItem('study_alpha_session'));
+      return isSigned || hasLocal;
+    } catch {
+      return false;
+    }
   });
-  const [theme, setThemeState] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem('study_alpha_theme') as ThemeMode;
-      if (saved === 'light' || saved === 'dark' || saved === 'amoled') return saved;
-    } catch {}
-    return 'amoled';
-  });
+  const [loading, setLoading] = useState<boolean>(false);
+  const [theme, setThemeState] = useState<ThemeMode>('amoled');
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(true);
   const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(true);
   const [remainingMs, setRemainingMs] = useState<number>(0);
   const [keyLockInfo, setKeyLockInfo] = useState<KeyLockRecord | null>(null);
   const [keyLockRemainingMs, setKeyLockRemainingMs] = useState<number>(0);
 
-  // Sync theme class on document element and body
+  // Sync dark amoled theme natively on document element and body
   useEffect(() => {
     const root = document.documentElement;
     const body = document.body;
-    root.classList.remove('light', 'dark', 'amoled');
-    body.classList.remove('light', 'dark', 'amoled');
-
-    if (theme === 'light') {
-      root.classList.add('light');
-      body.classList.add('light');
-      root.style.colorScheme = 'light';
-      root.style.backgroundColor = '#f8fafc';
-      body.style.backgroundColor = '#f8fafc';
-    } else {
-      root.classList.add('dark', 'amoled');
-      body.classList.add('dark', 'amoled');
-      root.style.colorScheme = 'dark';
-      root.style.backgroundColor = '#000000';
-      body.style.backgroundColor = '#000000';
-    }
+    root.classList.remove('light');
+    body.classList.remove('light');
+    root.classList.add('dark', 'amoled');
+    body.classList.add('dark', 'amoled');
+    root.style.colorScheme = 'dark';
+    root.style.backgroundColor = '#000000';
+    body.style.backgroundColor = '#000000';
     try {
-      localStorage.setItem('study_alpha_theme', theme);
+      localStorage.setItem('study_alpha_theme', 'amoled');
     } catch {}
-  }, [theme]);
+  }, []);
 
   // Initial cloud sync for device key lock
   useEffect(() => {
@@ -241,38 +227,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updatedAt: new Date().toISOString()
     };
 
-    try {
-      const userRef = doc(db, 'users', pseudoUid);
-      const snap = await getDoc(userRef);
-      if (snap.exists()) {
-        const remoteData = snap.data() as UserProfile;
-        userProf = { ...userProf, ...remoteData };
-        // If local device has an active unexpired key, prioritize it over expired remote state
-        if (activeLocalLicense && (!userProf.expiresAt || new Date(userProf.expiresAt).getTime() < new Date(activeLocalLicense.expiresAt).getTime())) {
-          userProf.licenseKey = activeLocalLicense.key;
-          userProf.tier = activeLocalLicense.tier || userProf.tier;
-          userProf.expiresAt = activeLocalLicense.expiresAt;
-          userProf.isOnboarded = true;
-        }
-      } else {
-        await setDoc(userRef, userProf, { merge: true }).catch(() => {});
-      }
-    } catch {
-      // offline fallback
-    }
-
-    localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
-    sessionStorage.setItem('study_alpha_active_session', 'true');
-    sessionStorage.setItem('study_alpha_session_active', 'true');
-    sessionStorage.setItem('study_alpha_signed_in', 'true');
-    setProfile(userProf);
-    setUser({
+    const userObj = {
       uid: pseudoUid,
       email: cleanEmail,
       displayName: displayName,
       emailVerified: true,
-      isAnonymous: false
-    } as unknown as User);
+      isAnonymous: false,
+      providerData: []
+    } as unknown as User;
+
+    // Immediately commit to session & localStorage and update React state with zero latency
+    localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+    sessionStorage.setItem('study_alpha_active_session', 'true');
+    sessionStorage.setItem('study_alpha_session_active', 'true');
+    sessionStorage.setItem('study_alpha_signed_in', 'true');
+    setUser(userObj);
+    setProfile(userProf);
+    setIsSignedIn(true);
+    setLoading(false);
+
+    // Asynchronously sync with Firestore in background without blocking user UI
+    try {
+      const userRef = doc(db, 'users', pseudoUid);
+      getDoc(userRef)
+        .then((snap) => {
+          if (snap.exists()) {
+            const remoteData = snap.data() as UserProfile;
+            const merged = { ...userProf, ...remoteData };
+            if (activeLocalLicense && (!merged.expiresAt || new Date(merged.expiresAt).getTime() < new Date(activeLocalLicense.expiresAt).getTime())) {
+              merged.licenseKey = activeLocalLicense.key;
+              merged.tier = activeLocalLicense.tier || merged.tier;
+              merged.expiresAt = activeLocalLicense.expiresAt;
+              merged.isOnboarded = true;
+            }
+            setProfile(merged);
+            localStorage.setItem('study_alpha_session', JSON.stringify(merged));
+          } else {
+            setDoc(userRef, userProf, { merge: true }).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // offline fallback
+    }
   };
 
   const createQuickProfile = (firebaseUser: User): UserProfile => {
@@ -378,35 +375,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearTimeout(failsafeTimer);
       try {
         if (firebaseUser) {
-          const isSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
-          if (isSigned) {
-            setUser(firebaseUser);
-            // Instant profile from local cache or quick generation
-            const localSaved = localStorage.getItem('study_alpha_session');
-            if (localSaved) {
-              try {
-                setProfile(JSON.parse(localSaved));
-              } catch {
-                setProfile(createQuickProfile(firebaseUser));
-              }
-            } else {
+          setUser(firebaseUser);
+          setIsSignedIn(true);
+          sessionStorage.setItem('study_alpha_session_active', 'true');
+          sessionStorage.setItem('study_alpha_signed_in', 'true');
+          // Instant profile from local cache or quick generation
+          const localSaved = localStorage.getItem('study_alpha_session');
+          if (localSaved) {
+            try {
+              setProfile(JSON.parse(localSaved));
+            } catch {
               setProfile(createQuickProfile(firebaseUser));
             }
-            setLoading(false);
-            // Background sync with Firestore
-            fetchOrCreateProfile(firebaseUser).then((userProf) => {
-              setProfile(userProf);
-              localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
-            }).catch(() => {});
           } else {
-            setUser(null);
-            setProfile(null);
+            setProfile(createQuickProfile(firebaseUser));
           }
+          setLoading(false);
+          // Background sync with Firestore
+          fetchOrCreateProfile(firebaseUser).then((userProf) => {
+            setProfile(userProf);
+            localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+          }).catch(() => {});
         } else {
           // If no Firebase user, check if active signed-in local offline session exists
-          const isSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
           const localSaved = localStorage.getItem('study_alpha_session');
-          if (isSigned && localSaved) {
+          if (localSaved) {
             try {
               const parsed = JSON.parse(localSaved);
               if (parsed?.uid && parsed?.email) {
@@ -419,19 +412,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   isAnonymous: false,
                   providerData: []
                 } as unknown as User);
+                setIsSignedIn(true);
                 sessionStorage.setItem('study_alpha_session_active', 'true');
                 sessionStorage.setItem('study_alpha_signed_in', 'true');
-              } else {
-                setUser(null);
-                setProfile(null);
               }
-            } catch {
-              setUser(null);
-              setProfile(null);
-            }
-          } else {
-            setUser(null);
-            setProfile(null);
+            } catch {}
           }
         }
       } catch (err) {
@@ -928,6 +913,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
     setUser(null);
     setProfile(null);
+    setIsSignedIn(false);
   };
 
   return (
@@ -935,6 +921,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         profile,
+        isSignedIn,
         loading,
         theme,
         setTheme,

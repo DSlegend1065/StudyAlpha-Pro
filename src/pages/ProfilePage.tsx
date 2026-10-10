@@ -79,28 +79,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigateToAdmin }) =
         </h3>
 
         <div className="space-y-3">
-          {/* Theme Mode */}
+          {/* Theme Mode - Fixed AMOLED Dark Mode */}
           <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
             <div className="flex items-center gap-3">
               <Moon className="w-4 h-4 text-violet-400" />
               <div>
                 <span className="text-xs font-bold text-white block">Theme Mode</span>
-                <span className="text-[10px] text-slate-400 capitalize">{theme} theme active</span>
+                <span className="text-[10px] text-slate-400">Native AMOLED Dark Mode Active</span>
               </div>
             </div>
-            <div className="flex rounded-xl bg-slate-900 p-1 border border-slate-800 text-xs">
-              <button
-                onClick={() => setTheme('amoled')}
-                className={`px-3 py-1 rounded-lg transition cursor-pointer ${theme === 'amoled' ? 'bg-violet-600 text-white font-bold' : 'text-slate-400'}`}
-              >
-                AMOLED
-              </button>
-              <button
-                onClick={() => setTheme('dark')}
-                className={`px-3 py-1 rounded-lg transition cursor-pointer ${theme === 'dark' ? 'bg-violet-600 text-white font-bold' : 'text-slate-400'}`}
-              >
-                Dark
-              </button>
+            <div className="flex items-center px-3 py-1 rounded-xl bg-violet-600/20 border border-violet-500/40 text-xs font-bold text-violet-300 font-mono">
+              AMOLED DARK
             </div>
           </div>
 

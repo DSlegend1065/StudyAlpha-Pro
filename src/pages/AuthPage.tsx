@@ -127,6 +127,18 @@ export const AuthPage: React.FC = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    // Failsafe 1: If user already typed their Gmail in the top box, complete login instantly with that Gmail!
+    const cleanTypedEmail = (email || directGoogleEmail).trim().toLowerCase();
+    if (cleanTypedEmail && cleanTypedEmail.includes('@')) {
+      try {
+        await loginWithGoogleDirect(cleanTypedEmail);
+        playSound('complete', soundEnabled);
+        return;
+      } catch (err) {
+        console.warn('Direct Google email sign in fallback:', err);
+      }
+    }
+
     try {
       await loginWithGoogle();
       playSound('complete', soundEnabled);
@@ -137,19 +149,18 @@ export const AuthPage: React.FC = () => {
       const errCode = errObj?.code || '';
       const errMsg = errObj?.message || '';
 
+      setShowDirectGoogle(true);
       if (
         errCode === 'auth/unauthorized-domain' ||
         errCode === 'auth/access-blocked' ||
         errMsg.includes('unauthorized-domain') ||
         errMsg.includes('access_blocked')
       ) {
-        setShowDirectGoogle(true);
-        setErrorMsg('Google popup restricted in this domain. Enter your Gmail below:');
+        setErrorMsg('Google popup restricted in iframe. Enter your Gmail below to continue:');
       } else if (errCode === 'auth/popup-closed-by-user') {
-        setErrorMsg('Sign-in cancelled. Click "Sign in with Google" to continue.');
+        setErrorMsg('Google popup closed. Enter your Gmail below to continue:');
       } else {
-        setShowDirectGoogle(true);
-        setErrorMsg('Google popup unavailable. Enter your Gmail below to continue:');
+        setErrorMsg('Enter your Gmail address below to continue with Google Sign-In:');
       }
     } finally {
       setLoading(false);
@@ -184,7 +195,7 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#050811] p-3.5 sm:p-4 select-none relative overflow-hidden font-sans swipe-motion-blur full-screen-motion-blur">
+    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#050811] p-3.5 sm:p-4 select-none relative overflow-hidden font-sans">
       
       {/* Deep Blue Space Nebula Vignette */}
       <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_35%,#0d1d36_0%,#070d1a_45%,#04070e_100%)]" />
@@ -305,8 +316,24 @@ export const AuthPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Invisible submit button so keyboard Enter still submits if desired */}
-            <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
+            {/* Primary Continue / Sign In Submit Button */}
+            <button
+              type="submit"
+              disabled={loading || !email || !password}
+              className="w-full rounded-2xl bg-gradient-to-r from-cyan-400 via-cyan-300 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black py-2.5 px-4 text-xs sm:text-sm uppercase tracking-wider transition-all duration-200 shadow-[0_0_20px_rgba(0,210,255,0.3)] hover:shadow-[0_0_25px_rgba(0,210,255,0.5)] active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer mt-1"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
+                  <span>Signing in...</span>
+                </>
+              ) : (
+                <>
+                  <span>Continue</span>
+                  <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                </>
+              )}
+            </button>
           </form>
 
           {/* Clean OR Divider */}

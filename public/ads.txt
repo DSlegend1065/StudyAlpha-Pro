@@ -1,3 +1,2 @@
 # Google AdSense ads.txt for Study Alpha Pro
-# Replace with your actual Google AdSense Publisher ID once approved
-google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+google.com, pub-8507188004147251, DIRECT, f08c47fec0942fa0

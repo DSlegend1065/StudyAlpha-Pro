@@ -1406,7 +1406,7 @@ Support: https://t.me/Studyalphapro
               </span>
             </div>
             <p className="text-[11px] text-slate-400 font-medium leading-relaxed">
-              Pop-up ads automatically display as interactive overlays over the video ad player during the 4-minute watch period. Students must stay in that section for the full 4 minutes to receive their 25-Hour Key Pass.
+              Pop-up ads automatically display as interactive overlays over the video ad player during the 4-minute watch period. Students must stay in that section for the full 4 minutes to receive their 69-Hour Key Pass.
             </p>
           </div>
         </div>

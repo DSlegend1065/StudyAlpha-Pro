@@ -152,7 +152,7 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
                     className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 px-4 py-2.5 text-xs font-black uppercase tracking-wider shadow-md transition active:scale-95 cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4 fill-current" />
-                    <span>Get 25h Free Key (Watch 4-Min Sponsored Ads)</span>
+                    <span>Get 69h Free Key (Watch 4-Min Sponsored Ads)</span>
                   </button>
                 ) : (
                   <button

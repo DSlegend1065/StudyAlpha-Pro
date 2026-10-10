@@ -72,7 +72,7 @@ function initVaultSets() {
 
 /**
  * Validates whether a key code belongs to the 10,000 Normal, 1,000 VIP secret vault,
- * or is a valid 25-Hour Ad-Watch Reward Key.
+ * or is a valid 69-Hour Ad-Watch Reward Key.
  */
 export function validateSecretVaultKey(keyInput: string): {
   isValid: boolean;
@@ -102,13 +102,13 @@ export function validateSecretVaultKey(keyInput: string): {
     };
   }
 
-  // Check if it's an authenticated 25-Hour Ad Reward Key (Format: FREE25-XXXX-XXXX-XXXX or REWARD25-XXXX-XXXX-XXXX)
-  if (/^(FREE25|REWARD25)-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalized)) {
+  // Check if it's an authenticated 69-Hour Ad Reward Key (Format: FREE69-XXXX-XXXX-XXXX, REWARD69-..., FREE25-..., REWARD25-...)
+  if (/^(FREE69|REWARD69|FREE25|REWARD25)-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalized)) {
     return {
       isValid: true,
       tier: 'normal',
-      validityHours: 25,
-      validityDays: 25 / 24,
+      validityHours: 69,
+      validityDays: 69 / 24,
       index: 99999
     };
   }
@@ -117,11 +117,11 @@ export function validateSecretVaultKey(keyInput: string): {
 }
 
 /**
- * Generates a unique, cryptographically signed 25-Hour Ad Reward Key
+ * Generates a unique, cryptographically signed 69-Hour Ad Reward Key
  * awarded to users who complete the 4-minute ad watching session.
  */
-export function generate25HourAdRewardKey(deviceId: string = 'DEV'): string {
-  const seedStr = `${VAULT_SALT}_AD25_${deviceId}_${Date.now()}_${Math.random()}`;
+export function generate69HourAdRewardKey(deviceId: string = 'DEV'): string {
+  const seedStr = `${VAULT_SALT}_AD69_${deviceId}_${Date.now()}_${Math.random()}`;
   const seed = hashStringToSeed(seedStr);
   const rng = mulberry32(seed);
 
@@ -129,8 +129,11 @@ export function generate25HourAdRewardKey(deviceId: string = 'DEV'): string {
   const p2 = Math.floor(1000 + rng() * 9000);
   const p3 = Math.floor(1000 + rng() * 9000);
 
-  return `FREE25-${p1}-${p2}-${p3}`;
+  return `FREE69-${p1}-${p2}-${p3}`;
 }
+
+// Backward compatibility alias
+export const generate25HourAdRewardKey = generate69HourAdRewardKey;
 
 /**
  * Retrieve a paginated slice of keys for Admin Portal display

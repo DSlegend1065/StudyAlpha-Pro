@@ -6,12 +6,14 @@ import {
   ArrowLeft,
   AlertCircle,
   CheckCircle2,
-  X
+  X,
+  Tv
 } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { TelegramIcon } from './TelegramIcon';
 import { useAuth } from '../context/AuthContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+
 
 interface ActivationKeyModalProps {
   isOpen: boolean;
@@ -26,6 +28,7 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
   isOpen,
   onClose,
   onComplete,
+  onOpenAdModal,
   onOpenAdminPortal,
   isGate = false
 }) => {
@@ -160,11 +163,11 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3.5 animate-fadeIn select-none font-sans">
+    <div className="fixed inset-0 z-[999] flex items-center justify-center bg-black/85 backdrop-blur-2xl p-3.5 sm:p-4 overflow-y-auto select-none font-sans">
       
       {/* VIEW 1: ONE COMPLETE COMPACT BOX GROUPING ALL KEY CODE ELEMENTS */}
       {viewMode === 'key' ? (
-        <div className="relative w-full max-w-[340px] rounded-[24px] border border-white/20 bg-[#0c1322]/95 backdrop-blur-2xl p-4 sm:p-5 shadow-[0_20px_50px_rgba(0,0,0,0.85),0_0_30px_rgba(0,210,255,0.15)] text-slate-100 flex flex-col overflow-hidden animate-motion-blur-modal">
+        <div className="relative w-full max-w-[350px] sm:max-w-[370px] max-h-[92vh] overflow-y-auto rounded-[26px] border border-slate-700/60 bg-[#0c1322]/98 backdrop-blur-2xl p-5 sm:p-6 shadow-[0_25px_60px_rgba(0,0,0,0.95),0_0_40px_rgba(0,210,255,0.22)] text-slate-100 flex flex-col my-auto transition-all duration-200">
           
           {/* Specular Refraction Top Line */}
           <div className="pointer-events-none absolute -top-px left-8 right-8 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent shadow-[0_0_12px_#00d2ff]" />
@@ -251,8 +254,27 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
             </button>
           </form>
 
+          {/* Watch Ad to Generate Key Button */}
+          {onOpenAdModal && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                playSound('tap', soundEnabled);
+                triggerHaptic('medium', hapticsEnabled);
+                if (onClose) onClose();
+                onOpenAdModal();
+              }}
+              className="mt-2 w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 py-2 px-3 text-xs font-black tracking-wide shadow-[0_0_15px_rgba(245,158,11,0.35)] transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <Tv className="w-3.5 h-3.5 fill-current" />
+              <span>Generate Key Pass (Watch Ads)</span>
+            </button>
+          )}
+
           {/* Subtle Separator */}
-          <div className="h-px bg-white/10 my-3" />
+          <div className="h-px bg-white/10 my-2.5" />
 
           {/* 3. Contact Help (Nested Inside The Single Box) */}
           <div className="space-y-1.5">
@@ -310,7 +332,7 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
         </div>
       ) : (
         /* VIEW 2: NEW DEDICATED ADMIN PAGE AREA - CONTAINS JUST ONLY THE EMPTY BOX AND VERIFY IT */
-        <div className="relative w-full max-w-[300px] rounded-[24px] border border-white/20 bg-[#0c1322]/95 backdrop-blur-2xl p-5 shadow-[0_25px_60px_rgba(0,0,0,0.9),0_0_35px_rgba(0,210,255,0.2)] text-white flex flex-col items-center overflow-hidden animate-motion-blur-modal">
+        <div className="relative w-full max-w-[320px] rounded-[26px] border border-slate-700/60 bg-[#0c1322]/98 backdrop-blur-2xl p-5 sm:p-6 shadow-[0_25px_60px_rgba(0,0,0,0.95),0_0_35px_rgba(0,210,255,0.2)] text-white flex flex-col items-center overflow-hidden my-auto">
           
           {/* Specular Refraction Top Line */}
           <div className="pointer-events-none absolute -top-px left-8 right-8 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent shadow-[0_0_12px_#00d2ff]" />

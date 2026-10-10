@@ -49,17 +49,17 @@ export const SupportView: React.FC<SupportViewProps> = ({ onOpenKeyModal, onOpen
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  {canGenerateKey ? '25-Hour Free Access Key' : 'Key Generation Locked'}
+                  {canGenerateKey ? '69-Hour Free Access Key' : 'Key Generation Locked'}
                 </h3>
                 <span className={`rounded px-2 py-0.5 text-[10px] font-black uppercase ${
                   canGenerateKey ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300' : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
                 }`}>
-                  {canGenerateKey ? 'FREE 25 HOURS' : 'LOCKED UNTIL EXPIRY'}
+                  {canGenerateKey ? 'FREE 69 HOURS' : 'LOCKED UNTIL EXPIRY'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
                 {canGenerateKey
-                  ? 'Watch 4 minutes of sponsored video and pop-up ads to instantly unlock 25 hours of free full access.'
+                  ? 'Watch 4 minutes of sponsored video and pop-up ads to instantly unlock 69 hours of free full access.'
                   : 'You already have an active access pass. Re-generating a key is locked until your current pass completely expires.'}
               </p>
             </div>

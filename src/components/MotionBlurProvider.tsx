@@ -70,8 +70,14 @@ export const MotionBlurProvider: React.FC<MotionBlurProviderProps> = ({ children
       lastScrollTime = now;
     };
 
-    // 3. Pointer & Touch swipe tracking (No touch smears, strictly pure GPU velocity)
+    // 3. Touch & Pointer Swipe Tracking: MOTION BLUR DISCONTINUED WHILE SWIPING
+    // Disables motion blur during touch/swipe gestures to keep swiping ultra crisp and clear
+    const isSwipingRef = { current: false };
+
     const handleTouchStart = (e: TouchEvent) => {
+      isSwipingRef.current = true;
+      velocityRef.current.vx = 0;
+      velocityRef.current.vy = 0;
       if (e.touches.length > 0) {
         lastPosRef.current = {
           x: e.touches[0].clientX,
@@ -81,68 +87,51 @@ export const MotionBlurProvider: React.FC<MotionBlurProviderProps> = ({ children
       }
     };
 
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 0) return;
-      const now = performance.now();
-      const touch = e.touches[0];
-
-      if (!lastPosRef.current) {
-        lastPosRef.current = { x: touch.clientX, y: touch.clientY, time: now };
-        return;
-      }
-
-      const dt = Math.max(4, now - lastPosRef.current.time);
-      const dx = touch.clientX - lastPosRef.current.x;
-      const dy = touch.clientY - lastPosRef.current.y;
-
-      const vx = (dx / dt) * 16.6;
-      const vy = (dy / dt) * 16.6;
-
-      velocityRef.current.vx = Math.max(-120, Math.min(120, velocityRef.current.vx * 0.25 + vx * 0.75));
-      velocityRef.current.vy = Math.max(-120, Math.min(120, velocityRef.current.vy * 0.25 + vy * 0.75));
-
-      lastPosRef.current = { x: touch.clientX, y: touch.clientY, time: now };
+    const handleTouchMove = () => {
+      isSwipingRef.current = true;
+      // Completely zero out motion blur velocity while swiping
+      velocityRef.current.vx = 0;
+      velocityRef.current.vy = 0;
     };
 
     const handleTouchEnd = () => {
+      isSwipingRef.current = false;
       lastPosRef.current = null;
+      velocityRef.current.vx = 0;
+      velocityRef.current.vy = 0;
     };
 
     const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        isSwipingRef.current = true;
+        velocityRef.current.vx = 0;
+        velocityRef.current.vy = 0;
+      }
       if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
         lastPosRef.current = { x: e.clientX, y: e.clientY, time: performance.now() };
       }
     };
 
     const handlePointerMove = (e: PointerEvent) => {
-      if (e.buttons === 0) return;
-      const now = performance.now();
-      if (!lastPosRef.current) {
-        lastPosRef.current = { x: e.clientX, y: e.clientY, time: now };
-        return;
+      if (e.pointerType === 'touch' || e.buttons > 0) {
+        // Zero out motion blur while dragging / swiping
+        velocityRef.current.vx = 0;
+        velocityRef.current.vy = 0;
       }
-
-      const dt = Math.max(4, now - lastPosRef.current.time);
-      const dx = e.clientX - lastPosRef.current.x;
-      const dy = e.clientY - lastPosRef.current.y;
-
-      const vx = (dx / dt) * 16.6;
-      const vy = (dy / dt) * 16.6;
-
-      velocityRef.current.vx = Math.max(-120, Math.min(120, velocityRef.current.vx * 0.3 + vx * 0.7));
-      velocityRef.current.vy = Math.max(-120, Math.min(120, velocityRef.current.vy * 0.3 + vy * 0.7));
-
-      lastPosRef.current = { x: e.clientX, y: e.clientY, time: now };
     };
 
     const handlePointerUp = () => {
+      isSwipingRef.current = false;
       lastPosRef.current = null;
+      velocityRef.current.vx = 0;
+      velocityRef.current.vy = 0;
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('touchstart', handleTouchStart, { passive: true });
     window.addEventListener('touchmove', handleTouchMove, { passive: true });
     window.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerup', handlePointerUp, { passive: true });

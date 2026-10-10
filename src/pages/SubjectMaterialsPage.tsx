@@ -39,6 +39,7 @@ import { downloadStudyMaterial } from '../utils/downloadUtils';
 import { isMmsUnlocked } from '../utils/mmsSecurity';
 import { MmsAccessModal } from '../components/MmsAccessModal';
 import { FullScreenImageModal } from '../components/FullScreenImageModal';
+import { DedicatedDownloadAreaModal } from '../components/DedicatedDownloadAreaModal';
 
 interface SubjectMaterialsPageProps {
   subjectId: SubjectId;
@@ -93,10 +94,14 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const [downloadNotification, setDownloadNotification] = useState<string | null>(null);
 
   // Lecture Action Modal (Play vs Download & Quality Selector)
-  const { startDownload, isDownloading } = useLectureDownload();
+  const { startDownload, isDownloading, activeDownloads } = useLectureDownload();
   const [actionModalMaterial, setActionModalMaterial] = useState<StudyMaterial | null>(null);
   const [isActionModalOpen, setIsActionModalOpen] = useState<boolean>(false);
   const [selectedQuality, setSelectedQuality] = useState<VideoQuality>('Auto');
+
+  // Dedicated Extraction & Download Area Modal State
+  const [dedicatedDownloadMaterial, setDedicatedDownloadMaterial] = useState<StudyMaterial | null>(null);
+  const [isDedicatedDownloadOpen, setIsDedicatedDownloadOpen] = useState<boolean>(false);
 
   const subjectMaterials = studyMaterials.filter((m) => m.subjectId === subjectId);
 
@@ -231,7 +236,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   };
 
   const handleDownloadFromModal = (mat: StudyMaterial, quality: VideoQuality) => {
+    setSelectedQuality(quality);
     startDownload(mat, quality);
+    setDedicatedDownloadMaterial(mat);
+    setIsDedicatedDownloadOpen(true);
   };
 
   // Direct download handler bypassing Google Drive web interface
@@ -316,16 +324,22 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
           {/* Center Prominent Animated Play / Pause Control Button with smooth hover transition */}
           <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-            <div className="relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-white text-blue-600 shadow-2xl transition-all duration-300 ease-out border-2 border-white/80 group-hover:scale-120 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-400 group-hover:shadow-[0_0_30px_rgba(37,99,235,0.7)]">
+            <div className="relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-white text-blue-600 shadow-2xl transition-all duration-300 ease-out border-2 border-white/80 group-hover:scale-125 group-hover:bg-rose-600 group-hover:text-white group-hover:border-rose-300 group-hover:shadow-[0_0_35px_rgba(225,29,72,0.85)]">
               {/* Expanding ping ripple ring on hover */}
-              <span className="absolute inset-0 rounded-full bg-blue-500/0 group-hover:bg-blue-400/40 group-hover:animate-ping transition-all duration-500 pointer-events-none" />
+              <span className="absolute inset-0 rounded-full bg-blue-500/0 group-hover:bg-rose-400/50 group-hover:animate-ping transition-all duration-500 pointer-events-none" />
 
               {/* Default State: Play Icon (scales out on hover) */}
               <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current ml-0.5 transition-all duration-300 ease-out group-hover:scale-0 group-hover:opacity-0 group-hover:rotate-12 absolute" />
 
-              {/* Hover State: Pause Icon (springs in on hover with smooth animation) */}
-              <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current transition-all duration-300 ease-out scale-0 opacity-0 -rotate-12 group-hover:scale-100 group-hover:opacity-100 group-hover:rotate-0 absolute" />
+              {/* Hover State: Pause Icon (springs in when mouse points on card with pulse) */}
+              <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current transition-all duration-300 ease-out scale-0 opacity-0 group-hover:scale-110 group-hover:opacity-100 absolute" />
             </div>
+          </div>
+
+          {/* Top-Right Mouse Pointed / Hovered PAUSE Indicator Badge */}
+          <div className="absolute top-2.5 right-2.5 z-20 opacity-0 group-hover:opacity-100 transition-all duration-300 transform group-hover:translate-y-0 translate-y-1 pointer-events-none inline-flex items-center gap-1.5 rounded-full bg-rose-600/95 backdrop-blur-md px-3 py-1 text-[10px] font-black text-white shadow-lg border border-rose-400/60 shadow-[0_0_15px_rgba(225,29,72,0.6)]">
+            <Pause className="w-3 h-3 fill-white animate-pulse" />
+            <span>PAUSE LECTURE</span>
           </div>
 
           {/* Bottom-Right Duration Badge */}
@@ -869,6 +883,15 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         }}
         onPlay={handlePlayFromModal}
         onDownload={handleDownloadFromModal}
+      />
+
+      {/* DEDICATED EXTRACTION & DOWNLOADING PANEL AREA MODAL */}
+      <DedicatedDownloadAreaModal
+        material={dedicatedDownloadMaterial}
+        activeDownload={activeDownloads.find((d) => d.material.id === dedicatedDownloadMaterial?.id) || activeDownloads[0] || null}
+        isOpen={isDedicatedDownloadOpen}
+        onClose={() => setIsDedicatedDownloadOpen(false)}
+        onPlayVideo={(mat, qual) => handlePlayFromModal(mat, qual)}
       />
 
       {/* 5. NATIVE FULLSCREEN HD LECTURE & DOCUMENT PLAYER MODAL */}

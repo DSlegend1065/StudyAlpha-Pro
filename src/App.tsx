@@ -23,7 +23,7 @@ import { LectureDownloadProvider } from './context/LectureDownloadContext';
 import { DownloadProgressHUD } from './components/DownloadProgressHUD';
 
 function MainAppContent() {
-  const { user, profile, loading, isAccessExpired } = useAuth();
+  const { user, profile, loading, isAccessExpired, isSignedIn } = useAuth();
   
   // Navigation tabs: 'explore' | 'support'
   const [activeNavTab, setActiveNavTab] = useState<'explore' | 'support'>('explore');
@@ -85,12 +85,10 @@ function MainAppContent() {
     } catch {}
   };
 
-  // Check if actively authenticated in this session
-  const isSignedIn = typeof window !== 'undefined' && sessionStorage.getItem('study_alpha_signed_in') === 'true';
-
   // If user is not authenticated in this session, render the Sign In Box immediately!
-  // No loading screen interception, no splash delay:
-  if (!user || !isSignedIn) {
+  const isUserAuthenticated = Boolean((user || profile) && (isSignedIn || localStorage.getItem('study_alpha_session')));
+
+  if (!isUserAuthenticated) {
     return <AuthPage />;
   }
 
@@ -123,7 +121,7 @@ function MainAppContent() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative swipe-motion-blur full-screen-motion-blur">
+    <div className="min-h-screen w-full bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative">
       
       {/* Top Header */}
       <Header
@@ -141,8 +139,8 @@ function MainAppContent() {
 
       <OfflineBanner />
 
-      {/* Main Content Area with Hard Motion Blur Slide Transition */}
-      <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 min-w-0 animate-motion-blur-slide">
+      {/* Main Content Area */}
+      <main className="flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
         {isAdminView ? (
           <AdminPortalPage onSwitchToLiveMode={() => setIsAdminView(false)} />
         ) : activeSubjectId ? (
@@ -186,14 +184,17 @@ function MainAppContent() {
       <ActivationKeyModal
         isOpen={showKeyModal}
         onClose={() => setShowKeyModal(false)}
-        onOpenAdModal={() => setShowAdModal(true)}
+        onOpenAdModal={() => {
+          setShowKeyModal(false);
+          setShowAdModal(true);
+        }}
         onOpenAdminPortal={() => {
           setShowKeyModal(false);
           setIsAdminView(true);
         }}
       />
 
-      {/* 4-Minute Ad Watching Reward Modal (Free 25-Hour Key) */}
+      {/* 4-Minute Ad Watching Reward Modal (Free 69-Hour Key) */}
       <WatchAdRewardModal
         isOpen={showAdModal}
         onClose={() => setShowAdModal(false)}
