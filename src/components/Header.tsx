@@ -408,20 +408,22 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="hidden min-[340px]:inline">Access</span>
                 </div>
 
-                {/* Direct Mobile Sign In Box Quick Button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    playSound('tap', soundEnabled);
-                    triggerHaptic('light', hapticsEnabled);
-                    openSignInBox();
-                  }}
-                  className="flex items-center gap-1 rounded-xl border border-cyan-400/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25 px-2 py-1 text-[10px] font-black shadow-2xs active:scale-95 transition shrink-0 cursor-pointer"
-                  title="Open Google & Gmail Sign In Box"
-                >
-                  <GoogleIcon className="w-3 h-3 shrink-0" />
-                  <span>Sign In</span>
-                </button>
+                {/* Admin Entry Quick Button on Mobile Header */}
+                {onOpenAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('tap', soundEnabled);
+                      triggerHaptic('light', hapticsEnabled);
+                      onOpenAdmin();
+                    }}
+                    className="flex items-center gap-1 rounded-xl border border-cyan-400/50 bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 px-2.5 py-1 text-[10px] font-black shadow-2xs active:scale-95 transition shrink-0 cursor-pointer"
+                    title="Open Admin Control Portal"
+                  >
+                    <Sparkles className="w-3 h-3 text-cyan-400 shrink-0" />
+                    <span>Admin</span>
+                  </button>
+                )}
 
                 {/* User Profile Avatar - Mobile Container */}
                 <div ref={mobileMenuRef} className="relative z-50">
@@ -525,20 +527,22 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
 
-              {/* Direct Desktop Sign In Box Quick Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  playSound('tap', soundEnabled);
-                  triggerHaptic('light', hapticsEnabled);
-                  openSignInBox();
-                }}
-                className="flex items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25 px-2.5 py-1.5 text-xs font-black shadow-2xs active:scale-95 transition cursor-pointer"
-                title="Open Google & Gmail Sign In Box"
-              >
-                <GoogleIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Sign In Box</span>
-              </button>
+              {/* Admin Entry Quick Button on Desktop Header */}
+              {onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('tap', soundEnabled);
+                    triggerHaptic('light', hapticsEnabled);
+                    onOpenAdmin();
+                  }}
+                  className="flex items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 px-3 py-1.5 text-xs font-black shadow-2xs active:scale-95 transition cursor-pointer"
+                  title="Open Admin Control Portal"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span>Admin Portal</span>
+                </button>
+              )}
 
               {/* User Profile Avatar - Desktop Container */}
               <div ref={desktopMenuRef} className="relative z-50">

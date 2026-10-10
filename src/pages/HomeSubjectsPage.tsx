@@ -33,6 +33,7 @@ interface HomeSubjectsPageProps {
   onSelectSubject: (subjectId: SubjectId) => void;
   onOpenKeyModal: () => void;
   onOpenAdModal?: () => void;
+  onOpenAdmin?: () => void;
 }
 
 const AARAMBH_CATEGORY_TABS = [
@@ -47,7 +48,8 @@ const AARAMBH_CATEGORY_TABS = [
 export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
   onSelectSubject,
   onOpenKeyModal,
-  onOpenAdModal
+  onOpenAdModal,
+  onOpenAdmin
 }) => {
   const { subjects, studyMaterials } = useStudy();
   const { profile, isAdmin, isAccessExpired, canGenerateKey } = useAuth();
@@ -145,25 +147,6 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium leading-relaxed max-w-xl">
               Access premium recorded lectures, curated PDF study materials, interactive practice mock tests, and comprehensive revision notes crafted by expert faculty.
             </p>
-
-            {onOpenAdModal && (
-              <div className="pt-2 flex flex-wrap items-center gap-3">
-                {canGenerateKey ? (
-                  <button
-                    onClick={onOpenAdModal}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-xs shadow-md hover:shadow-lg transition-all active:scale-95"
-                  >
-                    <Key className="w-4 h-4" />
-                    <span>Get 69h Free Key (Watch Ad)</span>
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Key Active (69 Hours Access Granted)</span>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
 
           {/* Right Statistics Badges Box */}
@@ -181,12 +164,6 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
 
         </div>
       </div>
-
-      {/* Intelligent Live Key Monitoring & Reverse Countdown Card */}
-      <IntelligentKeyMonitorCard
-        onOpenAdModal={onOpenAdModal}
-        onOpenKeyModal={onOpenKeyModal}
-      />
 
       {/* 2. ROOT VIEW: Available Batch Folders */}
       {activeBatch === 'root' ? (

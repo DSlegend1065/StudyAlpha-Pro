@@ -95,17 +95,17 @@ export const TelegramWelcomeModal: React.FC<TelegramWelcomeModalProps> = ({ isOp
               </h3>
               
               <p className="text-xs sm:text-sm font-medium text-slate-200 leading-relaxed max-w-md mx-auto">
-                Join our telegram for the latest updates of free keys and batches and lectures or new add one inside the web.
+                Join our telegram for the latest updates of batches, lectures, notes, and new additions inside the web.
               </p>
             </div>
 
             {/* Highlights Grid */}
             <div className="grid grid-cols-2 gap-2.5 text-xs font-bold pt-1">
               <div className="flex items-center gap-2 rounded-2xl bg-white/5 border border-white/10 p-3 text-slate-200 backdrop-blur-xs">
-                <span className="text-base">🔑</span>
+                <span className="text-base">🚀</span>
                 <div>
-                  <span className="block font-black text-white">Daily Free Keys</span>
-                  <span className="text-[10px] text-slate-400 font-medium">Instant 24h &amp; VIP passes</span>
+                  <span className="block font-black text-white">Full Free Access</span>
+                  <span className="text-[10px] text-slate-400 font-medium">Class 10th &amp; Marathon</span>
                 </div>
               </div>
 

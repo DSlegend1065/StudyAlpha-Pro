@@ -181,11 +181,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   };
 
   const handleOpenMaterial = (mat: StudyMaterial, fullscreen: boolean = false) => {
-    if (isAccessExpired && !isAdmin) {
-      onOpenKeyModal();
-      return;
-    }
-
     if (subjectId === 'marathon' || subjectId === 'mms') {
       const isPdfData = mat.type === 'notes' || (mat.pdfUrl && !mat.driveUrl && mat.type !== 'video');
       if (isPdfData) {
@@ -204,11 +199,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   // Play lecture in player modal - Starts in normal view (not fullscreen) as specified
   const handleLectureClick = (mat: StudyMaterial) => {
-    if (isAccessExpired && !isAdmin) {
-      onOpenKeyModal();
-      return;
-    }
-
     if (subjectId === 'marathon' || subjectId === 'mms') {
       const isPdfData = mat.type === 'notes' || (mat.pdfUrl && !mat.driveUrl && mat.type !== 'video');
       if (isPdfData) {
@@ -227,11 +217,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   // Direct download handler for study documents and PDF notes
   const handleDownload = async (mat: StudyMaterial) => {
-    if (isAccessExpired && !isAdmin) {
-      onOpenKeyModal();
-      return;
-    }
-
     await downloadStudyMaterial(mat, currentSubject.title);
   };
 

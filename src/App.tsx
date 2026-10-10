@@ -4,9 +4,7 @@ import { StudyProvider } from './context/StudyContext';
 import { ToastProvider } from './context/ToastContext';
 import { Header } from './components/Header';
 import { OfflineBanner } from './components/OfflineBanner';
-import { StudentOnboardingModal } from './components/StudentOnboardingModal';
-import { ActivationKeyModal } from './components/ActivationKeyModal';
-import { WatchAdRewardModal } from './components/WatchAdRewardModal';
+import { AppLoadingScreen } from './components/AppLoadingScreen';
 import { TelegramWelcomeModal } from './components/TelegramWelcomeModal';
 import { SupportView } from './components/SupportView';
 import { Footer } from './components/Footer';
@@ -27,27 +25,14 @@ function MainAppContent() {
   const [activeNavTab, setActiveNavTab] = useState<'explore' | 'support'>('explore');
   const [activeSubjectId, setActiveSubjectId] = useState<SubjectId | null>(null);
   const [isAdminView, setIsAdminView] = useState(false);
-  const [showKeyModal, setShowKeyModal] = useState(false);
   const [showAdminPasscodeModal, setShowAdminPasscodeModal] = useState(false);
-  const [showAdModal, setShowAdModal] = useState(false);
   const [showTelegramWelcome, setShowTelegramWelcome] = useState(false);
+  const [showIntro, setShowIntro] = useState(true);
 
-  // Show Telegram Welcome Modal when user first enters home page
+  // Telegram welcome modal auto-popup disabled
   useEffect(() => {
-    if (user && !loading) {
-      try {
-        const hasSeenTelegram =
-          localStorage.getItem('study_alpha_telegram_welcomed') ||
-          sessionStorage.getItem('study_alpha_telegram_welcomed');
-        if (!hasSeenTelegram) {
-          const popupTimer = setTimeout(() => {
-            setShowTelegramWelcome(true);
-          }, 800);
-          return () => clearTimeout(popupTimer);
-        }
-      } catch {}
-    }
-  }, [user, loading]);
+    setShowTelegramWelcome(false);
+  }, []);
 
   // Dynamically inject Google AdSense script tag when Publisher ID is saved
   useEffect(() => {
@@ -76,22 +61,12 @@ function MainAppContent() {
     } catch {}
   };
 
-  // FORCE THE SIGN IN BOX PERMANENTLY UNTIL THE USER SIGNS IN!
-  if (!isSignedIn || !user) {
-    return <AuthPage isModal={false} />;
-  }
+  // TEMPORARILY REMOVED SIGN IN FEATURE AS REQUESTED
+  // if (!isSignedIn || !user) {
+  //   return <AuthPage isModal={false} />;
+  // }
 
   const isOwnerAdmin = profile?.tier === 'admin';
-  const hasLocalActiveKey = Boolean(
-    profile?.licenseKey ||
-    localStorage.getItem('study_alpha_active_license') ||
-    sessionStorage.getItem('study_alpha_active_license') ||
-    localStorage.getItem('study_alpha_device_bound_key') ||
-    localStorage.getItem('study_alpha_device_key_lock_v2') ||
-    (typeof window !== 'undefined' && localStorage.getItem(`study_alpha_device_key_lock_v2_${getDeviceFingerprint()}`))
-  );
-  // Bring back key code box: non-admin students without a key must activate securely
-  const needsKeyInput = !isOwnerAdmin && !hasLocalActiveKey;
 
   const handleOpenAdmin = () => {
     const isUnlocked = isOwnerAdmin || sessionStorage.getItem('study_alpha_admin_pin_unlocked') === 'true';
@@ -113,100 +88,80 @@ function MainAppContent() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative">
-      
-      {/* Top Header */}
-      <Header
-        activeNavTab={activeNavTab}
-        setActiveNavTab={(tab) => {
-          setActiveNavTab(tab);
-          setActiveSubjectId(null);
-          setIsAdminView(false);
-        }}
-        isInsideSubject={Boolean(activeSubjectId || isAdminView)}
-        onBackToBatches={handleBackToBatches}
-        onOpenAdmin={handleOpenAdmin}
-        onOpenAdModal={() => setShowAdModal(true)}
-      />
-
-      <OfflineBanner />
-
-      {/* Main Content Area */}
-      <main className="flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
-        {isAdminView ? (
-          <AdminPortalPage onSwitchToLiveMode={() => setIsAdminView(false)} />
-        ) : activeSubjectId ? (
-          <SubjectMaterialsPage
-            subjectId={activeSubjectId}
-            onBack={handleBackToBatches}
-            onOpenKeyModal={() => setShowKeyModal(true)}
-          />
-        ) : activeNavTab === 'support' ? (
-          <SupportView
-            onOpenKeyModal={() => setShowKeyModal(true)}
-            onOpenAdModal={() => setShowAdModal(true)}
-          />
-        ) : (
-          <HomeSubjectsPage
-            onSelectSubject={handleSelectSubject}
-            onOpenKeyModal={() => setShowKeyModal(true)}
-            onOpenAdModal={() => setShowAdModal(true)}
-          />
-        )}
-      </main>
-
-      {/* Admin Security Unlock Passcode Modal */}
-      <AdminPasscodeModal
-        isOpen={showAdminPasscodeModal}
-        onClose={() => setShowAdminPasscodeModal(false)}
-        onSuccess={() => {
-          setIsAdminView(true);
-        }}
-      />
-
-      {/* Starting Key Gate (Single-device lock, no proxy, with admin option) */}
-      <StudentOnboardingModal
-        isOpen={needsKeyInput}
-        onComplete={() => {}}
-        onOpenAdModal={() => setShowAdModal(true)}
-        onOpenAdminPortal={() => setIsAdminView(true)}
-      />
-
-      {/* Activation Key Modal for entering / checking key code */}
-      <ActivationKeyModal
-        isOpen={showKeyModal}
-        onClose={() => setShowKeyModal(false)}
-        onOpenAdModal={() => {
-          setShowKeyModal(false);
-          setShowAdModal(true);
-        }}
-        onOpenAdminPortal={() => {
-          setShowKeyModal(false);
-          setIsAdminView(true);
-        }}
-      />
-
-      {/* 4-Minute Ad Watching Reward Modal (Free 69-Hour Key) */}
-      <WatchAdRewardModal
-        isOpen={showAdModal}
-        onClose={() => setShowAdModal(false)}
-      />
-
-      {/* Telegram Welcome Modal with uploaded Girl.jpg */}
-      <TelegramWelcomeModal
-        isOpen={showTelegramWelcome}
-        onClose={handleCloseTelegram}
-      />
-
-      {/* Direct In-App Sign In Box Modal (Accessible anytime, never lost) */}
-      {showAuthModal && (
-        <AuthPage isModal={true} onClose={() => setShowAuthModal(false)} />
+    <>
+      {/* Intro Animation Screen */}
+      {showIntro && (
+        <AppLoadingScreen
+          onComplete={() => setShowIntro(false)}
+          onSkip={() => setShowIntro(false)}
+        />
       )}
 
-      {/* Pure Bottom Footer */}
-      <Footer />
+      <div className="min-h-screen w-full bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative">
+        
+        {/* Top Header */}
+        <Header
+          activeNavTab={activeNavTab}
+          setActiveNavTab={(tab) => {
+            setActiveNavTab(tab);
+            setActiveSubjectId(null);
+            setIsAdminView(false);
+          }}
+          isInsideSubject={Boolean(activeSubjectId || isAdminView)}
+          onBackToBatches={handleBackToBatches}
+          onOpenAdmin={handleOpenAdmin}
+        />
 
-    </div>
+        <OfflineBanner />
+
+        {/* Main Content Area */}
+        <main className="flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
+          {isAdminView ? (
+            <AdminPortalPage onSwitchToLiveMode={() => setIsAdminView(false)} />
+          ) : activeSubjectId ? (
+            <SubjectMaterialsPage
+              subjectId={activeSubjectId}
+              onBack={handleBackToBatches}
+              onOpenKeyModal={() => {}}
+            />
+          ) : activeNavTab === 'support' ? (
+            <SupportView
+              onOpenKeyModal={() => {}}
+            />
+          ) : (
+            <HomeSubjectsPage
+              onSelectSubject={handleSelectSubject}
+              onOpenKeyModal={() => {}}
+              onOpenAdmin={handleOpenAdmin}
+            />
+          )}
+        </main>
+
+        {/* Admin Security Unlock Passcode Modal */}
+        <AdminPasscodeModal
+          isOpen={showAdminPasscodeModal}
+          onClose={() => setShowAdminPasscodeModal(false)}
+          onSuccess={() => {
+            setIsAdminView(true);
+          }}
+        />
+
+        {/* Telegram Welcome Modal with uploaded Girl.jpg */}
+        <TelegramWelcomeModal
+          isOpen={showTelegramWelcome}
+          onClose={handleCloseTelegram}
+        />
+
+        {/* Direct In-App Sign In Box Modal (Accessible anytime, never lost) */}
+        {showAuthModal && (
+          <AuthPage isModal={true} onClose={() => setShowAuthModal(false)} />
+        )}
+
+        {/* Pure Bottom Footer */}
+        <Footer />
+
+      </div>
+    </>
   );
 }
 

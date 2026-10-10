@@ -37,41 +37,6 @@ export const SupportView: React.FC<SupportViewProps> = ({ onOpenKeyModal, onOpen
         </p>
       </div>
 
-      {/* Top Action Card */}
-      <div className="space-y-4">
-        {/* Card 1: 69-Hour Free Key Pass (Watch Ad) */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl border border-amber-500/30 dark:border-amber-500/20 bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent shadow-xs">
-          <div className="space-y-1 max-w-xl">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold text-[10px] uppercase tracking-wider">
-              <Clock className="w-3 h-3" />
-              <span>Instant 69-Hour Pass</span>
-            </div>
-            <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-              Get 69-Hour Free Access Key
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
-              Click below to watch a short sponsored ad page for 4 minutes and instantly unlock 69 hours of unrestricted full-app access.
-            </p>
-          </div>
-
-          <div className="shrink-0 pt-2 sm:pt-0">
-            {onOpenAdModal && canGenerateKey ? (
-              <button
-                onClick={onOpenAdModal}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs shadow-md transition-all active:scale-95"
-              >
-                <Key className="w-4 h-4" />
-                <span>Get 69h Free Key</span>
-              </button>
-            ) : (
-              <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
-                <ShieldCheck className="w-4 h-4" />
-                <span>69h Key Active</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
       <div className="space-y-4">
         <h3 className="text-xs font-black uppercase tracking-wider text-slate-400">
           Official Support Channels
