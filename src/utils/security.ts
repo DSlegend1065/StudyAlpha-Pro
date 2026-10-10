@@ -201,8 +201,21 @@ export function getDeviceFingerprint(): string {
     return localDevId;
   }
 
-  // 2. Compute deterministic hardware entropy
-  const screenDimensions = `${window.screen?.width || 0}x${window.screen?.height || 0}x${window.screen?.colorDepth || 24}`;
+  // Check document cookie as backup
+  try {
+    const match = document.cookie.match(/(?:^|; )study_alpha_device_hwid=([^;]*)/);
+    if (match && match[1] && match[1].startsWith('DEV-')) {
+      localDevId = match[1];
+      localStorage.setItem('study_alpha_device_hwid', localDevId);
+      return localDevId;
+    }
+  } catch {}
+
+  // 2. Compute deterministic hardware entropy (Orientation-invariant: max x min dimensions so landscape/portrait rotation never alters the HWID)
+  const maxDim = Math.max(window.screen?.width || 0, window.screen?.height || 0);
+  const minDim = Math.min(window.screen?.width || 0, window.screen?.height || 0);
+  const screenDimensions = `${maxDim}x${minDim}x${window.screen?.colorDepth || 24}`;
+
   const rawEntropy = [
     navigator.userAgent || '',
     navigator.platform || '',
@@ -230,6 +243,7 @@ export function getDeviceFingerprint(): string {
   try {
     localStorage.setItem('study_alpha_device_hwid', localDevId);
     sessionStorage.setItem('study_alpha_device_hwid', localDevId);
+    document.cookie = `study_alpha_device_hwid=${localDevId}; path=/; max-age=315360000; SameSite=Lax`;
   } catch {}
 
   return localDevId;

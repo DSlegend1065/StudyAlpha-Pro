@@ -99,11 +99,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setActiveDocTab(hasPdfPreview ? 'pdf' : 'notes');
   }, [material.id, hasPdfPreview]);
 
-  // Force landscape orientation on mobile devices when playing video lectures
+  const cleanChapter = material.chapter && material.chapter.trim().toLowerCase() !== 'general' ? material.chapter.trim() : '';
+
+  // Cleanup orientation lock when modal is closed/unmounted
   useEffect(() => {
-    if (isVideoMaterial && typeof window !== 'undefined' && window.screen?.orientation && typeof (window.screen.orientation as any).lock === 'function') {
-      (window.screen.orientation as any).lock('landscape').catch(() => {});
-    }
     return () => {
       if (typeof window !== 'undefined' && window.screen?.orientation && typeof (window.screen.orientation as any).unlock === 'function') {
         try {
@@ -111,9 +110,78 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         } catch {}
       }
     };
-  }, [isVideoMaterial]);
+  }, []);
 
   const isAnyFullscreen = isFullscreen || inWindowFullscreen;
+
+  // Enter Full Screen Mode: forces screen from portrait to landscape (even if device rotation lock is on)
+  const handleEnterFullscreen = async () => {
+    try {
+      if (containerRef.current && containerRef.current.requestFullscreen) {
+        try {
+          await containerRef.current.requestFullscreen();
+        } catch {
+          setInWindowFullscreen(true);
+        }
+      } else {
+        setInWindowFullscreen(true);
+      }
+
+      // Check current orientation: if not already landscape, force rotate to landscape
+      const isAlreadyLandscape =
+        (typeof window !== 'undefined' && window.screen?.orientation && window.screen.orientation.type.startsWith('landscape')) ||
+        (typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
+
+      if (!isAlreadyLandscape) {
+        if (typeof window !== 'undefined' && window.screen?.orientation && typeof (window.screen.orientation as any).lock === 'function') {
+          try {
+            await (window.screen.orientation as any).lock('landscape');
+          } catch (e) {
+            console.warn('Orientation lock to landscape:', e);
+          }
+        }
+      }
+    } catch {
+      setInWindowFullscreen(true);
+    }
+  };
+
+  // Exit Full Screen Mode: forces app to leave fullscreen and forces screen from landscape back to portrait
+  const handleExitFullscreenToPortrait = async () => {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {}
+    }
+    setIsFullscreen(false);
+    setInWindowFullscreen(false);
+    setDistractionFree(false);
+
+    // Force orientation back from landscape to portrait
+    if (typeof window !== 'undefined' && window.screen?.orientation) {
+      if (typeof (window.screen.orientation as any).lock === 'function') {
+        try {
+          await (window.screen.orientation as any).lock('portrait');
+        } catch {
+          try {
+            (window.screen.orientation as any).unlock();
+          } catch {}
+        }
+      } else if (typeof (window.screen.orientation as any).unlock === 'function') {
+        try {
+          (window.screen.orientation as any).unlock();
+        } catch {}
+      }
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (isAnyFullscreen) {
+      handleExitFullscreenToPortrait();
+    } else {
+      handleEnterFullscreen();
+    }
+  };
 
   const handleCloseModal = () => {
     if (typeof window !== 'undefined' && window.screen?.orientation && typeof (window.screen.orientation as any).unlock === 'function') {
@@ -142,6 +210,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       setIsFullscreen(isCurrentlyFull);
       if (!isCurrentlyFull && inWindowFullscreen && !initialFullscreen) {
         setInWindowFullscreen(false);
+        // Exited fullscreen via browser gesture -> restore portrait orientation
+        if (typeof window !== 'undefined' && window.screen?.orientation) {
+          if (typeof (window.screen.orientation as any).lock === 'function') {
+            (window.screen.orientation as any).lock('portrait').catch(() => {
+              try {
+                (window.screen.orientation as any).unlock();
+              } catch {}
+            });
+          } else if (typeof (window.screen.orientation as any).unlock === 'function') {
+            try {
+              (window.screen.orientation as any).unlock();
+            } catch {}
+          }
+        }
       }
     };
 
@@ -151,15 +233,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-          try {
-            document.exitFullscreen?.();
-          } catch {}
-        }
-        if (distractionFree) {
-          setDistractionFree(false);
-        } else if (inWindowFullscreen) {
-          setInWindowFullscreen(false);
+        if (isAnyFullscreen) {
+          handleExitFullscreenToPortrait();
         } else {
           handleCloseModal();
         }
@@ -176,33 +251,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       document.removeEventListener('mozfullscreenchange', handleFullscreenChange);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose, inWindowFullscreen, initialFullscreen, distractionFree]);
-
-  const toggleFullscreen = async () => {
-    try {
-      if (!isAnyFullscreen) {
-        if (containerRef.current && containerRef.current.requestFullscreen) {
-          try {
-            await containerRef.current.requestFullscreen();
-          } catch {
-            setInWindowFullscreen(true);
-          }
-        } else {
-          setInWindowFullscreen(true);
-        }
-      } else {
-        if (document.fullscreenElement) {
-          try {
-            await document.exitFullscreen();
-          } catch {}
-        }
-        setInWindowFullscreen(false);
-        setDistractionFree(false);
-      }
-    } catch {
-      setInWindowFullscreen((prev) => !prev);
-    }
-  };
+  }, [onClose, inWindowFullscreen, initialFullscreen, distractionFree, isAnyFullscreen]);
 
   const handleCopyLink = () => {
     const url = parsedSource.openInNativeUrl || material.pdfUrl || material.driveUrl || window.location.href;
@@ -254,7 +303,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         {/* ============================================================== */}
         {/* TOP BAR: LECTURE/PDF TITLE, FULLSCREEN & CLOSE CONTROLS         */}
         {/* ============================================================== */}
-        {!distractionFree && (
+        {/* ============================================================== */}
+        {/* TOP BAR: LECTURE/PDF TITLE, FULLSCREEN & CLOSE CONTROLS         */}
+        {/* (Only visible in normal mode; completely hidden in fullscreen)  */}
+        {/* ============================================================== */}
+        {!isAnyFullscreen && !distractionFree && (
           <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border-b border-white/10 shrink-0 z-20">
             {/* Title & Subject Info */}
             <div className="flex items-center gap-3 min-w-0">
@@ -276,12 +329,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       {selectedQuality ? `${selectedQuality}` : '1080p Ultra HD'}
                     </span>
                   )}
-                  {!isVideoMaterial && isAnyFullscreen && (
-                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-cyan-400 font-bold">
-                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                      Full Screen Active
-                    </span>
-                  )}
                 </div>
                 <h2 className="text-xs sm:text-sm md:text-base font-black text-white truncate mt-0.5">
                   {material.title}
@@ -291,19 +338,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
             {/* TOP RIGHT CONTROLS: DOWNLOAD, FULLSCREEN TOGGLE & CLOSE */}
             <div className="flex items-center gap-2 shrink-0">
-              {/* Distraction-Free Toggle in Fullscreen Mode */}
-              {isAnyFullscreen && !isVideoMaterial && (
-                <button
-                  type="button"
-                  onClick={() => setDistractionFree(true)}
-                  title="Distraction-Free Mode (Hide toolbars, press Esc to show)"
-                  className="flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white px-2.5 py-2 text-xs font-bold transition active:scale-95 border border-white/10 cursor-pointer"
-                >
-                  <EyeOff className="w-3.5 h-3.5 text-cyan-400" />
-                  <span className="hidden md:inline">Focus Mode</span>
-                </button>
-              )}
-
               {/* Direct Download Button (Strictly for Notes, ACP, DPP, Module, Test - NEVER for lectures) */}
               {!isVideoMaterial && (
                 <button
@@ -320,25 +354,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               {/* Full Screen Toggle Button (Both for Video Lectures & PDF Documents) */}
               <button
                 type="button"
-                onClick={toggleFullscreen}
-                title={isAnyFullscreen ? 'Exit Full Screen Mode (F / Esc)' : 'Enter Full Screen Mode (F)'}
-                className={`flex items-center gap-1.5 rounded-xl text-white px-3 py-2 text-xs font-black transition active:scale-95 border cursor-pointer ${
-                  isAnyFullscreen
-                    ? 'bg-sky-600 hover:bg-sky-500 border-sky-400 shadow-lg shadow-sky-500/30'
-                    : 'bg-slate-800/90 hover:bg-sky-600 border-white/10 shadow hover:shadow-sky-500/20'
-                }`}
+                onClick={handleEnterFullscreen}
+                title="Enter Full Screen Mode (Rotates Screen to Landscape)"
+                className="flex items-center gap-1.5 rounded-xl text-white px-3 py-2 text-xs font-black transition active:scale-95 border cursor-pointer bg-slate-800/90 hover:bg-sky-600 border-white/10 shadow hover:shadow-sky-500/20"
               >
-                {isAnyFullscreen ? (
-                  <>
-                    <Minimize className="w-4 h-4 text-white" />
-                    <span>Exit Fullscreen</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize className="w-4 h-4 text-sky-400" />
-                    <span>Full Screen</span>
-                  </>
-                )}
+                <Maximize className="w-4 h-4 text-sky-400" />
+                <span>Full Screen</span>
               </button>
 
               {/* Prominent Cross / Close Area */}
@@ -354,24 +375,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           </div>
         )}
 
-        {/* Floating Quick Restore Bar in Distraction-Free Fullscreen */}
-        {distractionFree && isAnyFullscreen && (
-          <div className="absolute top-3 right-4 z-50 flex items-center gap-2 bg-slate-900/90 backdrop-blur-md border border-white/20 rounded-2xl p-1.5 shadow-2xl animate-fadeIn">
+        {/* Little Red Cross ❌ inside a glass frosted box at the top of the screen in full screen */}
+        {isAnyFullscreen && (
+          <div className="fixed top-3.5 right-3.5 sm:top-5 sm:right-5 z-[99999] pointer-events-auto animate-fadeIn">
             <button
-              onClick={() => setDistractionFree(false)}
-              className="flex items-center gap-1 text-xs font-black text-cyan-300 hover:text-white px-2.5 py-1 rounded-xl bg-slate-800/80 hover:bg-slate-700"
-              title="Show toolbars"
+              type="button"
+              onClick={handleExitFullscreenToPortrait}
+              className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-black/45 hover:bg-black/70 backdrop-blur-xl border border-white/25 hover:border-rose-500/70 shadow-2xl transition-all duration-200 active:scale-90 cursor-pointer group"
+              title="Leave Full Screen & Rotate to Portrait"
+              aria-label="Leave Full Screen and Rotate to Portrait"
             >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Show Tools</span>
-            </button>
-            <button
-              onClick={toggleFullscreen}
-              className="flex items-center gap-1 text-xs font-black text-white px-2.5 py-1 rounded-xl bg-sky-600 hover:bg-sky-500"
-              title="Exit Fullscreen (Esc)"
-            >
-              <Minimize className="w-3.5 h-3.5" />
-              <span>Exit</span>
+              <span className="text-rose-500 group-hover:scale-110 transition-transform text-lg sm:text-xl font-black select-none leading-none">
+                ❌
+              </span>
             </button>
           </div>
         )}
@@ -382,7 +398,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         <div
           className={`relative flex items-center justify-center w-full bg-black ${
             isAnyFullscreen
-              ? 'flex-1 h-full overflow-hidden'
+              ? 'fixed inset-0 w-full h-full z-10 overflow-hidden'
               : 'aspect-video min-h-[300px] sm:min-h-[440px]'
           }`}
         >
@@ -405,20 +421,21 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               }}
             />
           ) : isVideoMaterial && parsedSource.streamUrl ? (
-            /* Embedded Stream (YouTube / Clean Player) */
+            /* Native Google Drive / Stream Video Player in Full Purity */
             <div className="relative w-full h-full flex items-center justify-center">
               <iframe
                 src={parsedSource.streamUrl}
-                className="w-full h-full border-0 object-contain"
+                className="w-full h-full border-0 object-contain absolute inset-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                 allowFullScreen
                 title={material.title}
                 onError={() => setStreamError(true)}
               />
 
-              {/* Clean Stream Player Overlay (Only for external YouTube videos) */}
-              <div className="absolute bottom-3 right-3 z-30 flex items-center gap-2">
-                {parsedSource.type === 'youtube' && parsedSource.openInNativeUrl && (
+              {/* Clean Stream Player Overlay (Only in normal view for external YouTube videos) */}
+              {/* Clean Stream Player Overlay (Only in normal view for external YouTube videos) */}
+              {!isAnyFullscreen && parsedSource.type === 'youtube' && parsedSource.openInNativeUrl && (
+                <div className="absolute bottom-3 right-3 z-30 flex items-center gap-2">
                   <a
                     href={parsedSource.openInNativeUrl}
                     target="_blank"
@@ -429,8 +446,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
                     <span>Watch on YouTube</span>
                   </a>
-                )}
-              </div>
+                </div>
+              )}
 
               {streamError && (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-6 bg-slate-950/95 text-center space-y-4">
@@ -510,7 +527,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         {material.title}
                       </h2>
                       <p className="text-[10px] text-slate-400 truncate">
-                        {material.chapter || 'Class 10th'} &bull; Aarambh 2.0
+                        {cleanChapter || 'Class 10th'} &bull; Aarambh 2.0
                       </p>
                     </div>
                   </div>
@@ -651,7 +668,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     <div className="border-b border-white/10 pb-4 flex items-center justify-between">
                       <div>
                         <span className="text-xs font-black text-sky-400 uppercase tracking-wider">
-                          Class 10th &bull; {material.chapter || 'Study Material'}
+                          Class 10th &bull; {cleanChapter || 'Study Material'}
                         </span>
                         <h1 className="text-xl sm:text-2xl font-black text-white mt-1">
                           {material.title}
@@ -708,7 +725,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       {material.title}
                     </h3>
                     <p className="text-xs text-slate-400 font-mono font-bold">
-                      {material.chapter || 'Class 10th'} &bull; Aarambh 2.0
+                      {cleanChapter || 'Class 10th'} &bull; Aarambh 2.0
                     </p>
                   </div>
 
@@ -848,7 +865,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               </span>
               <span className="text-slate-600">•</span>
               <span className="text-[11px] text-slate-400 font-bold truncate max-w-[200px]">
-                {material.chapter || 'Class 10th'}
+                {cleanChapter || 'Class 10th'}
               </span>
             </div>
 

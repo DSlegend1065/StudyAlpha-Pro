@@ -262,6 +262,11 @@ function mergeMaterials(
       item = { ...item, thumbnailUrl: ytThumb };
     }
 
+    // Sanitize any stale 'General' chapter name
+    if (item.chapter && item.chapter.trim().toLowerCase() === 'general') {
+      item = { ...item, chapter: '' };
+    }
+
     return item;
   });
 

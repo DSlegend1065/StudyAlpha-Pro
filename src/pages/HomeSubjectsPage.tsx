@@ -27,6 +27,7 @@ import { browserAgent } from '../utils/browserAgent';
 import { isMmsUnlocked } from '../utils/mmsSecurity';
 import { MmsAccessModal } from '../components/MmsAccessModal';
 import { FullScreenImageModal } from '../components/FullScreenImageModal';
+import { IntelligentKeyMonitorCard } from '../components/IntelligentKeyMonitorCard';
 
 interface HomeSubjectsPageProps {
   onSelectSubject: (subjectId: SubjectId) => void;
@@ -180,6 +181,12 @@ export const HomeSubjectsPage: React.FC<HomeSubjectsPageProps> = ({
 
         </div>
       </div>
+
+      {/* Intelligent Live Key Monitoring & Reverse Countdown Card */}
+      <IntelligentKeyMonitorCard
+        onOpenAdModal={onOpenAdModal}
+        onOpenKeyModal={onOpenKeyModal}
+      />
 
       {/* 2. ROOT VIEW: Available Batch Folders */}
       {activeBatch === 'root' ? (

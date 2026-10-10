@@ -668,7 +668,7 @@ Support: https://t.me/Studyalphapro
         subjectId: selectedSubject,
         subFolderId: targetFolder,
         title: formattedTitle,
-        chapter: 'General',
+        chapter: '',
         type: resolvedType,
         content: `Study material for ${formattedTitle}`,
         driveUrl: driveUrl.trim()

@@ -142,9 +142,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     ? getMaterialsForFolder(selectedSubFolder)
     : [];
 
-  // Get distinct chapters for this subject's lectures
+  // Get distinct chapters for this subject's lectures (filtering out any generic 'General' tags)
   const distinctChapters = Array.from(
-    new Set(allSubjectLectures.map((m) => m.chapter).filter(Boolean))
+    new Set(
+      allSubjectLectures
+        .map((m) => m.chapter?.trim())
+        .filter((c): c is string => Boolean(c && c.length > 0 && c.toLowerCase() !== 'general'))
+    )
   );
 
   const handleOpenFolder = (folderId: SubFolderId, folderName: string) => {
@@ -193,12 +197,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       }
     }
 
-    // Open immediately in real time ("life format") without jarring background page reload and force fullscreen
+    // Open immediately in normal view (not forced fullscreen)
     setActivePreviewMaterial(mat);
-    setPreviewFullscreen(true);
+    setPreviewFullscreen(Boolean(fullscreen));
   };
 
-  // Play lecture directly in full-screen player (no download modal)
+  // Play lecture in player modal - Starts in normal view (not fullscreen) as specified
   const handleLectureClick = (mat: StudyMaterial) => {
     if (isAccessExpired && !isAdmin) {
       onOpenKeyModal();
@@ -216,9 +220,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       }
     }
 
-    // Directly open video in full screen player
+    // At the starting, the lecture will NOT be in full screen
     setActivePreviewMaterial(mat);
-    setPreviewFullscreen(true);
+    setPreviewFullscreen(false);
   };
 
   // Direct download handler for study documents and PDF notes
@@ -288,7 +292,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             url={mat.driveUrl || mat.pdfUrl}
             thumbnailUrl={mat.thumbnailUrl}
             title={mat.title}
-            chapter={mat.chapter || currentSubject.title}
+            chapter={mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : currentSubject.title}
           />
 
           {/* Top-Left Pill Badge: "▶ Lecture" */}
@@ -905,7 +909,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                             {mat.title}
                           </h4>
                           <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 font-bold">
-                            {mat.chapter || currentSubject.title}
+                            {mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : currentSubject.title}
                           </p>
                           {mat.content && (
                             <p className="text-[11px] text-slate-400 dark:text-slate-500 line-clamp-1 mt-1 font-mono">

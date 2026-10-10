@@ -53,7 +53,7 @@ export const SmartLectureThumbnail: React.FC<SmartLectureThumbnailProps> = ({
       <div className="absolute -left-8 -bottom-8 h-28 w-28 rounded-full bg-indigo-600/20 blur-xl pointer-events-none" />
 
       <div className="relative z-10 text-left w-full pl-2">
-        {chapter && (
+        {chapter && chapter.trim().toLowerCase() !== 'general' && (
           <span className="block text-[11px] font-black text-amber-300/90 tracking-wide uppercase line-clamp-1">
             {chapter}
           </span>

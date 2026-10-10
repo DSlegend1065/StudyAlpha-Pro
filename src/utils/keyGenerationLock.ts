@@ -169,6 +169,7 @@ export async function syncDeviceKeyLockFromCloud(): Promise<KeyLockRecord | null
   const now = Date.now();
 
   try {
+    // 1. Check primary deviceKeyLocks
     const lockRef = doc(db, 'deviceKeyLocks', deviceId);
     const snap = await getDoc(lockRef);
     if (snap.exists()) {
@@ -176,7 +177,32 @@ export async function syncDeviceKeyLockFromCloud(): Promise<KeyLockRecord | null
       if (data && data.expiresAtMs > now) {
         localStorage.setItem(`${STORAGE_LOCK_KEY}_${deviceId}`, JSON.stringify(data));
         localStorage.setItem(STORAGE_LOCK_KEY, JSON.stringify(data));
+        localStorage.setItem('study_alpha_device_bound_key', data.key);
         return data;
+      }
+    }
+
+    // 2. Check secondary hardware deviceLocks registry
+    const secRef = doc(db, 'deviceLocks', deviceId);
+    const secSnap = await getDoc(secRef);
+    if (secSnap.exists()) {
+      const sData = secSnap.data();
+      const expMs = sData.expiresAt ? new Date(sData.expiresAt).getTime() : 0;
+      if (!sData.expiresAt || expMs > now) {
+        const record: KeyLockRecord = {
+          key: sData.key,
+          generatedAt: sData.activatedAt || new Date().toISOString(),
+          expiresAt: sData.expiresAt || new Date(now + 30 * 86400000).toISOString(),
+          expiresAtMs: expMs || (now + 30 * 86400000),
+          validityHours: 720,
+          deviceId: deviceId,
+          status: 'active',
+          isRedeemed: true
+        };
+        localStorage.setItem(`${STORAGE_LOCK_KEY}_${deviceId}`, JSON.stringify(record));
+        localStorage.setItem(STORAGE_LOCK_KEY, JSON.stringify(record));
+        localStorage.setItem('study_alpha_device_bound_key', sData.key);
+        return record;
       }
     }
   } catch (e) {

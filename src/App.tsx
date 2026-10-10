@@ -9,7 +9,6 @@ import { ActivationKeyModal } from './components/ActivationKeyModal';
 import { WatchAdRewardModal } from './components/WatchAdRewardModal';
 import { TelegramWelcomeModal } from './components/TelegramWelcomeModal';
 import { SupportView } from './components/SupportView';
-import { AppLoadingScreen } from './components/AppLoadingScreen';
 import { Footer } from './components/Footer';
 
 import { SubjectId } from './types';
@@ -19,6 +18,7 @@ import { SubjectMaterialsPage } from './pages/SubjectMaterialsPage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
 import { AdminPasscodeModal } from './components/AdminPasscodeModal';
 import { MotionBlurProvider } from './components/MotionBlurProvider';
+import { getDeviceFingerprint } from './utils/security';
 
 function MainAppContent() {
   const { user, profile, loading, isAccessExpired, isSignedIn, showAuthModal, setShowAuthModal } = useAuth();
@@ -31,17 +31,10 @@ function MainAppContent() {
   const [showAdminPasscodeModal, setShowAdminPasscodeModal] = useState(false);
   const [showAdModal, setShowAdModal] = useState(false);
   const [showTelegramWelcome, setShowTelegramWelcome] = useState(false);
-  const [initialLoadingTimer, setInitialLoadingTimer] = useState(false);
-  const [isSkipped, setIsSkipped] = useState(true);
 
-  const handleSkipIntro = () => {
-    setInitialLoadingTimer(false);
-    setIsSkipped(true);
-  };
-
-  // Show Telegram Welcome Modal when user first enters home page after login
+  // Show Telegram Welcome Modal when user first enters home page
   useEffect(() => {
-    if (user && !loading && (!initialLoadingTimer || isSkipped)) {
+    if (user && !loading) {
       try {
         const hasSeenTelegram =
           localStorage.getItem('study_alpha_telegram_welcomed') ||
@@ -54,7 +47,7 @@ function MainAppContent() {
         }
       } catch {}
     }
-  }, [user, loading, initialLoadingTimer, isSkipped]);
+  }, [user, loading]);
 
   // Dynamically inject Google AdSense script tag when Publisher ID is saved
   useEffect(() => {
@@ -83,23 +76,19 @@ function MainAppContent() {
     } catch {}
   };
 
-  // If user is not authenticated in this session, render the Sign In Box immediately!
-  const isUserAuthenticated = Boolean((user || profile) && (isSignedIn || localStorage.getItem('study_alpha_session')));
-
-  if (!isUserAuthenticated) {
-    return <AuthPage />;
-  }
-
-  // Once authenticated in session, show quick start screen on initial startup
-  if (initialLoadingTimer && !isSkipped) {
-    return <AppLoadingScreen onSkip={handleSkipIntro} />;
+  // FORCE THE SIGN IN BOX PERMANENTLY UNTIL THE USER SIGNS IN!
+  if (!isSignedIn || !user) {
+    return <AuthPage isModal={false} />;
   }
 
   const isOwnerAdmin = profile?.tier === 'admin';
   const hasLocalActiveKey = Boolean(
     profile?.licenseKey ||
     localStorage.getItem('study_alpha_active_license') ||
-    localStorage.getItem('study_alpha_device_key_lock_v2')
+    sessionStorage.getItem('study_alpha_active_license') ||
+    localStorage.getItem('study_alpha_device_bound_key') ||
+    localStorage.getItem('study_alpha_device_key_lock_v2') ||
+    (typeof window !== 'undefined' && localStorage.getItem(`study_alpha_device_key_lock_v2_${getDeviceFingerprint()}`))
   );
   // Bring back key code box: non-admin students without a key must activate securely
   const needsKeyInput = !isOwnerAdmin && !hasLocalActiveKey;

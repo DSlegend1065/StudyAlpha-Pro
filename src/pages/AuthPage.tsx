@@ -34,10 +34,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Direct Google Email input option / fallback
-  const [showDirectGoogle, setShowDirectGoogle] = useState(false);
-  const [directGoogleEmail, setDirectGoogleEmail] = useState('');
-
   // Status & Feedback
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -48,14 +44,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
     playSound('tap', soundEnabled);
     if (!email.includes('@')) {
       setEmail(email.trim() + '@gmail.com');
-    }
-  };
-
-  // Auto-complete Direct Gmail helper
-  const handleQuickDirectGmail = () => {
-    playSound('tap', soundEnabled);
-    if (!directGoogleEmail.includes('@')) {
-      setDirectGoogleEmail(directGoogleEmail.trim() + '@gmail.com');
     }
   };
 
@@ -133,66 +121,44 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    // Failsafe 1: If user already typed their Gmail in top box or fallback box, complete 1-click Google login instantly!
-    const cleanTypedEmail = (email || directGoogleEmail).trim().toLowerCase();
-    if (cleanTypedEmail && cleanTypedEmail.includes('@')) {
-      try {
-        await loginWithGoogleDirect(cleanTypedEmail);
-        playSound('complete', soundEnabled);
-        if (onClose) onClose();
-        return;
-      } catch (err) {
-        console.warn('Direct Google email sign in fallback:', err);
-      }
-    }
+    const cleanEmail = email.trim().toLowerCase();
 
     try {
-      await loginWithGoogle();
-      playSound('complete', soundEnabled);
-      if (onClose) onClose();
-    } catch (err: unknown) {
-      console.warn('Google Popup restricted in sandbox preview:', err);
-      setShowDirectGoogle(true);
-      if (!directGoogleEmail) {
-        setDirectGoogleEmail('naikkabita40@gmail.com');
+      if (cleanEmail && cleanEmail.includes('@')) {
+        await loginWithGoogleDirect(cleanEmail);
+      } else {
+        await loginWithGoogle();
       }
-      playSound('tap', soundEnabled);
-      setErrorMsg(null);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Handle Direct Google Sign In submit
-  const handleDirectGoogleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanEmail = directGoogleEmail.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setErrorMsg('Please enter a valid Gmail address.');
-      return;
-    }
-
-    playSound('tap', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-    setLoading(true);
-    setErrorMsg(null);
-
-    try {
-      await loginWithGoogleDirect(cleanEmail);
       playSound('complete', soundEnabled);
       if (onClose) onClose();
-    } catch (err: unknown) {
-      playSound('wrong', soundEnabled);
-      triggerHaptic('error', hapticsEnabled);
-      const msg = err instanceof Error ? err.message : 'Error signing in with Google.';
-      setErrorMsg(msg);
+    } catch {
+      if (cleanEmail && cleanEmail.includes('@')) {
+        try {
+          await loginWithGoogleDirect(cleanEmail);
+          playSound('complete', soundEnabled);
+          if (onClose) onClose();
+          return;
+        } catch {}
+      }
+      const userGmail = prompt('Enter your Gmail address to Continue with Google:');
+      if (userGmail && userGmail.trim().includes('@')) {
+        try {
+          await loginWithGoogleDirect(userGmail.trim());
+          playSound('complete', soundEnabled);
+          if (onClose) onClose();
+        } catch {
+          setErrorMsg('Failed to sign in with Google. Please verify your Gmail.');
+        }
+      } else {
+        setErrorMsg('Please enter your Gmail address to Continue with Google.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className={`${isModal ? 'fixed inset-0 z-[999] flex items-center justify-center bg-black/85 backdrop-blur-2xl p-3.5 sm:p-4 overflow-y-auto' : 'min-h-screen w-full flex flex-col items-center justify-center bg-[#050811] p-3.5 sm:p-4'} select-none relative overflow-hidden font-sans`}>
+    <div className={`${isModal ? 'fixed inset-0 z-[9999] flex items-center justify-center bg-black/85 backdrop-blur-2xl p-3.5 sm:p-4 overflow-y-auto' : 'min-h-screen w-full flex flex-col items-center justify-center bg-[#050811] p-3.5 sm:p-4'} select-none relative overflow-hidden font-sans`}>
       
       {/* Deep Blue Space Nebula Vignette */}
       <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_35%,#0d1d36_0%,#070d1a_45%,#04070e_100%)]" />
@@ -223,10 +189,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
           )}
 
           {/* Top Circular Logo with Glowing Concentric Rings */}
-          <div className="flex flex-col items-center text-center mb-3.5 relative z-10">
+          <div className="flex flex-col items-center text-center mb-4 relative z-10">
             <div className="relative flex items-center justify-center mb-2">
-              <div className="absolute -inset-1 rounded-full border border-cyan-400/40 shadow-[0_0_15px_rgba(0,210,255,0.4)] animate-pulse" />
-              <div className="relative h-13 w-13 sm:h-14 sm:w-14 rounded-full overflow-hidden bg-black p-0.5 border border-white/20 shadow-md">
+              <div className="absolute -inset-1 rounded-full border border-cyan-400/50 shadow-[0_0_18px_rgba(0,210,255,0.5)] animate-pulse" />
+              <div className="relative h-14 w-14 rounded-full overflow-hidden bg-black p-0.5 border border-white/20 shadow-md">
                 <img
                   src="/a_polished_high_contrast_futuristic_neon_gaming.png"
                   alt="Study Alpha"
@@ -239,18 +205,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
               </div>
             </div>
 
-            <h1 className="text-base sm:text-lg font-black tracking-wider text-white uppercase font-sans">
-              STUDY ALPHA <span className="text-yellow-400 font-black drop-shadow-[0_0_10px_rgba(250,204,21,0.7)]">PRO</span>
+            <h1 className="text-lg sm:text-xl font-black tracking-widest text-white uppercase font-sans mt-1">
+              STUDYALPHA
             </h1>
             
-            <p className="text-[11px] sm:text-xs text-slate-400 font-medium mt-0.5">
-              Sign in with your Gmail and password
+            <p className="text-xs text-slate-400 font-medium mt-1">
+              Sign in to access exclusive content
             </p>
           </div>
 
           {/* Error Alert */}
           {errorMsg && (
-            <div className="mb-3 rounded-xl bg-rose-500/15 border border-rose-500/30 p-2 text-xs text-rose-300 flex items-start justify-between gap-1.5 relative z-10 animate-fadeIn">
+            <div className="mb-3 rounded-xl bg-rose-500/15 border border-rose-500/30 p-2.5 text-xs text-rose-300 flex items-start justify-between gap-1.5 relative z-10 animate-fadeIn">
               <div className="flex items-start gap-1.5 min-w-0">
                 <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
                 <span className="leading-snug break-words">{errorMsg}</span>
@@ -267,17 +233,17 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
 
           {/* Success Alert */}
           {successMsg && (
-            <div className="mb-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 p-2 text-xs text-emerald-300 flex items-start gap-1.5 relative z-10 animate-fadeIn">
+            <div className="mb-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 p-2.5 text-xs text-emerald-300 flex items-start gap-1.5 relative z-10 animate-fadeIn">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
               <span className="leading-snug break-words">{successMsg}</span>
             </div>
           )}
 
-          {/* EMAIL & PASSWORD INPUT BOXES (NO SUBMIT BUTTON & NO FORGOT PASSWORD) */}
-          <form onSubmit={handleEmailSubmit} className="space-y-2.5 relative z-10">
-            {/* 1. Gmail Input Box */}
+          {/* EMAIL & PASSWORD INPUT FORM */}
+          <form onSubmit={handleEmailSubmit} className="space-y-3 relative z-10">
+            {/* 1. Email Input Box */}
             <div className="relative">
-              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400 pointer-events-none" />
+              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 type="email"
                 required
@@ -286,15 +252,15 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
                   setEmail(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="Gmail / Email address"
-                className="w-full rounded-2xl border border-slate-700/70 bg-[#0f172a]/90 pl-10 pr-20 py-2.5 text-xs sm:text-sm text-white placeholder-slate-400/80 transition hover:border-slate-600 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 focus:outline-none font-medium"
+                placeholder="Email"
+                className="w-full rounded-2xl border border-slate-700/80 bg-[#0f172a]/95 pl-11 pr-20 py-3 text-xs sm:text-sm text-white placeholder-slate-400 transition hover:border-slate-600 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 focus:outline-none font-medium"
               />
               {/* Quick @gmail.com auto-complete badge */}
               {email.length > 2 && !email.includes('@') && (
                 <button
                   type="button"
                   onClick={handleQuickGmail}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[10px] font-bold border border-cyan-400/30 transition cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[10px] font-bold border border-cyan-400/30 transition cursor-pointer"
                 >
                   +@gmail
                 </button>
@@ -303,7 +269,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
 
             {/* 2. Password Input Box */}
             <div className="relative">
-              <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+              <Key className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
@@ -313,23 +279,23 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
                   if (errorMsg) setErrorMsg(null);
                 }}
                 placeholder="Password"
-                className="w-full rounded-2xl border border-slate-700/70 bg-[#0f172a]/90 pl-10 pr-10 py-2.5 text-xs sm:text-sm text-white placeholder-slate-400/80 transition hover:border-slate-600 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 focus:outline-none"
+                className="w-full rounded-2xl border border-slate-700/80 bg-[#0f172a]/95 pl-11 pr-11 py-3 text-xs sm:text-sm text-white placeholder-slate-400 transition hover:border-slate-600 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition cursor-pointer"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition cursor-pointer"
                 title={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
 
-            {/* Primary Continue / Sign In Submit Button */}
+            {/* Primary Sign In Button (Bright Cyan Pill as in provided image) */}
             <button
               type="submit"
-              disabled={loading || !email || !password}
-              className="w-full rounded-2xl bg-gradient-to-r from-cyan-400 via-cyan-300 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black py-2.5 px-4 text-xs sm:text-sm uppercase tracking-wider transition-all duration-200 shadow-[0_0_20px_rgba(0,210,255,0.3)] hover:shadow-[0_0_25px_rgba(0,210,255,0.5)] active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer mt-1"
+              disabled={loading}
+              className="w-full rounded-full bg-[#00d2ff] hover:bg-[#2be0ff] text-slate-950 font-black py-3 px-5 text-xs sm:text-sm tracking-wide transition-all duration-200 shadow-[0_0_22px_rgba(0,210,255,0.4)] hover:shadow-[0_0_28px_rgba(0,210,255,0.6)] active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer mt-2"
             >
               {loading ? (
                 <>
@@ -338,7 +304,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
                 </>
               ) : (
                 <>
-                  <span>Continue</span>
+                  <span className="font-black text-sm">Sign In</span>
                   <ArrowRight className="w-4 h-4 stroke-[2.5]" />
                 </>
               )}
@@ -346,7 +312,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
           </form>
 
           {/* Clean OR Divider */}
-          <div className="relative my-3 z-10">
+          <div className="relative my-3.5 z-10">
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-slate-800" />
             </div>
@@ -355,13 +321,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
             </div>
           </div>
 
-          {/* GOOGLE SIGN IN BUTTON */}
+          {/* CONTINUE WITH GOOGLE BUTTON WITH ORIGINAL GOOGLE LOGO */}
           <div className="relative z-10 w-full mb-0.5">
             <button
               type="button"
               onClick={handleGoogleSubmit}
               disabled={loading}
-              className="w-full rounded-2xl bg-white hover:bg-slate-100 active:scale-[0.98] text-slate-900 py-2.5 px-4 text-xs sm:text-sm font-bold shadow-[0_4px_20px_rgba(255,255,255,0.22)] hover:shadow-[0_6px_25px_rgba(255,255,255,0.35)] transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
+              className="w-full rounded-2xl bg-white hover:bg-slate-100 active:scale-[0.98] text-slate-900 py-3 px-4 text-xs sm:text-sm font-bold shadow-[0_4px_20px_rgba(255,255,255,0.22)] hover:shadow-[0_6px_25px_rgba(255,255,255,0.35)] transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
             >
               {loading ? (
                 <>
@@ -370,51 +336,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ isModal = false, onClose }) 
                 </>
               ) : (
                 <>
-                  <GoogleIcon className="w-4 h-4 shrink-0" />
-                  <span>Sign in with Google</span>
+                  <GoogleIcon className="w-4.5 h-4.5 shrink-0" />
+                  <span>Continue with Google</span>
                 </>
               )}
             </button>
-
-            {/* Direct Google Sign-In Fallback if popup is blocked */}
-            {showDirectGoogle && (
-              <form onSubmit={handleDirectGoogleSubmit} className="mt-3 space-y-2.5 animate-fadeIn">
-                <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400 pointer-events-none" />
-                  <input
-                    type="email"
-                    required
-                    value={directGoogleEmail}
-                    onChange={(e) => setDirectGoogleEmail(e.target.value)}
-                    placeholder="Enter your Gmail to sign in"
-                    className="w-full rounded-xl border border-cyan-500/40 bg-black/60 pl-10 pr-20 py-2.5 text-xs sm:text-sm text-white placeholder-slate-400 focus:border-cyan-400 focus:outline-none"
-                  />
-                  {directGoogleEmail.length > 2 && !directGoogleEmail.includes('@') && (
-                    <button
-                      type="button"
-                      onClick={handleQuickDirectGmail}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[10px] font-bold border border-cyan-400/30 transition cursor-pointer"
-                    >
-                      +@gmail
-                    </button>
-                  )}
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading || !directGoogleEmail}
-                  className="w-full rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 py-2.5 text-xs font-black uppercase tracking-wider transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
-                >
-                  {loading ? (
-                    'Signing in...'
-                  ) : (
-                    <>
-                      <span>Continue with Google</span>
-                      <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
           </div>
 
         </div>

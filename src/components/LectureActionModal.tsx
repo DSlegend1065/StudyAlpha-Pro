@@ -131,11 +131,11 @@ export const LectureActionModal: React.FC<LectureActionModalProps> = ({
             url={material.driveUrl || material.pdfUrl}
             thumbnailUrl={material.thumbnailUrl}
             title={material.title}
-            chapter={material.chapter}
+            chapter={material.chapter && material.chapter.trim().toLowerCase() !== 'general' ? material.chapter : undefined}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex items-end p-3">
             <p className="text-xs font-semibold text-slate-200 truncate">
-              {material.chapter || 'Class 10th Curriculum'}
+              {material.chapter && material.chapter.trim().toLowerCase() !== 'general' ? material.chapter : 'Class 10th Curriculum'}
             </p>
           </div>
         </div>

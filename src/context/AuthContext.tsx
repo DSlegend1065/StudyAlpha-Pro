@@ -69,7 +69,7 @@ function getValidActiveLicense(): { key: string; tier?: 'admin' | 'free' | 'norm
       const parsed = JSON.parse(rawLic);
       if (parsed.key) {
         const expTime = parsed.expiresAt ? new Date(parsed.expiresAt).getTime() : 0;
-        if (!parsed.expiresAt || expTime > Date.now()) {
+        if (!parsed.expiresAt || parsed.tier === 'admin' || expTime > Date.now()) {
           return parsed;
         }
       }
@@ -90,6 +90,38 @@ function getValidActiveLicense(): { key: string; tier?: 'admin' | 'free' | 'norm
           expiresAt: parsedLock.expiresAt
         };
       }
+    }
+  } catch {}
+
+  // Check saved session profile
+  try {
+    const rawSession = localStorage.getItem('study_alpha_session');
+    if (rawSession) {
+      const parsed = JSON.parse(rawSession);
+      if (parsed && parsed.licenseKey) {
+        const expTime = parsed.expiresAt ? new Date(parsed.expiresAt).getTime() : 0;
+        if (!parsed.expiresAt || parsed.tier === 'admin' || expTime > Date.now()) {
+          return {
+            key: parsed.licenseKey,
+            tier: parsed.tier || 'vip',
+            deviceId: parsed.uid || getDeviceFingerprint(),
+            activatedAt: parsed.activatedAt,
+            expiresAt: parsed.expiresAt
+          };
+        }
+      }
+    }
+  } catch {}
+
+  // Check device bound key string
+  try {
+    const boundKey = localStorage.getItem('study_alpha_device_bound_key');
+    if (boundKey && boundKey.trim().length > 3) {
+      return {
+        key: boundKey.trim(),
+        tier: 'vip',
+        deviceId: getDeviceFingerprint()
+      };
     }
   } catch {}
 
@@ -139,10 +171,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
   const [user, setUser] = useState<User | null>(() => {
     try {
+      const isSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
+      if (!isSigned) return null;
       const saved = localStorage.getItem('study_alpha_session');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.uid && parsed.email) {
+        if (parsed.uid && parsed.email && parsed.email !== 'student@studyalpha.pro') {
           return {
             uid: parsed.uid,
             email: parsed.email,
@@ -160,8 +194,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       if (typeof window === 'undefined') return false;
       const isSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
-      const hasLocal = Boolean(localStorage.getItem('study_alpha_session'));
-      return isSigned || hasLocal;
+      const saved = localStorage.getItem('study_alpha_session');
+      if (isSigned && saved) {
+        const parsed = JSON.parse(saved);
+        return Boolean(parsed.email && parsed.email !== 'student@studyalpha.pro');
+      }
+      return false;
     } catch {
       return false;
     }
@@ -170,10 +208,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [theme, setThemeState] = useState<ThemeMode>('amoled');
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(true);
   const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(true);
-  const [remainingMs, setRemainingMs] = useState<number>(0);
+  const [remainingMs, setRemainingMs] = useState<number>(() => {
+    try {
+      const activeLic = getValidActiveLicense();
+      if (activeLic) {
+        if (!activeLic.expiresAt || activeLic.tier === 'admin') return Infinity;
+        const diff = new Date(activeLic.expiresAt).getTime() - Date.now();
+        if (diff > 0) return diff;
+      }
+      const rawSession = localStorage.getItem('study_alpha_session');
+      if (rawSession) {
+        const prof = JSON.parse(rawSession);
+        if (prof.tier === 'admin' || (prof.licenseKey && !prof.expiresAt)) return Infinity;
+        if (prof.licenseKey && prof.expiresAt) {
+          const diff = new Date(prof.expiresAt).getTime() - Date.now();
+          if (diff > 0) return diff;
+        }
+      }
+    } catch {}
+    return Infinity;
+  });
   const [keyLockInfo, setKeyLockInfo] = useState<KeyLockRecord | null>(null);
   const [keyLockRemainingMs, setKeyLockRemainingMs] = useState<number>(0);
-  const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+  const [showAuthModal, setShowAuthModal] = useState<boolean>(() => {
+    try {
+      if (typeof window === 'undefined') return false;
+      const isSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
+      const hasLocal = Boolean(localStorage.getItem('study_alpha_session'));
+      return !isSigned && !hasLocal;
+    } catch {
+      return false;
+    }
+  });
 
   const openSignInBox = () => {
     setShowAuthModal(true);
@@ -348,6 +414,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     sessionStorage.setItem('study_alpha_active_session', 'true');
     sessionStorage.setItem('study_alpha_session_active', 'true');
     sessionStorage.setItem('study_alpha_signed_in', 'true');
+    localStorage.setItem('study_alpha_signed_in', 'true');
     setUser(userObj);
     setProfile(userProf);
     setIsSignedIn(true);
@@ -380,17 +447,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const createQuickProfile = (firebaseUser: User): UserProfile => {
-    let activeLocalLicense: { key: string; tier: 'normal' | 'vip' | 'admin'; expiresAt: string; activatedAt?: string } | null = null;
-    try {
-      const rawLic = localStorage.getItem('study_alpha_active_license') || sessionStorage.getItem('study_alpha_active_license');
-      if (rawLic) {
-        const parsed = JSON.parse(rawLic);
-        if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() > Date.now()) {
-          activeLocalLicense = parsed;
-        }
-      }
-    } catch {}
-
+    const activeLocalLicense = getValidActiveLicense();
     const cleanEmail = firebaseUser.email || 'user@studyalpha.pro';
     const cleanName = firebaseUser.displayName || cleanEmail.split('@')[0] || 'Student';
 
@@ -399,10 +456,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: cleanEmail,
       displayName: cleanName,
       photoURL: firebaseUser.photoURL || undefined,
-      tier: activeLocalLicense?.tier || 'free',
+      tier: (activeLocalLicense?.tier as any) || 'free',
       licenseKey: activeLocalLicense?.key,
       activatedAt: activeLocalLicense?.activatedAt || undefined,
-      expiresAt: activeLocalLicense ? activeLocalLicense.expiresAt : new Date(0).toISOString(),
+      expiresAt: activeLocalLicense ? activeLocalLicense.expiresAt : undefined,
       isOnboarded: Boolean(activeLocalLicense),
       theme: 'amoled',
       soundEnabled: true,
@@ -413,17 +470,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const fetchOrCreateProfile = async (firebaseUser: User): Promise<UserProfile> => {
     const userRef = doc(db, 'users', firebaseUser.uid);
-
-    let activeLocalLicense: { key: string; tier: 'normal' | 'vip' | 'admin'; expiresAt: string; activatedAt?: string } | null = null;
-    try {
-      const rawLic = localStorage.getItem('study_alpha_active_license') || sessionStorage.getItem('study_alpha_active_license');
-      if (rawLic) {
-        const parsed = JSON.parse(rawLic);
-        if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() > Date.now()) {
-          activeLocalLicense = parsed;
-        }
-      }
-    } catch {}
+    const activeLocalLicense = getValidActiveLicense();
+    const deviceId = getDeviceFingerprint();
 
     try {
       // 1200ms timeout race to prevent slow Firestore networks from delaying login
@@ -437,13 +485,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (data.soundEnabled !== undefined) setSoundEnabledState(data.soundEnabled);
         if (data.hapticsEnabled !== undefined) setHapticsEnabledState(data.hapticsEnabled);
 
-        if (activeLocalLicense && (!data.licenseKey || !data.expiresAt || new Date(data.expiresAt).getTime() < new Date(activeLocalLicense.expiresAt).getTime())) {
-          data.licenseKey = activeLocalLicense.key;
-          data.tier = activeLocalLicense.tier || data.tier;
-          data.expiresAt = activeLocalLicense.expiresAt;
-          data.activatedAt = activeLocalLicense.activatedAt || data.activatedAt;
-          data.isOnboarded = true;
-          setDoc(userRef, data, { merge: true }).catch(() => {});
+        // Preserve active local license if Firestore document is missing it
+        if (activeLocalLicense) {
+          if (!data.licenseKey || !data.expiresAt || new Date(data.expiresAt).getTime() < new Date(activeLocalLicense.expiresAt || '').getTime()) {
+            data.licenseKey = activeLocalLicense.key;
+            data.tier = activeLocalLicense.tier || data.tier;
+            data.expiresAt = activeLocalLicense.expiresAt;
+            data.activatedAt = activeLocalLicense.activatedAt || data.activatedAt;
+            data.isOnboarded = true;
+            setDoc(userRef, data, { merge: true }).catch(() => {});
+          }
+        } else if (!data.licenseKey) {
+          // If neither Firestore user nor local state has key, check Firestore hardware device lock
+          try {
+            const devSnap = await getDoc(doc(db, 'deviceLocks', deviceId));
+            if (devSnap.exists()) {
+              const dData = devSnap.data();
+              if (dData.key && (!dData.expiresAt || new Date(dData.expiresAt).getTime() > Date.now())) {
+                data.licenseKey = dData.key;
+                data.tier = dData.tier || 'vip';
+                data.expiresAt = dData.expiresAt;
+                data.activatedAt = dData.activatedAt;
+                data.isOnboarded = true;
+                localStorage.setItem('study_alpha_active_license', JSON.stringify({
+                  key: dData.key,
+                  tier: dData.tier || 'vip',
+                  deviceId,
+                  activatedAt: dData.activatedAt,
+                  expiresAt: dData.expiresAt
+                }));
+                setDoc(userRef, data, { merge: true }).catch(() => {});
+              }
+            }
+          } catch {}
         }
         return data;
       }
@@ -456,7 +530,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       uid: firebaseUser.uid,
       email: firebaseUser.email || 'user@studyalpha.pro',
       displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Student',
-      tier: defaultTier,
+      tier: (defaultTier as any),
       licenseKey: activeLocalLicense?.key,
       activatedAt: activeLocalLicense?.activatedAt || undefined,
       expiresAt: activeLocalLicense ? activeLocalLicense.expiresAt : undefined,
@@ -482,34 +556,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearTimeout(failsafeTimer);
       try {
         if (firebaseUser) {
-          setUser(firebaseUser);
-          setIsSignedIn(true);
-          sessionStorage.setItem('study_alpha_session_active', 'true');
-          sessionStorage.setItem('study_alpha_signed_in', 'true');
-          // Instant profile from local cache or quick generation
-          const localSaved = localStorage.getItem('study_alpha_session');
-          if (localSaved) {
-            try {
-              setProfile(JSON.parse(localSaved));
-            } catch {
+          const isExplicitSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
+          if (isExplicitSigned && firebaseUser.email && firebaseUser.email !== 'student@studyalpha.pro') {
+            setUser(firebaseUser);
+            setIsSignedIn(true);
+            sessionStorage.setItem('study_alpha_session_active', 'true');
+            sessionStorage.setItem('study_alpha_signed_in', 'true');
+            // Instant profile from local cache or quick generation
+            const localSaved = localStorage.getItem('study_alpha_session');
+            if (localSaved) {
+              try {
+                setProfile(JSON.parse(localSaved));
+              } catch {
+                setProfile(createQuickProfile(firebaseUser));
+              }
+            } else {
               setProfile(createQuickProfile(firebaseUser));
             }
+            setLoading(false);
+            // Background sync with Firestore: ensure we NEVER lose a verified key
+            fetchOrCreateProfile(firebaseUser).then((userProf) => {
+              setProfile((prev) => {
+                if (prev?.licenseKey && !userProf.licenseKey) {
+                  userProf.licenseKey = prev.licenseKey;
+                  userProf.tier = prev.tier;
+                  userProf.expiresAt = prev.expiresAt;
+                  userProf.activatedAt = prev.activatedAt;
+                  userProf.isOnboarded = true;
+                }
+                localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
+                return userProf;
+              });
+            }).catch(() => {});
           } else {
-            setProfile(createQuickProfile(firebaseUser));
+            setUser(null);
+            setIsSignedIn(false);
+            sessionStorage.removeItem('study_alpha_signed_in');
+            try { localStorage.removeItem('study_alpha_signed_in'); } catch {}
           }
-          setLoading(false);
-          // Background sync with Firestore
-          fetchOrCreateProfile(firebaseUser).then((userProf) => {
-            setProfile(userProf);
-            localStorage.setItem('study_alpha_session', JSON.stringify(userProf));
-          }).catch(() => {});
         } else {
-          // If no Firebase user, check if active signed-in local offline session exists
+          // If no Firebase user, check if active signed-in local offline session exists with a real user email
           const localSaved = localStorage.getItem('study_alpha_session');
-          if (localSaved) {
+          const isExplicitSigned = sessionStorage.getItem('study_alpha_signed_in') === 'true';
+          if (isExplicitSigned && localSaved) {
             try {
               const parsed = JSON.parse(localSaved);
-              if (parsed?.uid && parsed?.email) {
+              if (parsed?.uid && parsed?.email && parsed.email !== 'student@studyalpha.pro') {
                 setProfile(parsed);
                 setUser({
                   uid: parsed.uid,
@@ -524,18 +616,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 sessionStorage.setItem('study_alpha_signed_in', 'true');
               } else {
                 setUser(null);
-                setProfile(null);
                 setIsSignedIn(false);
+                sessionStorage.removeItem('study_alpha_signed_in');
               }
             } catch {
               setUser(null);
-              setProfile(null);
               setIsSignedIn(false);
+              sessionStorage.removeItem('study_alpha_signed_in');
             }
           } else {
             setUser(null);
-            setProfile(null);
             setIsSignedIn(false);
+            sessionStorage.removeItem('study_alpha_signed_in');
           }
         }
       } catch (err) {
@@ -618,11 +710,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleVisibilityChange);
+    window.addEventListener('pageshow', handleVisibilityChange);
 
     return () => {
       unsubscribe();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleVisibilityChange);
+      window.removeEventListener('pageshow', handleVisibilityChange);
     };
   }, []);
 
@@ -637,6 +731,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionStorage.setItem('study_alpha_active_session', 'true');
         sessionStorage.setItem('study_alpha_session_active', 'true');
         sessionStorage.setItem('study_alpha_signed_in', 'true');
+        localStorage.setItem('study_alpha_signed_in', 'true');
+        setIsSignedIn(true);
         setUser(userCred.user);
         const quickProf = createQuickProfile(userCred.user);
         setProfile(quickProf);
@@ -765,6 +861,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.setItem('study_alpha_active_session', 'true');
       sessionStorage.setItem('study_alpha_session_active', 'true');
       sessionStorage.setItem('study_alpha_signed_in', 'true');
+      localStorage.setItem('study_alpha_signed_in', 'true');
+      setIsSignedIn(true);
       setUser(cred.user);
       const quickProf = createQuickProfile(cred.user);
       setProfile(quickProf);
@@ -783,6 +881,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.setItem('study_alpha_active_session', 'true');
       sessionStorage.setItem('study_alpha_session_active', 'true');
       sessionStorage.setItem('study_alpha_signed_in', 'true');
+      localStorage.setItem('study_alpha_signed_in', 'true');
+      setIsSignedIn(true);
       setUser(cred.user);
       const quickProf = createQuickProfile(cred.user);
       if (name) quickProf.displayName = name.trim();
@@ -995,17 +1095,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.setItem('study_alpha_active_license', JSON.stringify(activeLicenseObj));
       sessionStorage.setItem('study_alpha_active_license', JSON.stringify(activeLicenseObj));
+      localStorage.setItem('study_alpha_device_bound_key', normalizedKey);
     } catch {}
 
-    if (user && profile) {
-      await setDoc(doc(db, 'users', user.uid), updatedProf, { merge: true }).catch(() => {});
-      const newMerged = { ...profile, ...updatedProf };
-      setProfile(newMerged);
-      localStorage.setItem('study_alpha_session', JSON.stringify(newMerged));
-    } else if (profile) {
-      const newMerged = { ...profile, ...updatedProf };
-      setProfile(newMerged);
-      localStorage.setItem('study_alpha_session', JSON.stringify(newMerged));
+    // Record hardware deviceLock in Firestore
+    try {
+      await setDoc(doc(db, 'deviceLocks', currentDeviceId), {
+        key: normalizedKey,
+        tier: matchedTier,
+        deviceId: currentDeviceId,
+        activatedAt: new Date().toISOString(),
+        expiresAt: expirationTimestamp
+      }, { merge: true });
+    } catch (e) {
+      console.warn('deviceLocks write note:', e);
+    }
+
+    const newMerged: UserProfile = {
+      uid: user?.uid || currentDeviceId,
+      email: user?.email || 'student@studyalpha.pro',
+      displayName: user?.displayName || 'Student User',
+      theme: 'amoled',
+      soundEnabled: true,
+      hapticsEnabled: true,
+      ...profile,
+      licenseKey: normalizedKey,
+      tier: matchedTier,
+      activatedAt: new Date().toISOString(),
+      expiresAt: expirationTimestamp,
+      isOnboarded: true,
+      updatedAt: new Date().toISOString()
+    };
+    setProfile(newMerged);
+    localStorage.setItem('study_alpha_session', JSON.stringify(newMerged));
+    if (user?.uid) {
+      setDoc(doc(db, 'users', user.uid), newMerged, { merge: true }).catch(() => {});
     }
 
     const durationHours = validityHours || ((validityDays || (matchedTier === 'vip' ? 365 : 28)) * 24);
@@ -1063,7 +1187,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setProfile(null);
     setIsSignedIn(false);
-    setShowAuthModal(false);
+    setShowAuthModal(true);
     setRemainingMs(0);
     setKeyLockRemainingMs(0);
     setKeyLockInfo(null);

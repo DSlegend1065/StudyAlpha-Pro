@@ -12,6 +12,7 @@ export interface UserProfile {
   studentClass?: string;
   photoURL?: string;
   licenseKey?: string;
+  keyType?: '69hrs' | '28days' | 'vip' | 'admin';
   tier: 'free' | 'normal' | 'vip' | 'admin';
   activatedAt?: string;
   expiresAt?: string; // ISO String

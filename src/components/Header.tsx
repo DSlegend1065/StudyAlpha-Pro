@@ -61,11 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [showAccountMenu, setShowAccountMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-  const [directGoogleEmail, setDirectGoogleEmail] = useState('');
-  const [googleError, setGoogleError] = useState<string | null>(null);
 
   // Distinct refs for mobile and desktop containers to prevent ref overwrite bug
   const mobileMenuRef = useRef<HTMLDivElement>(null);
@@ -124,56 +120,13 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
-  // Real-life Google Sign-In / Switch Account Action
-  const handleGoogleAction = async () => {
+  // Open Sign In Box Action
+  const handleGoogleAction = () => {
     playSound('tap', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
-    setIsGoogleLoading(true);
-    setGoogleError(null);
-
-    try {
-      await loginWithGoogle();
-      showToast('Signed in with Google successfully!', 'success');
-      setShowAccountMenu(false);
-      setShowProfileModal(false);
-    } catch (err: unknown) {
-      console.warn('Google popup notice, opening account selector modal:', err);
-      // Popup blocked or unauthorized domain in iframe -> open dedicated Google modal
-      if (!directGoogleEmail) {
-        setDirectGoogleEmail(user?.email || profile?.email || 'naikkabita40@gmail.com');
-      }
-      setShowAccountMenu(false);
-      setShowGoogleModal(true);
-    } finally {
-      setIsGoogleLoading(false);
-    }
-  };
-
-  // Handle direct Google Email submit in fallback modal
-  const handleDirectGoogleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanEmail = directGoogleEmail.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setGoogleError('Please enter a valid Gmail address.');
-      return;
-    }
-
-    playSound('tap', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-    setIsGoogleLoading(true);
-    setGoogleError(null);
-
-    try {
-      await loginWithGoogleDirect(cleanEmail);
-      showToast(`Signed in as ${cleanEmail}`, 'success');
-      setShowGoogleModal(false);
-      setShowProfileModal(false);
-      setDirectGoogleEmail('');
-    } catch (err: unknown) {
-      setGoogleError(err instanceof Error ? err.message : 'Error signing in with Google.');
-    } finally {
-      setIsGoogleLoading(false);
-    }
+    setShowAccountMenu(false);
+    setShowProfileModal(false);
+    openSignInBox();
   };
 
   // Reusable Nav Component for Class 10th & Support
@@ -340,14 +293,12 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={handleGoogleAction}
-          disabled={isGoogleLoading}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-600 dark:text-sky-400 font-bold transition cursor-pointer disabled:opacity-50"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-600 dark:text-sky-400 font-bold transition cursor-pointer"
         >
           <div className="flex items-center gap-2">
             <GoogleIcon className="w-4 h-4" />
-            <span>Sign Up / Switch Google</span>
+            <span>Sign In / Switch with Google</span>
           </div>
-          {isGoogleLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-500" />}
         </button>
 
         <div className="my-1 border-t border-slate-100 dark:border-white/10" />
@@ -457,6 +408,21 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="hidden min-[340px]:inline">Access</span>
                 </div>
 
+                {/* Direct Mobile Sign In Box Quick Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('tap', soundEnabled);
+                    triggerHaptic('light', hapticsEnabled);
+                    openSignInBox();
+                  }}
+                  className="flex items-center gap-1 rounded-xl border border-cyan-400/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25 px-2 py-1 text-[10px] font-black shadow-2xs active:scale-95 transition shrink-0 cursor-pointer"
+                  title="Open Google & Gmail Sign In Box"
+                >
+                  <GoogleIcon className="w-3 h-3 shrink-0" />
+                  <span>Sign In</span>
+                </button>
+
                 {/* User Profile Avatar - Mobile Container */}
                 <div ref={mobileMenuRef} className="relative z-50">
                   <button
@@ -558,6 +524,21 @@ export const Header: React.FC<HeaderProps> = ({
                   {isAdmin ? '(Admin)' : '(Active)'}
                 </span>
               </div>
+
+              {/* Direct Desktop Sign In Box Quick Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('tap', soundEnabled);
+                  triggerHaptic('light', hapticsEnabled);
+                  openSignInBox();
+                }}
+                className="flex items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25 px-2.5 py-1.5 text-xs font-black shadow-2xs active:scale-95 transition cursor-pointer"
+                title="Open Google & Gmail Sign In Box"
+              >
+                <GoogleIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Sign In Box</span>
+              </button>
 
               {/* User Profile Avatar - Desktop Container */}
               <div ref={desktopMenuRef} className="relative z-50">
@@ -704,11 +685,10 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={handleGoogleAction}
-                disabled={isGoogleLoading}
-                className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm shadow-md transition cursor-pointer disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm shadow-md transition cursor-pointer"
               >
                 <GoogleIcon className="w-4 h-4" />
-                <span>{isGoogleLoading ? 'Connecting...' : 'Sign In / Switch Google Account'}</span>
+                <span>Sign In / Switch Google Account</span>
               </button>
 
               <button
@@ -721,114 +701,6 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>{isLoggingOut ? 'Logging out...' : 'Log Out from Account'}</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* 4. GOOGLE ACCOUNT POPUP / DIRECT EMAIL CONNECT MODAL          */}
-      {/* ============================================================== */}
-      {showGoogleModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl border border-slate-700/80 bg-[#0c1322] p-6 shadow-2xl relative text-white flex flex-col space-y-4"
-          >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <GoogleIcon className="w-5 h-5" />
-                <h2 className="text-sm sm:text-base font-black uppercase tracking-wide">Google Account</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowGoogleModal(false);
-                  setGoogleError(null);
-                }}
-                className="p-1 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-300">
-              Sign in, sign up, or switch accounts with your Google Account:
-            </p>
-
-            {googleError && (
-              <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 leading-snug">
-                {googleError}
-              </div>
-            )}
-
-            {/* Option 1: 1-Click Google Popup */}
-            <button
-              type="button"
-              onClick={handleGoogleAction}
-              disabled={isGoogleLoading}
-              className="w-full rounded-2xl bg-white hover:bg-slate-100 text-slate-900 py-2.5 px-4 text-xs font-bold shadow-md transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {isGoogleLoading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-slate-900" />
-                  <span>Connecting to Google...</span>
-                </>
-              ) : (
-                <>
-                  <GoogleIcon className="w-4 h-4" />
-                  <span>Open Google Account Picker</span>
-                </>
-              )}
-            </button>
-
-            <div className="relative my-1">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-slate-800" />
-              </div>
-              <div className="relative flex justify-center text-[10px] uppercase">
-                <span className="bg-[#0c1322] px-2 text-slate-500 font-bold">OR TYPE GMAIL</span>
-              </div>
-            </div>
-
-            {/* Option 2: Direct Gmail Input */}
-            <form onSubmit={handleDirectGoogleSubmit} className="space-y-3">
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400 pointer-events-none" />
-                <input
-                  type="email"
-                  required
-                  value={directGoogleEmail}
-                  onChange={(e) => setDirectGoogleEmail(e.target.value)}
-                  placeholder="Enter Gmail (e.g. name@gmail.com)"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#0f172a] pl-9 pr-18 py-2.5 text-xs text-white placeholder-slate-400 focus:border-cyan-400 focus:outline-none"
-                />
-                {directGoogleEmail.length > 2 && !directGoogleEmail.includes('@') && (
-                  <button
-                    type="button"
-                    onClick={() => setDirectGoogleEmail(directGoogleEmail.trim() + '@gmail.com')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[10px] font-bold border border-cyan-400/30 transition cursor-pointer"
-                  >
-                    +@gmail
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                disabled={isGoogleLoading || !directGoogleEmail}
-                className="w-full rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black py-2.5 text-xs uppercase tracking-wider transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
-              >
-                {isGoogleLoading ? (
-                  <span>Signing in...</span>
-                ) : (
-                  <>
-                    <span>Continue with Gmail</span>
-                    <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
-                  </>
-                )}
-              </button>
-            </form>
           </div>
         </div>
       )}

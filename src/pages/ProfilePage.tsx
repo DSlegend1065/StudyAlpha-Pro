@@ -2,12 +2,15 @@ import { ShieldCheck, Moon, Volume2, VolumeX, Smartphone, LogOut, Sparkles, Chec
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { GoogleIcon } from '../components/GoogleIcon';
+import { IntelligentKeyMonitorCard } from '../components/IntelligentKeyMonitorCard';
 
 interface ProfilePageProps {
   onNavigateToAdmin?: () => void;
+  onOpenKeyModal?: () => void;
+  onOpenAdModal?: () => void;
 }
 
-export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigateToAdmin }) => {
+export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigateToAdmin, onOpenKeyModal, onOpenAdModal }) => {
   const { profile, user, logout, loginWithGoogle, theme, setTheme, soundEnabled, setSoundEnabled, hapticsEnabled, setHapticsEnabled, isAdmin, openSignInBox } = useAuth();
   const { showToast } = useToast();
 
@@ -21,13 +24,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigateToAdmin }) =
     }
   };
 
-  const handleGoogle = async () => {
-    try {
-      await loginWithGoogle();
-      showToast('Connected with Google!', 'success');
-    } catch {
-      showToast('Google login opened', 'info');
-    }
+  const handleGoogle = () => {
+    openSignInBox();
   };
 
   return (
@@ -74,6 +72,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigateToAdmin }) =
           </button>
         </div>
       </div>
+
+      {/* Intelligent Key Monitor & Live Countdown Card */}
+      <IntelligentKeyMonitorCard
+        onOpenKeyModal={onOpenKeyModal}
+        onOpenAdModal={onOpenAdModal}
+      />
 
       {/* Access Status Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

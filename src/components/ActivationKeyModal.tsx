@@ -8,8 +8,7 @@ import {
   CheckCircle2,
   X,
   Tv,
-  Mail,
-  LogOut
+  Mail
 } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { TelegramIcon } from './TelegramIcon';
@@ -40,8 +39,7 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
     redeemActivationKey,
     unlockAdminWithCode,
     soundEnabled,
-    hapticsEnabled,
-    logout
+    hapticsEnabled
   } = useAuth();
 
   // 'key' = unified key code card, 'admin' = new dedicated admin verification page area
@@ -280,6 +278,8 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
             </button>
           )}
 
+
+
           {/* Subtle Separator */}
           <div className="h-px bg-white/10 my-2.5" />
 
@@ -334,27 +334,6 @@ export const ActivationKeyModal: React.FC<ActivationKeyModalProps> = ({
             <Shield className="w-3 h-3" />
             <span>If you are admin click here</span>
           </button>
-
-          {/* Subtle Separator */}
-          <div className="h-px bg-white/10 my-2" />
-
-          {/* 5. Account Switcher / Log Out */}
-          <div className="flex items-center justify-center gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={async () => {
-                playSound('tap', soundEnabled);
-                triggerHaptic('medium', hapticsEnabled);
-                await logout();
-              }}
-              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-bold text-rose-300 transition cursor-pointer"
-              title="Log Out & Switch User"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Log Out &amp; Switch Account</span>
-            </button>
-          </div>
-
         </div>
       ) : (
         /* VIEW 2: NEW DEDICATED ADMIN PAGE AREA - CONTAINS JUST ONLY THE EMPTY BOX AND VERIFY IT */
