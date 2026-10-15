@@ -1,173 +1,399 @@
-import { Subject, StudyMaterial, SubFolder } from '../types';
+import { Subject, SubFolder, StudyMaterial } from '../types';
+
+export const MASTER_DRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr';
 
 export const INITIAL_SUBJECTS: Subject[] = [
   {
+    id: 'math',
+    title: 'Mathematics',
+    code: 'MATH-101',
+    description: 'Algebra, Trigonometry, Coordinate Geometry, Real Numbers & Calculus.',
+    gradient: 'from-blue-600 via-indigo-600 to-sky-500',
+    accentHex: '#3b82f6',
+    badgeBg: 'bg-blue-500/15 border-blue-500/30',
+    badgeText: 'text-blue-400',
+    iconName: 'Calculator',
+    dpGradient: 'from-blue-600 via-indigo-700 to-sky-600',
+    symbol: '∑ ∫ π',
+    avatarUrl: '/IMG_20261013_231018.jpg',
+    allowedSubFolders: ['module', 'notes', 'dpp', 'test', 'lecture']
+  },
+  {
     id: 'physics',
-    name: 'Physics',
+    title: 'Physics',
     code: 'PHY-101',
-    icon: 'Atom',
-    color: 'from-amber-500 to-orange-600',
-    description: 'Mechanics, Electromagnetism, Thermodynamics & Quantum Physics'
+    description: 'Kinematics, Electromagnetism, Optics, Thermodynamics & Modern Physics.',
+    gradient: 'from-cyan-600 via-blue-600 to-indigo-600',
+    accentHex: '#06b6d4',
+    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
+    badgeText: 'text-cyan-400',
+    iconName: 'Atom',
+    dpGradient: 'from-cyan-500 via-sky-600 to-blue-800',
+    symbol: 'E=mc²',
+    avatarUrl: '/IMG_20261013_231032.jpg',
+    allowedSubFolders: ['acp', 'notes', 'dpp', 'test', 'lecture']
   },
   {
     id: 'chemistry',
-    name: 'Chemistry',
-    code: 'CHEM-101',
-    icon: 'FlaskConical',
-    color: 'from-emerald-500 to-teal-600',
-    description: 'Organic Chemistry, Physical Chemistry & Inorganic Reactions'
-  },
-  {
-    id: 'mathematics',
-    name: 'Mathematics',
-    code: 'MATH-101',
-    icon: 'Calculator',
-    color: 'from-cyan-500 to-blue-600',
-    description: 'Calculus, Algebra, Coordinate Geometry & Trigonometry'
+    title: 'Chemistry',
+    code: 'CHM-101',
+    description: 'Organic Mechanisms, Periodic Trends, Chemical Bonding & Thermodynamics.',
+    gradient: 'from-emerald-600 via-teal-600 to-lime-600',
+    accentHex: '#10b981',
+    badgeBg: 'bg-emerald-500/15 border-emerald-500/30',
+    badgeText: 'text-emerald-400',
+    iconName: 'FlaskConical',
+    dpGradient: 'from-emerald-600 via-teal-700 to-lime-700',
+    symbol: 'C6H6',
+    avatarUrl: '/IMG_20261013_231046.jpg',
+    allowedSubFolders: ['acp', 'notes', 'dpp', 'test', 'lecture']
   },
   {
     id: 'biology',
-    name: 'Biology',
+    title: 'Biology',
     code: 'BIO-101',
-    icon: 'Dna',
-    color: 'from-rose-500 to-pink-600',
-    description: 'Cellular Biology, Human Physiology & Genetics'
+    description: 'Cellular Systems, Genetics, Human Physiology & Molecular Biotechnology.',
+    gradient: 'from-green-600 via-emerald-600 to-teal-500',
+    accentHex: '#22c55e',
+    badgeBg: 'bg-green-500/15 border-green-500/30',
+    badgeText: 'text-green-400',
+    iconName: 'Dna',
+    dpGradient: 'from-green-600 via-emerald-700 to-teal-800',
+    symbol: 'BIO',
+    avatarUrl: '/IMG_20261013_231056.jpg',
+    allowedSubFolders: ['acp', 'notes', 'dpp', 'test', 'lecture']
+  },
+  {
+    id: 'english',
+    title: 'English',
+    code: 'ENG-201',
+    description: 'Grammar Rules, Reading Comprehension, Formal Writing & Literature Summaries.',
+    gradient: 'from-purple-600 via-violet-600 to-fuchsia-500',
+    accentHex: '#a855f7',
+    badgeBg: 'bg-purple-500/15 border-purple-500/30',
+    badgeText: 'text-purple-400',
+    iconName: 'BookOpen',
+    dpGradient: 'from-purple-600 via-violet-700 to-fuchsia-800',
+    symbol: 'A-Z',
+    avatarUrl: '/IMG_20261013_231153.jpg',
+    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
+  },
+  {
+    id: 'hindi',
+    title: 'Hindi',
+    code: 'HIN-201',
+    description: 'व्याकरण, पाठ्य पुस्तक सारांश, गद्यांश तथा महत्वपूर्ण प्रश्नोत्तर।',
+    gradient: 'from-rose-600 via-red-600 to-orange-500',
+    accentHex: '#f43f5e',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'Feather',
+    dpGradient: 'from-rose-600 via-pink-700 to-red-800',
+    symbol: 'HIN',
+    avatarUrl: '/IMG_20261013_231204.jpg',
+    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
+  },
+  {
+    id: 'sst',
+    title: 'SST (Social Studies)',
+    code: 'SST-301',
+    description: 'History Nationalism, Geography Resources, Political Science & Economics.',
+    gradient: 'from-amber-600 via-yellow-600 to-orange-500',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'Globe',
+    dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
+    symbol: 'SST',
+    avatarUrl: '/IMG_20261013_231121.jpg',
+    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
+  },
+  {
+    id: 'it',
+    title: 'IT (Information Tech)',
+    code: 'IT-401',
+    description: 'Web Applications, HTML5 & CSS3, Python Basics, DBMS & Cyber Security.',
+    gradient: 'from-cyan-600 via-teal-600 to-blue-500',
+    accentHex: '#06b6d4',
+    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
+    badgeText: 'text-cyan-400',
+    iconName: 'Terminal',
+    dpGradient: 'from-cyan-600 via-teal-700 to-blue-800',
+    symbol: '</>',
+    avatarUrl: '/IMG_20261013_231215.jpg',
+    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
+  },
+  {
+    id: 'marathon',
+    title: 'Marathon',
+    code: 'MAR-501',
+    description: 'Special Marathon video sessions and intensive revision lectures.',
+    gradient: 'from-amber-600 via-rose-600 to-red-600',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'Flame',
+    dpGradient: 'from-amber-600 via-rose-700 to-red-800',
+    symbol: 'MAR',
+    avatarUrl: '/1792097294962.png',
+    allowedSubFolders: ['lecture']
+  },
+  {
+    id: 'mps_works',
+    title: 'MPS works',
+    code: 'MPS-101',
+    description: 'Exclusive MPS works folder containing Lectures, Notes, Q and A, and Sample papers.',
+    gradient: 'from-rose-800 via-pink-900 to-purple-950',
+    accentHex: '#f43f5e',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'Flower2',
+    dpGradient: 'from-rose-900 via-pink-950 to-purple-950',
+    symbol: 'MPS',
+    avatarUrl: '/mps-video.mp4',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'sample_papers']
   }
 ];
 
 export const SUB_FOLDERS: SubFolder[] = [
   {
     id: 'acp',
-    name: 'ACP (Active Concept Practice)',
-    description: 'Key concepts, quick formula revision sheets & mindmaps',
-    icon: 'Zap'
+    title: 'ACP',
+    code: 'ADV-PROB',
+    description: 'Advanced Concept Problems, Formulas & Kota Top-Ranker Question Sets',
+    gradient: 'from-violet-600 via-purple-600 to-indigo-600',
+    accentHex: '#8b5cf6',
+    badgeBg: 'bg-violet-500/15 border-violet-500/30',
+    badgeText: 'text-violet-400',
+    iconName: 'Zap',
+    dpGradient: 'from-violet-600 via-purple-700 to-indigo-800',
+    symbol: 'ACP'
   },
   {
     id: 'module',
-    name: 'Module Notes',
-    description: 'Comprehensive chapter notes, diagrams & solved examples',
-    icon: 'BookOpen'
+    title: 'Module',
+    code: 'MOD-SET',
+    description: 'Core Comprehensive Modules & Theory Compendiums with Exercises',
+    gradient: 'from-amber-500 via-orange-600 to-yellow-600',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'Layers',
+    dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
+    symbol: 'MOD'
   },
   {
-    id: 'formula',
-    name: 'Formula & Sheet Guide',
-    description: 'Quick memory formula sheets & high-yield summary charts',
-    icon: 'FileSpreadsheet'
+    id: 'notes',
+    title: 'Notes',
+    code: 'REV-NOTE',
+    description: 'Handwritten Key Revision Notes, Formula Sheets & Mind Maps',
+    gradient: 'from-emerald-600 via-teal-600 to-cyan-600',
+    accentHex: '#10b981',
+    badgeBg: 'bg-emerald-500/15 border-emerald-500/30',
+    badgeText: 'text-emerald-400',
+    iconName: 'FileText',
+    dpGradient: 'from-emerald-600 via-teal-700 to-cyan-800',
+    symbol: 'NOTE'
   },
   {
-    id: 'pyq',
-    name: 'PYQs & Test Papers',
-    description: 'Past year exam questions with step-by-step solutions',
-    icon: 'HelpCircle'
+    id: 'dpp',
+    title: 'DPP',
+    code: 'DAILY-PRAC',
+    description: 'Daily Practice Problems, Chapter-wise Worksheets & Solutions',
+    gradient: 'from-rose-600 via-pink-600 to-orange-600',
+    accentHex: '#f43f5e',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'CheckSquare',
+    dpGradient: 'from-rose-600 via-pink-700 to-red-800',
+    symbol: 'DPP'
   },
   {
-    id: 'lectures',
-    name: 'Video Lectures',
-    description: 'Curated video lectures and animated topic tutorials',
-    icon: 'Video'
+    id: 'test',
+    title: 'Test',
+    code: 'MOCK-EXAM',
+    description: 'Full Syllabus Tests, Chapter Unit Tests & Previous Year Papers',
+    gradient: 'from-blue-600 via-indigo-600 to-violet-600',
+    accentHex: '#3b82f6',
+    badgeBg: 'bg-blue-500/15 border-blue-500/30',
+    badgeText: 'text-blue-400',
+    iconName: 'Award',
+    dpGradient: 'from-blue-600 via-indigo-700 to-violet-800',
+    symbol: 'TEST'
+  },
+  {
+    id: 'lecture',
+    title: 'Lecture',
+    code: 'VIDEO-CLS',
+    description: 'Curated Lecture Notes, Video Summaries & Timestamps Breakdown',
+    gradient: 'from-cyan-600 via-sky-600 to-blue-600',
+    accentHex: '#06b6d4',
+    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
+    badgeText: 'text-cyan-400',
+    iconName: 'PlayCircle',
+    dpGradient: 'from-cyan-600 via-sky-700 to-blue-800',
+    symbol: 'LEC'
+  },
+  {
+    id: 'qna',
+    title: 'Q and A',
+    code: 'QNA-SEC',
+    description: 'Important Questions and Answers, Doubt Solving & Detailed Solutions',
+    gradient: 'from-amber-600 via-orange-600 to-rose-600',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'HelpCircle',
+    dpGradient: 'from-amber-600 via-orange-700 to-rose-800',
+    symbol: 'QNA'
+  },
+  {
+    id: 'sample_papers',
+    title: 'Sample papers',
+    code: 'SMP-PAPER',
+    description: 'Board Exam Pattern Sample Papers, Practice Question Sets & Solutions',
+    gradient: 'from-purple-900 via-stone-900 to-rose-950',
+    accentHex: '#e11d48',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'FileCheck',
+    dpGradient: 'from-purple-950 via-rose-950 to-black',
+    symbol: 'SMP'
   }
 ];
 
-export const DEFAULT_MATERIALS: StudyMaterial[] = [
-  // Physics ACP
+export const INITIAL_MATERIALS: StudyMaterial[] = [
+  // Marathon Video Lectures
   {
-    id: 'phy-acp-1',
-    title: 'Kinematics & Motion in 2D - Quick Mindmap Notes',
-    gdriveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/view',
-    type: 'pdf',
-    subjectId: 'physics',
-    subFolderId: 'acp',
-    orderIndex: 1,
-    createdAt: '2026-03-01T10:00:00Z',
-    size: '2.4 MB',
-    description: 'Complete formulas for projectile motion, relative velocity and circular motion.'
-  },
-  {
-    id: 'phy-acp-2',
-    title: 'Laws of Motion & Friction - ACP Revision Sheet',
-    gdriveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/view',
-    type: 'pdf',
-    subjectId: 'physics',
-    subFolderId: 'acp',
-    orderIndex: 2,
-    createdAt: '2026-03-02T11:00:00Z',
-    size: '1.8 MB',
-    description: 'Free body diagrams, static vs kinetic friction, inclined planes.'
-  },
-  // Physics Module
-  {
-    id: 'phy-mod-1',
-    title: 'Work, Energy & Power - Full Module Notes',
-    gdriveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/view',
-    type: 'pdf',
-    subjectId: 'physics',
-    subFolderId: 'module',
-    orderIndex: 1,
-    createdAt: '2026-03-03T12:00:00Z',
-    size: '5.1 MB',
-    description: 'Detailed derivations of Work-Energy Theorem, Conservative forces, collisions.'
-  },
-  {
-    id: 'phy-mod-2',
-    title: 'Electrostatics & Electric Potential - Module Chapter 1',
-    gdriveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/view',
-    type: 'pdf',
-    subjectId: 'physics',
-    subFolderId: 'module',
-    orderIndex: 2,
-    createdAt: '2026-03-04T14:00:00Z',
-    size: '4.6 MB',
-    description: 'Coulomb law, Electric field lines, Gauss law applications & Capacitance.'
-  },
-  // Chemistry
-  {
-    id: 'chem-mod-1',
-    title: 'Chemical Bonding & Molecular Structure',
-    gdriveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/view',
-    type: 'pdf',
-    subjectId: 'chemistry',
-    subFolderId: 'module',
-    orderIndex: 1,
-    createdAt: '2026-03-05T09:00:00Z',
-    size: '3.9 MB',
-    description: 'VSEPR theory, Hybridization, Molecular Orbital Diagrams & Hydrogen bonding.'
-  },
-  {
-    id: 'chem-acp-1',
-    title: 'Periodic Table & Periodic Properties - ACP Sheet',
-    gdriveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/view',
-    type: 'pdf',
-    subjectId: 'chemistry',
-    subFolderId: 'acp',
-    orderIndex: 1,
-    createdAt: '2026-03-06T15:00:00Z',
-    size: '2.1 MB',
-    description: 'Atomic radii, Ionization enthalpy, Electronegativity trends chart.'
-  },
-  // Math
-  {
-    id: 'math-mod-1',
-    title: 'Differential Calculus & Limits - Class Handout',
-    gdriveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/view',
-    type: 'pdf',
-    subjectId: 'mathematics',
-    subFolderId: 'module',
-    orderIndex: 1,
-    createdAt: '2026-03-07T16:00:00Z',
-    size: '3.2 MB',
-    description: 'L\'Hopital rule, Continuity, Differentiability, Chain rule tricks.'
-  },
-  // Lectures
-  {
-    id: 'phy-lec-1',
-    title: 'Rotational Motion - System of Particles & Rigid Body',
-    gdriveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/view',
+    id: 'mat_marathon_phy_01',
+    title: 'Physics Full Syllabus Revision Marathon - 100% Concepts in One Shot',
+    subjectId: 'marathon',
+    subFolderId: 'lecture',
     type: 'video',
-    subjectId: 'physics',
-    subFolderId: 'lectures',
+    driveUrl: 'https://www.youtube.com/watch?v=ZM8ECpBuQYE',
+    chapter: 'Physics Marathon',
+    size: 'Full HD Stream',
+    description: 'Complete physics high-yield marathon covering kinematics, laws of motion, gravitation and optics with solved numericals.',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?auto=format&fit=crop&w=600&q=80',
     orderIndex: 1,
-    createdAt: '2026-03-08T10:00:00Z',
-    size: 'HD Video',
-    description: 'Video lecture breakdown of Moment of Inertia, Torque & Angular Momentum.'
+    createdAt: '2026-03-01T10:00:00.000Z'
+  },
+  {
+    id: 'mat_marathon_chem_01',
+    title: 'Chemistry Complete Organic & Inorganic Fast-Track Marathon',
+    subjectId: 'marathon',
+    subFolderId: 'lecture',
+    type: 'video',
+    driveUrl: 'https://www.youtube.com/watch?v=S3B2b1Nl-tE',
+    chapter: 'Chemistry Marathon',
+    size: 'Full HD Stream',
+    description: 'All essential reaction mechanisms, periodic trends, named reactions and formulas summarized in a master session.',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1603126857599-f6e157fa2fe6?auto=format&fit=crop&w=600&q=80',
+    orderIndex: 2,
+    createdAt: '2026-03-02T10:00:00.000Z'
+  },
+  // MPS Works Special Lectures
+  {
+    id: 'mat_mps_lecture_01',
+    title: 'MPS Foundation Class: Advanced Problem Solving & Concept Mastery',
+    subjectId: 'mps_works',
+    subFolderId: 'lecture',
+    type: 'video',
+    driveUrl: 'https://www.youtube.com/watch?v=WUvTyaaNkzM',
+    chapter: 'MPS Special Series',
+    size: 'Full HD Stream',
+    description: 'Exclusive MPS works curated lecture series breaking down difficult concepts into simple crystal-clear steps.',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&w=600&q=80',
+    orderIndex: 1,
+    createdAt: '2026-03-03T10:00:00.000Z'
+  },
+  {
+    id: 'mat_mps_notes_01',
+    title: 'MPS Ultimate Topper Revision Notes & Formula Handout',
+    subjectId: 'mps_works',
+    subFolderId: 'notes',
+    type: 'notes',
+    driveUrl: 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr',
+    pdfUrl: 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr',
+    chapter: 'MPS Core Compendium',
+    size: '3.4 MB',
+    description: 'Comprehensive handwritten summary notes and formula sheet for quick last-minute exam recall.',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&w=600&q=80',
+    orderIndex: 2,
+    createdAt: '2026-03-04T10:00:00.000Z'
+  },
+  // Physics Lectures
+  {
+    id: 'mat_phy_lec_01',
+    title: 'Kinematics & 1D Motion - Core Concepts & Graphical Analysis',
+    subjectId: 'physics',
+    subFolderId: 'lecture',
+    type: 'video',
+    driveUrl: 'https://www.youtube.com/watch?v=ZM8ECpBuQYE',
+    chapter: 'Motion in a Straight Line',
+    size: 'Full HD Stream',
+    description: 'Understanding displacement, velocity, acceleration graphs, equations of motion and relative velocity.',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?auto=format&fit=crop&w=600&q=80',
+    orderIndex: 1,
+    createdAt: '2026-03-05T10:00:00.000Z'
+  },
+  {
+    id: 'mat_phy_notes_01',
+    title: 'Kinematics Formulas & Important Derivations Cheatsheet',
+    subjectId: 'physics',
+    subFolderId: 'notes',
+    type: 'notes',
+    driveUrl: 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr',
+    chapter: 'Motion in a Straight Line',
+    size: '1.8 MB',
+    description: 'Crisp summary of all kinematics formulas, calculus shortcuts and graph slopes.',
+    orderIndex: 2,
+    createdAt: '2026-03-05T11:00:00.000Z'
+  },
+  // Chemistry Lectures
+  {
+    id: 'mat_chem_lec_01',
+    title: 'Chemical Bonding & Hybridization Mastery - VSEPR & MOT Explained',
+    subjectId: 'chemistry',
+    subFolderId: 'lecture',
+    type: 'video',
+    driveUrl: 'https://www.youtube.com/watch?v=S3B2b1Nl-tE',
+    chapter: 'Chemical Bonding',
+    size: 'Full HD Stream',
+    description: 'Lewis structures, dipole moments, VSEPR shapes and molecular orbital theory in full detail.',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1603126857599-f6e157fa2fe6?auto=format&fit=crop&w=600&q=80',
+    orderIndex: 1,
+    createdAt: '2026-03-06T10:00:00.000Z'
+  },
+  // Mathematics Lectures
+  {
+    id: 'mat_math_lec_01',
+    title: 'Limits, Continuity & Derivatives - From Basics to Advanced Problems',
+    subjectId: 'math',
+    subFolderId: 'lecture',
+    type: 'video',
+    driveUrl: 'https://www.youtube.com/watch?v=WUvTyaaNkzM',
+    chapter: 'Calculus',
+    size: 'Full HD Stream',
+    description: 'L’Hopital rule, standard limits, sandwich theorem and differentiability concepts solved with tricks.',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=600&q=80',
+    orderIndex: 1,
+    createdAt: '2026-03-07T10:00:00.000Z'
+  },
+  // Biology Lectures
+  {
+    id: 'mat_bio_lec_01',
+    title: 'Cell Structure and Organelles - High-Yield NCERT Lecture',
+    subjectId: 'biology',
+    subFolderId: 'lecture',
+    type: 'video',
+    driveUrl: 'https://www.youtube.com/watch?v=8IlzKri08kk',
+    chapter: 'Cell Biology',
+    size: 'Full HD Stream',
+    description: 'Detailed analysis of plant vs animal cell, mitochondria, chloroplasts, nucleus and ribosome functions.',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1530026405186-ed1f139313f8?auto=format&fit=crop&w=600&q=80',
+    orderIndex: 1,
+    createdAt: '2026-03-08T10:00:00.000Z'
   }
 ];
+

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <defs>
+    <linearGradient id="boltYellow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#eab308" />
+    </linearGradient>
+  </defs>
+
+  <!-- Clean Minimal Dark Background -->
+  <rect width="100" height="100" rx="24" fill="#090d16" />
+  <rect x="1" y="1" width="98" height="98" rx="23" fill="none" stroke="#facc15" stroke-opacity="0.3" stroke-width="1.5" />
+
+  <!-- Clean, Normal, Sharp Lightning Bolt -->
+  <path 
+    d="M 56 12 L 30 52 L 48 52 L 40 88 L 72 44 L 54 44 Z" 
+    fill="url(#boltYellow)" 
+    stroke="#fef08a" 
+    stroke-width="1"
+    stroke-linejoin="round"
+  />
+</svg>

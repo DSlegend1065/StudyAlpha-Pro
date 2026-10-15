@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "Study Alpha Pro",
+  "short_name": "Study Alpha Pro",
+  "description": "Study Alpha Pro - Premium Study Companion for Mathematics, Physics, Chemistry, Biology, English, Hindi, SST, and IT.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/a_polished_high_contrast_futuristic_neon_gaming.png",
+      "sizes": "192x192 512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,23 +1,40 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" class="dark amoled">
   <head>
+    <script>
+      window.$RefreshReg$ = window.$RefreshReg$ || function () {};
+      window.$RefreshSig$ = window.$RefreshSig$ || function () { return function (type) { return type; }; };
+      window.__vite_plugin_react_preamble_installed__ = true;
+    </script>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, shrink-to-fit=no" />
     <title>StudyPulse Alpha Pro</title>
     <meta name="description" content="Premium real-time study notes, video lectures, and live study materials app with admin portal for instant live reordering." />
+    <meta name="application-name" content="StudyPulse Alpha Pro" />
+    <meta name="apple-mobile-web-app-title" content="StudyPulse Alpha Pro" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#050811" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/png" href="/a_polished_high_contrast_futuristic_neon_gaming.png" />
+    <link rel="apple-touch-icon" href="/a_polished_high_contrast_futuristic_neon_gaming.png" />
+    <!-- Preload critical brand assets -->
+    <link rel="preload" as="image" href="/a_polished_high_contrast_futuristic_neon_gaming.png" fetchpriority="high" />
+    <link rel="preload" as="image" href="/aarambh-batch.jpeg" fetchpriority="high" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800;900&family=Outfit:wght@600;700;800;900&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet" />
     <meta property="og:title" content="StudyPulse Alpha Pro" />
     <meta property="og:description" content="Premium real-time study notes, video lectures, and live study materials app with admin portal for instant live reordering." />
+    <meta property="og:site_name" content="StudyPulse Alpha Pro" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="StudyPulse Alpha Pro" />
+    <meta name="twitter:description" content="Premium real-time study notes, video lectures, and live study materials app with admin portal for instant live reordering." />
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500 selection:text-white">
+  <body class="bg-[#050811] text-white selection:bg-cyan-400 selection:text-slate-950 font-bold antialiased">
     <div id="root"></div>
-    <script type="module">
-      import RefreshRuntime from "/@react-refresh"
-      RefreshRuntime.injectIntoGlobalHook(window)
-      window.$RefreshReg$ = () => {}
-      window.$RefreshSig$ = () => (type) => type
-      window.__vite_plugin_react_preamble_installed__ = true
-    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,452 +1,630 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { useStudy } from '../context/StudyContext';
+import { StudyMaterial } from '../types';
 import {
-  X,
+  Shield,
+  UploadCloud,
+  Download,
+  RotateCcw,
   Plus,
   Trash2,
-  ArrowUp,
-  ArrowDown,
+  ArrowLeft,
+  ChevronUp,
+  ChevronDown,
+  Sparkles,
+  FileText,
+  Play,
+  CheckCircle2,
   Save,
-  Check,
-  RefreshCw,
-  Zap,
-  Shield,
-  Layers
+  GripVertical,
+  Video
 } from 'lucide-react';
-import { useStudy } from '../context/StudyContext';
-import { StudyMaterial, MaterialType } from '../types';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
-export const AdminPortalPage: React.FC = () => {
+interface AdminPortalPageProps {
+  onSwitchToLiveMode: () => void;
+}
+
+export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLiveMode }) => {
   const {
     subjects,
     subFolders,
-    materials,
-    setIsAdminOpen,
-    addStudyMaterial,
+    studyMaterials,
+    createStudyMaterial,
     deleteStudyMaterial,
     reorderStudyMaterials,
-    resetToDefaults
+    pushAllLocalMaterialsToCloud,
+    restoreAllDataFromGoogleDriveBackup,
+    exportBackupJson,
+    importBackupJson,
+    logoutAdmin,
+    showToast,
+    soundEnabled,
+    hapticsEnabled
   } = useStudy();
 
-  const [activeTab, setActiveTab] = useState<'upload' | 'reorder'>('reorder');
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('physics');
-  const [selectedSubFolderId, setSelectedSubFolderId] = useState<'acp' | 'module' | 'formula' | 'pyq' | 'lectures'>('acp');
+  const [activeAdminTab, setActiveAdminTab] = useState<'materials' | 'reorder'>('materials');
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [isPublishingOrder, setIsPublishingOrder] = useState(false);
 
-  // New File Form State
-  const [newTitle, setNewTitle] = useState<string>('');
-  const [newUrl, setNewUrl] = useState<string>('');
-  const [newType, setNewType] = useState<MaterialType>('pdf');
-  const [newSize, setNewSize] = useState<string>('3.5 MB');
-  const [newDescription, setNewDescription] = useState<string>('');
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [isPublishing, setIsPublishing] = useState<boolean>(false);
-  const [publishedSuccess, setPublishedSuccess] = useState<boolean>(false);
+  // Filter state for reordering
+  const [filterSubject, setFilterSubject] = useState<string>('physics');
+  const [filterSubFolder, setFilterSubFolder] = useState<string>('lecture');
 
-  // Local reordering list copy
-  const currentFolderMaterials = materials
-    .filter(m => m.subjectId === selectedSubjectId && m.subFolderId === selectedSubFolderId)
-    .sort((a, b) => a.orderIndex - b.orderIndex);
+  // Reorder local state & Dragging state
+  const [reorderList, setReorderList] = useState<StudyMaterial[]>([]);
+  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  const [hasReorderChanges, setHasReorderChanges] = useState(false);
 
-  const [localReorderedList, setLocalReorderedList] = useState<StudyMaterial[]>(currentFolderMaterials);
+  // New Material Form State
+  const [newTitle, setNewTitle] = useState('');
+  const [newSubjectId, setNewSubjectId] = useState('physics');
+  const [newSubFolderId, setNewSubFolderId] = useState('lecture');
+  const [newUrl, setNewUrl] = useState('');
+  const [newThumbnailUrl, setNewThumbnailUrl] = useState('');
+  const [newChapter, setNewChapter] = useState('');
+  const [newSize, setNewSize] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Update local list when folder selection changes
-  React.useEffect(() => {
-    const items = materials
-      .filter(m => m.subjectId === selectedSubjectId && m.subFolderId === selectedSubFolderId)
-      .sort((a, b) => a.orderIndex - b.orderIndex);
-    setLocalReorderedList(items);
-  }, [selectedSubjectId, selectedSubFolderId, materials]);
+  // Sync reorder list when filters change or materials update
+  useEffect(() => {
+    const list = studyMaterials
+      .filter((m) => m.subjectId === filterSubject && m.subFolderId === filterSubFolder)
+      .sort((a, b) => (a.orderIndex ?? 9999) - (b.orderIndex ?? 9999));
+    setReorderList(list);
+    setHasReorderChanges(false);
+  }, [filterSubject, filterSubFolder, studyMaterials]);
 
-  const handleMoveUp = (index: number) => {
-    if (index === 0) return;
-    triggerHaptic('light');
-    playSound('click');
-    const updated = [...localReorderedList];
-    const temp = updated[index - 1];
-    updated[index - 1] = updated[index];
-    updated[index] = temp;
-    setLocalReorderedList(updated);
-  };
-
-  const handleMoveDown = (index: number) => {
-    if (index === localReorderedList.length - 1) return;
-    triggerHaptic('light');
-    playSound('click');
-    const updated = [...localReorderedList];
-    const temp = updated[index + 1];
-    updated[index + 1] = updated[index];
-    updated[index] = temp;
-    setLocalReorderedList(updated);
-  };
-
-  const handleSetIndex = (currentIndex: number, newPosStr: string) => {
-    const newPos = parseInt(newPosStr, 10) - 1;
-    if (isNaN(newPos) || newPos < 0 || newPos >= localReorderedList.length) return;
-    triggerHaptic('light');
-    const updated = [...localReorderedList];
-    const [item] = updated.splice(currentIndex, 1);
-    updated.splice(newPos, 0, item);
-    setLocalReorderedList(updated);
-  };
-
-  const handlePublishLive = async () => {
-    triggerHaptic('heavy');
-    playSound('success');
-    setIsPublishing(true);
-
-    const otherMaterials = materials.filter(
-      m => !(m.subjectId === selectedSubjectId && m.subFolderId === selectedSubFolderId)
-    );
-
-    const reorderedFolderItems = localReorderedList.map((item, idx) => ({
-      ...item,
-      orderIndex: idx + 1
-    }));
-
-    await reorderStudyMaterials([...otherMaterials, ...reorderedFolderItems]);
-    setIsPublishing(false);
-    setPublishedSuccess(true);
-    setTimeout(() => setPublishedSuccess(false), 2500);
-  };
-
-  const handleAddSubmit = async (e: React.FormEvent) => {
+  // Handle adding new material
+  const handleAddMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || !newUrl.trim()) return;
+    if (!newTitle.trim() || !newUrl.trim()) {
+      showToast('Title and Drive/Video URL are required', 'error');
+      return;
+    }
 
-    triggerHaptic('medium');
-    playSound('success');
     setIsSubmitting(true);
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
 
-    const folderItems = materials.filter(
-      m => m.subjectId === selectedSubjectId && m.subFolderId === selectedSubFolderId
-    );
+    try {
+      const isVideo =
+        newSubFolderId === 'lecture' ||
+        newUrl.includes('youtube.com') ||
+        newUrl.includes('youtu.be') ||
+        /\.(mp4|m3u8|webm)/i.test(newUrl);
 
-    await addStudyMaterial({
-      title: newTitle.trim(),
-      gdriveUrl: newUrl.trim(),
-      type: newType,
-      subjectId: selectedSubjectId,
-      subFolderId: selectedSubFolderId,
-      orderIndex: folderItems.length + 1,
-      size: newSize.trim() || '3.5 MB',
-      description: newDescription.trim() || 'Uploaded via Admin Portal'
-    });
+      await createStudyMaterial({
+        title: newTitle.trim(),
+        subjectId: newSubjectId,
+        subFolderId: newSubFolderId,
+        driveUrl: newUrl.trim(),
+        thumbnailUrl: newThumbnailUrl.trim() || undefined,
+        type: isVideo ? 'video' : 'pdf',
+        chapter: newChapter.trim() || 'General',
+        size: newSize.trim() || (isVideo ? 'Stream' : '1.2 MB')
+      });
 
-    setNewTitle('');
-    setNewUrl('');
-    setNewDescription('');
-    setIsSubmitting(false);
-  };
-
-  const handleDeleteItem = async (id: string, title: string) => {
-    if (window.confirm(`Permanently delete "${title}"?`)) {
-      triggerHaptic('heavy');
-      playSound('pop');
-      await deleteStudyMaterial(id);
+      setNewTitle('');
+      setNewUrl('');
+      setNewThumbnailUrl('');
+      setNewChapter('');
+      setNewSize('');
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+      showToast('Material added successfully', 'success');
+    } catch {
+      showToast('Failed to add material', 'error');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
+  // Move item up in reorder list
+  const handleMoveUp = (index: number) => {
+    if (index <= 0) return;
+    const updated = [...reorderList];
+    const temp = updated[index];
+    updated[index] = updated[index - 1];
+    updated[index - 1] = temp;
+    setReorderList(updated);
+    setHasReorderChanges(true);
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+  };
+
+  // Move item down in reorder list
+  const handleMoveDown = (index: number) => {
+    if (index >= reorderList.length - 1) return;
+    const updated = [...reorderList];
+    const temp = updated[index];
+    updated[index] = updated[index + 1];
+    updated[index + 1] = temp;
+    setReorderList(updated);
+    setHasReorderChanges(true);
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+  };
+
+  // Drag and drop handlers
+  const handleDragStart = (e: React.DragEvent, index: number) => {
+    setDraggingIndex(index);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+    if (draggingIndex === null || draggingIndex === index) return;
+    const updated = [...reorderList];
+    const item = updated.splice(draggingIndex, 1)[0];
+    updated.splice(index, 0, item);
+    setDraggingIndex(index);
+    setReorderList(updated);
+    setHasReorderChanges(true);
+  };
+
+  const handleDragEnd = () => {
+    setDraggingIndex(null);
+  };
+
+  // Save reordered list to Cloud Firestore
+  const handleSaveReorder = async () => {
+    setIsPublishingOrder(true);
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+
+    try {
+      const itemsToUpdate = reorderList.map((item, index) => ({
+        ...item,
+        orderIndex: index + 1
+      }));
+      await reorderStudyMaterials(itemsToUpdate);
+      setHasReorderChanges(false);
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+      showToast('Order saved to cloud', 'success');
+    } catch {
+      showToast('Failed to save order', 'error');
+    } finally {
+      setIsPublishingOrder(false);
+    }
+  };
+
+  // Push local data to Firestore
+  const handleBroadcast = async () => {
+    setIsBroadcasting(true);
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    try {
+      await pushAllLocalMaterialsToCloud();
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+      showToast('All materials synced to cloud', 'success');
+    } catch {
+      showToast('Cloud sync failed', 'error');
+    } finally {
+      setIsBroadcasting(false);
+    }
+  };
+
+  // Restore from initial seed
+  const handleRestore = async () => {
+    setIsRestoring(true);
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    try {
+      await restoreAllDataFromGoogleDriveBackup();
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+      showToast('Restored default materials', 'success');
+    } catch {
+      showToast('Restore failed', 'error');
+    } finally {
+      setIsRestoring(false);
+    }
+  };
+
+  // Export JSON backup
+  const handleExportBackup = () => {
+    exportBackupJson();
+    showToast('Exporting backup JSON', 'info');
+  };
+
+  // Import JSON backup
+  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const text = event.target?.result as string;
+      const success = await importBackupJson(text);
+      if (success) {
+        showToast('Backup imported successfully', 'success');
+      } else {
+        showToast('Invalid backup file', 'error');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const currentSubjectObj = subjects.find((s) => s.id === filterSubject);
+  const currentSubFolderObj = subFolders.find((sf) => sf.id === filterSubFolder);
+
   return (
-    <div className="fixed inset-0 z-[9950] flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-2 sm:p-4 overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh]">
-        
-        {/* Header Bar */}
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-950 border-b border-slate-800 text-white">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-              <Shield className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
-                Developer Admin Portal
-                <span className="text-[10px] font-mono bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full font-bold">
-                  LIVE CLOUD
-                </span>
-              </h2>
-              <p className="text-xs text-slate-400">
-                Manage study materials, upload PDFs, and reorder files live across all devices
-              </p>
-            </div>
+    <div className="space-y-5 pb-16 md:pb-8 max-w-6xl mx-auto select-none font-bold animate-fadeIn">
+      {/* Top Header & Fast Live Action Strip */}
+      <div className="rounded-2xl border border-white/10 bg-[#080d20] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onSwitchToLiveMode}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-slate-900 text-xs font-bold text-slate-300 hover:text-white hover:border-cyan-400 transition cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-cyan-400" />
+            <span>App View</span>
+          </button>
+          <div>
+            <h1 className="text-base sm:text-lg font-black text-white flex items-center gap-2 uppercase tracking-wide">
+              <Shield className="w-4 h-4 text-cyan-400" />
+              <span>Admin Portal</span>
+            </h1>
           </div>
-
-          <button
-            onClick={() => {
-              triggerHaptic('light');
-              playSound('click');
-              setIsAdminOpen(false);
-            }}
-            className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl transition-colors cursor-pointer"
-          >
-            <X className="w-6 h-6" />
-          </button>
         </div>
 
-        {/* Room Tab Selectors */}
-        <div className="flex border-b border-slate-800 bg-slate-950/60 px-6 pt-3 gap-3">
+        {/* Quick Power Actions */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveTab('reorder');
-            }}
-            className={`flex items-center gap-2 px-4 py-2.5 font-bold text-xs rounded-t-xl transition-colors border-b-2 cursor-pointer ${
-              activeTab === 'reorder'
-                ? 'border-indigo-500 text-indigo-400 bg-slate-900'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
+            onClick={handleBroadcast}
+            disabled={isBroadcasting}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-cyan-400/30 bg-cyan-500/15 text-cyan-300 text-xs font-bold hover:bg-cyan-500/25 transition cursor-pointer disabled:opacity-50"
+            title="Push local data to Firebase Cloud"
           >
-            <Layers className="w-4 h-4" />
-            <span>2. Live Reorder Room</span>
+            <UploadCloud className="w-3.5 h-3.5 text-cyan-400" />
+            <span>{isBroadcasting ? 'Syncing...' : 'Sync Cloud'}</span>
           </button>
 
           <button
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveTab('upload');
-            }}
-            className={`flex items-center gap-2 px-4 py-2.5 font-bold text-xs rounded-t-xl transition-colors border-b-2 cursor-pointer ${
-              activeTab === 'upload'
-                ? 'border-indigo-500 text-indigo-400 bg-slate-900'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
+            onClick={handleRestore}
+            disabled={isRestoring}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/30 bg-amber-500/15 text-amber-300 text-xs font-bold hover:bg-amber-500/25 transition cursor-pointer disabled:opacity-50"
+            title="Restore default materials"
           >
-            <Plus className="w-4 h-4" />
-            <span>1. Upload / Delete Files</span>
+            <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+            <span>{isRestoring ? 'Restoring...' : 'Reset Default'}</span>
           </button>
-        </div>
 
-        {/* Content Body */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-6">
-          
-          {/* Folder & Subject Selection Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-950/80 p-4 rounded-2xl border border-slate-800">
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 mb-1">
-                Select Subject
-              </label>
-              <select
-                value={selectedSubjectId}
-                onChange={(e) => setSelectedSubjectId(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 text-slate-100 text-xs rounded-xl p-2.5 outline-none focus:border-indigo-500"
-              >
-                {subjects.map(s => (
-                  <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 mb-1">
-                Select Folder Room
-              </label>
-              <select
-                value={selectedSubFolderId}
-                onChange={(e) => setSelectedSubFolderId(e.target.value as any)}
-                className="w-full bg-slate-900 border border-slate-700 text-slate-100 text-xs rounded-xl p-2.5 outline-none focus:border-indigo-500"
-              >
-                {subFolders.map(f => (
-                  <option key={f.id} value={f.id}>{f.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* TAB 1: LIVE REORDER ROOM */}
-          {activeTab === 'reorder' && (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-indigo-950/30 border border-indigo-500/20 p-4 rounded-2xl">
-                <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-amber-400" />
-                    Rearrange Files in {subFolders.find(f => f.id === selectedSubFolderId)?.name}
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Use Up/Down controls or enter target position to reorder, then click Publish Live.
-                  </p>
-                </div>
-
-                <button
-                  onClick={handlePublishLive}
-                  disabled={isPublishing}
-                  className={`flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs shadow-lg transition-all active:scale-95 cursor-pointer ${
-                    publishedSuccess
-                      ? 'bg-emerald-600 text-white shadow-emerald-600/30'
-                      : 'bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white shadow-indigo-600/30'
-                  }`}
-                >
-                  {publishedSuccess ? (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>Published Live ⚡</span>
-                    </>
-                  ) : (
-                    <>
-                      <Save className="w-4 h-4" />
-                      <span>{isPublishing ? 'Publishing...' : 'Publish Changes Live ⚡'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {localReorderedList.length === 0 ? (
-                <div className="p-8 text-center text-slate-500 text-xs">
-                  No materials inside this folder yet. Switch to "Upload / Delete Files" tab to add notes!
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {localReorderedList.map((item, idx) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between p-3 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl transition-all"
-                    >
-                      <div className="flex items-center gap-3 min-w-0 pr-2">
-                        <span className="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 font-mono font-bold text-xs flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <h4 className="text-xs font-bold text-slate-200 truncate">{item.title}</h4>
-                          <p className="text-[10px] text-slate-500">{item.size || 'PDF Document'}</p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {/* Position Number Input */}
-                        <div className="flex items-center gap-1 bg-slate-900 border border-slate-700/80 rounded-lg px-2 py-1 text-xs">
-                          <span className="text-[10px] text-slate-500">Pos:</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={localReorderedList.length}
-                            value={idx + 1}
-                            onChange={(e) => handleSetIndex(idx, e.target.value)}
-                            className="w-8 text-center bg-transparent text-cyan-400 font-mono font-bold outline-none"
-                          />
-                        </div>
-
-                        {/* Move Up/Down Arrow buttons */}
-                        <button
-                          onClick={() => handleMoveUp(idx)}
-                          disabled={idx === 0}
-                          className="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 rounded-lg transition-colors cursor-pointer"
-                          title="Move Up"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleMoveDown(idx)}
-                          disabled={idx === localReorderedList.length - 1}
-                          className="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 rounded-lg transition-colors cursor-pointer"
-                          title="Move Down"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 2: UPLOAD & DELETE FILES */}
-          {activeTab === 'upload' && (
-            <div className="space-y-6">
-              {/* Form */}
-              <form onSubmit={handleAddSubmit} className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3">
-                <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-2">
-                  <Plus className="w-4 h-4 text-indigo-400" />
-                  Add New Study Note / Video
-                </h3>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">Title</label>
-                  <input
-                    type="text"
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="e.g. Chapter 1: Thermodynamics Complete Notes"
-                    className="w-full bg-slate-900 border border-slate-800 text-slate-100 text-xs rounded-xl p-2.5 outline-none focus:border-indigo-500"
-                    required
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Google Drive / File URL</label>
-                    <input
-                      type="url"
-                      value={newUrl}
-                      onChange={(e) => setNewUrl(e.target.value)}
-                      placeholder="https://drive.google.com/file/d/..."
-                      className="w-full bg-slate-900 border border-slate-800 text-slate-100 text-xs rounded-xl p-2.5 outline-none focus:border-indigo-500"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Material Type</label>
-                    <select
-                      value={newType}
-                      onChange={(e) => setNewType(e.target.value as MaterialType)}
-                      className="w-full bg-slate-900 border border-slate-800 text-slate-100 text-xs rounded-xl p-2.5 outline-none focus:border-indigo-500"
-                    >
-                      <option value="pdf">PDF Document</option>
-                      <option value="video">Video Lecture</option>
-                      <option value="notes">Handwritten Notes</option>
-                    </select>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
-                >
-                  {isSubmitting ? 'Uploading to Cloud...' : 'Upload & Add to Folder'}
-                </button>
-              </form>
-
-              {/* Manage Existing Files */}
-              <div className="space-y-2">
-                <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                  Manage Files in {selectedSubjectId.toUpperCase()} ({currentFolderMaterials.length})
-                </h3>
-
-                {currentFolderMaterials.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between p-3 bg-slate-950 border border-slate-800 rounded-xl"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <h4 className="text-xs font-bold text-slate-200 truncate">{item.title}</h4>
-                      <p className="text-[10px] text-slate-500">{item.size || 'PDF'} • {item.subFolderId.toUpperCase()}</p>
-                    </div>
-
-                    <button
-                      onClick={() => handleDeleteItem(item.id, item.title)}
-                      className="p-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-xl border border-rose-500/30 transition-colors cursor-pointer"
-                      title="Permanently Delete File"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-        </div>
-
-        {/* Footer */}
-        <div className="px-6 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-500">
-          <span>Cloud Sync: Active (ai-studio-studypulseapp)</span>
           <button
-            onClick={resetToDefaults}
-            className="text-slate-400 hover:text-white flex items-center gap-1"
+            onClick={handleExportBackup}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-slate-900 text-slate-300 text-xs font-bold hover:text-white transition cursor-pointer"
+            title="Export JSON backup"
           >
-            <RefreshCw className="w-3 h-3" /> Reset Sample Materials
+            <Download className="w-3.5 h-3.5" />
+            <span>Backup</span>
+          </button>
+
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-slate-900 text-slate-300 text-xs font-bold hover:text-white transition cursor-pointer"
+            title="Import JSON backup"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+            <span>Import</span>
+          </button>
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleImportBackup}
+            accept=".json"
+            className="hidden"
+          />
+
+          <button
+            onClick={() => {
+              logoutAdmin();
+              onSwitchToLiveMode();
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/15 text-rose-300 text-xs font-bold hover:bg-rose-500/25 transition cursor-pointer"
+          >
+            <span>Exit</span>
           </button>
         </div>
       </div>
+
+      {/* Mode Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-white/10 pb-2">
+        <button
+          onClick={() => {
+            setActiveAdminTab('materials');
+            playSound('pop', soundEnabled);
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+            activeAdminTab === 'materials'
+              ? 'bg-cyan-500 text-slate-950 shadow-md'
+              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10'
+          }`}
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Add Study Material</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveAdminTab('reorder');
+            playSound('pop', soundEnabled);
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+            activeAdminTab === 'reorder'
+              ? 'bg-cyan-500 text-slate-950 shadow-md'
+              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10'
+          }`}
+        >
+          <GripVertical className="w-3.5 h-3.5" />
+          <span>Reorder Content</span>
+        </button>
+      </div>
+
+      {/* ============================================================== */}
+      {/* TAB 1: ADD NEW STUDY MATERIAL                                 */}
+      {/* ============================================================== */}
+      {activeAdminTab === 'materials' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-white/10 bg-[#080d20] p-4 sm:p-6 shadow-md">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
+                <Plus className="w-4 h-4 text-cyan-400" />
+                <span>Add Notes or Lecture</span>
+              </h2>
+            </div>
+
+            <form onSubmit={handleAddMaterial} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Title */}
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-xs text-slate-300 font-bold uppercase">Material Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="e.g. Light Reflection & Refraction - Lecture 01"
+                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              {/* Subject */}
+              <div className="space-y-1">
+                <label className="text-xs text-slate-300 font-bold uppercase">Subject *</label>
+                <select
+                  value={newSubjectId}
+                  onChange={(e) => setNewSubjectId(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                >
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title} ({s.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Subfolder Category */}
+              <div className="space-y-1">
+                <label className="text-xs text-slate-300 font-bold uppercase">Category Folder *</label>
+                <select
+                  value={newSubFolderId}
+                  onChange={(e) => setNewSubFolderId(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                >
+                  {subFolders.map((sf) => (
+                    <option key={sf.id} value={sf.id}>
+                      {sf.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Drive or Video URL */}
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-xs text-slate-300 font-bold uppercase">Drive / Video URL *</label>
+                <input
+                  type="url"
+                  required
+                  value={newUrl}
+                  onChange={(e) => setNewUrl(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/... or YouTube URL"
+                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 font-mono focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              {/* Chapter Name */}
+              <div className="space-y-1">
+                <label className="text-xs text-slate-300 font-bold uppercase">Chapter Name</label>
+                <input
+                  type="text"
+                  value={newChapter}
+                  onChange={(e) => setNewChapter(e.target.value)}
+                  placeholder="e.g. Chapter 01"
+                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              {/* Size */}
+              <div className="space-y-1">
+                <label className="text-xs text-slate-300 font-bold uppercase">File Size</label>
+                <input
+                  type="text"
+                  value={newSize}
+                  onChange={(e) => setNewSize(e.target.value)}
+                  placeholder="e.g. 2.4 MB or 45 Min"
+                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              {/* Submit Button */}
+              <div className="sm:col-span-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black uppercase tracking-wider transition active:scale-95 cursor-pointer disabled:opacity-50 shadow-md"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isSubmitting ? 'Adding...' : 'Add Material Now'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Recent Materials List */}
+          <div className="rounded-2xl border border-white/10 bg-[#080d20] p-4 sm:p-5 shadow-md space-y-3">
+            <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-2">
+              <FileText className="w-4 h-4 text-cyan-400" />
+              <span>Existing Materials ({studyMaterials.length})</span>
+            </h3>
+
+            <div className="divide-y divide-white/5 max-h-96 overflow-y-auto">
+              {studyMaterials.slice(0, 40).map((mat) => (
+                <div key={mat.id} className="py-2.5 flex items-center justify-between gap-3 px-1">
+                  <div className="min-w-0 flex items-center gap-2.5">
+                    {mat.type === 'video' ? (
+                      <Video className="w-4 h-4 text-cyan-400 shrink-0" />
+                    ) : (
+                      <FileText className="w-4 h-4 text-rose-400 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">{mat.title}</p>
+                      <p className="text-[10px] text-slate-400 font-mono">
+                        {mat.subjectId.toUpperCase()} • {(mat.subFolderId || 'general').toUpperCase()}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      if (confirm(`Delete "${mat.title}"?`)) {
+                        deleteStudyMaterial(mat.id);
+                        showToast('Deleted', 'info');
+                      }
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                    title="Delete item"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB 2: LIVE REORDER CONTENT                                   */}
+      {/* ============================================================== */}
+      {activeAdminTab === 'reorder' && (
+        <div className="space-y-4">
+          {/* Filter Bar */}
+          <div className="rounded-2xl border border-white/10 bg-[#080d20] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 shadow-md">
+            <div className="space-y-1">
+              <label className="text-xs text-slate-300 font-bold uppercase">Filter Subject</label>
+              <select
+                value={filterSubject}
+                onChange={(e) => setFilterSubject(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              >
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs text-slate-300 font-bold uppercase">Filter Category</label>
+              <select
+                value={filterSubFolder}
+                onChange={(e) => setFilterSubFolder(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              >
+                {subFolders.map((sf) => (
+                  <option key={sf.id} value={sf.id}>
+                    {sf.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Reorder Header with Save Button */}
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs text-slate-300 font-bold uppercase">
+              {currentSubjectObj?.title} • {currentSubFolderObj?.title} ({reorderList.length} items)
+            </span>
+            {hasReorderChanges && (
+              <button
+                onClick={handleSaveReorder}
+                disabled={isPublishingOrder}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider transition cursor-pointer shadow-md"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isPublishingOrder ? 'Saving...' : 'Save Order'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Draggable Reorder List */}
+          <div className="space-y-2">
+            {reorderList.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500 rounded-2xl border border-white/5 bg-[#080d20]">
+                No materials found in this category.
+              </div>
+            ) : (
+              reorderList.map((mat, index) => (
+                <div
+                  key={mat.id}
+                  draggable
+                  onDragStart={(e) => handleDragStart(e, index)}
+                  onDragOver={(e) => handleDragOver(e, index)}
+                  onDragEnd={handleDragEnd}
+                  className={`p-3 rounded-xl border flex items-center justify-between gap-3 bg-[#0a0f1d] transition cursor-move ${
+                    draggingIndex === index
+                      ? 'border-cyan-400 opacity-60'
+                      : 'border-white/10 hover:border-white/20'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-xs font-mono font-bold text-slate-500 w-6 text-center">
+                      #{index + 1}
+                    </span>
+                    <GripVertical className="w-4 h-4 text-slate-500 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">{mat.title}</p>
+                      <p className="text-[10px] text-slate-400 font-mono truncate">{mat.chapter}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => handleMoveUp(index)}
+                      disabled={index === 0}
+                      className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer"
+                    >
+                      <ChevronUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleMoveDown(index)}
+                      disabled={index === reorderList.length - 1}
+                      className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer"
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
     </div>
   );
 };
