@@ -318,8 +318,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 <div
                   key={sf.id}
                   onClick={() => handleSelectSubFolder(sf.id)}
-                  style={{ animationDelay: `${Math.min(index * 40, 360)}ms` }}
-                  className="group folder-pop-item folder-hover-premium relative w-full flex flex-col items-center justify-between p-3.5 sm:p-4 text-center rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-md hover:border-blue-500 hover:shadow-xl cursor-pointer overflow-hidden transition-all duration-300"
+                  className="group folder-hover-premium relative w-full flex flex-col items-center justify-between p-3.5 sm:p-4 text-center rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-md hover:border-blue-500 hover:shadow-xl cursor-pointer overflow-hidden transition-all duration-150"
                 >
                   {isOpeningThis && (
                     <div className="absolute inset-0 z-20 bg-white/95 dark:bg-black/95 backdrop-blur-xs flex items-center justify-center">

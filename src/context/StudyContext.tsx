@@ -92,7 +92,12 @@ function getStoredVault(): StudyMaterial[] {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) {
         const deleted = getDeletedIds();
-        return arr.filter((m: StudyMaterial) => m && m.id && !deleted.has(m.id));
+        return arr.filter((m: StudyMaterial) => {
+          if (!m || !m.id || deleted.has(m.id) || m.id.startsWith('mat_')) return false;
+          const title = (m.title || '').toLowerCase();
+          if (title.includes('kinematics') || title.includes('chemical bonding') || title.includes('mps foundation') || title.includes('cell structure')) return false;
+          return true;
+        });
       }
     }
   } catch {}
@@ -124,31 +129,45 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
   const map = new Map<string, StudyMaterial>();
   const deleted = getDeletedIds();
 
+  const isDummy = (m: StudyMaterial) => {
+    if (!m || !m.id) return true;
+    if (m.id.startsWith('mat_')) return true;
+    const titleLower = (m.title || '').toLowerCase();
+    if (titleLower.includes('trash') || titleLower.includes('dummy')) return true;
+    if (titleLower.includes('physics full syllabus revision marathon')) return true;
+    if (titleLower.includes('chemistry complete organic')) return true;
+    if (titleLower.includes('mps foundation class')) return true;
+    if (titleLower.includes('mps ultimate topper')) return true;
+    if (titleLower.includes('kinematics & 1d motion')) return true;
+    if (titleLower.includes('kinematics formulas')) return true;
+    if (titleLower.includes('chemical bonding & hybridization')) return true;
+    if (titleLower.includes('limits, continuity & derivatives')) return true;
+    if (titleLower.includes('cell structure and organelles')) return true;
+    return false;
+  };
+
   // Load initial pre-seeded materials
   if (Array.isArray(INITIAL_MATERIALS)) {
     for (const m of INITIAL_MATERIALS) {
-      if (m && m.id && !deleted.has(m.id)) map.set(m.id, m);
+      if (m && m.id && !deleted.has(m.id) && !isDummy(m)) map.set(m.id, m);
     }
   }
 
   // Load vault
   const vault = getStoredVault();
   for (const m of vault) {
-    if (m && m.id && !deleted.has(m.id)) map.set(m.id, m);
+    if (m && m.id && !deleted.has(m.id) && !isDummy(m)) map.set(m.id, m);
   }
 
   // Local list
   for (const m of localList) {
-    if (m && m.id && !deleted.has(m.id)) map.set(m.id, m);
+    if (m && m.id && !deleted.has(m.id) && !isDummy(m)) map.set(m.id, m);
   }
 
   // Firestore list takes precedence
   for (const m of firestoreList) {
-    if (m && m.id && !deleted.has(m.id)) {
-      const titleLower = (m.title || '').toLowerCase();
-      if (!titleLower.includes('trash') && !titleLower.includes('dummy content')) {
-        map.set(m.id, m);
-      }
+    if (m && m.id && !deleted.has(m.id) && !isDummy(m)) {
+      map.set(m.id, m);
     }
   }
 

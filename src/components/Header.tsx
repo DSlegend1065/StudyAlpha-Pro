@@ -206,13 +206,14 @@ export const Header: React.FC<HeaderProps> = ({
                   }}
                   className="flex items-center gap-1.5 cursor-pointer group shrink-0"
                 >
-                  <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 via-sky-500 to-indigo-600 p-0.5 shadow-sm shrink-0">
+                  <div className="relative flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 via-sky-500 to-indigo-600 p-0.5 shadow-sm shrink-0 overflow-hidden">
+                    <div className="absolute inset-0 rounded-[12px] p-[2px] bg-gradient-to-tr from-amber-400 via-emerald-400 via-cyan-400 to-rose-500 animate-spin opacity-90 pointer-events-none" style={{ animationDuration: '4s' }} />
                     <img
                       src="/a_polished_high_contrast_futuristic_neon_gaming.png"
                       alt="Study Alpha Logo"
                       loading="eager"
                       decoding="async"
-                      className="h-full w-full object-cover rounded-[10px]"
+                      className="relative z-10 h-full w-full object-cover rounded-[10px]"
                     />
                   </div>
                   <div className="flex items-center gap-1">
@@ -321,7 +322,6 @@ export const Header: React.FC<HeaderProps> = ({
                         </span>
                       </button>
 
-
                       <button
                         onClick={() => {
                           onOpenAdminPinModal();
@@ -370,13 +370,14 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 className="flex items-center gap-2 cursor-pointer group shrink-0"
               >
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 via-sky-500 to-indigo-600 p-0.5 shadow-sm shrink-0">
+                <div className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 via-sky-500 to-indigo-600 p-0.5 shadow-sm shrink-0 overflow-hidden">
+                  <div className="absolute inset-0 rounded-[12px] p-[2px] bg-gradient-to-tr from-amber-400 via-emerald-400 via-cyan-400 to-rose-500 animate-spin opacity-90 pointer-events-none" style={{ animationDuration: '4s' }} />
                   <img
                     src="/a_polished_high_contrast_futuristic_neon_gaming.png"
                     alt="Study Alpha Logo"
                     loading="eager"
                     decoding="async"
-                    className="h-full w-full object-cover rounded-[10px]"
+                    className="relative z-10 h-full w-full object-cover rounded-[10px]"
                   />
                 </div>
                 <div className="flex items-center gap-1.5">

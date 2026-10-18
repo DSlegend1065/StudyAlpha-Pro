@@ -325,7 +325,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <div
                   key={s.id}
                   onClick={() => handleSelectSubject(s.id)}
-                  className="group folder-hover-premium folder-pop-item interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 bg-[#0a0f1d] hover:border-cyan-400 shadow-xl transition-all duration-300 cursor-pointer overflow-hidden"
+                  className="group folder-hover-premium interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 bg-[#0a0f1d] hover:border-cyan-400 shadow-xl transition-all duration-150 cursor-pointer overflow-hidden"
                 >
                   {isOpening && (
                     <div className="absolute inset-0 z-30 bg-black/90 flex flex-col items-center justify-center p-3 text-center space-y-2">
@@ -362,7 +362,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             target.src = '/mps-poster.jpg';
                           }
                         }}
-                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
                       />
                     )}
                     {/* Non-intrusive subtle bottom gradient so 80% of DP image is bright, unshadowed, and crystal clear */}

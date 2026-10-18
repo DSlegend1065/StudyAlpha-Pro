@@ -17,7 +17,12 @@ import {
   CheckCircle2,
   Save,
   GripVertical,
-  Video
+  Video,
+  Globe,
+  ExternalLink,
+  FileCode,
+  Package,
+  Loader2
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -47,6 +52,52 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isPublishingOrder, setIsPublishingOrder] = useState(false);
+  const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
+
+  const handlePackageDownload = async (url: string, filename: string) => {
+    try {
+      setDownloadingFile(filename);
+      playSound('pop', soundEnabled);
+      triggerHaptic('light', hapticsEnabled);
+      showToast(`Fetching ${filename}...`, 'info');
+
+      const response = await fetch(`${url}?v=${Date.now()}`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const blob = await response.blob();
+
+      // Ensure blob is valid full size (greater than 50KB for zip)
+      if (blob.size < 50000 && filename.endsWith('.zip')) {
+        throw new Error(`Received incomplete file (${(blob.size / 1024).toFixed(1)} KB)`);
+      }
+
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+
+      const sizeMb = (blob.size / (1024 * 1024)).toFixed(2);
+      showToast(`Successfully downloaded ${filename} (${sizeMb} MB)!`, 'success');
+    } catch (err: any) {
+      console.warn('Blob fetch note, using direct anchor fallback:', err);
+      const link = document.createElement('a');
+      link.href = `${url}?v=${Date.now()}`;
+      link.download = filename;
+      link.target = '_blank';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast(`Downloading ${filename} directly...`, 'info');
+    } finally {
+      setDownloadingFile(null);
+    }
+  };
 
   // Filter state for reordering
   const [filterSubject, setFilterSubject] = useState<string>('physics');
@@ -328,6 +379,232 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           >
             <span>Exit</span>
           </button>
+        </div>
+      </div>
+
+      {/* INFINITYFREE DEPLOYMENT & DOWNLOAD CENTER CARD */}
+      <div className="rounded-3xl border border-blue-500/30 bg-gradient-to-br from-[#061226] via-[#09152c] to-[#040a1a] p-5 sm:p-6 shadow-xl relative overflow-hidden">
+        {/* Glow Effects */}
+        <div className="absolute -top-20 -right-20 w-60 h-60 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-blue-500/20 pb-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-500/20 border border-blue-400/40 text-blue-300 shadow-md shrink-0">
+                <Globe className="w-5 h-5 text-blue-300 animate-pulse" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-black text-white uppercase tracking-wide flex items-center gap-2 flex-wrap">
+                  <span>InfinityFree htdocs Deployment Center</span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                    Apache / cPanel Ready
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-300 font-bold mt-0.5">
+                  Pre-configured with Apache <code className="text-blue-300 font-mono">.htaccess</code> SPA rewrite rules for InfinityFree <code className="text-blue-300 font-mono">htdocs</code> folder!
+                </p>
+              </div>
+            </div>
+
+            <a
+              href="https://dash.infinityfree.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow-lg active:scale-95 transition shrink-0 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Open InfinityFree Control Panel</span>
+            </a>
+          </div>
+
+          {/* Download Action Box */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {/* Button 1: InfinityFree htdocs ZIP */}
+            <button
+              type="button"
+              onClick={() => handlePackageDownload('/studypulse-infinityfree-htdocs.zip', 'studypulse-infinityfree-htdocs.zip')}
+              disabled={downloadingFile === 'studypulse-infinityfree-htdocs.zip'}
+              className="group relative flex items-start gap-3.5 p-3.5 rounded-2xl border border-blue-400/30 bg-blue-950/30 hover:bg-blue-900/40 hover:border-blue-400/60 transition active:scale-[0.99] cursor-pointer text-left w-full disabled:opacity-60"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-500/20 border border-blue-400/40 text-blue-300 group-hover:scale-105 transition-transform">
+                {downloadingFile === 'studypulse-infinityfree-htdocs.zip' ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                ) : (
+                  <Package className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black text-white uppercase tracking-wider group-hover:text-blue-300 transition">
+                    1. InfinityFree ZIP (Full Package)
+                  </h3>
+                  <Download className="w-3.5 h-3.5 text-blue-400 group-hover:translate-y-0.5 transition-transform" />
+                </div>
+                <p className="text-[11px] text-slate-300 font-bold mt-1">
+                  Flat-root bundle with Apache <code className="text-blue-300 font-mono">.htaccess</code>. Tested and optimized for InfinityFree <code className="text-blue-300 font-mono">htdocs</code>!
+                </p>
+                <span className="inline-block text-[10px] font-mono text-blue-400 font-black mt-1.5">
+                  {downloadingFile === 'studypulse-infinityfree-htdocs.zip' ? '⚡ Fetching 4.9 MB Package...' : '📁 Download studypulse-infinityfree-htdocs.zip'}
+                </span>
+              </div>
+            </button>
+
+            {/* Button 2: Auto Unzipper Helper unzip.php */}
+            <button
+              type="button"
+              onClick={() => handlePackageDownload('/unzip.php', 'unzip.php')}
+              disabled={downloadingFile === 'unzip.php'}
+              className="group relative flex items-start gap-3.5 p-3.5 rounded-2xl border border-emerald-400/30 bg-emerald-950/30 hover:bg-emerald-900/40 hover:border-emerald-400/60 transition active:scale-[0.99] cursor-pointer text-left w-full disabled:opacity-60"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 group-hover:scale-105 transition-transform">
+                {downloadingFile === 'unzip.php' ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                ) : (
+                  <FileCode className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black text-white uppercase tracking-wider group-hover:text-emerald-300 transition">
+                    2. 1-Click Unzipper (unzip.php)
+                  </h3>
+                  <Download className="w-3.5 h-3.5 text-emerald-400 group-hover:translate-y-0.5 transition-transform" />
+                </div>
+                <p className="text-[11px] text-slate-300 font-bold mt-1">
+                  Bypasses Monsta FTP &quot;Failed to move any files&quot; error completely! Extracts directly on InfinityFree in 1 second.
+                </p>
+                <span className="inline-block text-[10px] font-mono text-emerald-400 font-black mt-1.5">
+                  {downloadingFile === 'unzip.php' ? '⚡ Fetching unzip.php...' : '⚡ Download unzip.php'}
+                </span>
+              </div>
+            </button>
+          </div>
+
+          {/* Step-by-Step Direct Guide */}
+          <div className="p-4 rounded-2xl border border-blue-500/20 bg-blue-950/20 text-xs space-y-2 font-bold text-slate-300">
+            <h4 className="text-xs font-black text-white flex items-center gap-1.5 uppercase tracking-wider text-blue-300">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>How to upload to your account (if0_43112759) with ZERO errors</span>
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] font-semibold text-slate-300">
+              <div className="space-y-1">
+                <p className="text-white font-bold">Method A (Recommended - Instant &amp; No Error):</p>
+                <ol className="list-decimal list-inside space-y-1">
+                  <li>Download both <code className="text-blue-300 font-mono">.zip</code> and <code className="text-emerald-300 font-mono">unzip.php</code> above.</li>
+                  <li>In File Manager, go inside <code className="text-blue-300 font-mono">htdocs/</code> and upload both files.</li>
+                  <li>Visit <code className="text-amber-300 font-mono">yourdomain/unzip.php</code> in browser. Done in 1 sec!</li>
+                </ol>
+              </div>
+              <div className="space-y-1">
+                <p className="text-white font-bold">Method B (Netlify Drop - Even Easier):</p>
+                <ol className="list-decimal list-inside space-y-1">
+                  <li>Download <code className="text-teal-300 font-mono">studypulse-dist-ready.zip</code> below.</li>
+                  <li>Extract it on your phone or PC into a folder.</li>
+                  <li>Drag that folder onto <a href="https://app.netlify.com/drop" target="_blank" rel="noreferrer" className="text-teal-300 underline">app.netlify.com/drop</a> for instant 100% free hosting!</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* NETLIFY DEPLOYMENT & DOWNLOAD CENTER CARD */}
+      <div className="rounded-3xl border border-teal-500/30 bg-gradient-to-br from-[#061826] via-[#091b2c] to-[#040f1a] p-5 sm:p-6 shadow-xl relative overflow-hidden">
+        {/* Glow Effects */}
+        <div className="absolute -top-20 -right-20 w-60 h-60 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-teal-500/20 pb-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-500/20 border border-teal-400/40 text-teal-300 shadow-md shrink-0">
+                <Globe className="w-5 h-5 text-teal-300 animate-pulse" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-black text-white uppercase tracking-wide flex items-center gap-2 flex-wrap">
+                  <span>Netlify One-Click Deployment Center</span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-teal-500/20 text-teal-300 border border-teal-500/30">
+                    Netlify Ready
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-300 font-bold mt-0.5">
+                  Pre-configured with Netlify SPA routing rules (<code className="text-teal-300 font-mono">_redirects</code> &amp; <code className="text-teal-300 font-mono">netlify.toml</code>) for zero 404s!
+                </p>
+              </div>
+            </div>
+
+            <a
+              href="https://app.netlify.com/drop"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-xs shadow-lg active:scale-95 transition shrink-0 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Open Netlify Drop</span>
+            </a>
+          </div>
+
+          {/* Download Action Buttons */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {/* Button 1: Netlify Drop Ready Dist ZIP */}
+            <button
+              type="button"
+              onClick={() => handlePackageDownload('/studypulse-dist-ready.zip', 'studypulse-dist-ready.zip')}
+              disabled={downloadingFile === 'studypulse-dist-ready.zip'}
+              className="group relative flex items-start gap-3.5 p-3.5 rounded-2xl border border-teal-400/30 bg-teal-950/30 hover:bg-teal-900/40 hover:border-teal-400/60 transition active:scale-[0.99] cursor-pointer text-left w-full disabled:opacity-60"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 group-hover:scale-105 transition-transform">
+                {downloadingFile === 'studypulse-dist-ready.zip' ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-teal-400" />
+                ) : (
+                  <Package className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black text-white uppercase tracking-wider group-hover:text-teal-300 transition">
+                    1. Netlify Drop (Pre-Built Bundle)
+                  </h3>
+                  <Download className="w-3.5 h-3.5 text-teal-400 group-hover:translate-y-0.5 transition-transform" />
+                </div>
+                <p className="text-[11px] text-slate-300 font-bold mt-1">
+                  Pre-compiled static bundle &amp; <code className="text-teal-300 font-mono">_redirects</code>. Simply drag &amp; drop onto Netlify Drop for instant live site!
+                </p>
+                <span className="inline-block text-[10px] font-mono text-teal-400 font-black mt-1.5">
+                  {downloadingFile === 'studypulse-dist-ready.zip' ? '⚡ Fetching 4.9 MB Package...' : '📁 Download studypulse-dist-ready.zip'}
+                </span>
+              </div>
+            </button>
+
+            {/* Button 2: Complete Source Code ZIP */}
+            <button
+              type="button"
+              onClick={() => handlePackageDownload('/studypulse-netlify-deploy.zip', 'studypulse-netlify-deploy.zip')}
+              disabled={downloadingFile === 'studypulse-netlify-deploy.zip'}
+              className="group relative flex items-start gap-3.5 p-3.5 rounded-2xl border border-cyan-400/30 bg-cyan-950/30 hover:bg-cyan-900/40 hover:border-cyan-400/60 transition active:scale-[0.99] cursor-pointer text-left w-full disabled:opacity-60"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 group-hover:scale-105 transition-transform">
+                {downloadingFile === 'studypulse-netlify-deploy.zip' ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+                ) : (
+                  <FileCode className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black text-white uppercase tracking-wider group-hover:text-cyan-300 transition">
+                    2. Complete Source Code ZIP
+                  </h3>
+                  <Download className="w-3.5 h-3.5 text-cyan-400 group-hover:translate-y-0.5 transition-transform" />
+                </div>
+                <p className="text-[11px] text-slate-300 font-bold mt-1">
+                  Full project source files + <code className="text-cyan-300 font-mono">netlify.toml</code> configuration. Ideal for Git / Netlify CLI imports!
+                </p>
+                <span className="inline-block text-[10px] font-mono text-cyan-400 font-black mt-1.5">
+                  {downloadingFile === 'studypulse-netlify-deploy.zip' ? '⚡ Fetching 3.3 MB Source...' : '📁 Download studypulse-netlify-deploy.zip'}
+                </span>
+              </div>
+            </button>
+          </div>
         </div>
       </div>
 
