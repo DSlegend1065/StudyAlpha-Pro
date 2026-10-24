@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { extractYouTubeId } from '../utils/driveUtils';
 
 interface LectureThumbnailProps {
@@ -21,6 +21,11 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
   const hq = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : null;
   const [src, setSrc] = useState<string | null>(thumbnailUrl || maxres || hq);
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setSrc(thumbnailUrl || maxres || hq);
+    setHasError(false);
+  }, [thumbnailUrl, maxres, hq]);
 
   if (src && !hasError) {
     return (

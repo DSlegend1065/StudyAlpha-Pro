@@ -8,6 +8,7 @@ export interface ResolvedUrlInfo {
   isDirectVideo: boolean;
   canEmbed: boolean;
   fileId?: string;
+  isFolder?: boolean;
 }
 
 export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo {
@@ -23,14 +24,19 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   }
 
   const raw = url.trim();
-  if (!(/^https?:\/\//i.test(raw) || /^\/\w/i.test(raw))) {
+
+  // Standalone Google Drive ID match (e.g. 1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr)
+  if (/^[a-zA-Z0-9_-]{25,50}$/.test(raw)) {
     return {
-      type: 'document',
-      streamUrl: '',
-      openInNativeUrl: '',
+      type: 'gdrive',
+      fileId: raw,
+      streamUrl: `https://drive.google.com/file/d/${raw}/preview`,
+      viewerUrl: `https://drive.google.com/file/d/${raw}/preview`,
+      directStreamUrl: `https://drive.google.com/uc?export=download&id=${raw}`,
+      openInNativeUrl: `https://drive.google.com/file/d/${raw}/view?usp=sharing`,
       originalUrl: raw,
       isDirectVideo: false,
-      canEmbed: false
+      canEmbed: true
     };
   }
 
@@ -50,14 +56,31 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Google Drive File
+  // Google Drive Folder matcher - Note: Google forbids framing folders via X-Frame-Options
+  const driveFolderMatch = raw.match(/\/folders\/([a-zA-Z0-9_-]+)/i);
+  if (driveFolderMatch && driveFolderMatch[1]) {
+    const folderId = driveFolderMatch[1];
+    return {
+      type: 'gdrive',
+      fileId: folderId,
+      streamUrl: '',
+      viewerUrl: '',
+      openInNativeUrl: `https://drive.google.com/drive/folders/${folderId}`,
+      originalUrl: raw,
+      isDirectVideo: false,
+      canEmbed: false,
+      isFolder: true
+    };
+  }
+
+  // Google Drive & Docs File
   let driveId: string | null = null;
-  const driveFileMatch = raw.match(/\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  const driveFileMatch = raw.match(/\/(?:file\/d|document\/d|spreadsheets\/d|presentation\/d)\/([a-zA-Z0-9_-]+)/i);
   if (driveFileMatch && driveFileMatch[1]) {
     driveId = driveFileMatch[1];
   } else {
     const driveQueryMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]+)/i);
-    if (driveQueryMatch && driveQueryMatch[1] && raw.toLowerCase().includes('drive.google.com')) {
+    if (driveQueryMatch && driveQueryMatch[1] && (raw.toLowerCase().includes('google.com') || raw.toLowerCase().includes('drive'))) {
       driveId = driveQueryMatch[1];
     }
   }
@@ -70,21 +93,6 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       viewerUrl: `https://drive.google.com/file/d/${driveId}/preview`,
       directStreamUrl: `https://drive.google.com/uc?export=download&id=${driveId}`,
       openInNativeUrl: `https://drive.google.com/file/d/${driveId}/view?usp=sharing`,
-      originalUrl: raw,
-      isDirectVideo: false,
-      canEmbed: true
-    };
-  }
-
-  // Google Drive Folder
-  const driveFolderMatch = raw.match(/\/folders\/([a-zA-Z0-9_-]+)/i);
-  if (driveFolderMatch && driveFolderMatch[1]) {
-    const folderId = driveFolderMatch[1];
-    return {
-      type: 'gdrive',
-      fileId: folderId,
-      streamUrl: `https://drive.google.com/embeddedfolderview?id=${folderId}#grid`,
-      openInNativeUrl: `https://drive.google.com/drive/folders/${folderId}`,
       originalUrl: raw,
       isDirectVideo: false,
       canEmbed: true
@@ -104,10 +112,14 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Fallback iframe
+  // Direct PDF or Web Document Fallback
+  const isPdf = /\.pdf(\?.*)?$/i.test(raw);
+  const pdfViewerUrl = isPdf ? `https://docs.google.com/viewer?url=${encodeURIComponent(raw)}&embedded=true` : raw;
+
   return {
-    type: 'iframe',
-    streamUrl: raw,
+    type: 'document',
+    streamUrl: pdfViewerUrl,
+    viewerUrl: pdfViewerUrl,
     openInNativeUrl: raw,
     originalUrl: raw,
     isDirectVideo: false,
@@ -133,4 +145,11 @@ export function isGoogleDriveUrl(url: string | undefined | null): boolean {
   if (!url) return false;
   const lower = url.toLowerCase().trim();
   return lower.includes('drive.google.com') || lower.includes('docs.google.com');
+}
+
+export function toEmbeddableDriveUrl(url: string | undefined | null): string {
+  if (!url) return '';
+  const resolved = resolveMediaUrl(url);
+  if (resolved.isFolder) return '';
+  return resolved.viewerUrl || resolved.streamUrl || url;
 }

@@ -1,13 +1,17 @@
-export function triggerHaptic(type: 'light' | 'medium' | 'heavy' | 'success' | 'error' = 'light', enabled = true) {
+export type HapticType = 'tick' | 'light' | 'medium' | 'heavy' | 'rubberband' | 'success' | 'error';
+
+export function triggerHaptic(type: HapticType = 'light', enabled = true) {
   if (!enabled || typeof window === 'undefined' || !('vibrate' in navigator)) return;
   try {
-    if (type === 'light') navigator.vibrate(8);
-    else if (type === 'medium') navigator.vibrate(20);
-    else if (type === 'heavy') navigator.vibrate(35);
-    else if (type === 'success') navigator.vibrate([15, 30, 20]);
-    else if (type === 'error') navigator.vibrate([30, 40, 30, 40]);
+    if (type === 'tick') navigator.vibrate(4);
+    else if (type === 'light') navigator.vibrate(8);
+    else if (type === 'medium') navigator.vibrate(18);
+    else if (type === 'rubberband') navigator.vibrate([6, 12, 6]);
+    else if (type === 'heavy') navigator.vibrate(32);
+    else if (type === 'success') navigator.vibrate([12, 24, 18]);
+    else if (type === 'error') navigator.vibrate([25, 35, 25, 35]);
   } catch {
-    // Ignore vibrations if restricted
+    // Ignore vibration failures on unsupported permissions or devices
   }
 }
 
@@ -59,6 +63,6 @@ export function playSound(type: 'click' | 'pop' | 'success' | 'error' | 'delete'
       osc.stop(now + 0.1);
     }
   } catch {
-    // Audio Context might require gesture
+    // Audio Context might require user interaction gesture
   }
 }

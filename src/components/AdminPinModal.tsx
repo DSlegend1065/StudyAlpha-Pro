@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useStudy } from '../context/StudyContext';
 import { Lock, X, ShieldCheck, KeyRound } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
@@ -54,12 +55,13 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
     }
   };
 
-  return (
+  const modalContent = (
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-fadeIn select-none font-bold"
+      className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-fadeIn select-none font-bold"
+      style={{ touchAction: 'none' }}
     >
       <div className="relative w-full max-w-sm rounded-2xl border border-white/20 bg-[#070b18] p-6 shadow-2xl space-y-4">
         {/* Close Button */}
@@ -125,4 +127,6 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

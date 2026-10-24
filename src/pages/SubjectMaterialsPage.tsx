@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useStudy } from '../context/StudyContext';
 import { StudyMaterial, SubFolder } from '../types';
 import { FolderIcon } from '../components/FolderIcon';
@@ -34,6 +34,108 @@ interface SubjectMaterialsPageProps {
   onOpenAdmin?: () => void;
 }
 
+// Dedicated Liquid UI Design Themes for Subfolders (DPP, Notes, Lectures, etc.)
+const SUBFOLDER_CARD_LIQUID_STYLES: Record<string, {
+  cardBg: string;
+  cardBorder: string;
+  cardGlow: string;
+  titleColor: string;
+  titleHover: string;
+  badgeBg: string;
+  badgeBorder: string;
+  badgeText: string;
+  ambientDrop: string;
+}> = {
+  dpp: {
+    cardBg: 'bg-gradient-to-b from-rose-500/15 via-pink-950/20 to-[#0c0512]/90',
+    cardBorder: 'border-rose-400/40 hover:border-rose-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(244,63,94,0.35)]',
+    titleColor: 'text-rose-100',
+    titleHover: 'group-hover:text-rose-400',
+    badgeBg: 'bg-rose-500/20',
+    badgeBorder: 'border-rose-500/40',
+    badgeText: 'text-rose-300',
+    ambientDrop: 'bg-rose-500/25'
+  },
+  notes: {
+    cardBg: 'bg-gradient-to-b from-emerald-500/15 via-teal-950/20 to-[#03150e]/90',
+    cardBorder: 'border-emerald-400/40 hover:border-emerald-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(16,185,129,0.35)]',
+    titleColor: 'text-emerald-100',
+    titleHover: 'group-hover:text-emerald-400',
+    badgeBg: 'bg-emerald-500/20',
+    badgeBorder: 'border-emerald-500/40',
+    badgeText: 'text-emerald-300',
+    ambientDrop: 'bg-emerald-500/25'
+  },
+  lecture: {
+    cardBg: 'bg-gradient-to-b from-cyan-500/15 via-sky-950/20 to-[#041220]/90',
+    cardBorder: 'border-cyan-400/40 hover:border-cyan-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(6,182,212,0.35)]',
+    titleColor: 'text-cyan-100',
+    titleHover: 'group-hover:text-cyan-400',
+    badgeBg: 'bg-cyan-500/20',
+    badgeBorder: 'border-cyan-500/40',
+    badgeText: 'text-cyan-300',
+    ambientDrop: 'bg-cyan-500/25'
+  },
+  module: {
+    cardBg: 'bg-gradient-to-b from-amber-500/15 via-orange-950/20 to-[#180e03]/90',
+    cardBorder: 'border-amber-400/40 hover:border-amber-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(245,158,11,0.35)]',
+    titleColor: 'text-amber-100',
+    titleHover: 'group-hover:text-amber-400',
+    badgeBg: 'bg-amber-500/20',
+    badgeBorder: 'border-amber-500/40',
+    badgeText: 'text-amber-300',
+    ambientDrop: 'bg-amber-500/25'
+  },
+  acp: {
+    cardBg: 'bg-gradient-to-b from-violet-500/15 via-purple-950/20 to-[#120520]/90',
+    cardBorder: 'border-violet-400/40 hover:border-violet-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(139,92,246,0.35)]',
+    titleColor: 'text-violet-100',
+    titleHover: 'group-hover:text-violet-400',
+    badgeBg: 'bg-violet-500/20',
+    badgeBorder: 'border-violet-500/40',
+    badgeText: 'text-violet-300',
+    ambientDrop: 'bg-violet-500/25'
+  },
+  test: {
+    cardBg: 'bg-gradient-to-b from-blue-500/15 via-indigo-950/20 to-[#060c22]/90',
+    cardBorder: 'border-blue-400/40 hover:border-blue-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(59,130,246,0.35)]',
+    titleColor: 'text-blue-100',
+    titleHover: 'group-hover:text-blue-400',
+    badgeBg: 'bg-blue-500/20',
+    badgeBorder: 'border-blue-500/40',
+    badgeText: 'text-blue-300',
+    ambientDrop: 'bg-blue-500/25'
+  },
+  qna: {
+    cardBg: 'bg-gradient-to-b from-orange-500/15 via-rose-950/20 to-[#190a04]/90',
+    cardBorder: 'border-orange-400/40 hover:border-orange-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(249,115,22,0.35)]',
+    titleColor: 'text-orange-100',
+    titleHover: 'group-hover:text-orange-400',
+    badgeBg: 'bg-orange-500/20',
+    badgeBorder: 'border-orange-500/40',
+    badgeText: 'text-orange-300',
+    ambientDrop: 'bg-orange-500/25'
+  },
+  sample_papers: {
+    cardBg: 'bg-gradient-to-b from-fuchsia-500/15 via-purple-950/20 to-[#1c031d]/90',
+    cardBorder: 'border-fuchsia-400/40 hover:border-fuchsia-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(217,70,239,0.35)]',
+    titleColor: 'text-fuchsia-100',
+    titleHover: 'group-hover:text-fuchsia-400',
+    badgeBg: 'bg-fuchsia-500/20',
+    badgeBorder: 'border-fuchsia-500/40',
+    badgeText: 'text-fuchsia-300',
+    ambientDrop: 'bg-fuchsia-500/25'
+  }
+};
+
 export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   onBack,
   onOpenMistakeModal,
@@ -51,20 +153,35 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     isAdmin,
     soundEnabled,
     hapticsEnabled,
-    showToast
+    showToast,
+    openFolderWithLoading
   } = useStudy();
 
   const [localSearch, setLocalSearch] = useState('');
   const [selectedChapter, setSelectedChapter] = useState<string>('all');
   const [isLoadingSubFolder, setIsLoadingSubFolder] = useState<string | null>(null);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [selectedSubFolderId, selectedSubjectId]);
+
   const subject = useMemo(() => {
     return subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
   }, [subjects, selectedSubjectId]);
 
-  // Allowed subfolders for this subject
+  // Allowed subfolders for this subject with real-world folder rules
   const currentSubFolders = useMemo(() => {
-    return subFolders.filter((sf) => subject.allowedSubFolders.includes(sf.id));
+    return subFolders.filter((sf) => {
+      if (!subject) return true;
+      const sid = (subject.id || '').toLowerCase();
+      // Math: hide ACP folder
+      if (['math', 'maths'].includes(sid) && sf.id === 'acp') return false;
+      // Physics, Chemistry, Biology: hide Module folder
+      if (['physics', 'chemistry', 'biology'].includes(sid) && sf.id === 'module') return false;
+      // English, Hindi, SST: hide both ACP and Module folders
+      if (['english', 'hindi', 'sst', 'social'].includes(sid) && ['acp', 'module'].includes(sf.id)) return false;
+      return subject.allowedSubFolders ? subject.allowedSubFolders.includes(sf.id) : true;
+    });
   }, [subFolders, subject]);
 
   // Materials for this subject
@@ -129,15 +246,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   }, [subjectMaterials, selectedSubFolderId, selectedChapter, localSearch]);
 
   const handleSelectSubFolder = (sfId: string) => {
-    setIsLoadingSubFolder(sfId);
-    playSound('pop', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-    setTimeout(() => {
-      setIsLoadingSubFolder(null);
+    if (sfId === selectedSubFolderId) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    openFolderWithLoading(() => {
       setSelectedSubFolderId(sfId);
       setSelectedChapter('all');
       setLocalSearch('');
-    }, 220);
+    });
   };
 
   const handleOpenMaterial = (mat: StudyMaterial) => {
@@ -168,7 +283,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const isLectureFolder = selectedSubFolderId === 'lecture';
 
   return (
-    <div className="space-y-5 pb-24 md:pb-12 max-w-7xl mx-auto select-none font-bold animate-fadeIn px-1 sm:px-0">
+    <div key={selectedSubjectId} className="space-y-5 pb-24 md:pb-12 max-w-7xl mx-auto select-none font-bold animate-fadeIn animate-blur-transition px-1 sm:px-0">
       {/* Top Breadcrumb & Back Bar */}
       <div className="rounded-2xl border border-white/10 bg-[#080d20] p-3 shadow-md flex items-center justify-between text-xs font-bold text-slate-300">
         <div className="flex items-center gap-2 overflow-x-auto min-w-0 pr-2">
@@ -216,52 +331,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         />
 
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="relative w-20 h-20 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-3xl overflow-hidden border-3 border-white/20 shadow-xl shrink-0 flex items-center justify-center bg-slate-950">
-              {subject.avatarUrl ? (
-                subject.avatarUrl.endsWith('.mp4') || subject.id === 'mps' ? (
-                  <video
-                    src={subject.avatarUrl.endsWith('.mp4') ? subject.avatarUrl : '/mps-video.mp4'}
-                    poster="/mps-poster.jpg"
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    className="w-full h-full object-cover object-center"
-                  />
-                ) : (
-                  <img
-                    src={subject.avatarUrl}
-                    alt={subject.title}
-                    loading="eager"
-                    decoding="async"
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (subject.id === 'marathon' && !target.src.includes('marathon-cover.jpg')) {
-                        target.src = '/marathon-cover.jpg';
-                      } else if (!target.src.includes('mps-poster.jpg')) {
-                        target.src = '/mps-poster.jpg';
-                      }
-                    }}
-                    className="w-full h-full object-cover object-center"
-                  />
-                )
-              ) : (
-                <div className={`w-full h-full bg-gradient-to-br ${subject.gradient} flex items-center justify-center text-white shadow-inner`}>
-                  <FolderIcon type="subject" id={subject.id} title={subject.title} size="xl" />
-                </div>
-              )}
-            </div>
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-lg text-xs font-mono font-black uppercase tracking-wider bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
-                  {subject.code}
-                </span>
-              </div>
-              <h1 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight uppercase">
-                {subject.title}
-              </h1>
-            </div>
+          <div className="space-y-1 min-w-0">
+            <h1 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight uppercase">
+              {subject.title}
+            </h1>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {onOpenMistakeModal && (
@@ -285,7 +358,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
       {/* SUBFOLDER DIRECTORY: Enlarged Folder Cards */}
       {!selectedSubFolderId ? (
-        <div className="space-y-4">
+        <div key="subfolder-grid" className="space-y-4 animate-blur-transition animate-os-morph">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Layers className="w-5 h-5 text-cyan-400" />
@@ -298,8 +371,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </span>
           </div>
 
-          {/* Enlarged Subfolder Cards Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5 font-bold">
+          {/* Small Sized Subfolder Cards Grid Matching Subject Folders Proportions Exactly */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5 font-bold">
             {currentSubFolders.map((sf, index) => {
               const count = subjectMaterials.filter((m) => {
                 const sub = m.subFolderId || 'notes';
@@ -312,39 +385,42 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               }).length;
 
               const isLecture = sf.id === 'lecture';
-              const isOpeningThis = isLoadingSubFolder === sf.id;
+              const liquid = SUBFOLDER_CARD_LIQUID_STYLES[sf.id] || SUBFOLDER_CARD_LIQUID_STYLES['notes'];
 
               return (
                 <div
                   key={sf.id}
+                  style={{ animationDelay: `${index * 30}ms` }}
                   onClick={() => handleSelectSubFolder(sf.id)}
-                  className="group folder-hover-premium relative w-full flex flex-col items-center justify-between p-3.5 sm:p-4 text-center rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-md hover:border-blue-500 hover:shadow-xl cursor-pointer overflow-hidden transition-all duration-150"
+                  className={`group folder-hover-premium animate-bouncy-subfolder active:scale-95 relative w-full flex flex-col items-center justify-between p-2.5 sm:p-3 text-center rounded-2xl border ${liquid.cardBorder} ${liquid.cardBg} backdrop-blur-xl ${liquid.cardGlow} shadow-md cursor-pointer overflow-hidden transition-all duration-150 select-none`}
                 >
-                  {isOpeningThis && (
-                    <div className="absolute inset-0 z-20 bg-white/95 dark:bg-black/95 backdrop-blur-xs flex items-center justify-center">
-                      <div className="w-6 h-6 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
-                    </div>
-                  )}
+                  {/* Top Specular Liquid Arc Reflection */}
+                  <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
 
-                  {/* 3D Glass Refraction Mini Square Folder Icon */}
-                  <div className="my-2 flex items-center justify-center">
+                  {/* 3D Glass Refraction Compact Folder Icon */}
+                  <div className="relative z-10 my-1 flex items-center justify-center">
                     <FolderIcon
                       type="subfolder"
                       id={sf.id}
                       title={sf.title}
                       symbol={sf.symbol}
-                      size="md"
+                      size="sm"
                     />
                   </div>
 
-                  {/* Clean Simple Title & Count */}
-                  <div className="min-w-0 w-full px-1 text-center mt-1">
-                    <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white group-hover:text-blue-400 transition truncate block tracking-wider uppercase">
+                  {/* Clean Simple Title & Count matching Subject Folders */}
+                  <div className="relative z-10 min-w-0 w-full px-0.5 text-center mt-1">
+                    <span className={`text-xs sm:text-sm font-black ${liquid.titleColor} ${liquid.titleHover} transition truncate block tracking-wide uppercase`}>
                       {sf.title}
                     </span>
-                    <p className="text-[10px] sm:text-xs font-bold text-slate-400 font-mono truncate mt-0.5">
-                      {count > 0 ? (isLecture ? `${count} Lects` : `${count} Files`) : '0 Files'}
-                    </p>
+                    <div className="mt-1 flex items-center justify-between text-[10px] sm:text-[11px] font-mono font-bold text-slate-400">
+                      <span className={`inline-block px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-mono font-bold ${liquid.badgeBg} ${liquid.badgeText} border ${liquid.badgeBorder}`}>
+                        {count > 0 ? (isLecture ? `${count} Lects` : `${count} Files`) : '0 Files'}
+                      </span>
+                      <span className={`${liquid.badgeText} font-black uppercase text-[10px] sm:text-xs group-hover:translate-x-0.5 transition-transform`}>
+                        →
+                      </span>
+                    </div>
                   </div>
                 </div>
               );
@@ -353,7 +429,29 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         </div>
       ) : (
         /* Materials Stream for Selected SubFolder */
-        <div className="space-y-4 animate-fadeIn">
+        <div key={selectedSubFolderId} className="space-y-4 animate-blur-transition animate-os-morph">
+          {/* Quick Liquid Subfolder Switcher Bar */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
+            {currentSubFolders.map((sf) => {
+              const isActive = sf.id === selectedSubFolderId;
+              const liquid = SUBFOLDER_CARD_LIQUID_STYLES[sf.id] || SUBFOLDER_CARD_LIQUID_STYLES['notes'];
+              return (
+                <button
+                  key={sf.id}
+                  onClick={() => handleSelectSubFolder(sf.id)}
+                  className={`px-3 py-1.5 rounded-xl whitespace-nowrap transition-all duration-150 cursor-pointer flex items-center gap-1.5 text-xs font-black ${
+                    isActive
+                      ? `${liquid.cardBg} ${liquid.titleColor} border ${liquid.cardBorder} shadow-sm`
+                      : 'bg-slate-900/80 text-slate-400 hover:text-white border border-white/10'
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-cyan-400 animate-pulse' : 'bg-slate-600'}`} />
+                  <span>{sf.title}</span>
+                </button>
+              );
+            })}
+          </div>
+
           {/* Search Bar & Chapter Pills */}
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -436,9 +534,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               {activeMaterials.map((mat, idx) => (
                 <div
                   key={mat.id}
+                  style={{ animationDelay: `${idx * 40}ms` }}
                   onClick={() => handleOpenMaterial(mat)}
-                  style={{ animationDelay: `${Math.min(idx * 45, 450)}ms` }}
-                  className="group file-pop-item interactive-card relative flex flex-col rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-xs hover:shadow-xl hover:border-blue-500/60 dark:hover:border-blue-500/60 transition-all duration-300 overflow-hidden font-sans cursor-pointer"
+                  className="group file-pop-item animate-bouncy-subfolder interactive-card hardware-accelerated cv-auto relative flex flex-col rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-xs hover:shadow-xl hover:border-blue-500/60 dark:hover:border-blue-500/60 transition-all duration-300 overflow-hidden font-sans cursor-pointer active:scale-95"
                 >
                   {/* Video Thumbnail DP Viewport */}
                   <div className="relative aspect-video w-full overflow-hidden bg-slate-950 flex items-center justify-center group-hover:brightness-105 transition">
@@ -533,19 +631,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 return (
                   <div
                     key={mat.id}
+                    style={{ animationDelay: `${idx * 40}ms` }}
                     onClick={() => handleOpenMaterial(mat)}
-                    style={{ animationDelay: `${Math.min(idx * 45, 450)}ms` }}
-                    className="group file-pop-item folder-hover-premium relative flex flex-col justify-between rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-5 shadow-xs hover:border-blue-500/80 dark:hover:border-blue-500/80 hover:shadow-lg cursor-pointer transition-all duration-300"
+                    className="group file-pop-item animate-bouncy-subfolder folder-hover-premium hardware-accelerated cv-auto relative flex flex-col justify-between rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-5 shadow-xs hover:border-blue-500/80 dark:hover:border-blue-500/80 hover:shadow-lg cursor-pointer transition-all duration-300 active:scale-95"
                   >
                     <div>
-                      {/* Top Header Row with Index & Tag */}
+                      {/* Top Header Row with Tag */}
                       <div className="flex items-center justify-between mb-3">
                         <span className="rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/60 px-2.5 py-1 text-[10px] font-black text-blue-700 dark:text-blue-300 uppercase tracking-wider flex items-center gap-1.5">
                           <FileText className="w-3 h-3 text-blue-600 dark:text-blue-400" />
                           <span>{subTag}</span>
-                        </span>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono font-black bg-slate-100 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-slate-200/60 dark:border-white/10">
-                          #{idx + 1 < 10 ? `0${idx + 1}` : idx + 1}
                         </span>
                       </div>
 

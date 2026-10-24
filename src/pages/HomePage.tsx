@@ -26,36 +26,27 @@ export const HomePage: React.FC<HomePageProps> = ({
   onSelectSubject,
   onOpenAdmin
 }) => {
-  const { subjects, studyMaterials, soundEnabled, hapticsEnabled } = useStudy();
+  const { subjects, studyMaterials, soundEnabled, hapticsEnabled, openFolderWithLoading } = useStudy();
   const [currentView, setCurrentView] = useState<'root' | 'aarambh' | 'mps'>('root');
   const [selectedCategory, setSelectedCategory] = useState<string>('All (Class 10th)');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [openingSubjectId, setOpeningSubjectId] = useState<string | null>(null);
-  const [openingBatch, setOpeningBatch] = useState<string | null>(null);
 
   const handleOpenBatch = (batch: 'aarambh' | 'mps') => {
-    setOpeningBatch(batch);
-    playSound('pop', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    setTimeout(() => {
-      setOpeningBatch(null);
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    openFolderWithLoading(() => {
       if (batch === 'mps') {
-        // Direct jump to MPS works materials or mps view
         onSelectSubject('mps_works');
       } else {
         setCurrentView('aarambh');
       }
-    }, 120);
+    });
   };
 
   const handleSelectSubject = (subjectId: string) => {
-    setOpeningSubjectId(subjectId);
-    playSound('click', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-    setTimeout(() => {
-      setOpeningSubjectId(null);
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    openFolderWithLoading(() => {
       onSelectSubject(subjectId);
-    }, 120);
+    });
   };
 
   const filteredSubjects = subjects.filter((s) => {
@@ -92,7 +83,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div className="space-y-5 pb-16 md:pb-8 max-w-7xl mx-auto select-none font-bold">
       {/* VIEW LEVEL 1: ROOT DIRECTORY (Batches Grid) */}
       {currentView === 'root' && (
-        <div className="space-y-5">
+        <div key="root-view" className="space-y-5 animate-blur-transition animate-os-morph">
           {/* AUTHENTIC STUDY ALPHA PRO DASHBOARD HERO BANNER (from studyalphapro.netlify.app) */}
           <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-6 sm:p-8 shadow-xs transition-colors">
             {/* Ambient Background Glows */}
@@ -107,7 +98,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </div>
                 <h1 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
                   Unlock Your Potential with{' '}
-                  <span className="text-blue-600 dark:text-blue-400">Study Alpha Pro</span>
+                  <span className="text-blue-500 dark:text-blue-400">Study Alpha </span>
+                  <span className="text-yellow-400 font-black drop-shadow-[0_0_12px_rgba(250,204,21,0.8)] uppercase">Pro</span>
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium leading-relaxed max-w-xl">
                   Access premium recorded lectures, curated PDF study materials, interactive practice mock tests, and comprehensive revision notes crafted by expert faculty.
@@ -151,15 +143,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             {/* Aarambh Batch Folder */}
             <div
               onClick={() => handleOpenBatch('aarambh')}
-              className="group folder-hover-premium interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 bg-[#0a0f1d] hover:border-cyan-400 shadow-xl transition cursor-pointer overflow-hidden"
+              className="group folder-hover-premium animate-bouncy-subfolder interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 bg-[#0a0f1d]/90 backdrop-blur-2xl hover:border-cyan-400/80 shadow-xl hover:shadow-cyan-500/10 transition cursor-pointer overflow-hidden active:scale-95"
             >
-              {openingBatch === 'aarambh' && (
-                <div className="absolute inset-0 z-30 bg-black/90 flex flex-col items-center justify-center p-3 space-y-2">
-                  <div className="w-6 h-6 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
-                  <span className="text-xs font-black text-cyan-400 uppercase">Opening...</span>
-                </div>
-              )}
-
               <div className="relative aspect-video sm:aspect-[16/10] md:aspect-video w-full rounded-2xl overflow-hidden bg-slate-950 border border-white/10 flex items-center justify-center shadow-inner shrink-0 group/cover">
                 <img
                   src="/aarambh-batch.jpeg"
@@ -181,7 +166,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               <div className="flex items-center justify-between pt-3.5 mt-3 border-t border-white/10 text-xs">
                 {/* Small Glass Frosted UI 'FREE' Badge with Reflection and Refraction */}
-                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-emerald-500/10 border border-emerald-400/35 shadow-[0_0_12px_rgba(16,185,129,0.2)] before:absolute before:inset-x-0 before:top-0 before:h-[1px] before:bg-gradient-to-r before:from-transparent before:via-white/50 before:to-transparent after:absolute after:inset-0 after:bg-gradient-to-br after:from-white/15 after:via-transparent after:to-emerald-500/5 after:pointer-events-none select-none">
+                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-emerald-500/10 border border-emerald-400/35 shadow-[0_0_12px_rgba(16,185,129,0.2)] select-none">
                   <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_6px_#34d399]" />
                   <span className="relative z-10 text-[10px] sm:text-[11px] font-mono font-black uppercase tracking-wider text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.6)]">
                     Free
@@ -198,15 +183,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             {/* MPS Works Folder - EXACT SAME SIZE */}
             <div
               onClick={() => handleOpenBatch('mps')}
-              className="group folder-hover-premium interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 bg-[#0a0f1d] hover:border-rose-400 shadow-xl transition cursor-pointer overflow-hidden"
+              className="group folder-hover-premium animate-bouncy-subfolder interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 bg-[#0a0f1d]/90 backdrop-blur-2xl hover:border-rose-400/80 shadow-xl hover:shadow-rose-500/10 transition cursor-pointer overflow-hidden active:scale-95"
+              style={{ animationDelay: '40ms' }}
             >
-              {openingBatch === 'mps' && (
-                <div className="absolute inset-0 z-30 bg-black/90 flex flex-col items-center justify-center p-3 space-y-2">
-                  <div className="w-6 h-6 rounded-full border-2 border-rose-400 border-t-transparent animate-spin" />
-                  <span className="text-xs font-black text-rose-400 uppercase">Opening...</span>
-                </div>
-              )}
-
               <div className="relative aspect-video sm:aspect-[16/10] md:aspect-video w-full rounded-2xl overflow-hidden bg-slate-950 border border-white/10 flex items-center justify-center shadow-inner shrink-0 group/cover">
                 <video
                   src="/mps-video.mp4"
@@ -230,7 +209,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               <div className="flex items-center justify-between pt-3.5 mt-3 border-t border-white/10 text-xs">
                 {/* Small Glass Frosted UI 'FREE' Badge with Reflection and Refraction */}
-                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-emerald-500/10 border border-emerald-400/35 shadow-[0_0_12px_rgba(16,185,129,0.2)] before:absolute before:inset-x-0 before:top-0 before:h-[1px] before:bg-gradient-to-r before:from-transparent before:via-white/50 before:to-transparent after:absolute after:inset-0 after:bg-gradient-to-br after:from-white/15 after:via-transparent after:to-emerald-500/5 after:pointer-events-none select-none">
+                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-emerald-500/10 border border-emerald-400/35 shadow-[0_0_12px_rgba(16,185,129,0.2)] select-none">
                   <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_6px_#34d399]" />
                   <span className="relative z-10 text-[10px] sm:text-[11px] font-mono font-black uppercase tracking-wider text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.6)]">
                     Free
@@ -249,7 +228,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* VIEW LEVEL 2: SUBJECT DIRECTORY (Inside Aarambh Batch) */}
       {currentView !== 'root' && (
-        <div className="space-y-4 animate-fadeIn">
+        <div key={currentView} className="space-y-4 animate-blur-transition animate-os-morph">
           {/* Breadcrumb Navigation Bar */}
           <div className="rounded-2xl border border-white/10 bg-[#080d20] p-3 flex items-center justify-between text-xs font-bold text-slate-300">
             <div className="flex items-center gap-2">
@@ -307,9 +286,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           )}
 
-          {/* Subject Grid with Clear Large Profile Pictures */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-            {filteredSubjects.map((s) => {
+          {/* Small Sized Subject Folders Arranged Next to Each Other in Compact Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5">
+            {filteredSubjects.map((s, idx) => {
               const allForSubject = studyMaterials.filter((m) => m.subjectId === s.id);
               const lectureCount = allForSubject.filter(
                 (m) =>
@@ -317,27 +296,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                   m.type === 'video' ||
                   /\.(mp4|webm)/i.test(m.driveUrl || '')
               ).length;
-              const isOpening = openingSubjectId === s.id;
               const isVideoDp = s.avatarUrl?.endsWith('.mp4') || s.id === 'mps';
               const dpImage = s.avatarUrl || '/mps-poster.jpg';
 
               return (
                 <div
                   key={s.id}
+                  style={{ animationDelay: `${idx * 30}ms` }}
                   onClick={() => handleSelectSubject(s.id)}
-                  className="group folder-hover-premium interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 bg-[#0a0f1d] hover:border-cyan-400 shadow-xl transition-all duration-150 cursor-pointer overflow-hidden"
+                  className="group folder-hover-premium animate-bouncy-subfolder interactive-card hardware-accelerated cv-auto relative flex flex-col justify-between p-2.5 sm:p-3 rounded-2xl border border-white/10 hover:border-cyan-400/80 bg-[#0a0f1d]/90 backdrop-blur-xl shadow-md hover:shadow-cyan-500/10 transition-all duration-150 cursor-pointer overflow-hidden active:scale-95"
                 >
-                  {isOpening && (
-                    <div className="absolute inset-0 z-30 bg-black/90 flex flex-col items-center justify-center p-3 text-center space-y-2">
-                      <div className="w-7 h-7 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
-                      <span className="text-xs font-black text-white uppercase tracking-wider">
-                        Opening...
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Subject Large DP Picture / Looping Video - Native 16:9 Aspect Ratio for Tablet & PC Clarity */}
-                  <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-slate-950 border border-white/15 flex items-center justify-center shadow-inner group/img">
+                  {/* Compact Folder Preview Image / Video */}
+                  <div className="relative aspect-[16/11] w-full rounded-xl overflow-hidden bg-slate-950 border border-white/10 flex items-center justify-center shadow-inner group/img">
                     {isVideoDp ? (
                       <video
                         src={s.avatarUrl || '/mps-video.mp4'}
@@ -346,7 +316,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         loop
                         muted
                         playsInline
-                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (
                       <img
@@ -365,29 +335,23 @@ export const HomePage: React.FC<HomePageProps> = ({
                         className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
                       />
                     )}
-                    {/* Non-intrusive subtle bottom gradient so 80% of DP image is bright, unshadowed, and crystal clear */}
-                    <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/90 via-black/30 to-transparent pointer-events-none" />
-
-                    <div className="absolute bottom-2 left-2.5 right-2.5 z-10">
-                      <span className="text-[10px] font-mono font-black uppercase tracking-wider text-cyan-300 bg-cyan-950/90 px-2 py-0.5 rounded-md border border-cyan-700/60 inline-block shadow-sm">
-                        {s.code}
-                      </span>
-                    </div>
+                    {/* Subtle bottom gradient */}
+                    <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
                   </div>
 
-                  {/* Clean Subject Title & Count */}
-                  <div className="min-w-0 w-full pt-3.5 pb-1">
-                    <h4 className="text-base sm:text-lg font-black text-white group-hover:text-cyan-400 transition truncate tracking-wide uppercase">
+                  {/* Clean Compact Subject Title & Count */}
+                  <div className="min-w-0 w-full pt-2 pb-0.5">
+                    <h4 className="text-xs sm:text-sm font-black text-white group-hover:text-cyan-400 transition truncate tracking-wide uppercase">
                       {s.title}
                     </h4>
-                    <div className="flex items-center justify-between text-xs font-mono font-bold text-slate-400 mt-1.5">
+                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono font-bold text-slate-400 mt-1">
                       <span>
                         {allForSubject.length > 0
                           ? (lectureCount > 0 ? `${lectureCount} Lects` : `${allForSubject.length} Files`)
                           : '0 Files'}
                       </span>
-                      <span className="text-cyan-400 font-black uppercase text-xs group-hover:translate-x-1 transition-transform flex items-center gap-1">
-                        Open →
+                      <span className="text-cyan-400 font-black uppercase text-[10px] sm:text-xs group-hover:translate-x-0.5 transition-transform">
+                        →
                       </span>
                     </div>
                   </div>

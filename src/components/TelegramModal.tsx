@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Send, X } from 'lucide-react';
 
 interface TelegramModalProps {
@@ -23,12 +24,12 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
     onClose();
   };
 
-  return (
+  const modalContent = (
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-fadeIn select-none font-bold"
+      className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-fadeIn select-none font-bold"
     >
       <div className="relative w-full max-w-sm rounded-2xl border border-sky-500/30 bg-[#070d1e] p-6 shadow-xl space-y-4 text-center">
         {/* Close Button */}
@@ -73,4 +74,6 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { triggerHaptic } from '../utils/soundAndHaptics';
 
 interface AppLoadingScreenProps {
@@ -13,6 +14,19 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ onComplete, 
   const animRef = useRef<number | null>(null);
 
   useEffect(() => {
+    // Lock body overflow & force scroll to top on splash screen open
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+
+    const savedBodyOverflow = document.body.style.overflow;
+    const savedBodyHeight = document.body.style.height;
+    const savedDocOverflow = document.documentElement.style.overflow;
+    const savedDocHeight = document.documentElement.style.height;
+
+    document.body.style.overflow = 'hidden';
+    document.body.style.height = '100dvh';
+    document.documentElement.style.overflow = 'hidden';
+    document.documentElement.style.height = '100dvh';
+
     const startTime = performance.now();
     const duration = 400; // Fast 400ms loading for zero-lag instant entry
 
@@ -38,6 +52,10 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ onComplete, 
 
     return () => {
       if (animRef.current) cancelAnimationFrame(animRef.current);
+      document.body.style.overflow = savedBodyOverflow;
+      document.body.style.height = savedBodyHeight;
+      document.documentElement.style.overflow = savedDocOverflow;
+      document.documentElement.style.height = savedDocHeight;
     };
   }, [onComplete, onSkip]);
 
@@ -50,14 +68,50 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ onComplete, 
     onSkip();
   };
 
-  return (
+  const outerContainerStyle: React.CSSProperties = {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100vw',
+    height: '100dvh',
+    minHeight: '-webkit-fill-available',
+    zIndex: 2147483647,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    margin: 0,
+    padding: '24px',
+    boxSizing: 'border-box',
+    overflow: 'hidden',
+    backgroundColor: '#040814',
+    backgroundImage: 'radial-gradient(circle at 50% 50%, rgba(0, 242, 254, 0.18) 0%, rgba(4, 8, 20, 0.98) 70%)',
+    opacity: isDismissing ? 0 : 1,
+    transition: 'opacity 0.2s ease-out',
+    pointerEvents: isDismissing ? 'none' : 'auto',
+  };
+
+  const innerWrapperStyle: React.CSSProperties = {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    textAlign: 'center',
+    width: '100%',
+    maxWidth: '340px',
+    margin: 'auto',
+    transform: 'translate3d(0, 0, 0)',
+  };
+
+  const splashContent = (
     <div
       onClick={handleInstantEnter}
-      className={`fixed inset-0 z-[99999] flex flex-col items-center justify-center bg-[#050811] select-none font-bold transition-opacity duration-200 cursor-pointer ${
-        isDismissing ? 'opacity-0 pointer-events-none' : 'opacity-100'
-      }`}
+      style={outerContainerStyle}
+      className="select-none font-bold cursor-pointer"
     >
-      <div className="relative z-10 flex flex-col items-center justify-center p-6 space-y-5 text-center">
+      <div style={innerWrapperStyle} className="space-y-5">
         {/* Rotating Spinner */}
         <div className="relative flex items-center justify-center">
           <div
@@ -95,4 +149,6 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ onComplete, 
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(splashContent, document.body) : splashContent;
 };

@@ -59,11 +59,14 @@ def create_source_zip():
         for root, dirs, files in os.walk(ROOT_DIR):
             dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
             for file in files:
-                if file.endswith('.zip') or file.endswith('.tar.gz') or file.endswith('.mp4'):
+                if file.endswith('.zip') or file.endswith('.tar.gz') or file.endswith('.mp4') or '.timestamp-' in file:
                     continue
                 file_path = os.path.join(root, file)
                 arcname = os.path.relpath(file_path, ROOT_DIR)
-                zipf.write(file_path, arcname)
+                try:
+                    zipf.write(file_path, arcname)
+                except (FileNotFoundError, OSError):
+                    pass
     if os.path.exists(DIST_DIR):
         shutil.copy2(SOURCE_ZIP_PATH, os.path.join(DIST_DIR, 'studypulse-netlify-deploy.zip'))
     print(f"Source ZIP created: {os.path.getsize(SOURCE_ZIP_PATH)} bytes")

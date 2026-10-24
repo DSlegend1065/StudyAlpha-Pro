@@ -1,22 +1,20 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { StudyMaterial } from '../types';
-import { resolveMediaUrl } from '../utils/driveUtils';
+import { resolveMediaUrl, toEmbeddableDriveUrl } from '../utils/driveUtils';
 import { useStudy } from '../context/StudyContext';
-import { getAmbientPalette } from '../utils/ambientColors';
 import {
   X,
-  ExternalLink,
-  Download,
-  Video,
+  Play,
   FileText,
   Maximize2,
+  Minimize2,
+  AlertCircle,
   ZoomIn,
   ZoomOut,
-  Sparkles,
-  AlertCircle,
-  Share2,
-  Check,
-  Play
+  Download,
+  ExternalLink,
+  FolderOpen
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -24,656 +22,553 @@ interface LecturePlayerModalProps {
   material: StudyMaterial;
   onClose: () => void;
   initialFullscreen?: boolean;
-  selectedQuality?: string;
 }
 
 export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   material,
   onClose,
-  initialFullscreen = false,
-  selectedQuality
+  initialFullscreen = false
 }) => {
   const { soundEnabled, hapticsEnabled, showToast } = useStudy();
+  const [iframeLoaded, setIframeLoaded] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(initialFullscreen);
+  const [zoom, setZoom] = useState(100);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const modalBoxRef = useRef<HTMLDivElement>(null);
+  const savedScrollYRef = useRef<number>(0);
 
-  // Fullscreen states
-  const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(false);
-  const [isForcedFullscreen, setIsForcedFullscreen] = useState<boolean>(!!initialFullscreen);
-
-  const [zoomLevel, setZoomLevel] = useState<number>(100);
-  const [copiedLink, setCopiedLink] = useState<boolean>(false);
-  const [playbackMode, setPlaybackMode] = useState<'embed' | 'direct'>('embed');
-  const [hasPlaybackError, setHasPlaybackError] = useState<boolean>(false);
-
-  // Viewport dimensions and portrait detection
-  const [viewport, setViewport] = useState(() => {
-    if (typeof window === 'undefined') return { width: 1920, height: 1080, isPortrait: false };
-    return {
-      width: window.innerWidth,
-      height: window.innerHeight,
-      isPortrait: window.innerHeight > window.innerWidth
-    };
-  });
-
-  useEffect(() => {
-    const handleResize = () => {
-      setViewport((prev) => {
-        const nextW = window.innerWidth;
-        const nextH = window.innerHeight;
-        const nextPortrait = nextH > nextW;
-        if (prev.width === nextW && prev.height === nextH && prev.isPortrait === nextPortrait) {
-          return prev;
-        }
-        return { width: nextW, height: nextH, isPortrait: nextPortrait };
-      });
-    };
-
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
-    };
-  }, []);
-
-  const isFullscreen = isNativeFullscreen || isForcedFullscreen;
   const media = resolveMediaUrl(material.driveUrl || material.pdfUrl);
-  const ambientPalette = getAmbientPalette(material.subjectId);
+  const embeddableUrl = toEmbeddableDriveUrl(material.driveUrl || material.pdfUrl);
 
-  const isVideoLecture =
+  const isVideo =
     material.subjectId === 'marathon' ||
-    material.subjectId === 'mms' ||
+    material.subjectId === 'mps' ||
     (material.subFolderId === 'lecture' && !/\b(acp)\b/i.test(material.title)) ||
-    (material.type === 'video' &&
-      !['notes', 'acp', 'dpp', 'module', 'test'].includes(material.subFolderId || '') &&
-      !/\b(acp)\b/i.test(material.title)) ||
+    (material.type === 'video' && !['notes', 'acp', 'dpp', 'module', 'test'].includes(material.subFolderId || '') && !/\b(acp)\b/i.test(material.title)) ||
     media.type === 'youtube' ||
     media.type === 'direct_video';
 
-  // AUTOMATIC LANDSCAPE ROTATION ON FULLSCREEN:
-  // When in fullscreen and the device is held in portrait mode, automatically rotate 90°
-  // into landscape!
-  const isRotated = isVideoLecture && isFullscreen && viewport.isPortrait;
+  // LOCK SCROLL POSITION & FORCE (0,0) ON MODAL OPEN, RESTORE ON CLOSE
+  useEffect(() => {
+    savedScrollYRef.current = window.scrollY || window.pageYOffset || 0;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
-  const zoomIn = () => setZoomLevel((z) => Math.min(z + 25, 250));
-  const zoomOut = () => setZoomLevel((z) => Math.max(z - 25, 50));
-  const zoomReset = () => setZoomLevel(100);
+    const savedBodyOverflow = document.body.style.overflow;
+    const savedBodyHeight = document.body.style.height;
+    const savedDocOverflow = document.documentElement.style.overflow;
+    const savedDocHeight = document.documentElement.style.height;
 
-  // Fullscreen Entry:
-  // Automatically switches lecture to Landscape mode
-  const enterFullscreen = async () => {
-    playSound('pop', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
+    const rootElem = document.getElementById('root');
+    let savedRootHeight = '';
+    let savedRootOverflow = '';
+    let savedRootTransform = '';
+    let savedRootFilter = '';
+    let savedRootBackdropFilter = '';
 
-    setIsForcedFullscreen(true);
+    if (rootElem) {
+      savedRootHeight = rootElem.style.height;
+      savedRootOverflow = rootElem.style.overflow;
+      savedRootTransform = rootElem.style.transform;
+      savedRootFilter = rootElem.style.filter;
+      savedRootBackdropFilter = rootElem.style.backdropFilter;
 
-    try {
-      if (document.documentElement.requestFullscreen) {
-        await document.documentElement.requestFullscreen().catch(() => {});
-      } else if ((document.documentElement as any).webkitRequestFullscreen) {
-        await (document.documentElement as any).webkitRequestFullscreen().catch(() => {});
+      rootElem.style.height = '100dvh';
+      rootElem.style.overflow = 'hidden';
+      rootElem.style.transform = 'none';
+      rootElem.style.filter = 'none';
+      rootElem.style.backdropFilter = 'none';
+    }
+
+    document.body.style.overflow = 'hidden';
+    document.body.style.height = '100dvh';
+    document.documentElement.style.overflow = 'hidden';
+    document.documentElement.style.height = '100dvh';
+    document.body.classList.add('modal-open');
+
+    return () => {
+      document.body.classList.remove('modal-open');
+      document.body.style.overflow = savedBodyOverflow;
+      document.body.style.height = savedBodyHeight;
+      document.documentElement.style.overflow = savedDocOverflow;
+      document.documentElement.style.height = savedDocHeight;
+
+      if (rootElem) {
+        rootElem.style.height = savedRootHeight;
+        rootElem.style.overflow = savedRootOverflow;
+        rootElem.style.transform = savedRootTransform;
+        rootElem.style.filter = savedRootFilter;
+        rootElem.style.backdropFilter = savedRootBackdropFilter;
       }
 
-      // Try native hardware orientation lock if supported
-      if (typeof window !== 'undefined' && window.screen?.orientation && typeof (window.screen.orientation as any).lock === 'function') {
-        try {
-          await (window.screen.orientation as any).lock('landscape').catch(() => {});
-        } catch {}
-      }
-    } catch {}
-  };
+      window.scrollTo(0, savedScrollYRef.current);
+    };
+  }, []);
 
-  // Fullscreen Exit:
-  // Reverts orientation back to Portrait mode immediately
-  const exitFullscreen = async () => {
+  // Safety timer to prevent spinner locking
+  useEffect(() => {
+    setIframeLoaded(false);
+    const timer = setTimeout(() => {
+      setIframeLoaded(true);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [material.id, embeddableUrl]);
+
+  const zoomIn = () => setZoom((z) => Math.min(z + 25, 250));
+  const zoomOut = () => setZoom((z) => Math.max(z - 25, 50));
+  const zoomReset = () => setZoom(100);
+
+  const handleClose = () => {
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
+    if (document.fullscreenElement) {
+      try {
+        document.exitFullscreen().catch(() => {});
+      } catch {}
+    }
+    onClose();
+  };
 
-    setIsNativeFullscreen(false);
-    setIsForcedFullscreen(false);
+  const handleToggleFullscreen = async () => {
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
 
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
-      } else if ((document as any).webkitFullscreenElement) {
-        await (document as any).webkitExitFullscreen().catch(() => {});
+    const nextState = !isFullscreen;
+    setIsFullscreen(nextState);
+
+    const target = modalBoxRef.current || document.documentElement;
+
+    if (nextState) {
+      try {
+        if (target.requestFullscreen) {
+          await target.requestFullscreen();
+        } else if ((target as any).webkitRequestFullscreen) {
+          await (target as any).webkitRequestFullscreen();
+        }
+      } catch (e) {
+        // Fallback smoothly to 100vw x 100dvh CSS fullscreen if native request is restricted
+        console.debug('Native fullscreen note:', e);
       }
-    } catch {}
-
-    // Unlock screen orientation
-    if (typeof window !== 'undefined' && window.screen?.orientation) {
-      if (typeof (window.screen.orientation as any).unlock === 'function') {
-        try {
-          (window.screen.orientation as any).unlock();
-        } catch {}
+    } else {
+      try {
+        if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if ((document as any).webkitExitFullscreen) {
+            await (document as any).webkitExitFullscreen();
+          }
+        }
+      } catch (e) {
+        console.debug('Exit fullscreen note:', e);
       }
     }
   };
 
-  const toggleFullscreen = () => {
-    if (isFullscreen) exitFullscreen();
-    else enterFullscreen();
-  };
-
-  const handleClose = async () => {
-    await exitFullscreen();
-    onClose();
-  };
+  useEffect(() => {
+    const handleNativeFsChange = () => {
+      const isNative = Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement);
+      if (!isNative && isFullscreen) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleNativeFsChange);
+    document.addEventListener('webkitfullscreenchange', handleNativeFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleNativeFsChange);
+      document.removeEventListener('webkitfullscreenchange', handleNativeFsChange);
+    };
+  }, [isFullscreen]);
 
   useEffect(() => {
-    const handleFsChange = () => {
-      const active = !!(
-        document.fullscreenElement ||
-        (document as any).webkitFullscreenElement ||
-        (document as any).mozFullScreenElement ||
-        (document as any).msFullscreenElement
-      );
-      setIsNativeFullscreen(active);
-      if (!active) {
-        setIsForcedFullscreen(false);
-      }
-    };
-
-    document.addEventListener('fullscreenchange', handleFsChange);
-    document.addEventListener('webkitfullscreenchange', handleFsChange);
-    document.addEventListener('mozfullscreenchange', handleFsChange);
-    document.addEventListener('msfullscreenchange', handleFsChange);
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (isFullscreen) exitFullscreen();
-        else handleClose();
-      }
-      if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey) {
-        toggleFullscreen();
+        if (isFullscreen) {
+          handleToggleFullscreen();
+        } else {
+          handleClose();
+        }
+      } else if (e.key === 'f' || e.key === 'F') {
+        if (isVideo) {
+          handleToggleFullscreen();
+        }
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
-
-    // Lock body scroll while modal is mounted
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFsChange);
-      document.removeEventListener('webkitfullscreenchange', handleFsChange);
-      document.removeEventListener('mozfullscreenchange', handleFsChange);
-      document.removeEventListener('msfullscreenchange', handleFsChange);
-      window.removeEventListener('keydown', handleKeyDown);
-
-      document.body.style.overflow = prevOverflow;
-
-      // Clean up orientation lock on unmount
-      if (typeof window !== 'undefined' && window.screen?.orientation) {
-        try {
-          (window.screen.orientation as any).unlock?.();
-        } catch {}
-      }
-    };
-  }, [isFullscreen, isForcedFullscreen, initialFullscreen]);
-
-  const handleCopyShareLink = () => {
-    const url = media.openInNativeUrl || material.pdfUrl || material.driveUrl || window.location.href;
-    navigator.clipboard.writeText(url);
-    setCopiedLink(true);
-    showToast('Link copied to clipboard!', 'success');
-    playSound('pop', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-    setTimeout(() => setCopiedLink(false), 2000);
-  };
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen, isVideo]);
 
   const handleDownload = () => {
-    const targetUrl = material.driveUrl || material.pdfUrl || '';
+    const targetUrl = media.openInNativeUrl || material.driveUrl || material.pdfUrl || '';
     if (targetUrl) {
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
-      showToast(`Downloading "${material.title}"...`, 'info');
+      showToast(`Opening "${material.title}"...`, 'info');
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
     }
   };
 
-  const handleOpenExternal = () => {
-    const targetUrl = media.openInNativeUrl || material.driveUrl || material.pdfUrl || '';
-    if (targetUrl) {
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
-      showToast('Opening video in new tab...', 'info');
-      playSound('click', soundEnabled);
-    }
+  // FULL-VIEWPORT BACKDROP OVERLAY
+  const backdropOverlayStyle: React.CSSProperties = {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    width: '100vw',
+    height: '100dvh',
+    zIndex: 2147483647,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: isFullscreen ? '0' : '16px',
+    boxSizing: 'border-box',
+    backgroundColor: 'rgba(5, 12, 34, 0.94)',
+    backdropFilter: 'blur(24px)',
+    WebkitBackdropFilter: 'blur(24px)',
+    overflow: 'hidden',
   };
 
-  // Landscape Rotation CSS Styles:
-  // When rotated, width is set to physical screen height and height is set to physical screen width,
-  // rotated 90 degrees around center to fill the portrait display in true landscape!
-  const rotatedPlayerStyle: React.CSSProperties = isRotated
-    ? {
-        position: 'fixed',
-        top: '50%',
-        left: '50%',
-        width: `${viewport.height}px`,
-        height: `${viewport.width}px`,
-        transform: 'translate(-50%, -50%) rotate(90deg)',
-        transformOrigin: 'center center',
-        zIndex: 99999,
-        maxWidth: 'none',
-        maxHeight: 'none',
-        borderRadius: 0,
-        margin: 0
-      }
-    : isFullscreen
-    ? {
-        position: 'fixed',
-        inset: 0,
-        width: '100vw',
-        height: '100vh',
-        zIndex: 99999,
-        maxWidth: 'none',
-        maxHeight: 'none',
-        borderRadius: 0,
-        margin: 0
-      }
-    : {};
+  // CLEAN MODAL CONTAINER BOX WITH IN-APP FULLSCREEN WIDESCREEN EXPANSION
+  const modalBoxStyle: React.CSSProperties = {
+    position: 'relative',
+    width: isFullscreen ? '100vw' : '94vw',
+    maxWidth: isFullscreen ? '100vw' : isVideo ? '760px' : '860px',
+    height: isFullscreen ? '100dvh' : isVideo ? 'auto' : '82vh',
+    maxHeight: isFullscreen ? '100dvh' : isVideo ? '90vh' : '86vh',
+    margin: 'auto',
+    display: 'flex',
+    flexDirection: 'column',
+    borderRadius: isFullscreen ? '0' : '20px',
+    overflow: 'hidden',
+    backgroundColor: '#0b1120',
+    border: isFullscreen ? 'none' : '2px solid rgba(0, 242, 254, 0.75)',
+    boxShadow: isFullscreen ? 'none' : '0 0 45px rgba(0, 242, 254, 0.45)',
+    color: '#ffffff',
+    transition: 'all 0.25s ease',
+  };
 
-  // ==========================================
-  // CASE 1: VIDEO LECTURE PREVIEW THEME
-  // ==========================================
-  if (isVideoLecture) {
-    return (
-      <div
-        className={`fixed inset-0 z-50 flex items-center justify-center bg-black/95 backdrop-blur-2xl select-none font-sans ${
-          isFullscreen ? 'p-0 overflow-hidden w-screen h-screen' : 'p-2 sm:p-4 md:p-6'
-        }`}
-      >
-        {!isFullscreen && (
-          <div className="absolute inset-0 pointer-events-none overflow-hidden">
-            <div
-              className="absolute top-1/3 left-1/4 -translate-x-1/2 -translate-y-1/2 w-[35rem] h-[35rem] rounded-full blur-[140px] animate-smoke-1 transition-all duration-1000"
-              style={{ background: ambientPalette.primary }}
-            />
-            <div
-              className="absolute bottom-1/4 right-1/4 translate-x-1/3 translate-y-1/3 w-[30rem] h-[30rem] rounded-full blur-[150px] animate-smoke-2 transition-all duration-1000"
-              style={{ background: ambientPalette.secondary }}
-            />
-          </div>
-        )}
+  const topHeaderStyle: React.CSSProperties = {
+    flexShrink: 0,
+    height: '52px',
+    width: '100%',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 16px',
+    backgroundColor: '#0f172a',
+    borderBottom: '1px solid rgba(0, 242, 254, 0.2)',
+    zIndex: 20,
+    boxSizing: 'border-box',
+  };
 
-        <div
-          style={rotatedPlayerStyle}
-          className={`relative flex flex-col justify-between w-full bg-slate-950 text-white shadow-2xl overflow-hidden ${
-            isRotated || isFullscreen
-              ? 'h-full w-full max-w-none rounded-none border-0 p-0 justify-start bg-black'
-              : 'max-w-5xl max-h-[92vh] rounded-3xl border border-white/20'
-          }`}
-        >
-          {/* Top Bar (When not in fullscreen) */}
-          {!isFullscreen && (
-            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-slate-900 border-b border-white/10 shrink-0 z-20">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400 border border-sky-500/30 shrink-0">
-                  <Video className="w-5 h-5 fill-current" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded bg-sky-500/20 text-sky-300 text-[10px] font-black px-2 py-0.5 uppercase tracking-wide border border-sky-500/30">
-                      {media.type === 'youtube' ? 'YouTube Stream' : 'HD Video Lecture'}
-                    </span>
-                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-emerald-400 font-bold">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>{selectedQuality || '1080p Ultra HD'}</span>
-                    </span>
-                  </div>
-                  <h2 className="text-xs sm:text-sm md:text-base font-black text-white truncate mt-0.5">
-                    {material.title}
-                  </h2>
-                </div>
-              </div>
+  // STRICT 16:9 WIDESCREEN VIDEO FRAME WRAPPER
+  const videoMiddleContainerStyle: React.CSSProperties = {
+    position: 'relative',
+    width: '100%',
+    aspectRatio: isFullscreen ? 'auto' : '16 / 9',
+    height: isFullscreen ? 'calc(100dvh - 98px)' : 'auto',
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+    flex: isFullscreen ? 1 : '0 0 auto'
+  };
 
-              <div className="flex items-center gap-2 shrink-0">
-                {/* Full Screen Button (Automatically switches to Landscape) */}
-                <button
-                  type="button"
-                  onClick={enterFullscreen}
-                  className="flex items-center gap-1.5 rounded-xl text-white px-3 py-2 text-xs font-black border cursor-pointer bg-blue-600 hover:bg-blue-500 border-blue-400/30 shadow-lg shadow-blue-500/25 active:scale-95 transition"
-                  title="Enter Full Screen Mode (Plays in Landscape automatically)"
-                >
-                  <Maximize2 className="w-4 h-4 text-white" />
-                  <span>Full Screen</span>
-                </button>
+  const bottomFooterStyle: React.CSSProperties = {
+    flexShrink: 0,
+    height: '46px',
+    minHeight: '46px',
+    width: '100%',
+    backgroundColor: '#0f172a',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 16px',
+    borderTop: '1px solid rgba(0, 242, 254, 0.15)',
+    zIndex: 20,
+    boxSizing: 'border-box',
+  };
 
-                {/* Close Button */}
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="flex items-center justify-center h-8.5 w-8.5 rounded-xl bg-slate-800/85 hover:bg-slate-700/90 active:bg-slate-600/90 text-slate-300 hover:text-white border border-slate-600/50 hover:border-slate-400/80 backdrop-blur-md shadow-md active:scale-90 cursor-pointer group transition-all"
-                  title="Close Preview"
-                >
-                  <X className="w-4 h-4 stroke-[2.3] group-hover:rotate-90 transition-transform duration-200" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Fullscreen Floating Exit Cross Button (Custom developed fluid greyish design) */}
-          {isFullscreen && (
-            <div className="absolute top-4 right-4 z-[999999] pointer-events-auto">
-              <button
-                type="button"
-                onClick={exitFullscreen}
-                className="flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-900/85 hover:bg-slate-800/95 active:bg-slate-700 backdrop-blur-xl border border-slate-600/60 hover:border-slate-400/80 text-slate-200 hover:text-white shadow-[0_8px_32px_rgba(0,0,0,0.7)] active:scale-90 cursor-pointer group transition-all duration-200"
-                title="Exit Full Screen Mode (Reverts to Portrait)"
-                aria-label="Exit Full Screen Mode"
-              >
-                <X className="w-6 h-6 stroke-[2.4] text-slate-300 group-hover:text-white group-hover:rotate-90 group-hover:scale-110 transition-transform duration-200" />
-              </button>
-            </div>
-          )}
-
-          {/* Video / Embed Viewport */}
-          <div
-            className={`relative flex items-center justify-center w-full bg-black ${
-              isFullscreen
-                ? 'w-full h-full z-10 overflow-hidden flex-1'
-                : 'aspect-video min-h-[300px] sm:min-h-[440px]'
-            }`}
-          >
-            {media.type === 'direct_video' || (playbackMode === 'direct' && media.directStreamUrl) ? (
-              <video
-                ref={videoRef}
-                src={playbackMode === 'direct' && media.directStreamUrl ? media.directStreamUrl : media.streamUrl}
-                controls
-                autoPlay
-                playsInline
-                className="w-full h-full max-h-[100vh] object-contain mx-auto"
-                onError={() => {
-                  setHasPlaybackError(true);
-                  setPlaybackMode('embed');
-                }}
-              />
-            ) : media.streamUrl ? (
-              <div className="relative w-full h-full flex items-center justify-center">
-                <iframe
-                  src={media.streamUrl}
-                  className="w-full h-full border-0 object-contain absolute inset-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                  allowFullScreen
-                  title={material.title}
-                  onError={() => setHasPlaybackError(true)}
-                />
-
-                {!isFullscreen && media.type === 'youtube' && media.openInNativeUrl && (
-                  <div className="absolute bottom-3 right-3 z-30 flex items-center gap-2">
-                    <a
-                      href={media.openInNativeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 bg-black/80 hover:bg-black text-white px-3 py-2 rounded-xl text-xs font-black backdrop-blur-md border border-white/20 shadow-xl active:scale-95 cursor-pointer"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Watch on YouTube</span>
-                    </a>
-                  </div>
-                )}
-
-                {hasPlaybackError && (
-                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-6 bg-slate-950/95 text-center space-y-4">
-                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-400">
-                      <AlertCircle className="w-8 h-8" />
-                    </div>
-                    <div className="space-y-1 max-w-md">
-                      <h3 className="text-base font-black text-white">Stream Playback Mode</h3>
-                      <p className="text-xs text-slate-300 font-bold">
-                        Video provider restricts iframe embedding on this device. Click below to launch the video directly!
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-3">
-                      <button
-                        onClick={handleOpenExternal}
-                        className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black shadow-lg cursor-pointer flex items-center gap-2"
-                      >
-                        <Play className="w-4 h-4 fill-current" />
-                        <span>Watch Video in New Tab</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center p-8 text-center space-y-4 max-w-md">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-400">
-                  <AlertCircle className="w-8 h-8" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-white">No Video Link Configured</h3>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Is lecture ka video URL abhi add nahi kiya gaya hai. Aap Admin Portal mein jaakar YouTube ya Google Drive link paste kar sakte hain.
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Control Strip (When not fullscreen) */}
-          {!isFullscreen && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-slate-900 border-t border-white/10 shrink-0 z-20">
-              <div className="flex items-center gap-2">
-                <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-xs font-bold text-slate-300">
-                  {material.chapter || 'Study Alpha Pro HD Stream'}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={enterFullscreen}
-                  className="flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 text-xs font-black shadow-md shadow-blue-500/20 active:scale-95 cursor-pointer"
-                  title="Enter Full Screen Mode (Plays in Landscape automatically)"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Full Screen</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCopyShareLink}
-                  className="flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-white/10 px-3 py-1.5 text-xs font-bold active:scale-95 cursor-pointer"
-                >
-                  {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
-                  <span>{copiedLink ? 'Link Copied!' : 'Share'}</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // ==========================================
-  // CASE 2: PDF VIEWER / NOTES / DPP / MODULE
-  // ==========================================
-  return (
+  const modalContent = (
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isFullscreen) handleClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md select-none font-sans ${
-        isFullscreen ? 'p-0 overflow-hidden' : 'p-3 sm:p-4'
-      }`}
+      className="study-modal-overlay modal-backdrop"
+      data-modal="true"
+      style={backdropOverlayStyle}
     >
-      {!isFullscreen && (
-        <div className="absolute inset-0 pointer-events-none overflow-hidden">
-          <div
-            className="absolute top-1/3 left-1/4 -translate-x-1/2 -translate-y-1/2 w-[32rem] h-[32rem] rounded-full blur-[140px] animate-smoke-1 transition-all duration-1000"
-            style={{ background: ambientPalette.primary }}
-          />
-          <div
-            className="absolute bottom-1/4 right-1/4 translate-x-1/3 translate-y-1/3 w-[28rem] h-[28rem] rounded-full blur-[150px] animate-smoke-2 transition-all duration-1000"
-            style={{ background: ambientPalette.secondary }}
-          />
-        </div>
-      )}
-
       <div
-        className={`relative flex flex-col w-full bg-slate-950 text-white shadow-2xl overflow-hidden ${
-          isFullscreen
-            ? 'fixed inset-0 h-full w-full max-w-none rounded-none border-0 p-0 z-40 bg-black'
-            : 'max-w-3xl rounded-2xl sm:rounded-3xl border border-white/15'
-        }`}
+        ref={modalBoxRef}
+        className="study-modal-box"
+        data-modal-box="true"
+        data-fullscreen={isFullscreen ? 'true' : 'false'}
+        data-mode={isVideo ? 'video' : 'pdf'}
+        style={modalBoxStyle}
       >
-        {/* Fullscreen Floating Controls */}
-        {isFullscreen && (
-          <>
-            {/* Top Right Floating Exit Cross Button (Custom developed fluid greyish design) */}
-            <div className="absolute top-4 right-4 z-[999999] pointer-events-auto">
-              <button
-                type="button"
-                onClick={exitFullscreen}
-                className="flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-900/85 hover:bg-slate-800/95 active:bg-slate-700 backdrop-blur-xl border border-slate-600/60 hover:border-slate-400/80 text-slate-200 hover:text-white shadow-[0_8px_32px_rgba(0,0,0,0.7)] active:scale-90 cursor-pointer group transition-all duration-200"
-                title="Exit Full Screen Mode"
-                aria-label="Exit Full Screen Mode"
-              >
-                <X className="w-6 h-6 stroke-[2.4] text-slate-300 group-hover:text-white group-hover:rotate-90 group-hover:scale-110 transition-transform duration-200" />
-              </button>
+        {/* TOP HEADER */}
+        <div style={topHeaderStyle}>
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 shrink-0">
+              {isVideo ? <Play className="w-3.5 h-3.5 fill-current" /> : <FileText className="w-3.5 h-3.5" />}
             </div>
+            <h2 className="text-xs sm:text-sm font-black text-white truncate max-w-[180px] xs:max-w-[260px] sm:max-w-md">
+              {material.title}
+            </h2>
+          </div>
 
-            {/* Top Left Floating Zoom Controls */}
-            <div className="absolute top-4 left-4 z-[999999] pointer-events-auto flex items-center gap-1 bg-black/80 backdrop-blur-xl border border-white/30 p-1.5 rounded-2xl shadow-2xl">
-              <button
-                type="button"
-                onClick={zoomOut}
-                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white active:scale-90 cursor-pointer"
-                title="Zoom Out (-)"
-              >
-                <ZoomOut className="w-4 h-4 text-cyan-400" />
-              </button>
-              <button
-                type="button"
-                onClick={zoomReset}
-                className="px-2.5 py-1 text-xs font-mono font-black text-cyan-300 hover:text-white cursor-pointer min-w-[46px] text-center"
-                title="Reset Zoom to 100%"
-              >
-                {zoomLevel}%
-              </button>
-              <button
-                type="button"
-                onClick={zoomIn}
-                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white active:scale-90 cursor-pointer"
-                title="Zoom In (+)"
-              >
-                <ZoomIn className="w-4 h-4 text-cyan-400" />
-              </button>
-            </div>
-          </>
-        )}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* In-App & Native Fullscreen Toggle Button */}
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 cursor-pointer transition active:scale-95"
+              title={isFullscreen ? 'Compact View (Esc)' : 'Fullscreen (F)'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4 text-cyan-400" /> : <Maximize2 className="w-4 h-4 text-cyan-400" />}
+            </button>
 
-        {/* Regular Top Header (When not fullscreen) */}
-        {!isFullscreen && (
-          <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-3 bg-slate-900 border-b border-white/10 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="p-1.5 rounded-lg bg-blue-500/20 text-blue-400 shrink-0">
-                <FileText className="w-4 h-4" />
-              </div>
-              <h3 className="text-xs sm:text-sm font-bold text-white truncate max-w-[150px] sm:max-w-xs">
-                {material.title}
-              </h3>
-            </div>
-
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {/* Zoom Controls */}
-              <div className="flex items-center gap-0.5 bg-slate-800/90 border border-white/10 p-0.5 rounded-xl">
+            {/* PDF Zoom Controls */}
+            {!isVideo && !media.isFolder && (
+              <div className="hidden xs:flex items-center gap-0.5 bg-slate-900 border border-slate-700/60 p-0.5 rounded-xl">
                 <button
                   type="button"
                   onClick={zoomOut}
-                  className="p-1 rounded-lg hover:bg-slate-700 text-slate-200 hover:text-white active:scale-90 cursor-pointer"
-                  title="Zoom Out (-)"
+                  className="p-1 text-slate-300 hover:text-cyan-400 cursor-pointer"
+                  title="Zoom Out"
                 >
-                  <ZoomOut className="w-3.5 h-3.5 text-cyan-400" />
+                  <ZoomOut className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={zoomReset}
-                  className="px-1.5 py-0.5 text-[10px] font-mono font-bold text-cyan-300 hover:text-white cursor-pointer min-w-[36px] text-center"
-                  title="Reset Zoom to 100%"
+                  className="px-1.5 text-[10px] font-mono font-bold text-cyan-300 cursor-pointer"
                 >
-                  {zoomLevel}%
+                  {zoom}%
                 </button>
                 <button
                   type="button"
                   onClick={zoomIn}
-                  className="p-1 rounded-lg hover:bg-slate-700 text-slate-200 hover:text-white active:scale-90 cursor-pointer"
-                  title="Zoom In (+)"
+                  className="p-1 text-slate-300 hover:text-cyan-400 cursor-pointer"
+                  title="Zoom In"
                 >
-                  <ZoomIn className="w-3.5 h-3.5 text-cyan-400" />
+                  <ZoomIn className="w-3.5 h-3.5" />
                 </button>
               </div>
+            )}
 
-              {/* Fullscreen Button */}
-              <button
-                type="button"
-                onClick={enterFullscreen}
-                className="flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-2.5 sm:px-3 py-1.5 text-xs font-black shadow-md shadow-blue-500/25 active:scale-95 cursor-pointer"
-                title="Enter Full Screen Mode"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">Full Screen</span>
-              </button>
-
-              {/* Download Button */}
+            {/* Open Direct / Download Icon (Hidden for Video Lecture Preview, shown for PDF/Docs) */}
+            {!isVideo && (
               <button
                 type="button"
                 onClick={handleDownload}
-                className="flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 sm:px-2.5 py-1.5 text-xs font-bold active:scale-95 border border-white/10 cursor-pointer"
-                title="Download Document"
+                className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 cursor-pointer transition"
+                title={media.isFolder ? 'Open Folder in Google Drive' : 'Download or Open in New Tab'}
               >
-                <Download className="w-3.5 h-3.5 text-cyan-400" />
+                {media.isFolder ? <ExternalLink className="w-4 h-4 text-cyan-400" /> : <Download className="w-4 h-4 text-cyan-400" />}
               </button>
+            )}
 
-              {/* Close Button */}
-              <button
-                type="button"
-                onClick={handleClose}
-                className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-800/85 hover:bg-slate-700/90 active:bg-slate-600/90 text-slate-300 hover:text-white active:scale-90 border border-slate-600/50 hover:border-slate-400/80 backdrop-blur-md shadow-md cursor-pointer group transition-all"
-                title="Close"
-              >
-                <X className="w-4 h-4 stroke-[2.3] group-hover:rotate-90 transition-transform duration-200" />
-              </button>
+            {/* Close Icon */}
+            <button
+              type="button"
+              onClick={handleClose}
+              className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600/50 cursor-pointer transition"
+              title="Close Modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* MIDDLE CONTENT AREA */}
+        {isVideo ? (
+          <div
+            className="study-video-wrapper"
+            data-video-wrapper="true"
+            style={videoMiddleContainerStyle}
+          >
+            {!iframeLoaded && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black text-cyan-400 space-y-3 pointer-events-none">
+                <div className="w-8 h-8 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
+                <p className="text-xs font-mono font-bold text-slate-300">Loading Video Lecture...</p>
+              </div>
+            )}
+
+            {media.type === 'direct_video' ? (
+              <video
+                ref={videoRef}
+                src={media.streamUrl}
+                controls
+                autoPlay
+                playsInline
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  height: '100%',
+                  border: 'none',
+                  objectFit: 'contain'
+                }}
+                onLoadedData={() => setIframeLoaded(true)}
+              />
+            ) : media.streamUrl ? (
+              <iframe
+                src={media.streamUrl}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  height: '100%',
+                  border: 'none'
+                }}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allowFullScreen={true}
+                referrerPolicy="strict-origin-when-cross-origin"
+                title={material.title}
+                onLoad={() => setIframeLoaded(true)}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">
+                <AlertCircle className="w-8 h-8 text-rose-400" />
+                <h3 className="text-sm font-black text-white">No Video Link Configured</h3>
+              </div>
+            )}
+          </div>
+        ) : media.isFolder ? (
+          /* GOOGLE DRIVE FOLDER RESOURCE CARD */
+          <div className="flex-1 w-full relative bg-[#0a0f1d] p-6 sm:p-10 flex flex-col items-center justify-center text-center space-y-5 overflow-y-auto">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-cyan-500/15 border-2 border-cyan-400/30 flex items-center justify-center text-cyan-400 shadow-xl">
+              <FolderOpen className="w-9 h-9 sm:w-11 sm:h-11" />
+            </div>
+
+            <div className="max-w-md space-y-2">
+              <span className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest bg-cyan-950/80 px-3 py-1 rounded-full border border-cyan-800/60">
+                Google Drive Resource Folder
+              </span>
+              <h3 className="text-lg sm:text-xl font-black text-white">
+                {material.title}
+              </h3>
+              <p className="text-xs text-slate-400 font-semibold leading-relaxed">
+                This material contains a full Google Drive folder of notes, formulas, and resources. Google Drive security requires folders to be opened directly in Drive.
+              </p>
+            </div>
+
+            <a
+              href={media.openInNativeUrl || material.driveUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs sm:text-sm shadow-[0_0_25px_rgba(0,242,254,0.4)] transition-all transform active:scale-95 cursor-pointer"
+            >
+              <ExternalLink className="w-4 h-4 stroke-[2.5]" />
+              <span>Explore All Folder Files in Google Drive</span>
+            </a>
+          </div>
+        ) : (
+          /* PDF / DOCUMENT READER VIEWPORT */
+          <div
+            className="study-pdf-wrapper"
+            data-pdf-wrapper="true"
+            style={{
+              position: 'relative',
+              width: '100%',
+              height: isFullscreen ? 'calc(100dvh - 98px)' : '72vh',
+              minHeight: isFullscreen ? 'calc(100dvh - 98px)' : '440px',
+              backgroundColor: '#0f172a',
+              overflow: 'hidden',
+              flex: isFullscreen ? '1 1 auto' : '0 0 auto',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            {!iframeLoaded && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#0b1120] text-cyan-400 space-y-3 pointer-events-none">
+                <div className="w-8 h-8 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
+                <p className="text-xs font-mono font-bold text-slate-300">Loading Document Reader...</p>
+              </div>
+            )}
+
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                position: 'relative',
+                overflow: 'hidden',
+                ...(zoom !== 100
+                  ? {
+                      transform: `scale(${zoom / 100})`,
+                      transformOrigin: 'top center'
+                    }
+                  : {})
+              }}
+            >
+              {embeddableUrl ? (
+                <iframe
+                  src={embeddableUrl}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: '100%',
+                    border: 'none'
+                  }}
+                  title={material.title}
+                  onLoad={() => setIframeLoaded(true)}
+                  allow="autoplay; fullscreen"
+                  allowFullScreen={true}
+                  referrerPolicy="no-referrer-when-downgrade"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-4">
+                  <AlertCircle className="w-10 h-10 text-rose-400" />
+                  <p className="text-sm font-bold text-white">Document preview is not directly embeddable.</p>
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    className="px-5 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer shadow-md"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Open in Direct Viewer</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* PDF Frame with Zoom Support */}
-        <div
-          className={`relative w-full bg-slate-900 overflow-auto flex items-center justify-center ${
-            isFullscreen ? 'h-full flex-1' : 'h-[65vh] sm:h-[72vh]'
-          }`}
-        >
-          <div
-            className="w-full h-full"
-            style={{
-              transform: `scale(${zoomLevel / 100})`,
-              transformOrigin: 'top center'
-            }}
-          >
-            <iframe
-              src={media.viewerUrl || media.streamUrl}
-              className="w-full h-full border-0"
-              title={material.title}
-              allow="autoplay"
-            />
-          </div>
-        </div>
+        {/* BOTTOM FOOTER */}
+        <div style={bottomFooterStyle}>
+          <span style={{ color: '#00f2fe', fontSize: '13px', fontWeight: 500 }} className="flex items-center gap-1.5 truncate">
+            {isVideo ? <Play className="w-3.5 h-3.5 shrink-0 fill-current" /> : <FileText className="w-3.5 h-3.5 shrink-0" />}
+            <span className="truncate">
+              {isVideo
+                ? 'Study Alpha Pro HD Stream'
+                : media.isFolder
+                ? 'Study Alpha Pro Drive Folder'
+                : 'Study Alpha Pro PDF Reader'}
+            </span>
+          </span>
 
-        {/* PDF Bottom Footer (When not fullscreen) */}
-        {!isFullscreen && (
-          <div className="flex items-center justify-between px-4 py-2 bg-slate-900 border-t border-white/10 text-[11px] font-mono text-slate-400 shrink-0">
-            <span className="flex items-center gap-1.5 text-cyan-400 font-bold">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Study Alpha Pro PDF Reader</span>
+          <div className="flex items-center gap-2">
+            {!isVideo && !media.isFolder && (
+              <button
+                type="button"
+                onClick={handleDownload}
+                className="text-[11px] font-bold text-slate-400 hover:text-cyan-300 transition cursor-pointer flex items-center gap-1"
+                title="Open directly in browser tab"
+              >
+                <span>Direct Tab</span>
+                <ExternalLink className="w-3 h-3" />
+              </button>
+            )}
+
+            <span style={{ fontSize: '12px', padding: '4px 10px', borderRadius: '12px', background: 'rgba(0, 242, 254, 0.1)', color: '#00f2fe', border: '1px solid rgba(0, 242, 254, 0.3)' }} className="select-none font-bold">
+              ⚡ Fast
             </span>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

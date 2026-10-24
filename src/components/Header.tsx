@@ -13,7 +13,9 @@ import {
   Settings,
   X,
   RefreshCw,
-  Sparkles
+  Sparkles,
+  RotateCcw,
+  Cloud
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -38,7 +40,8 @@ export const Header: React.FC<HeaderProps> = ({
     hapticsEnabled,
     theme,
     setTheme,
-    showToast
+    showToast,
+    restoreAllDeletedMaterials
   } = useStudy();
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -206,21 +209,11 @@ export const Header: React.FC<HeaderProps> = ({
                   }}
                   className="flex items-center gap-1.5 cursor-pointer group shrink-0"
                 >
-                  <div className="relative flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 via-sky-500 to-indigo-600 p-0.5 shadow-sm shrink-0 overflow-hidden">
-                    <div className="absolute inset-0 rounded-[12px] p-[2px] bg-gradient-to-tr from-amber-400 via-emerald-400 via-cyan-400 to-rose-500 animate-spin opacity-90 pointer-events-none" style={{ animationDuration: '4s' }} />
-                    <img
-                      src="/a_polished_high_contrast_futuristic_neon_gaming.png"
-                      alt="Study Alpha Logo"
-                      loading="eager"
-                      decoding="async"
-                      className="relative z-10 h-full w-full object-cover rounded-[10px]"
-                    />
-                  </div>
                   <div className="flex items-center gap-1">
-                    <span className="text-xs font-black tracking-tight text-slate-900 dark:text-white font-sans uppercase">
+                    <span className="text-xs sm:text-sm font-black tracking-tight text-cyan-400 dark:text-cyan-400 font-sans uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.85)]">
                       <span className="hidden min-[360px]:inline">STUDY </span>ALPHA
                     </span>
-                    <span className="text-yellow-400 font-black text-[10px] drop-shadow-[0_0_8px_rgba(250,204,21,0.7)] uppercase tracking-wider">
+                    <span className="text-yellow-400 font-black text-[10px] sm:text-xs drop-shadow-[0_0_10px_rgba(250,204,21,0.85)] uppercase tracking-wider">
                       PRO
                     </span>
                   </div>
@@ -279,28 +272,45 @@ export const Header: React.FC<HeaderProps> = ({
                     className="flex items-center justify-center h-8 w-8 rounded-xl border border-slate-200 dark:border-white/20 bg-white dark:bg-slate-900 p-0.5 shadow-2xs cursor-pointer active:scale-95 transition hover:ring-2 hover:ring-cyan-400/50 shrink-0"
                     title="Account & Settings"
                   >
-                    <img
-                      src="/thunder-logo.svg"
-                      alt="Thunder Logo"
-                      loading="eager"
-                      decoding="async"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = "/thunder-logo.svg";
-                      }}
-                      className="h-full w-full rounded-lg object-cover"
-                    />
+                    <Settings className="w-4 h-4 text-cyan-400" />
                   </button>
 
                   {/* Dropdown Menu */}
                   {isMenuOpen && (
                     <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 p-2 shadow-2xl backdrop-blur-xl z-50 animate-fadeIn space-y-1">
                       <div className="px-3 py-2 border-b border-slate-100 dark:border-white/10">
-                        <p className="text-xs font-black text-slate-900 dark:text-white">Student Account</p>
-                        <p className="text-[10px] font-mono text-emerald-400 font-bold flex items-center gap-1 mt-0.5">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block" />
-                          <span>{isAdmin ? 'Admin' : 'Active'}</span>
+                        <p className="text-xs font-black text-slate-900 dark:text-white flex items-center justify-between">
+                          <span>Student Account</span>
+                          <span className="text-[10px] font-mono text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/20 flex items-center gap-1">
+                            <Cloud className="w-3 h-3 text-cyan-400" />
+                            <span>Cloud Sync</span>
+                          </span>
+                        </p>
+                        <p className="text-[10px] font-mono text-emerald-400 font-bold flex items-center gap-1 mt-1">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
+                          <span>Firebase Real-time Connected ({isAdmin ? 'Admin' : 'Active'})</span>
                         </p>
                       </div>
+
+                      <button
+                        onClick={async () => {
+                          setIsMenuOpen(false);
+                          playSound('click', soundEnabled);
+                          triggerHaptic('medium', hapticsEnabled);
+                          showToast('Bringing back deleted materials & syncing cloud...', 'info');
+                          await restoreAllDeletedMaterials();
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-amber-500/10 text-xs font-bold text-amber-500 dark:text-amber-400 transition cursor-pointer"
+                        title="Bring back all deleted materials and sync across all devices"
+                      >
+                        <div className="flex items-center gap-2">
+                          <RotateCcw className="w-4 h-4 text-amber-400" />
+                          <span>Bring Back Deleted Data</span>
+                        </div>
+                        <span className="text-[10px] bg-amber-500/20 px-1.5 py-0.5 rounded font-mono font-bold">
+                          SYNC
+                        </span>
+                      </button>
 
                       <button
                         onClick={() => {
@@ -370,21 +380,11 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 className="flex items-center gap-2 cursor-pointer group shrink-0"
               >
-                <div className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 via-sky-500 to-indigo-600 p-0.5 shadow-sm shrink-0 overflow-hidden">
-                  <div className="absolute inset-0 rounded-[12px] p-[2px] bg-gradient-to-tr from-amber-400 via-emerald-400 via-cyan-400 to-rose-500 animate-spin opacity-90 pointer-events-none" style={{ animationDuration: '4s' }} />
-                  <img
-                    src="/a_polished_high_contrast_futuristic_neon_gaming.png"
-                    alt="Study Alpha Logo"
-                    loading="eager"
-                    decoding="async"
-                    className="relative z-10 h-full w-full object-cover rounded-[10px]"
-                  />
-                </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-base lg:text-lg font-black tracking-tight text-slate-900 dark:text-white font-sans uppercase">
+                  <span className="text-base lg:text-lg font-black tracking-tight text-cyan-400 dark:text-cyan-400 font-sans uppercase drop-shadow-[0_0_12px_rgba(6,182,212,0.85)]">
                     STUDY ALPHA
                   </span>
-                  <span className="text-yellow-400 font-black text-xs sm:text-sm drop-shadow-[0_0_8px_rgba(250,204,21,0.7)] uppercase tracking-wider">
+                  <span className="text-yellow-400 font-black text-xs sm:text-sm drop-shadow-[0_0_10px_rgba(250,204,21,0.85)] uppercase tracking-wider">
                     PRO
                   </span>
                 </div>

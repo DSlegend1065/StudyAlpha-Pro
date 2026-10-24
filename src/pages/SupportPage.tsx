@@ -3,7 +3,6 @@ import {
   Mail,
   Phone,
   Send,
-  HelpCircle,
   ShieldCheck
 } from 'lucide-react';
 
@@ -39,21 +38,21 @@ export const SupportPage: React.FC = () => {
           </a>
         </div>
 
-        {/* WhatsApp Direct */}
+        {/* WhatsApp Business Direct */}
         <div className="p-4 rounded-2xl border border-white/10 bg-[#0a0f1d] shadow-sm space-y-2 hover:border-emerald-400/50 transition">
           <div className="flex items-center gap-2 text-emerald-400">
             <Phone className="w-4 h-4 text-emerald-400" />
             <span className="text-xs font-black text-white">
-              WhatsApp Direct
+              WhatsApp Business
             </span>
           </div>
           <a
-            href="https://wa.me/918018222106?text=Hello%20Study%20Alpha%20Pro"
+            href="https://wa.me/918249953796?text=Hello%20Study%20Alpha%20Pro"
             target="_blank"
             rel="noreferrer"
             className="block text-xs text-emerald-400 font-mono font-bold bg-emerald-950/40 hover:bg-emerald-900/50 p-2.5 rounded-xl border border-emerald-900/50 transition"
           >
-            WhatsApp: 8018222106
+            WhatsApp Business: 8249953796
           </a>
         </div>
 

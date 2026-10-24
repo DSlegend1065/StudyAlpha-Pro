@@ -14,15 +14,16 @@ import {
   Sparkles,
   FileText,
   Play,
-  CheckCircle2,
   Save,
   GripVertical,
   Video,
-  Globe,
-  ExternalLink,
-  FileCode,
-  Package,
-  Loader2
+  Image as ImageIcon,
+  Cloud,
+  Check,
+  FolderOpen,
+  Layers,
+  X,
+  Database
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -36,68 +37,26 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     subFolders,
     studyMaterials,
     createStudyMaterial,
+    updateStudyMaterial,
     deleteStudyMaterial,
     reorderStudyMaterials,
     pushAllLocalMaterialsToCloud,
     restoreAllDataFromGoogleDriveBackup,
+    restoreAllDeletedMaterials,
+    restoreAutoErasedData,
     exportBackupJson,
     importBackupJson,
     logoutAdmin,
     showToast,
     soundEnabled,
-    hapticsEnabled
+    hapticsEnabled,
+    isFirebaseConnected
   } = useStudy();
 
   const [activeAdminTab, setActiveAdminTab] = useState<'materials' | 'reorder'>('materials');
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isPublishingOrder, setIsPublishingOrder] = useState(false);
-  const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
-
-  const handlePackageDownload = async (url: string, filename: string) => {
-    try {
-      setDownloadingFile(filename);
-      playSound('pop', soundEnabled);
-      triggerHaptic('light', hapticsEnabled);
-      showToast(`Fetching ${filename}...`, 'info');
-
-      const response = await fetch(`${url}?v=${Date.now()}`);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const blob = await response.blob();
-
-      // Ensure blob is valid full size (greater than 50KB for zip)
-      if (blob.size < 50000 && filename.endsWith('.zip')) {
-        throw new Error(`Received incomplete file (${(blob.size / 1024).toFixed(1)} KB)`);
-      }
-
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-
-      const sizeMb = (blob.size / (1024 * 1024)).toFixed(2);
-      showToast(`Successfully downloaded ${filename} (${sizeMb} MB)!`, 'success');
-    } catch (err: any) {
-      console.warn('Blob fetch note, using direct anchor fallback:', err);
-      const link = document.createElement('a');
-      link.href = `${url}?v=${Date.now()}`;
-      link.download = filename;
-      link.target = '_blank';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      showToast(`Downloading ${filename} directly...`, 'info');
-    } finally {
-      setDownloadingFile(null);
-    }
-  };
 
   // Filter state for reordering
   const [filterSubject, setFilterSubject] = useState<string>('physics');
@@ -118,6 +77,92 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [newSize, setNewSize] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lectureDpInputRef = useRef<HTMLInputElement>(null);
+  const editDpInputRef = useRef<HTMLInputElement>(null);
+  const [editingMaterialForDp, setEditingMaterialForDp] = useState<StudyMaterial | null>(null);
+
+  // Conditional SubFolders based on Selected Subject
+  const getAvailableSubFolders = (subjectId: string) => {
+    const sid = (subjectId || '').toLowerCase();
+    return subFolders.filter((sf) => {
+      // If math / maths, do not show ACP folder
+      if (['math', 'maths'].includes(sid) && sf.id === 'acp') return false;
+      // If physics, chemistry, or biology, do not show module folder
+      if (['physics', 'chemistry', 'biology'].includes(sid) && sf.id === 'module') return false;
+      // If english, sst, social, or hindi, do not show both ACP and module folder
+      if (['english', 'sst', 'social', 'hindi'].includes(sid) && ['acp', 'module'].includes(sf.id)) return false;
+      return true;
+    });
+  };
+
+  const availableSubFolders = getAvailableSubFolders(newSubjectId);
+
+  // Ensure newSubFolderId is valid whenever subject changes
+  useEffect(() => {
+    const validFolders = getAvailableSubFolders(newSubjectId);
+    if (!validFolders.some((sf) => sf.id === newSubFolderId)) {
+      if (validFolders.length > 0) {
+        setNewSubFolderId(validFolders[0].id);
+      }
+    }
+  }, [newSubjectId, subFolders]);
+
+  // Handle image file selection from Google Files / Device File Picker
+  const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>, isEditMode = false) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select a valid image file', 'error');
+      return;
+    }
+
+    showToast('Processing selected image...', 'info');
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      if (result) {
+        const img = new window.Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxDim = 800;
+          let width = img.width;
+          let height = img.height;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.85);
+
+            if (isEditMode && editingMaterialForDp) {
+              updateStudyMaterial(editingMaterialForDp.id, { thumbnailUrl: compressedBase64 });
+              showToast(`Updated DP image for "${editingMaterialForDp.title}"!`, 'success');
+              setEditingMaterialForDp(null);
+            } else {
+              setNewThumbnailUrl(compressedBase64);
+              showToast('Image loaded from device / Google Files!', 'success');
+            }
+            playSound('pop', soundEnabled);
+            triggerHaptic('medium', hapticsEnabled);
+          }
+        };
+        img.src = result;
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
   // Sync reorder list when filters change or materials update
   useEffect(() => {
@@ -173,7 +218,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     }
   };
 
-  // Move item up in reorder list
   const handleMoveUp = (index: number) => {
     if (index <= 0) return;
     const updated = [...reorderList];
@@ -186,7 +230,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     triggerHaptic('light', hapticsEnabled);
   };
 
-  // Move item down in reorder list
   const handleMoveDown = (index: number) => {
     if (index >= reorderList.length - 1) return;
     const updated = [...reorderList];
@@ -199,7 +242,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     triggerHaptic('light', hapticsEnabled);
   };
 
-  // Drag and drop handlers
   const handleDragStart = (e: React.DragEvent, index: number) => {
     setDraggingIndex(index);
     e.dataTransfer.effectAllowed = 'move';
@@ -220,7 +262,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     setDraggingIndex(null);
   };
 
-  // Save reordered list to Cloud Firestore
   const handleSaveReorder = async () => {
     setIsPublishingOrder(true);
     playSound('click', soundEnabled);
@@ -243,7 +284,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     }
   };
 
-  // Push local data to Firestore
   const handleBroadcast = async () => {
     setIsBroadcasting(true);
     playSound('click', soundEnabled);
@@ -260,30 +300,28 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     }
   };
 
-  // Restore from initial seed
-  const handleRestore = async () => {
+  const handleRestoreAutoErased = async () => {
     setIsRestoring(true);
     playSound('click', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);
     try {
-      await restoreAllDataFromGoogleDriveBackup();
-      playSound('success', soundEnabled);
-      triggerHaptic('success', hapticsEnabled);
-      showToast('Restored default materials', 'success');
+      const res = await restoreAutoErasedData();
+      if (res.success) {
+        playSound('success', soundEnabled);
+        triggerHaptic('success', hapticsEnabled);
+      }
     } catch {
-      showToast('Restore failed', 'error');
+      showToast('Cloud auto-recovery failed', 'error');
     } finally {
       setIsRestoring(false);
     }
   };
 
-  // Export JSON backup
   const handleExportBackup = () => {
     exportBackupJson();
     showToast('Exporting backup JSON', 'info');
   };
 
-  // Import JSON backup
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -303,63 +341,86 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const currentSubjectObj = subjects.find((s) => s.id === filterSubject);
   const currentSubFolderObj = subFolders.find((sf) => sf.id === filterSubFolder);
 
+  // Color punches for subjects & subfolders glass frosted UI
+  const subjectColors: Record<string, { bg: string; border: string; text: string; glow: string }> = {
+    physics: { bg: 'from-blue-600/20 to-indigo-600/20', border: 'border-blue-500/50', text: 'text-blue-300', glow: 'shadow-[0_0_20px_rgba(59,130,246,0.35)]' },
+    chemistry: { bg: 'from-emerald-600/20 to-teal-600/20', border: 'border-emerald-500/50', text: 'text-emerald-300', glow: 'shadow-[0_0_20px_rgba(16,185,129,0.35)]' },
+    biology: { bg: 'from-rose-600/20 to-pink-600/20', border: 'border-rose-500/50', text: 'text-rose-300', glow: 'shadow-[0_0_20px_rgba(244,63,94,0.35)]' },
+    maths: { bg: 'from-amber-600/20 to-orange-600/20', border: 'border-amber-500/50', text: 'text-amber-300', glow: 'shadow-[0_0_20px_rgba(245,158,11,0.35)]' },
+    english: { bg: 'from-purple-600/20 to-fuchsia-600/20', border: 'border-purple-500/50', text: 'text-purple-300', glow: 'shadow-[0_0_20px_rgba(168,85,247,0.35)]' },
+    social: { bg: 'from-cyan-600/20 to-sky-600/20', border: 'border-cyan-500/50', text: 'text-cyan-300', glow: 'shadow-[0_0_20px_rgba(6,182,212,0.35)]' },
+    hindi: { bg: 'from-orange-600/20 to-amber-600/20', border: 'border-orange-500/50', text: 'text-orange-300', glow: 'shadow-[0_0_20px_rgba(249,115,22,0.35)]' },
+    mps_works: { bg: 'from-violet-600/20 to-purple-600/20', border: 'border-violet-500/50', text: 'text-violet-300', glow: 'shadow-[0_0_20px_rgba(139,92,246,0.35)]' }
+  };
+
+  const subFolderColors: Record<string, { bg: string; border: string; text: string; glow: string }> = {
+    lecture: { bg: 'from-blue-600/20 to-cyan-600/20', border: 'border-blue-400/50', text: 'text-blue-300', glow: 'shadow-[0_0_20px_rgba(59,130,246,0.35)]' },
+    notes: { bg: 'from-emerald-600/20 to-teal-600/20', border: 'border-emerald-400/50', text: 'text-emerald-300', glow: 'shadow-[0_0_20px_rgba(16,185,129,0.35)]' },
+    dpp: { bg: 'from-amber-600/20 to-yellow-600/20', border: 'border-amber-400/50', text: 'text-amber-300', glow: 'shadow-[0_0_20px_rgba(245,158,11,0.35)]' },
+    acp: { bg: 'from-purple-600/20 to-indigo-600/20', border: 'border-purple-400/50', text: 'text-purple-300', glow: 'shadow-[0_0_20px_rgba(168,85,247,0.35)]' },
+    module: { bg: 'from-rose-600/20 to-pink-600/20', border: 'border-rose-400/50', text: 'text-rose-300', glow: 'shadow-[0_0_20px_rgba(244,63,94,0.35)]' },
+    test: { bg: 'from-cyan-600/20 to-sky-600/20', border: 'border-cyan-400/50', text: 'text-cyan-300', glow: 'shadow-[0_0_20px_rgba(6,182,212,0.35)]' }
+  };
+
   return (
-    <div className="space-y-5 pb-16 md:pb-8 max-w-6xl mx-auto select-none font-bold animate-fadeIn">
+    <div className="space-y-6 pb-20 md:pb-12 max-w-6xl mx-auto select-none font-bold animate-fadeIn">
       {/* Top Header & Fast Live Action Strip */}
-      <div className="rounded-2xl border border-white/10 bg-[#080d20] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg">
-        <div className="flex items-center gap-3">
+      <div className="rounded-3xl border border-white/10 bg-[#080d20]/80 backdrop-blur-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xl relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-72 h-72 rounded-full bg-cyan-500/10 blur-3xl pointer-events-none" />
+        <div className="flex items-center gap-3 relative z-10">
           <button
             onClick={onSwitchToLiveMode}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-slate-900 text-xs font-bold text-slate-300 hover:text-white hover:border-cyan-400 transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-slate-900/90 text-xs font-black text-slate-300 hover:text-white hover:border-cyan-400 transition cursor-pointer active:scale-95 shadow-lg"
           >
-            <ArrowLeft className="w-3.5 h-3.5 text-cyan-400" />
+            <ArrowLeft className="w-4 h-4 text-cyan-400" />
             <span>App View</span>
           </button>
           <div>
             <h1 className="text-base sm:text-lg font-black text-white flex items-center gap-2 uppercase tracking-wide">
-              <Shield className="w-4 h-4 text-cyan-400" />
-              <span>Admin Portal</span>
+              <Shield className="w-5 h-5 text-cyan-400" />
+              <span>Admin Management Portal</span>
             </h1>
+            <p className="text-[11px] text-slate-400 font-semibold mt-0.5">
+              Upload study materials with dynamic conditional subfolder selection.
+            </p>
           </div>
         </div>
 
         {/* Quick Power Actions */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 relative z-10">
           <button
             onClick={handleBroadcast}
             disabled={isBroadcasting}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-cyan-400/30 bg-cyan-500/15 text-cyan-300 text-xs font-bold hover:bg-cyan-500/25 transition cursor-pointer disabled:opacity-50"
-            title="Push local data to Firebase Cloud"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-cyan-400/40 bg-cyan-500/20 text-cyan-300 text-xs font-black hover:bg-cyan-500/30 transition cursor-pointer disabled:opacity-50 shadow-md active:scale-95"
+            title="Broadcast and sync all current study materials to real-time cloud"
           >
-            <UploadCloud className="w-3.5 h-3.5 text-cyan-400" />
+            <UploadCloud className="w-4 h-4 text-cyan-400" />
             <span>{isBroadcasting ? 'Syncing...' : 'Sync Cloud'}</span>
           </button>
 
           <button
-            onClick={handleRestore}
+            onClick={handleRestoreAutoErased}
             disabled={isRestoring}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/30 bg-amber-500/15 text-amber-300 text-xs font-bold hover:bg-amber-500/25 transition cursor-pointer disabled:opacity-50"
-            title="Restore default materials"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-400/50 bg-emerald-500/25 text-emerald-300 text-xs font-black hover:bg-emerald-500/35 transition cursor-pointer disabled:opacity-50 shadow-md active:scale-95"
+            title="Restores all automatically erased data from real-time cloud database. Files deleted manually by developer can never be restored."
           >
-            <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-            <span>{isRestoring ? 'Restoring...' : 'Reset Default'}</span>
+            <RotateCcw className={`w-4 h-4 text-emerald-400 ${isRestoring ? 'animate-spin' : ''}`} />
+            <span>{isRestoring ? 'Restoring Live...' : 'Restore Auto-Erased Data'}</span>
           </button>
 
           <button
             onClick={handleExportBackup}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-slate-900 text-slate-300 text-xs font-bold hover:text-white transition cursor-pointer"
-            title="Export JSON backup"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-slate-900/90 text-slate-300 text-xs font-black hover:text-white transition cursor-pointer shadow-md active:scale-95"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-4 h-4" />
             <span>Backup</span>
           </button>
 
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-slate-900 text-slate-300 text-xs font-bold hover:text-white transition cursor-pointer"
-            title="Import JSON backup"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-slate-900/90 text-slate-300 text-xs font-black hover:text-white transition cursor-pointer shadow-md active:scale-95"
           >
-            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+            <Sparkles className="w-4 h-4 text-purple-400" />
             <span>Import</span>
           </button>
           <input
@@ -375,237 +436,47 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               logoutAdmin();
               onSwitchToLiveMode();
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/15 text-rose-300 text-xs font-bold hover:bg-rose-500/25 transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/20 text-rose-300 text-xs font-black hover:bg-rose-500/30 transition cursor-pointer shadow-md active:scale-95"
           >
             <span>Exit</span>
           </button>
         </div>
       </div>
 
-      {/* INFINITYFREE DEPLOYMENT & DOWNLOAD CENTER CARD */}
-      <div className="rounded-3xl border border-blue-500/30 bg-gradient-to-br from-[#061226] via-[#09152c] to-[#040a1a] p-5 sm:p-6 shadow-xl relative overflow-hidden">
-        {/* Glow Effects */}
-        <div className="absolute -top-20 -right-20 w-60 h-60 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-blue-500/20 pb-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-500/20 border border-blue-400/40 text-blue-300 shadow-md shrink-0">
-                <Globe className="w-5 h-5 text-blue-300 animate-pulse" />
-              </div>
-              <div>
-                <h2 className="text-base sm:text-lg font-black text-white uppercase tracking-wide flex items-center gap-2 flex-wrap">
-                  <span>InfinityFree htdocs Deployment Center</span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30">
-                    Apache / cPanel Ready
-                  </span>
-                </h2>
-                <p className="text-xs text-slate-300 font-bold mt-0.5">
-                  Pre-configured with Apache <code className="text-blue-300 font-mono">.htaccess</code> SPA rewrite rules for InfinityFree <code className="text-blue-300 font-mono">htdocs</code> folder!
-                </p>
-              </div>
-            </div>
-
-            <a
-              href="https://dash.infinityfree.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow-lg active:scale-95 transition shrink-0 cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Open InfinityFree Control Panel</span>
-            </a>
+      {/* Real-time Cloud Data Sync & Auto-Recovery Banner (Lifetime Free Cloud Database) */}
+      <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-cyan-950/30 to-[#080d20] p-4 sm:p-5 backdrop-blur-xl shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-inner">
+            <Database className="w-5 h-5" />
           </div>
-
-          {/* Download Action Box */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {/* Button 1: InfinityFree htdocs ZIP */}
-            <button
-              type="button"
-              onClick={() => handlePackageDownload('/studypulse-infinityfree-htdocs.zip', 'studypulse-infinityfree-htdocs.zip')}
-              disabled={downloadingFile === 'studypulse-infinityfree-htdocs.zip'}
-              className="group relative flex items-start gap-3.5 p-3.5 rounded-2xl border border-blue-400/30 bg-blue-950/30 hover:bg-blue-900/40 hover:border-blue-400/60 transition active:scale-[0.99] cursor-pointer text-left w-full disabled:opacity-60"
-            >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-500/20 border border-blue-400/40 text-blue-300 group-hover:scale-105 transition-transform">
-                {downloadingFile === 'studypulse-infinityfree-htdocs.zip' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-                ) : (
-                  <Package className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black text-white uppercase tracking-wider group-hover:text-blue-300 transition">
-                    1. InfinityFree ZIP (Full Package)
-                  </h3>
-                  <Download className="w-3.5 h-3.5 text-blue-400 group-hover:translate-y-0.5 transition-transform" />
-                </div>
-                <p className="text-[11px] text-slate-300 font-bold mt-1">
-                  Flat-root bundle with Apache <code className="text-blue-300 font-mono">.htaccess</code>. Tested and optimized for InfinityFree <code className="text-blue-300 font-mono">htdocs</code>!
-                </p>
-                <span className="inline-block text-[10px] font-mono text-blue-400 font-black mt-1.5">
-                  {downloadingFile === 'studypulse-infinityfree-htdocs.zip' ? '⚡ Fetching 4.9 MB Package...' : '📁 Download studypulse-infinityfree-htdocs.zip'}
-                </span>
-              </div>
-            </button>
-
-            {/* Button 2: Auto Unzipper Helper unzip.php */}
-            <button
-              type="button"
-              onClick={() => handlePackageDownload('/unzip.php', 'unzip.php')}
-              disabled={downloadingFile === 'unzip.php'}
-              className="group relative flex items-start gap-3.5 p-3.5 rounded-2xl border border-emerald-400/30 bg-emerald-950/30 hover:bg-emerald-900/40 hover:border-emerald-400/60 transition active:scale-[0.99] cursor-pointer text-left w-full disabled:opacity-60"
-            >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 group-hover:scale-105 transition-transform">
-                {downloadingFile === 'unzip.php' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                ) : (
-                  <FileCode className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black text-white uppercase tracking-wider group-hover:text-emerald-300 transition">
-                    2. 1-Click Unzipper (unzip.php)
-                  </h3>
-                  <Download className="w-3.5 h-3.5 text-emerald-400 group-hover:translate-y-0.5 transition-transform" />
-                </div>
-                <p className="text-[11px] text-slate-300 font-bold mt-1">
-                  Bypasses Monsta FTP &quot;Failed to move any files&quot; error completely! Extracts directly on InfinityFree in 1 second.
-                </p>
-                <span className="inline-block text-[10px] font-mono text-emerald-400 font-black mt-1.5">
-                  {downloadingFile === 'unzip.php' ? '⚡ Fetching unzip.php...' : '⚡ Download unzip.php'}
-                </span>
-              </div>
-            </button>
-          </div>
-
-          {/* Step-by-Step Direct Guide */}
-          <div className="p-4 rounded-2xl border border-blue-500/20 bg-blue-950/20 text-xs space-y-2 font-bold text-slate-300">
-            <h4 className="text-xs font-black text-white flex items-center gap-1.5 uppercase tracking-wider text-blue-300">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>How to upload to your account (if0_43112759) with ZERO errors</span>
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] font-semibold text-slate-300">
-              <div className="space-y-1">
-                <p className="text-white font-bold">Method A (Recommended - Instant &amp; No Error):</p>
-                <ol className="list-decimal list-inside space-y-1">
-                  <li>Download both <code className="text-blue-300 font-mono">.zip</code> and <code className="text-emerald-300 font-mono">unzip.php</code> above.</li>
-                  <li>In File Manager, go inside <code className="text-blue-300 font-mono">htdocs/</code> and upload both files.</li>
-                  <li>Visit <code className="text-amber-300 font-mono">yourdomain/unzip.php</code> in browser. Done in 1 sec!</li>
-                </ol>
-              </div>
-              <div className="space-y-1">
-                <p className="text-white font-bold">Method B (Netlify Drop - Even Easier):</p>
-                <ol className="list-decimal list-inside space-y-1">
-                  <li>Download <code className="text-teal-300 font-mono">studypulse-dist-ready.zip</code> below.</li>
-                  <li>Extract it on your phone or PC into a folder.</li>
-                  <li>Drag that folder onto <a href="https://app.netlify.com/drop" target="_blank" rel="noreferrer" className="text-teal-300 underline">app.netlify.com/drop</a> for instant 100% free hosting!</li>
-                </ol>
-              </div>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm sm:text-base font-black text-white uppercase tracking-wide">
+                Real-Time Cloud Data Sync & Auto-Recovery
+              </h2>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-mono font-bold border border-emerald-500/40 shadow-xs">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>Lifetime Free Cloud Database Active</span>
+              </span>
             </div>
+            <p className="text-xs text-slate-300 font-semibold leading-relaxed">
+              If data automatically gets erased from the app due to cache clearing or storage resets, click the restore button to bring it all back live. 
+              <span className="text-amber-300 font-bold ml-1">
+                🛡️ Note: Files deleted manually by the developer can NEVER be restored (manual deletion protection).
+              </span>
+            </p>
           </div>
         </div>
-      </div>
 
-      {/* NETLIFY DEPLOYMENT & DOWNLOAD CENTER CARD */}
-      <div className="rounded-3xl border border-teal-500/30 bg-gradient-to-br from-[#061826] via-[#091b2c] to-[#040f1a] p-5 sm:p-6 shadow-xl relative overflow-hidden">
-        {/* Glow Effects */}
-        <div className="absolute -top-20 -right-20 w-60 h-60 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-teal-500/20 pb-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-500/20 border border-teal-400/40 text-teal-300 shadow-md shrink-0">
-                <Globe className="w-5 h-5 text-teal-300 animate-pulse" />
-              </div>
-              <div>
-                <h2 className="text-base sm:text-lg font-black text-white uppercase tracking-wide flex items-center gap-2 flex-wrap">
-                  <span>Netlify One-Click Deployment Center</span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-teal-500/20 text-teal-300 border border-teal-500/30">
-                    Netlify Ready
-                  </span>
-                </h2>
-                <p className="text-xs text-slate-300 font-bold mt-0.5">
-                  Pre-configured with Netlify SPA routing rules (<code className="text-teal-300 font-mono">_redirects</code> &amp; <code className="text-teal-300 font-mono">netlify.toml</code>) for zero 404s!
-                </p>
-              </div>
-            </div>
-
-            <a
-              href="https://app.netlify.com/drop"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-xs shadow-lg active:scale-95 transition shrink-0 cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Open Netlify Drop</span>
-            </a>
-          </div>
-
-          {/* Download Action Buttons */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {/* Button 1: Netlify Drop Ready Dist ZIP */}
-            <button
-              type="button"
-              onClick={() => handlePackageDownload('/studypulse-dist-ready.zip', 'studypulse-dist-ready.zip')}
-              disabled={downloadingFile === 'studypulse-dist-ready.zip'}
-              className="group relative flex items-start gap-3.5 p-3.5 rounded-2xl border border-teal-400/30 bg-teal-950/30 hover:bg-teal-900/40 hover:border-teal-400/60 transition active:scale-[0.99] cursor-pointer text-left w-full disabled:opacity-60"
-            >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 group-hover:scale-105 transition-transform">
-                {downloadingFile === 'studypulse-dist-ready.zip' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-teal-400" />
-                ) : (
-                  <Package className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black text-white uppercase tracking-wider group-hover:text-teal-300 transition">
-                    1. Netlify Drop (Pre-Built Bundle)
-                  </h3>
-                  <Download className="w-3.5 h-3.5 text-teal-400 group-hover:translate-y-0.5 transition-transform" />
-                </div>
-                <p className="text-[11px] text-slate-300 font-bold mt-1">
-                  Pre-compiled static bundle &amp; <code className="text-teal-300 font-mono">_redirects</code>. Simply drag &amp; drop onto Netlify Drop for instant live site!
-                </p>
-                <span className="inline-block text-[10px] font-mono text-teal-400 font-black mt-1.5">
-                  {downloadingFile === 'studypulse-dist-ready.zip' ? '⚡ Fetching 4.9 MB Package...' : '📁 Download studypulse-dist-ready.zip'}
-                </span>
-              </div>
-            </button>
-
-            {/* Button 2: Complete Source Code ZIP */}
-            <button
-              type="button"
-              onClick={() => handlePackageDownload('/studypulse-netlify-deploy.zip', 'studypulse-netlify-deploy.zip')}
-              disabled={downloadingFile === 'studypulse-netlify-deploy.zip'}
-              className="group relative flex items-start gap-3.5 p-3.5 rounded-2xl border border-cyan-400/30 bg-cyan-950/30 hover:bg-cyan-900/40 hover:border-cyan-400/60 transition active:scale-[0.99] cursor-pointer text-left w-full disabled:opacity-60"
-            >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 group-hover:scale-105 transition-transform">
-                {downloadingFile === 'studypulse-netlify-deploy.zip' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
-                ) : (
-                  <FileCode className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black text-white uppercase tracking-wider group-hover:text-cyan-300 transition">
-                    2. Complete Source Code ZIP
-                  </h3>
-                  <Download className="w-3.5 h-3.5 text-cyan-400 group-hover:translate-y-0.5 transition-transform" />
-                </div>
-                <p className="text-[11px] text-slate-300 font-bold mt-1">
-                  Full project source files + <code className="text-cyan-300 font-mono">netlify.toml</code> configuration. Ideal for Git / Netlify CLI imports!
-                </p>
-                <span className="inline-block text-[10px] font-mono text-cyan-400 font-black mt-1.5">
-                  {downloadingFile === 'studypulse-netlify-deploy.zip' ? '⚡ Fetching 3.3 MB Source...' : '📁 Download studypulse-netlify-deploy.zip'}
-                </span>
-              </div>
-            </button>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={handleRestoreAutoErased}
+          disabled={isRestoring}
+          className="shrink-0 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs shadow-lg shadow-emerald-600/30 active:scale-95 transition cursor-pointer disabled:opacity-50"
+        >
+          <RotateCcw className={`w-4 h-4 ${isRestoring ? 'animate-spin' : ''}`} />
+          <span>{isRestoring ? 'Restoring Live...' : 'Restore Auto-Erased Data'}</span>
+        </button>
       </div>
 
       {/* Mode Navigation Tabs */}
@@ -615,14 +486,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             setActiveAdminTab('materials');
             playSound('pop', soundEnabled);
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-lg ${
             activeAdminTab === 'materials'
-              ? 'bg-cyan-500 text-slate-950 shadow-md'
-              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10'
+              ? 'bg-cyan-500 text-slate-950 font-black shadow-[0_0_20px_rgba(6,182,212,0.4)]'
+              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10 backdrop-blur-md'
           }`}
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Study Material</span>
+          <Plus className="w-4 h-4" />
+          <span>Upload Study Material</span>
         </button>
 
         <button
@@ -630,14 +501,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             setActiveAdminTab('reorder');
             playSound('pop', soundEnabled);
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-lg ${
             activeAdminTab === 'reorder'
-              ? 'bg-cyan-500 text-slate-950 shadow-md'
-              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10'
+              ? 'bg-cyan-500 text-slate-950 font-black shadow-[0_0_20px_rgba(6,182,212,0.4)]'
+              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10 backdrop-blur-md'
           }`}
         >
-          <GripVertical className="w-3.5 h-3.5" />
-          <span>Reorder Content</span>
+          <GripVertical className="w-4 h-4" />
+          <span>Reorder &amp; Manage Content</span>
         </button>
       </div>
 
@@ -645,147 +516,315 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       {/* TAB 1: ADD NEW STUDY MATERIAL                                 */}
       {/* ============================================================== */}
       {activeAdminTab === 'materials' && (
-        <div className="space-y-5">
-          <div className="rounded-2xl border border-white/10 bg-[#080d20] p-4 sm:p-6 shadow-md">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-                <Plus className="w-4 h-4 text-cyan-400" />
-                <span>Add Notes or Lecture</span>
+        <div className="space-y-6">
+          <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-8 shadow-2xl relative overflow-hidden">
+            <div className="absolute -top-32 -left-32 w-80 h-80 rounded-full bg-blue-500/15 blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-32 -right-32 w-80 h-80 rounded-full bg-purple-500/15 blur-3xl pointer-events-none" />
+
+            <div className="flex items-center justify-between mb-6 border-b border-white/10 pb-4 relative z-10">
+              <h2 className="text-base font-black text-white uppercase tracking-wider flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 shadow-md">
+                  <Plus className="w-5 h-5 text-cyan-400" />
+                </div>
+                <span>Upload New Study Material or Video Lecture</span>
               </h2>
             </div>
 
-            <form onSubmit={handleAddMaterial} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <form onSubmit={handleAddMaterial} className="space-y-6 relative z-10">
               {/* Title */}
-              <div className="sm:col-span-2 space-y-1">
-                <label className="text-xs text-slate-300 font-bold uppercase">Material Title *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-300 font-black uppercase tracking-wider">Material Title *</label>
                 <input
                   type="text"
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. Light Reflection & Refraction - Lecture 01"
-                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                  className="w-full rounded-2xl border border-white/15 bg-slate-900/80 backdrop-blur-xl px-4 py-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none shadow-inner"
                 />
               </div>
 
-              {/* Subject */}
-              <div className="space-y-1">
-                <label className="text-xs text-slate-300 font-bold uppercase">Subject *</label>
-                <select
-                  value={newSubjectId}
-                  onChange={(e) => setNewSubjectId(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
-                >
-                  {subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title} ({s.code})
-                    </option>
-                  ))}
-                </select>
+              {/* SUBJECT SELECTOR CARDS */}
+              <div className="space-y-2.5">
+                <label className="text-xs text-slate-300 font-black uppercase tracking-wider flex items-center gap-1.5">
+                  <FolderOpen className="w-4 h-4 text-cyan-400" />
+                  <span>Select Subject Folder *</span>
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {subjects.map((sub) => {
+                    const isSelected = newSubjectId === sub.id;
+                    const colorStyle = subjectColors[sub.id] || subjectColors.physics;
+                    return (
+                      <div
+                        key={sub.id}
+                        onClick={() => {
+                          setNewSubjectId(sub.id);
+                          playSound('pop', soundEnabled);
+                          triggerHaptic('light', hapticsEnabled);
+                        }}
+                        className={`group relative flex flex-col items-center justify-center p-4 rounded-2xl border cursor-pointer transition-all duration-300 backdrop-blur-xl ${
+                          isSelected
+                            ? `bg-gradient-to-br ${colorStyle.bg} ${colorStyle.border} ${colorStyle.glow} scale-[1.02]`
+                            : 'bg-slate-900/60 border-white/10 hover:border-white/30 hover:bg-slate-800/80'
+                        }`}
+                      >
+                        <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 to-transparent opacity-60 rounded-t-2xl pointer-events-none" />
+                        
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className={`text-xs sm:text-sm font-black uppercase tracking-wide ${isSelected ? colorStyle.text : 'text-white group-hover:text-cyan-300'}`}>
+                            {sub.title}
+                          </span>
+                        </div>
+
+                        {isSelected && (
+                          <div className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-cyan-400 text-slate-950 shadow-md">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Subfolder Category */}
-              <div className="space-y-1">
-                <label className="text-xs text-slate-300 font-bold uppercase">Category Folder *</label>
-                <select
-                  value={newSubFolderId}
-                  onChange={(e) => setNewSubFolderId(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
-                >
-                  {subFolders.map((sf) => (
-                    <option key={sf.id} value={sf.id}>
-                      {sf.title}
-                    </option>
-                  ))}
-                </select>
+              {/* CONDITIONAL SUBFOLDER SELECTOR CARDS */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-slate-300 font-black uppercase tracking-wider flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-purple-400" />
+                    <span>Select Category Folder for {newSubjectId.toUpperCase()} *</span>
+                  </label>
+                  <span className="text-[10px] font-mono text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/30">
+                    {newSubjectId === 'maths' ? 'ACP hidden for Maths' : ['physics', 'chemistry', 'biology'].includes(newSubjectId) ? 'Module hidden for Science' : ['english', 'social', 'hindi'].includes(newSubjectId) ? 'ACP & Module hidden' : 'All folders available'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {availableSubFolders.map((sf) => {
+                    const isSelected = newSubFolderId === sf.id;
+                    const sfColor = subFolderColors[sf.id] || subFolderColors.lecture;
+                    return (
+                      <div
+                        key={sf.id}
+                        onClick={() => {
+                          setNewSubFolderId(sf.id);
+                          playSound('pop', soundEnabled);
+                          triggerHaptic('light', hapticsEnabled);
+                        }}
+                        className={`group relative flex items-center gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all duration-300 backdrop-blur-xl ${
+                          isSelected
+                            ? `bg-gradient-to-br ${sfColor.bg} ${sfColor.border} ${sfColor.glow} scale-[1.02]`
+                            : 'bg-slate-900/60 border-white/10 hover:border-white/30 hover:bg-slate-800/80'
+                        }`}
+                      >
+                        <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 to-transparent opacity-60 rounded-t-2xl pointer-events-none" />
+                        
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/5 border border-white/10 text-white shadow-inner">
+                          {sf.id === 'lecture' ? <Video className="w-5 h-5 text-blue-400" /> : <FileText className="w-5 h-5 text-rose-400" />}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className={`text-xs sm:text-sm font-black uppercase tracking-wide truncate ${isSelected ? sfColor.text : 'text-white'}`}>
+                            {sf.title}
+                          </p>
+                          <p className="text-[10px] font-mono text-slate-400 truncate">Folder ID: {sf.id}</p>
+                        </div>
+
+                        {isSelected && (
+                          <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-400 text-slate-950 shadow-md">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Drive or Video URL */}
-              <div className="sm:col-span-2 space-y-1">
-                <label className="text-xs text-slate-300 font-bold uppercase">Drive / Video URL *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-300 font-black uppercase tracking-wider">Drive / Video URL *</label>
                 <input
                   type="url"
                   required
                   value={newUrl}
                   onChange={(e) => setNewUrl(e.target.value)}
                   placeholder="https://drive.google.com/file/d/... or YouTube URL"
-                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 font-mono focus:border-cyan-400 focus:outline-none"
+                  className="w-full rounded-2xl border border-white/15 bg-slate-900/80 backdrop-blur-xl px-4 py-3 text-xs text-white placeholder-slate-500 font-mono focus:border-cyan-400 focus:outline-none shadow-inner"
                 />
               </div>
 
-              {/* Chapter Name */}
-              <div className="space-y-1">
-                <label className="text-xs text-slate-300 font-bold uppercase">Chapter Name</label>
+              {/* Add Image Option via Google Files / Device File Picker */}
+              <div className="space-y-3 p-4 sm:p-5 rounded-3xl border border-amber-500/40 bg-gradient-to-br from-amber-950/30 via-amber-900/20 to-slate-950/80 backdrop-blur-xl shadow-xl relative overflow-hidden">
+                <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-400/50 to-transparent pointer-events-none" />
+                
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-amber-300 font-black uppercase tracking-wider flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-amber-400" />
+                    <span>Add Image (Lecture DP Profile Picture)</span>
+                  </label>
+                  <span className="text-[10px] font-mono font-bold text-amber-300 bg-amber-500/20 px-2.5 py-0.5 rounded-lg border border-amber-500/30 shadow-sm">
+                    Google Files / Device Selection
+                  </span>
+                </div>
+
                 <input
-                  type="text"
-                  value={newChapter}
-                  onChange={(e) => setNewChapter(e.target.value)}
-                  placeholder="e.g. Chapter 01"
-                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                  type="file"
+                  ref={lectureDpInputRef}
+                  accept="image/*"
+                  onChange={(e) => handleImageFileSelect(e, false)}
+                  className="hidden"
                 />
+
+                {newThumbnailUrl ? (
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-amber-400/40 bg-slate-950/90 backdrop-blur-md">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <img
+                        src={newThumbnailUrl}
+                        alt="Selected DP Preview"
+                        className="w-12 h-12 rounded-xl object-cover border border-amber-400/60 shrink-0 shadow-lg"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-black text-amber-300">Selected Image Ready!</p>
+                        <p className="text-[10px] font-mono text-slate-400 truncate">Assigned to this video&apos;s DP profile picture</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => lectureDpInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-xs font-bold transition cursor-pointer"
+                      >
+                        Change
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewThumbnailUrl('')}
+                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 transition cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => lectureDpInputRef.current?.click()}
+                    className="w-full flex items-center justify-center gap-2 py-4 px-5 rounded-2xl border-2 border-dashed border-amber-400/50 hover:border-amber-400 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 hover:text-white text-xs font-black uppercase tracking-wider transition cursor-pointer active:scale-95 shadow-md"
+                  >
+                    <UploadCloud className="w-5 h-5 text-amber-400" />
+                    <span>Select Image from Google Files / Device Storage</span>
+                  </button>
+                )}
+
+                <p className="text-[11px] text-slate-300 font-semibold leading-relaxed">
+                  💡 <span className="text-amber-300 font-bold">Note:</span> This image appears strictly as the lecture/video profile picture (DP). Folder DPs remain untouched.
+                </p>
               </div>
 
-              {/* Size */}
-              <div className="space-y-1">
-                <label className="text-xs text-slate-300 font-bold uppercase">File Size</label>
-                <input
-                  type="text"
-                  value={newSize}
-                  onChange={(e) => setNewSize(e.target.value)}
-                  placeholder="e.g. 2.4 MB or 45 Min"
-                  className="w-full rounded-xl border border-white/10 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-                />
+              {/* Chapter & Size */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-300 font-black uppercase tracking-wider">Chapter Name</label>
+                  <input
+                    type="text"
+                    value={newChapter}
+                    onChange={(e) => setNewChapter(e.target.value)}
+                    placeholder="e.g. Chapter 01"
+                    className="w-full rounded-2xl border border-white/15 bg-slate-900/80 backdrop-blur-xl px-4 py-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none shadow-inner"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-300 font-black uppercase tracking-wider">File Size / Duration</label>
+                  <input
+                    type="text"
+                    value={newSize}
+                    onChange={(e) => setNewSize(e.target.value)}
+                    placeholder="e.g. 2.4 MB or 45 Min"
+                    className="w-full rounded-2xl border border-white/15 bg-slate-900/80 backdrop-blur-xl px-4 py-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none shadow-inner"
+                  />
+                </div>
               </div>
 
               {/* Submit Button */}
-              <div className="sm:col-span-2 pt-2">
+              <div className="pt-2">
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black uppercase tracking-wider transition active:scale-95 cursor-pointer disabled:opacity-50 shadow-md"
+                  className="w-full flex items-center justify-center gap-2.5 py-4 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black uppercase tracking-wider transition active:scale-95 cursor-pointer disabled:opacity-50 shadow-[0_0_25px_rgba(6,182,212,0.5)]"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>{isSubmitting ? 'Adding...' : 'Add Material Now'}</span>
+                  <Plus className="w-5 h-5 stroke-[3]" />
+                  <span>{isSubmitting ? 'Uploading Study Material...' : 'Upload Study Material Now'}</span>
                 </button>
               </div>
             </form>
           </div>
 
-          {/* Recent Materials List */}
-          <div className="rounded-2xl border border-white/10 bg-[#080d20] p-4 sm:p-5 shadow-md space-y-3">
+          {/* Existing Materials List */}
+          <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-6 shadow-2xl space-y-4">
             <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-2">
               <FileText className="w-4 h-4 text-cyan-400" />
-              <span>Existing Materials ({studyMaterials.length})</span>
+              <span>Existing Uploaded Materials &amp; Lecture DPs ({studyMaterials.length})</span>
             </h3>
 
-            <div className="divide-y divide-white/5 max-h-96 overflow-y-auto">
-              {studyMaterials.slice(0, 40).map((mat) => (
-                <div key={mat.id} className="py-2.5 flex items-center justify-between gap-3 px-1">
-                  <div className="min-w-0 flex items-center gap-2.5">
-                    {mat.type === 'video' ? (
-                      <Video className="w-4 h-4 text-cyan-400 shrink-0" />
+            <input
+              type="file"
+              ref={editDpInputRef}
+              accept="image/*"
+              onChange={(e) => handleImageFileSelect(e, true)}
+              className="hidden"
+            />
+
+            <div className="divide-y divide-white/5 max-h-[420px] overflow-y-auto pr-1">
+              {studyMaterials.slice(0, 50).map((mat) => (
+                <div key={mat.id} className="py-3 flex items-center justify-between gap-3 px-2 rounded-xl hover:bg-white/5 transition">
+                  <div className="min-w-0 flex items-center gap-3">
+                    {mat.thumbnailUrl ? (
+                      <img
+                        src={mat.thumbnailUrl}
+                        alt={mat.title}
+                        className="w-10 h-10 rounded-xl object-cover border border-amber-400/40 shrink-0 shadow-sm"
+                      />
+                    ) : mat.type === 'video' ? (
+                      <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shrink-0 text-cyan-400">
+                        <Video className="w-4 h-4" />
+                      </div>
                     ) : (
-                      <FileText className="w-4 h-4 text-rose-400 shrink-0" />
+                      <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 text-rose-400">
+                        <FileText className="w-4 h-4" />
+                      </div>
                     )}
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">{mat.title}</p>
-                      <p className="text-[10px] text-slate-400 font-mono">
+                      <p className="text-xs font-black text-white truncate">{mat.title}</p>
+                      <p className="text-[10px] text-slate-400 font-mono truncate">
                         {mat.subjectId.toUpperCase()} • {(mat.subFolderId || 'general').toUpperCase()}
                       </p>
                     </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      if (confirm(`Delete "${mat.title}"?`)) {
-                        deleteStudyMaterial(mat.id);
-                        showToast('Deleted', 'info');
-                      }
-                    }}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
-                    title="Delete item"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => {
+                        setEditingMaterialForDp(mat);
+                        editDpInputRef.current?.click();
+                      }}
+                      className="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-400 transition cursor-pointer shadow-sm"
+                      title="Change Lecture DP Image"
+                    >
+                      <ImageIcon className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (confirm(`Delete "${mat.title}"?`)) {
+                          deleteStudyMaterial(mat.id);
+                          showToast('Deleted item', 'info');
+                        }
+                      }}
+                      className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-400 transition cursor-pointer shadow-sm"
+                      title="Delete item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -794,64 +833,88 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       )}
 
       {/* ============================================================== */}
-      {/* TAB 2: LIVE REORDER CONTENT                                   */}
+      {/* TAB 2: REORDER & MANAGE CONTENT                               */}
       {/* ============================================================== */}
       {activeAdminTab === 'reorder' && (
-        <div className="space-y-4">
-          {/* Filter Bar */}
-          <div className="rounded-2xl border border-white/10 bg-[#080d20] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 shadow-md">
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300 font-bold uppercase">Filter Subject</label>
-              <select
-                value={filterSubject}
-                onChange={(e) => setFilterSubject(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
-              >
-                {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
+        <div className="space-y-5">
+          <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 shadow-2xl space-y-4">
+            <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-2">
+              <FolderOpen className="w-4 h-4 text-cyan-400" />
+              <span>Filter Category to Reorder</span>
+            </h3>
+
+            <div className="space-y-2">
+              <label className="text-[11px] text-slate-400 font-bold uppercase">Subject Filter</label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {subjects.map((sub) => {
+                  const isSelected = filterSubject === sub.id;
+                  const cStyle = subjectColors[sub.id] || subjectColors.physics;
+                  return (
+                    <button
+                      key={sub.id}
+                      onClick={() => {
+                        setFilterSubject(sub.id);
+                        playSound('pop', soundEnabled);
+                      }}
+                      className={`p-3 rounded-2xl border text-left transition backdrop-blur-xl ${
+                        isSelected
+                          ? `bg-gradient-to-br ${cStyle.bg} ${cStyle.border} ${cStyle.text} font-black shadow-md`
+                          : 'bg-slate-900/60 border-white/10 text-slate-300 hover:text-white hover:bg-slate-800/80'
+                      }`}
+                    >
+                      <p className="text-xs uppercase tracking-wide truncate">{sub.title}</p>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300 font-bold uppercase">Filter Category</label>
-              <select
-                value={filterSubFolder}
-                onChange={(e) => setFilterSubFolder(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
-              >
-                {subFolders.map((sf) => (
-                  <option key={sf.id} value={sf.id}>
-                    {sf.title}
-                  </option>
-                ))}
-              </select>
+            <div className="space-y-2">
+              <label className="text-[11px] text-slate-400 font-bold uppercase">Category Filter</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {subFolders.map((sf) => {
+                  const isSelected = filterSubFolder === sf.id;
+                  const sfCol = subFolderColors[sf.id] || subFolderColors.lecture;
+                  return (
+                    <button
+                      key={sf.id}
+                      onClick={() => {
+                        setFilterSubFolder(sf.id);
+                        playSound('pop', soundEnabled);
+                      }}
+                      className={`p-3 rounded-2xl border text-left transition backdrop-blur-xl ${
+                        isSelected
+                          ? `bg-gradient-to-br ${sfCol.bg} ${sfCol.border} ${sfCol.text} font-black shadow-md`
+                          : 'bg-slate-900/60 border-white/10 text-slate-300 hover:text-white hover:bg-slate-800/80'
+                      }`}
+                    >
+                      <p className="text-xs uppercase tracking-wide truncate">{sf.title}</p>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Reorder Header with Save Button */}
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs text-slate-300 font-bold uppercase">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-xs text-slate-300 font-black uppercase tracking-wider">
               {currentSubjectObj?.title} • {currentSubFolderObj?.title} ({reorderList.length} items)
             </span>
             {hasReorderChanges && (
               <button
                 onClick={handleSaveReorder}
                 disabled={isPublishingOrder}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider transition cursor-pointer shadow-md"
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider transition cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.4)]"
               >
-                <Save className="w-3.5 h-3.5" />
-                <span>{isPublishingOrder ? 'Saving...' : 'Save Order'}</span>
+                <Save className="w-4 h-4" />
+                <span>{isPublishingOrder ? 'Saving...' : 'Save Reorder Sequence'}</span>
               </button>
             )}
           </div>
 
-          {/* Draggable Reorder List */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {reorderList.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500 rounded-2xl border border-white/5 bg-[#080d20]">
+              <div className="p-10 text-center text-xs text-slate-500 rounded-3xl border border-white/10 bg-[#080d20]/90 backdrop-blur-2xl shadow-xl">
                 No materials found in this category.
               </div>
             ) : (
@@ -862,37 +925,65 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   onDragStart={(e) => handleDragStart(e, index)}
                   onDragOver={(e) => handleDragOver(e, index)}
                   onDragEnd={handleDragEnd}
-                  className={`p-3 rounded-xl border flex items-center justify-between gap-3 bg-[#0a0f1d] transition cursor-move ${
+                  className={`p-4 rounded-2xl border flex items-center justify-between gap-3 bg-[#0a0f1d]/90 backdrop-blur-xl transition cursor-move shadow-lg ${
                     draggingIndex === index
-                      ? 'border-cyan-400 opacity-60'
+                      ? 'border-cyan-400 opacity-60 scale-[0.99]'
                       : 'border-white/10 hover:border-white/20'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-3.5 min-w-0">
                     <span className="text-xs font-mono font-bold text-slate-500 w-6 text-center">
                       #{index + 1}
                     </span>
                     <GripVertical className="w-4 h-4 text-slate-500 shrink-0" />
+
+                    {mat.thumbnailUrl ? (
+                      <img
+                        src={mat.thumbnailUrl}
+                        alt={mat.title}
+                        className="w-10 h-10 rounded-xl object-cover border border-amber-400/40 shrink-0 shadow-sm"
+                      />
+                    ) : mat.type === 'video' ? (
+                      <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shrink-0 text-cyan-400">
+                        <Video className="w-4 h-4" />
+                      </div>
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 text-rose-400">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                    )}
+
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">{mat.title}</p>
+                      <p className="text-xs font-black text-white truncate">{mat.title}</p>
                       <p className="text-[10px] text-slate-400 font-mono truncate">{mat.chapter}</p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       onClick={() => handleMoveUp(index)}
                       disabled={index === 0}
-                      className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer"
+                      className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer"
                     >
                       <ChevronUp className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleMoveDown(index)}
                       disabled={index === reorderList.length - 1}
-                      className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer"
+                      className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer"
                     >
                       <ChevronDown className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (confirm(`Delete "${mat.title}"?`)) {
+                          deleteStudyMaterial(mat.id);
+                          showToast('Deleted item', 'info');
+                        }
+                      }}
+                      className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-400 transition cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -901,7 +992,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           </div>
         </div>
       )}
-
     </div>
   );
 };

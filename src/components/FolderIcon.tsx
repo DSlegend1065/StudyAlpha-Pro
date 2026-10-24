@@ -112,30 +112,143 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
     xl: 'w-10 h-10 sm:w-12 sm:h-12'
   };
 
-  // Subfolder: Square Shaped with Curved Edges
+  // Distinct Liquid UI Themes for Subfolders (DPP, Notes, Lectures, etc.)
+  const SUBFOLDER_LIQUID_THEMES: Record<string, {
+    ambientGlow: string;
+    tabBg: string;
+    tabBorder: string;
+    bodyGradient: string;
+    borderColor: string;
+    borderHover: string;
+    shadowGlow: string;
+    shadowHover: string;
+    iconColor: string;
+    innerBorder: string;
+  }> = {
+    dpp: {
+      ambientGlow: 'bg-rose-500/25 group-hover/dp:bg-rose-400/40',
+      tabBg: 'bg-rose-500/80',
+      tabBorder: 'border-rose-300',
+      bodyGradient: 'from-rose-500/35 via-pink-500/25 to-rose-700/35 dark:from-rose-600/40 dark:via-pink-600/30 dark:to-rose-800/40',
+      borderColor: 'border-rose-400',
+      borderHover: 'group-hover/dp:border-rose-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(244,63,94,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(244,63,94,0.9)]',
+      iconColor: 'text-rose-100 drop-shadow-[0_2px_8px_rgba(244,63,94,0.9)]',
+      innerBorder: 'border-rose-300/40'
+    },
+    notes: {
+      ambientGlow: 'bg-emerald-500/25 group-hover/dp:bg-emerald-400/40',
+      tabBg: 'bg-emerald-500/80',
+      tabBorder: 'border-emerald-300',
+      bodyGradient: 'from-emerald-500/35 via-teal-500/25 to-emerald-700/35 dark:from-emerald-600/40 dark:via-teal-600/30 dark:to-emerald-800/40',
+      borderColor: 'border-emerald-400',
+      borderHover: 'group-hover/dp:border-emerald-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(16,185,129,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(16,185,129,0.9)]',
+      iconColor: 'text-emerald-100 drop-shadow-[0_2px_8px_rgba(16,185,129,0.9)]',
+      innerBorder: 'border-emerald-300/40'
+    },
+    lecture: {
+      ambientGlow: 'bg-cyan-500/25 group-hover/dp:bg-cyan-400/40',
+      tabBg: 'bg-cyan-500/80',
+      tabBorder: 'border-cyan-300',
+      bodyGradient: 'from-cyan-500/35 via-sky-500/25 to-blue-700/35 dark:from-cyan-600/40 dark:via-sky-600/30 dark:to-blue-800/40',
+      borderColor: 'border-cyan-400',
+      borderHover: 'group-hover/dp:border-cyan-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(6,182,212,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(6,182,212,0.9)]',
+      iconColor: 'text-cyan-100 drop-shadow-[0_2px_8px_rgba(6,182,212,0.9)]',
+      innerBorder: 'border-cyan-300/40'
+    },
+    module: {
+      ambientGlow: 'bg-amber-500/25 group-hover/dp:bg-amber-400/40',
+      tabBg: 'bg-amber-500/80',
+      tabBorder: 'border-amber-300',
+      bodyGradient: 'from-amber-500/35 via-yellow-500/25 to-orange-700/35 dark:from-amber-600/40 dark:via-yellow-600/30 dark:to-orange-800/40',
+      borderColor: 'border-amber-400',
+      borderHover: 'group-hover/dp:border-amber-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(245,158,11,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(245,158,11,0.9)]',
+      iconColor: 'text-amber-100 drop-shadow-[0_2px_8px_rgba(245,158,11,0.9)]',
+      innerBorder: 'border-amber-300/40'
+    },
+    acp: {
+      ambientGlow: 'bg-violet-500/25 group-hover/dp:bg-violet-400/40',
+      tabBg: 'bg-violet-500/80',
+      tabBorder: 'border-violet-300',
+      bodyGradient: 'from-violet-500/35 via-purple-500/25 to-indigo-700/35 dark:from-violet-600/40 dark:via-purple-600/30 dark:to-indigo-800/40',
+      borderColor: 'border-violet-400',
+      borderHover: 'group-hover/dp:border-violet-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(139,92,246,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(139,92,246,0.9)]',
+      iconColor: 'text-violet-100 drop-shadow-[0_2px_8px_rgba(139,92,246,0.9)]',
+      innerBorder: 'border-violet-300/40'
+    },
+    test: {
+      ambientGlow: 'bg-blue-500/25 group-hover/dp:bg-blue-400/40',
+      tabBg: 'bg-blue-500/80',
+      tabBorder: 'border-blue-300',
+      bodyGradient: 'from-blue-500/35 via-indigo-500/25 to-blue-700/35 dark:from-blue-600/40 dark:via-indigo-600/30 dark:to-blue-800/40',
+      borderColor: 'border-blue-400',
+      borderHover: 'group-hover/dp:border-blue-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(59,130,246,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(59,130,246,0.9)]',
+      iconColor: 'text-blue-100 drop-shadow-[0_2px_8px_rgba(59,130,246,0.9)]',
+      innerBorder: 'border-blue-300/40'
+    },
+    qna: {
+      ambientGlow: 'bg-orange-500/25 group-hover/dp:bg-orange-400/40',
+      tabBg: 'bg-orange-500/80',
+      tabBorder: 'border-orange-300',
+      bodyGradient: 'from-orange-500/35 via-amber-500/25 to-rose-700/35 dark:from-orange-600/40 dark:via-amber-600/30 dark:to-rose-800/40',
+      borderColor: 'border-orange-400',
+      borderHover: 'group-hover/dp:border-orange-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(249,115,22,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(249,115,22,0.9)]',
+      iconColor: 'text-orange-100 drop-shadow-[0_2px_8px_rgba(249,115,22,0.9)]',
+      innerBorder: 'border-orange-300/40'
+    },
+    sample_papers: {
+      ambientGlow: 'bg-fuchsia-500/25 group-hover/dp:bg-fuchsia-400/40',
+      tabBg: 'bg-fuchsia-500/80',
+      tabBorder: 'border-fuchsia-300',
+      bodyGradient: 'from-fuchsia-500/35 via-pink-500/25 to-purple-700/35 dark:from-fuchsia-600/40 dark:via-pink-600/30 dark:to-purple-800/40',
+      borderColor: 'border-fuchsia-400',
+      borderHover: 'group-hover/dp:border-fuchsia-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(217,70,239,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(217,70,239,0.9)]',
+      iconColor: 'text-fuchsia-100 drop-shadow-[0_2px_8px_rgba(217,70,239,0.9)]',
+      innerBorder: 'border-fuchsia-300/40'
+    }
+  };
+
+  // Subfolder: Liquid UI Curved Square Folder with Vibrant Unique Colors
   if (type === 'subfolder') {
+    const liquidTheme = SUBFOLDER_LIQUID_THEMES[id] || SUBFOLDER_LIQUID_THEMES['notes'];
+
     return (
       <div className="relative shrink-0 flex items-center justify-center select-none py-1 group/dp">
-        {/* Soft Ambient Neon Glow */}
-        <div className="absolute inset-0 rounded-2xl bg-blue-500/20 blur-md group-hover/dp:bg-blue-400/40 transition-all duration-300 pointer-events-none" />
+        {/* Soft Ambient Neon Glow specific to this subfolder */}
+        <div className={`absolute inset-0 rounded-2xl ${liquidTheme.ambientGlow} blur-md transition-all duration-300 pointer-events-none`} />
 
         {/* Square Folder Shell with Curved Edges */}
-        <div className="relative w-16 h-16 sm:w-20 sm:h-20 aspect-square flex items-center justify-center">
-          {/* Top Folder Tab with Soft Curved Edges */}
-          <div className="absolute top-0.5 left-1 w-7 sm:w-9 h-3 sm:h-3.5 rounded-t-md bg-blue-600/70 dark:bg-blue-500/60 backdrop-blur-md border-t-2 border-x-2 border-blue-400/80 shadow-[0_0_10px_rgba(59,130,246,0.4)]" />
+        <div className="relative w-12 h-12 sm:w-14 sm:h-14 aspect-square flex items-center justify-center">
+          {/* Top Folder Tab with Soft Curved Edges & Liquid Color */}
+          <div className={`absolute top-0.5 left-1 w-5 sm:w-6 h-2.5 sm:h-3 rounded-t-md ${liquidTheme.tabBg} backdrop-blur-md border-t-2 border-x-2 ${liquidTheme.tabBorder} shadow-sm`} />
 
-          {/* Front Glowing Glassy Folder Body */}
-          <div className="absolute bottom-0 inset-x-0 h-13 sm:h-16 rounded-xl sm:rounded-2xl bg-gradient-to-br from-blue-500/35 via-sky-500/25 to-indigo-600/35 dark:from-blue-600/40 dark:via-sky-600/25 dark:to-indigo-800/40 backdrop-blur-xl border-2 border-blue-400 dark:border-blue-400/90 shadow-[0_0_16px_rgba(59,130,246,0.55)] group-hover/dp:shadow-[0_0_26px_rgba(59,130,246,0.85)] group-hover/dp:border-blue-300 transition-all duration-300 flex items-center justify-center overflow-hidden">
-            {/* Top Light Reflection Beam */}
-            <div className="absolute top-0 inset-x-0 h-1/2 bg-gradient-to-b from-white/35 via-white/10 to-transparent pointer-events-none" />
+          {/* Front Glowing Glassy Liquid Folder Body */}
+          <div className={`absolute bottom-0 inset-x-0 h-10 sm:h-12 rounded-xl bg-gradient-to-br ${liquidTheme.bodyGradient} backdrop-blur-xl border-2 ${liquidTheme.borderColor} ${liquidTheme.borderHover} ${liquidTheme.shadowGlow} ${liquidTheme.shadowHover} transition-all duration-300 flex items-center justify-center overflow-hidden`}>
+            {/* Liquid Specular Light Reflection Arc */}
+            <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
 
-            {/* Glowing Center Lucide Icon */}
-            <div className="relative z-10 text-blue-200 dark:text-blue-100 drop-shadow-[0_2px_8px_rgba(59,130,246,0.8)] flex items-center justify-center">
-              <IconComp className={iconSizes[size] || 'w-7 h-7 sm:w-8 sm:h-8'} strokeWidth={2.2} />
+            {/* Glowing Center Lucide Icon with theme drop shadow */}
+            <div className={`relative z-10 ${liquidTheme.iconColor} flex items-center justify-center`}>
+              <IconComp className={iconSizes[size] || 'w-5 h-5 sm:w-6 sm:h-6'} strokeWidth={2.2} />
             </div>
 
             {/* Inner Glass Refraction Border with Curved Edges */}
-            <div className="absolute inset-0 rounded-xl sm:rounded-2xl border border-blue-300/40 pointer-events-none" />
+            <div className={`absolute inset-0 rounded-xl border ${liquidTheme.innerBorder} pointer-events-none`} />
           </div>
         </div>
       </div>
