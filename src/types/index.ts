@@ -1,4 +1,4 @@
-export type MaterialType = 'notes' | 'video' | 'questions' | 'pdf';
+export type MaterialType = 'notes' | 'video' | 'questions' | 'pdf' | 'photo';
 
 export interface Subject {
   id: string;

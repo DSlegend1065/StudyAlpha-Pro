@@ -32,6 +32,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const { soundEnabled, hapticsEnabled, showToast } = useStudy();
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(initialFullscreen);
+  const [showRotationNotice, setShowRotationNotice] = useState(false);
   const [zoom, setZoom] = useState(100);
   const videoRef = useRef<HTMLVideoElement>(null);
   const modalBoxRef = useRef<HTMLDivElement>(null);
@@ -128,16 +129,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     onClose();
   };
 
-  const handleToggleFullscreen = async () => {
-    playSound('pop', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-
-    const nextState = !isFullscreen;
-    setIsFullscreen(nextState);
-
+  const executeFullscreen = async (targetState: boolean) => {
+    setIsFullscreen(targetState);
     const target = modalBoxRef.current || document.documentElement;
 
-    if (nextState) {
+    if (targetState) {
       try {
         if (target.requestFullscreen) {
           await target.requestFullscreen();
@@ -145,7 +141,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           await (target as any).webkitRequestFullscreen();
         }
       } catch (e) {
-        // Fallback smoothly to 100vw x 100dvh CSS fullscreen if native request is restricted
         console.debug('Native fullscreen note:', e);
       }
     } else {
@@ -161,6 +156,40 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         console.debug('Exit fullscreen note:', e);
       }
     }
+  };
+
+  const handleConfirmFullscreen = () => {
+    playSound('pop', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    setShowRotationNotice(false);
+    executeFullscreen(true);
+  };
+
+  const handleCancelFullscreen = () => {
+    playSound('click', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    setShowRotationNotice(false);
+  };
+
+  const handleToggleFullscreen = async () => {
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+
+    // If currently in fullscreen, exit fullscreen
+    if (isFullscreen) {
+      setShowRotationNotice(false);
+      executeFullscreen(false);
+      return;
+    }
+
+    // Video lecture: Pop up appears. It will not be removed or anything happen in background until user clicks
+    if (isVideo) {
+      setShowRotationNotice(true);
+      return;
+    }
+
+    // Non-video (e.g. PDF reader), proceed directly
+    executeFullscreen(true);
   };
 
   useEffect(() => {
@@ -375,6 +404,111 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* FROSTED GLASS AUTO-ROTATE NOTIFICATION POPUP MODAL (ONLY ON LECTURE PREVIEW) */}
+        {isVideo && showRotationNotice && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 100,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+              backgroundColor: 'rgba(5, 10, 26, 0.75)',
+              backdropFilter: 'blur(16px)',
+              WebkitBackdropFilter: 'blur(16px)',
+              animation: 'fadeIn 0.2s ease-out'
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: 'rgba(10, 18, 42, 0.94)',
+                backdropFilter: 'blur(30px)',
+                WebkitBackdropFilter: 'blur(30px)',
+                border: '1.5px solid rgba(0, 242, 254, 0.55)',
+                boxShadow: '0 25px 60px rgba(0, 0, 0, 0.85), 0 0 35px rgba(0, 242, 254, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25)',
+                borderRadius: '24px',
+                padding: '24px',
+                maxWidth: '460px',
+                width: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+                position: 'relative'
+              }}
+            >
+              {/* Header with Title and Cross Button */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span
+                    style={{
+                      fontSize: '22px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '14px',
+                      backgroundColor: 'rgba(0, 242, 254, 0.18)',
+                      border: '1px solid rgba(0, 242, 254, 0.45)',
+                      boxShadow: '0 0 16px rgba(0, 242, 254, 0.4)',
+                      flexShrink: 0
+                    }}
+                    role="img"
+                    aria-label="Rotate screen"
+                  >
+                    🔄
+                  </span>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-white uppercase tracking-wider">
+                      Auto-Rotate Advice
+                    </h3>
+                    <p className="text-[11px] font-mono font-bold text-cyan-400">
+                      Landscape Orientation
+                    </p>
+                  </div>
+                </div>
+
+                {/* Cross Button to remove popup and proceed into fullscreen */}
+                <button
+                  type="button"
+                  onClick={handleConfirmFullscreen}
+                  className="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-white/10 hover:bg-cyan-500/20 text-slate-300 hover:text-white border border-white/10 hover:border-cyan-400/40 transition cursor-pointer active:scale-95"
+                  title="Remove popup & open fullscreen"
+                >
+                  <X className="w-4 h-4 text-cyan-300" />
+                </button>
+              </div>
+
+              {/* Message */}
+              <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-white/10">
+                <p className="text-xs sm:text-sm font-bold text-slate-100 leading-relaxed">
+                  Please turn on auto rotate on your device to see the lecture on landscape without any worries
+                </p>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleCancelFullscreen}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-black border border-white/10 transition active:scale-95 cursor-pointer text-center"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmFullscreen}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black shadow-[0_0_20px_rgba(0,242,254,0.45)] transition active:scale-95 cursor-pointer text-center"
+                >
+                  Proceed to Fullscreen →
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* MIDDLE CONTENT AREA */}
         {isVideo ? (

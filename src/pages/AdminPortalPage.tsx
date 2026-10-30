@@ -23,9 +23,34 @@ import {
   FolderOpen,
   Layers,
   X,
-  Database
+  Database,
+  Key,
+  Copy,
+  Clock,
+  Search,
+  RefreshCw,
+  Film
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { ref, onValue, update as rtdbUpdate } from 'firebase/database';
+import { rtdb } from '../firebase/config';
+import {
+  AccessKeyRecord,
+  SPECIAL_1HR_KEYS,
+  DEFAULT_STARTER_KEYS,
+  saveAdminKeysCache,
+  seedStarterKeysToRTDB
+} from '../utils/deviceKeyVerification';
+import {
+  get20000Keys,
+  downloadKeysAsTxt,
+  downloadKeysAsCsv,
+  downloadKeysAsJson,
+  copyUnusedKeysToClipboard,
+  uploadAll20000KeysToRTDB,
+  generate20000KeyCollection,
+  resetSingleKey
+} from '../utils/twentyThousandKeys';
 
 interface AdminPortalPageProps {
   onSwitchToLiveMode: () => void;
@@ -44,6 +69,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     restoreAllDataFromGoogleDriveBackup,
     restoreAllDeletedMaterials,
     restoreAutoErasedData,
+    resetToDefaultLibrary,
     exportBackupJson,
     importBackupJson,
     logoutAdmin,
@@ -53,7 +79,49 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     isFirebaseConnected
   } = useStudy();
 
-  const [activeAdminTab, setActiveAdminTab] = useState<'materials' | 'reorder'>('materials');
+  const [activeAdminTab, setActiveAdminTab] = useState<'materials' | 'reorder' | 'keys'>('materials');
+  // Initialize immediately with the full 20,003 keys
+  const [allAdminKeysCache, setAllAdminKeysCache] = useState<Record<string, AccessKeyRecord>>(() => get20000Keys().keysMap);
+  const [isGeneratingKeys, setIsGeneratingKeys] = useState(false);
+  const [genProgress, setGenProgress] = useState('');
+  const [searchKey, setSearchKey] = useState('');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'UNUSED' | 'USED' | 'EXPIRED' | 'SPECIAL'>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Live Realtime Database Subscription for Keys with automatic starter seed fallback
+  useEffect(() => {
+    // 1. Ensure local state starts with full 20,000 keys so stats are immediately 20,003
+    const { keysMap } = get20000Keys();
+    setAllAdminKeysCache(keysMap);
+
+    if (!rtdb) return;
+
+    try {
+      const keysRef = ref(rtdb, 'access_keys');
+      const unsub = onValue(
+        keysRef,
+        (snapshot) => {
+          const data = snapshot.val();
+          if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+            // Merge RTDB keys with our 20,000 keys collection so we never drop below 20,000
+            setAllAdminKeysCache((prev) => ({
+              ...keysMap,
+              ...prev,
+              ...data
+            }));
+          }
+        },
+        (error) => {
+          console.warn('RTDB access_keys read note (using local 20,000 keys):', error.message);
+        }
+      );
+      return () => unsub();
+    } catch (e) {
+      console.warn('RTDB listener setup error:', e);
+    }
+  }, []);
+
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isPublishingOrder, setIsPublishingOrder] = useState(false);
@@ -79,11 +147,87 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lectureDpInputRef = useRef<HTMLInputElement>(null);
   const editDpInputRef = useRef<HTMLInputElement>(null);
+  const exclusiveVideoInputRef = useRef<HTMLInputElement>(null);
   const [editingMaterialForDp, setEditingMaterialForDp] = useState<StudyMaterial | null>(null);
+  const [isExtractingFrame, setIsExtractingFrame] = useState(false);
+  const [extractedVideoName, setExtractedVideoName] = useState('');
+
+  // Auto-recognize and extract thumbnail from video inside Exclusive Content folder
+  const handleExclusiveVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('video/')) {
+      showToast('Please select a valid video file (.mp4, .webm, .mkv)', 'error');
+      return;
+    }
+
+    setIsExtractingFrame(true);
+    setExtractedVideoName(file.name);
+    showToast('Extracting thumbnail frame from lecture video...', 'info');
+
+    const videoUrl = URL.createObjectURL(file);
+    const tempVideo = document.createElement('video');
+    tempVideo.src = videoUrl;
+    tempVideo.muted = true;
+    tempVideo.playsInline = true;
+
+    tempVideo.onloadedmetadata = () => {
+      // Seek to 1.5 seconds or 20%
+      const seekTime = Math.min(2.0, (tempVideo.duration || 10) * 0.2);
+      tempVideo.currentTime = seekTime;
+    };
+
+    tempVideo.onseeked = () => {
+      const canvas = document.createElement('canvas');
+      const width = tempVideo.videoWidth || 640;
+      const height = tempVideo.videoHeight || 360;
+      const maxDim = 854;
+      let targetW = width;
+      let targetH = height;
+      if (targetW > maxDim || targetH > maxDim) {
+        if (targetW > targetH) {
+          targetH = Math.round((height * maxDim) / width);
+          targetW = maxDim;
+        } else {
+          targetW = Math.round((width * maxDim) / height);
+          targetH = maxDim;
+        }
+      }
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(tempVideo, 0, 0, targetW, targetH);
+        const thumb = canvas.toDataURL('image/jpeg', 0.85);
+        setNewThumbnailUrl(thumb);
+        if (!newTitle.trim()) {
+          setNewTitle(file.name.replace(/\.[^/.]+$/, ''));
+        }
+        showToast('Thumbnail recognized & extracted from video!', 'success');
+        playSound('success', soundEnabled);
+        triggerHaptic('success', hapticsEnabled);
+      }
+      URL.revokeObjectURL(videoUrl);
+      setIsExtractingFrame(false);
+    };
+
+    tempVideo.onerror = () => {
+      URL.revokeObjectURL(videoUrl);
+      setIsExtractingFrame(false);
+      showToast('Could not extract frame from this video format', 'error');
+    };
+    e.target.value = '';
+  };
 
   // Conditional SubFolders based on Selected Subject
   const getAvailableSubFolders = (subjectId: string) => {
     const sid = (subjectId || '').toLowerCase();
+    const targetSubject = subjects.find((s) => s.id.toLowerCase() === sid);
+    if (targetSubject && Array.isArray(targetSubject.allowedSubFolders)) {
+      return subFolders.filter((sf) => targetSubject.allowedSubFolders.includes(sf.id));
+    }
+
     return subFolders.filter((sf) => {
       // If math / maths, do not show ACP folder
       if (['math', 'maths'].includes(sid) && sf.id === 'acp') return false;
@@ -362,6 +506,174 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     test: { bg: 'from-cyan-600/20 to-sky-600/20', border: 'border-cyan-400/50', text: 'text-cyan-300', glow: 'shadow-[0_0_20px_rgba(6,182,212,0.35)]' }
   };
 
+  // Key Management Handlers & Instant Downloads
+  const handleBulkGenerate = async () => {
+    if (!confirm('Sync and upload all 20,000 SA-PRO (28-Day) keys + 3 Special (1-Hr) keys to Firebase Realtime Database in chunks?')) return;
+    setIsGeneratingKeys(true);
+    setGenProgress('Starting upload of 20,003 keys to Firebase Realtime Database...');
+    playSound('click', soundEnabled);
+    try {
+      const result = await uploadAll20000KeysToRTDB((text) => setGenProgress(text));
+      if (result.success) {
+        showToast(result.message, 'success');
+        playSound('success', soundEnabled);
+        triggerHaptic('success', hapticsEnabled);
+      } else {
+        showToast(result.message, 'error');
+      }
+    } catch (e: any) {
+      showToast('Error syncing keys: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setIsGeneratingKeys(false);
+      setGenProgress('');
+    }
+  };
+
+  const handleDownloadTxt = () => {
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    downloadKeysAsTxt();
+    showToast('Downloaded 20,000 keys TXT file successfully!', 'success');
+  };
+
+  const handleDownloadCsv = () => {
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    downloadKeysAsCsv();
+    showToast('Exported 20,000 keys CSV spreadsheet!', 'success');
+  };
+
+  const handleDownloadJson = () => {
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    downloadKeysAsJson();
+    showToast('Exported full keys JSON backup!', 'success');
+  };
+
+  const handleCopyUnused = async () => {
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    const res = await copyUnusedKeysToClipboard(50);
+    showToast(`Copied ${res.copied} fresh unused keys to clipboard!`, 'success');
+  };
+
+  const handleRegenerateNewBatch = () => {
+    if (!confirm('Generate a brand new batch of 20,000 unique keys? Existing activated keys will remain preserved.')) return;
+    playSound('click', soundEnabled);
+    const newSeed = Date.now();
+    const { keysMap } = generate20000KeyCollection(newSeed);
+    setAllAdminKeysCache(keysMap);
+    showToast('Generated 20,000 BRAND NEW keys successfully!', 'success');
+    playSound('success', soundEnabled);
+    triggerHaptic('success', hapticsEnabled);
+  };
+
+  const handleSyncStarterKeys = async () => {
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    try {
+      showToast('Syncing starter keys to Firebase RTDB...', 'info');
+      await seedStarterKeysToRTDB();
+      const { keysMap } = get20000Keys();
+      setAllAdminKeysCache(keysMap);
+      showToast('20,000 keys initialized & synchronized with Firebase RTDB!', 'success');
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+    } catch {
+      showToast('Failed to sync starter keys', 'error');
+    }
+  };
+
+  const [isResettingLibrary, setIsResettingLibrary] = useState(false);
+  const handleResetToDefaultLibrary = async () => {
+    if (!confirm('Reset all materials back to the full default catalog across all subjects? Any deleted core files will be restored.')) return;
+    setIsResettingLibrary(true);
+    playSound('click', soundEnabled);
+    try {
+      const res = await resetToDefaultLibrary();
+      if (res.success) {
+        playSound('success', soundEnabled);
+        triggerHaptic('success', hapticsEnabled);
+      }
+    } catch {
+      showToast('Failed to reset library', 'error');
+    } finally {
+      setIsResettingLibrary(false);
+    }
+  };
+
+  const handleResetKey = async (keyCode: string) => {
+    try {
+      await resetSingleKey(keyCode);
+      setAllAdminKeysCache((prev) => ({
+        ...prev,
+        [keyCode]: {
+          ...(prev[keyCode] || { type: '28_DAYS', durationMs: 2419200000 }),
+          isUsed: false,
+          boundDevice: '',
+          activatedAt: 0,
+          expiresAt: 0
+        }
+      }));
+      showToast(`Key "${keyCode}" reset to Unused`, 'success');
+      playSound('pop', soundEnabled);
+      triggerHaptic('medium', hapticsEnabled);
+    } catch {
+      showToast('Failed to reset key', 'error');
+    }
+  };
+
+  const handleCopyKey = (keyCode: string) => {
+    try {
+      navigator.clipboard.writeText(keyCode);
+      setCopiedKey(keyCode);
+      showToast(`Copied ${keyCode} to clipboard`, 'info');
+      playSound('pop', soundEnabled);
+      setTimeout(() => setCopiedKey(null), 2000);
+    } catch {}
+  };
+
+  // Stats calculation for RTDB keys
+  const allKeyEntries = Object.entries(allAdminKeysCache);
+  const now = Date.now();
+  const totalKeysCount = allKeyEntries.length;
+  let unusedKeysCount = 0;
+  let usedKeysCount = 0;
+  let expiredKeysCount = 0;
+
+  allKeyEntries.forEach(([_, info]) => {
+    if (!info.isUsed) {
+      unusedKeysCount++;
+    } else if (now >= info.expiresAt) {
+      expiredKeysCount++;
+    } else {
+      usedKeysCount++;
+    }
+  });
+
+  const filteredKeyEntries = allKeyEntries.filter(([code, info]) => {
+    const isSpecial = SPECIAL_1HR_KEYS.includes(code);
+    if (filterStatus === 'SPECIAL' && !isSpecial) return false;
+
+    let status: 'UNUSED' | 'USED' | 'EXPIRED' = 'UNUSED';
+    if (info.isUsed) {
+      status = now >= info.expiresAt ? 'EXPIRED' : 'USED';
+    }
+    if (filterStatus !== 'ALL' && filterStatus !== 'SPECIAL' && status !== filterStatus) return false;
+    if (searchKey.trim()) {
+      const q = searchKey.toLowerCase();
+      if (!code.toLowerCase().includes(q) && !(info.boundDevice || '').toLowerCase().includes(q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const pageSize = 50;
+  const totalPages = Math.max(1, Math.ceil(filteredKeyEntries.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const displayedEntries = filteredKeyEntries.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   return (
     <div className="space-y-6 pb-20 md:pb-12 max-w-6xl mx-auto select-none font-bold animate-fadeIn">
       {/* Top Header & Fast Live Action Strip */}
@@ -406,6 +718,16 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           >
             <RotateCcw className={`w-4 h-4 text-emerald-400 ${isRestoring ? 'animate-spin' : ''}`} />
             <span>{isRestoring ? 'Restoring Live...' : 'Restore Auto-Erased Data'}</span>
+          </button>
+
+          <button
+            onClick={handleResetToDefaultLibrary}
+            disabled={isResettingLibrary}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-300 text-xs font-black hover:bg-amber-500/30 transition cursor-pointer disabled:opacity-50 shadow-md active:scale-95"
+            title="Reloads complete default materials catalog across all subjects (English, Hindi, SST, IT, Math, Physics, Chemistry, Biology, MPS Works, Marathon, Exclusive)"
+          >
+            <Database className="w-4 h-4 text-amber-400" />
+            <span>{isResettingLibrary ? 'Reloading...' : 'Reload All Subjects Data'}</span>
           </button>
 
           <button
@@ -509,6 +831,21 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         >
           <GripVertical className="w-4 h-4" />
           <span>Reorder &amp; Manage Content</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveAdminTab('keys');
+            playSound('pop', soundEnabled);
+          }}
+          className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-lg ${
+            activeAdminTab === 'keys'
+              ? 'bg-amber-400 text-slate-950 font-black shadow-[0_0_20px_rgba(251,191,36,0.4)]'
+              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10 backdrop-blur-md'
+          }`}
+        >
+          <Key className="w-4 h-4" />
+          <span>SA-PRO Keys (20,000 RTDB Generator)</span>
         </button>
       </div>
 
@@ -720,6 +1057,51 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   💡 <span className="text-amber-300 font-bold">Note:</span> This image appears strictly as the lecture/video profile picture (DP). Folder DPs remain untouched.
                 </p>
               </div>
+
+              {/* Exclusive Content Only: Auto-Recognize Thumbnail From Video File */}
+              {newSubjectId === 'exclusive_content' && (
+                <div className="space-y-3 p-4 sm:p-5 rounded-3xl border-2 border-pink-500/50 bg-gradient-to-br from-pink-950/40 via-purple-950/30 to-slate-950/90 backdrop-blur-xl shadow-xl relative overflow-hidden">
+                  <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-pink-400 to-transparent pointer-events-none" />
+                  
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs text-pink-300 font-black uppercase tracking-wider flex items-center gap-2">
+                      <Film className="w-4 h-4 text-pink-400" />
+                      <span>Exclusive Content: Auto-Recognize Thumbnail From Video</span>
+                    </label>
+                    <span className="text-[10px] font-mono font-bold text-pink-300 bg-pink-500/20 px-2.5 py-0.5 rounded-lg border border-pink-500/40">
+                      Exclusive Video Feature
+                    </span>
+                  </div>
+
+                  <input
+                    type="file"
+                    ref={exclusiveVideoInputRef}
+                    accept="video/*"
+                    onChange={handleExclusiveVideoSelect}
+                    className="hidden"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => exclusiveVideoInputRef.current?.click()}
+                    disabled={isExtractingFrame}
+                    className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-pink-600/30 via-purple-600/30 to-pink-600/30 hover:from-pink-600/40 hover:to-purple-600/40 border border-pink-500/60 text-white text-xs font-black uppercase tracking-wider transition cursor-pointer active:scale-95 shadow-md disabled:opacity-50"
+                  >
+                    <Video className={`w-4 h-4 text-pink-400 ${isExtractingFrame ? 'animate-spin' : ''}`} />
+                    <span>{isExtractingFrame ? 'Recognizing & Extracting Video Frame...' : '🎥 Select Video File to Auto-Extract Thumbnail'}</span>
+                  </button>
+
+                  {extractedVideoName && (
+                    <p className="text-[10px] text-pink-300 font-mono">
+                      Active Video File: {extractedVideoName}
+                    </p>
+                  )}
+
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    ✨ <strong>Auto-Recognizer:</strong> Select any MP4/WebM video file from your device, and the system will automatically seek into the lecture, capture the high-resolution frame, and set it as the official cover thumbnail!
+                  </p>
+                </div>
+              )}
 
               {/* Chapter & Size */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -988,6 +1370,488 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   </div>
                 </div>
               ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB 3: SA-PRO 20,000 REALTIME DATABASE KEY MANAGEMENT PORTAL   */}
+      {/* ============================================================== */}
+      {activeAdminTab === 'keys' && (
+        <div className="space-y-6">
+          <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-8 shadow-2xl relative overflow-hidden">
+            <div className="absolute -top-32 -left-32 w-80 h-80 rounded-full bg-amber-500/15 blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-32 -right-32 w-80 h-80 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none" />
+
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 border-b border-white/10 pb-4 relative z-10">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-black uppercase tracking-wider">
+                  <span>Firebase Realtime Database</span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2 mt-1">
+                  <span>⚡ SA-PRO Key Management Admin Portal</span>
+                </h2>
+                <p className="text-xs text-slate-400 font-medium max-w-xl">
+                  Manage 20,000 SA-PRO (28-Day) keys + 3 Special 1-Hour keys with strict 1-Device-Per-Key anti-proxy locking and auto-expiration.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('pop', soundEnabled);
+                    showToast('Live connection active with /access_keys', 'info');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 text-xs font-mono font-bold"
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                  <span>RTDB Live Monitor</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 4 Live Dashboard Stats Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 relative z-10">
+              <div className="p-4 rounded-2xl border border-white/10 bg-[#0f172a]/80 text-center shadow-lg">
+                <span className="text-xs text-slate-400 uppercase font-black tracking-wider block mb-1">
+                  Total Keys
+                </span>
+                <span className="text-2xl sm:text-3xl font-black text-white font-mono">
+                  {totalKeysCount.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-950/20 text-center shadow-lg">
+                <span className="text-xs text-emerald-400 uppercase font-black tracking-wider block mb-1">
+                  Unused (Available)
+                </span>
+                <span className="text-2xl sm:text-3xl font-black text-emerald-400 font-mono">
+                  {unusedKeysCount.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-blue-500/30 bg-blue-950/20 text-center shadow-lg">
+                <span className="text-xs text-blue-400 uppercase font-black tracking-wider block mb-1">
+                  Active / Used
+                </span>
+                <span className="text-2xl sm:text-3xl font-black text-blue-400 font-mono">
+                  {usedKeysCount.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-950/20 text-center shadow-lg">
+                <span className="text-xs text-rose-400 uppercase font-black tracking-wider block mb-1">
+                  Expired Keys
+                </span>
+                <span className="text-2xl sm:text-3xl font-black text-rose-400 font-mono">
+                  {expiredKeysCount.toLocaleString()}
+                </span>
+              </div>
+            </div>
+
+            {/* Special 1-Hour Keys Showcase Card */}
+            <div className="mb-6 p-4 rounded-2xl border border-amber-500/30 bg-amber-950/20 backdrop-blur-xl relative z-10">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-xs">
+                    ⏱️
+                  </span>
+                  <div>
+                    <h3 className="text-xs sm:text-sm font-black text-amber-300 uppercase tracking-wide">
+                      3 Special 1-Hour Emergency Access Keys
+                    </h3>
+                    <p className="text-[11px] text-slate-400">Strictly 1 Hour (3,600,000 ms) duration from first activation</p>
+                  </div>
+                </div>
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                  Fixed Codes
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {SPECIAL_1HR_KEYS.map((code) => {
+                  const info = allAdminKeysCache[code];
+                  const isUsed = info?.isUsed;
+                  const isExpired = isUsed && now >= (info?.expiresAt || 0);
+                  const isBound = isUsed && !isExpired;
+
+                  return (
+                    <div
+                      key={code}
+                      className="p-3 rounded-xl border border-white/10 bg-slate-900/90 flex items-center justify-between gap-2 shadow-inner"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-black text-amber-400 text-xs sm:text-sm truncate">
+                            {code}
+                          </span>
+                        </div>
+                        <span
+                          className={`inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-black uppercase border ${
+                            !isUsed
+                              ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                              : isBound
+                              ? 'bg-blue-500/20 text-blue-400 border-blue-500/40'
+                              : 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                          }`}
+                        >
+                          {!isUsed ? 'Unused' : isBound ? 'Active (Bound)' : 'Expired'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyKey(code)}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95"
+                          title="Copy Key"
+                        >
+                          {copiedKey === code ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>Copy</span>
+                        </button>
+                        {isUsed && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetKey(code)}
+                            className="px-2 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[10px] font-black transition cursor-pointer"
+                            title="Reset to Unused"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Powerhouse Instant Download & Distribution Toolbar */}
+            <div className="mb-6 p-4 rounded-2xl border border-white/10 bg-slate-900/60 backdrop-blur-xl relative z-10 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <Download className="w-4 h-4 text-emerald-400" />
+                  <span>Instant Export &amp; Student Distribution (20,000 Keys)</span>
+                </span>
+                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/15 px-2.5 py-0.5 rounded-full border border-emerald-500/30 font-bold">
+                  Ready to Distribute
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {/* 1. Download TXT */}
+                <button
+                  type="button"
+                  onClick={handleDownloadTxt}
+                  className="p-3 rounded-xl bg-gradient-to-br from-emerald-600/30 to-teal-700/30 hover:from-emerald-600/40 hover:to-teal-700/40 border border-emerald-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
+                  title="Download all 20,000 keys as plain text file (1 per line)"
+                >
+                  <Download className="w-4 h-4 text-emerald-400" />
+                  <span className="font-black text-emerald-200">Download .TXT</span>
+                  <span className="text-[10px] text-slate-400 font-mono">1 Key Per Line</span>
+                </button>
+
+                {/* 2. Download CSV */}
+                <button
+                  type="button"
+                  onClick={handleDownloadCsv}
+                  className="p-3 rounded-xl bg-gradient-to-br from-blue-600/30 to-indigo-700/30 hover:from-blue-600/40 hover:to-indigo-700/40 border border-blue-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
+                  title="Export all keys with columns into CSV spreadsheet"
+                >
+                  <FileText className="w-4 h-4 text-blue-400" />
+                  <span className="font-black text-blue-200">Export .CSV</span>
+                  <span className="text-[10px] text-slate-400 font-mono">Spreadsheet</span>
+                </button>
+
+                {/* 3. Download JSON */}
+                <button
+                  type="button"
+                  onClick={handleDownloadJson}
+                  className="p-3 rounded-xl bg-gradient-to-br from-purple-600/30 to-violet-700/30 hover:from-purple-600/40 hover:to-violet-700/40 border border-purple-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
+                  title="Export database json file"
+                >
+                  <Database className="w-4 h-4 text-purple-400" />
+                  <span className="font-black text-purple-200">Export .JSON</span>
+                  <span className="text-[10px] text-slate-400 font-mono">Full Schema</span>
+                </button>
+
+                {/* 4. Copy 50 Unused */}
+                <button
+                  type="button"
+                  onClick={handleCopyUnused}
+                  className="p-3 rounded-xl bg-gradient-to-br from-amber-600/30 to-orange-700/30 hover:from-amber-600/40 hover:to-orange-700/40 border border-amber-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
+                  title="Quick copy 50 unused keys to clipboard for WhatsApp/Telegram"
+                >
+                  <Copy className="w-4 h-4 text-amber-400" />
+                  <span className="font-black text-amber-200">Copy 50 Keys</span>
+                  <span className="text-[10px] text-slate-400 font-mono">To Clipboard</span>
+                </button>
+
+                {/* 5. Sync to RTDB */}
+                <button
+                  type="button"
+                  onClick={handleBulkGenerate}
+                  disabled={isGeneratingKeys}
+                  className="p-3 rounded-xl bg-gradient-to-br from-cyan-600/30 to-sky-700/30 hover:from-cyan-600/40 hover:to-sky-700/40 border border-cyan-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 disabled:opacity-50 shadow-md"
+                  title="Upload all 20,000 keys to Firebase Realtime Database in chunks"
+                >
+                  <Cloud className={`w-4 h-4 text-cyan-400 ${isGeneratingKeys ? 'animate-spin' : ''}`} />
+                  <span className="font-black text-cyan-200">{isGeneratingKeys ? 'Uploading...' : 'Sync to RTDB'}</span>
+                  <span className="text-[10px] text-slate-400 font-mono">Chunked Push</span>
+                </button>
+
+                {/* 6. Regenerate Brand New 20,000 Batch */}
+                <button
+                  type="button"
+                  onClick={handleRegenerateNewBatch}
+                  className="p-3 rounded-xl bg-gradient-to-br from-rose-600/30 to-pink-700/30 hover:from-rose-600/40 hover:to-pink-700/40 border border-rose-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
+                  title="Generate a brand new batch of 20,000 keys"
+                >
+                  <RefreshCw className="w-4 h-4 text-rose-400" />
+                  <span className="font-black text-rose-200">New 20k Batch</span>
+                  <span className="text-[10px] text-slate-400 font-mono">Roll Fresh Keys</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Generation Progress Indicator */}
+            {genProgress && (
+              <div className="p-3.5 mb-4 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-mono font-bold flex items-center gap-2 animate-pulse">
+                <RefreshCw className="w-4 h-4 animate-spin text-amber-400" />
+                <span>{genProgress}</span>
+              </div>
+            )}
+
+            {/* Search and Filters Strip */}
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between mb-4 relative z-10">
+              <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
+                <span>Total Catalog: <strong className="text-white">{totalKeysCount.toLocaleString()}</strong></span>
+                <span>•</span>
+                <span>Filtered: <strong className="text-amber-400">{filteredKeyEntries.length.toLocaleString()}</strong></span>
+              </div>
+
+              <div className="flex flex-1 items-center gap-2 max-w-lg">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchKey}
+                    onChange={(e) => {
+                      setSearchKey(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    placeholder="Search key code (e.g. SA-PRO- or DSlegend)..."
+                    className="w-full rounded-xl border border-white/10 bg-[#0f172a] pl-9 pr-8 py-2.5 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none font-mono"
+                  />
+                  {searchKey && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchKey('')}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={filterStatus}
+                  onChange={(e) => {
+                    setFilterStatus(e.target.value as any);
+                    setCurrentPage(1);
+                  }}
+                  className="rounded-xl border border-white/10 bg-[#0f172a] px-3 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none font-bold"
+                >
+                  <option value="ALL">All Keys (20,003)</option>
+                  <option value="UNUSED">Unused Only</option>
+                  <option value="USED">Active / Bound</option>
+                  <option value="EXPIRED">Expired</option>
+                  <option value="SPECIAL">Special 1-Hr (3)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Keys Table Container (Virtual/Paginated rendering so browser doesn't lag) */}
+            <div className="overflow-x-auto rounded-2xl border border-white/10 bg-slate-950/70 shadow-inner relative z-10">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-white/10 bg-slate-900/90 text-slate-400 font-mono uppercase text-[11px]">
+                    <th className="p-3.5">Key Code</th>
+                    <th className="p-3.5">Validity Type</th>
+                    <th className="p-3.5">Status</th>
+                    <th className="p-3.5">Bound Device Name</th>
+                    <th className="p-3.5">Expires At</th>
+                    <th className="p-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5 font-sans">
+                  {displayedEntries.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-slate-400">
+                        {totalKeysCount === 0 ? (
+                          <div className="space-y-2">
+                            <Key className="w-8 h-8 text-slate-600 mx-auto" />
+                            <p>No keys in Firebase Realtime Database yet.</p>
+                            <p className="text-[11px] text-slate-500">
+                              Click &quot;Generate 20,000 SA-PRO Keys&quot; above to initialize the database.
+                            </p>
+                          </div>
+                        ) : (
+                          'No matching keys found.'
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    displayedEntries.map(([keyCode, info]) => {
+                      let status: 'UNUSED' | 'USED' | 'EXPIRED' = 'UNUSED';
+                      if (info.isUsed) {
+                        status = now >= info.expiresAt ? 'EXPIRED' : 'USED';
+                      }
+
+                      const badgeStyles =
+                        status === 'UNUSED'
+                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                          : status === 'USED'
+                          ? 'bg-blue-500/20 text-blue-400 border-blue-500/40'
+                          : 'bg-rose-500/20 text-rose-400 border-rose-500/40';
+
+                      const isSpecial = SPECIAL_1HR_KEYS.includes(keyCode);
+
+                      return (
+                        <tr key={keyCode} className="hover:bg-white/[0.03] transition-colors">
+                          <td className="p-3.5 font-mono font-bold text-white flex items-center gap-2">
+                            <span className={isSpecial ? 'text-amber-400' : 'text-slate-100'}>
+                              {keyCode}
+                            </span>
+                            {isSpecial && (
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                                1-Hr Special
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3.5">
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-300">
+                              {info.type === '1_HOUR' ? '⏱️ 1 Hour' : '📅 28 Days'}
+                            </span>
+                          </td>
+                          <td className="p-3.5">
+                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${badgeStyles}`}>
+                              {status}
+                            </span>
+                          </td>
+                          <td className="p-3.5 font-mono text-slate-300 max-w-[200px] truncate" title={info.boundDevice || 'None'}>
+                            {info.boundDevice || <span className="text-slate-600">— Not Bound</span>}
+                          </td>
+                          <td className="p-3.5 font-mono text-[11px] text-slate-400">
+                            {info.expiresAt && info.expiresAt > 0
+                              ? new Date(info.expiresAt).toLocaleString()
+                              : 'Not Activated'}
+                          </td>
+                          <td className="p-3.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyKey(keyCode)}
+                                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition cursor-pointer"
+                                title="Copy Key Code"
+                              >
+                                {copiedKey === keyCode ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              {info.isUsed && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetKey(keyCode)}
+                                  className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[10px] font-black transition cursor-pointer"
+                                  title="Reset key to unused state"
+                                >
+                                  Reset
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination Controls */}
+            {filteredKeyEntries.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4 text-xs font-mono text-slate-400 relative z-10">
+                <div>
+                  Showing {Math.min((safePage - 1) * pageSize + 1, filteredKeyEntries.length)} -{' '}
+                  {Math.min(safePage * pageSize, filteredKeyEntries.length)} of {filteredKeyEntries.length.toLocaleString()} matching keys
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage(1)}
+                    disabled={safePage <= 1}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-white disabled:opacity-30 transition cursor-pointer text-[11px]"
+                    title="First Page"
+                  >
+                    « First
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safePage <= 1}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-white disabled:opacity-40 transition cursor-pointer text-[11px]"
+                  >
+                    Prev
+                  </button>
+
+                  <div className="flex items-center gap-1 px-2 font-mono text-white text-[11px]">
+                    <span>Page</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={totalPages}
+                      value={safePage}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        if (!isNaN(val) && val >= 1 && val <= totalPages) {
+                          setCurrentPage(val);
+                        }
+                      }}
+                      className="w-14 px-1.5 py-1 text-center bg-slate-950 border border-amber-400/40 rounded-lg text-amber-300 font-bold focus:outline-none"
+                    />
+                    <span>/ {totalPages}</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safePage >= totalPages}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-white disabled:opacity-40 transition cursor-pointer text-[11px]"
+                  >
+                    Next
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage(totalPages)}
+                    disabled={safePage >= totalPages}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-white disabled:opacity-30 transition cursor-pointer text-[11px]"
+                    title="Last Page"
+                  >
+                    Last »
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>

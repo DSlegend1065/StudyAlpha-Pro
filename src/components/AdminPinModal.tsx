@@ -16,6 +16,17 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
   const [error, setError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -58,22 +69,23 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
   const modalContent = (
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
       className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-fadeIn select-none font-bold"
-      style={{ touchAction: 'none' }}
     >
-      <div className="relative w-full max-w-sm rounded-2xl border border-white/20 bg-[#070b18] p-6 shadow-2xl space-y-4">
-        {/* Close Button */}
+      <div className="relative w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-white/20 bg-[#070b18] p-6 shadow-2xl space-y-4 scrollbar-none">
+        {/* 44px Close Button */}
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+          className="absolute top-3 right-3 w-10 h-10 rounded-full text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition cursor-pointer active:scale-95"
+          title="Close (Esc)"
         >
-          <X className="w-4 h-4" />
+          <X className="w-5 h-5" />
         </button>
 
         {/* Header Icon */}
-        <div className="flex flex-col items-center text-center space-y-1.5">
+        <div className="flex flex-col items-center text-center space-y-1.5 pt-1">
           <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-sm">
             <Lock className="w-5 h-5" />
           </div>
@@ -85,7 +97,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
 
         {/* Error Alert */}
         {error && (
-          <div className="rounded-xl bg-rose-500/20 border border-rose-500/30 p-2 text-center text-xs text-rose-300 font-bold">
+          <div className="rounded-xl bg-rose-500/20 border border-rose-500/30 p-2 text-center text-xs text-rose-300 font-bold animate-shake">
             {error}
           </div>
         )}
@@ -96,7 +108,6 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
             <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
             <input
               type="password"
-              inputMode="numeric"
               autoFocus
               required
               value={pin}
@@ -104,15 +115,15 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
                 setPin(e.target.value);
                 if (error) setError(null);
               }}
-              placeholder="••••••••••"
-              className="w-full rounded-xl border border-white/15 bg-black/60 pl-10 pr-4 py-2.5 text-center text-base font-mono tracking-widest text-white placeholder-slate-600 focus:border-cyan-400 focus:outline-none transition"
+              placeholder="ENTER ADMIN PASSCODE"
+              className="w-full rounded-xl border border-white/15 bg-black/60 pl-10 pr-4 py-3 text-center text-sm font-mono tracking-wider text-white placeholder-slate-600 focus:border-cyan-400 focus:outline-none transition uppercase"
             />
           </div>
 
           <button
             type="submit"
             disabled={isVerifying || !pin}
-            className="w-full rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 py-2.5 text-xs font-black uppercase tracking-wider transition active:scale-95 disabled:opacity-40 cursor-pointer flex items-center justify-center gap-2"
+            className="w-full min-h-[44px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 py-3 text-xs font-black uppercase tracking-wider transition active:scale-95 disabled:opacity-40 cursor-pointer flex items-center justify-center gap-2"
           >
             {isVerifying ? (
               <span>Verifying...</span>

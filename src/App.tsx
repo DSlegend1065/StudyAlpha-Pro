@@ -7,6 +7,7 @@ import { SubjectMaterialsPage } from './pages/SubjectMaterialsPage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
 import { SupportPage } from './pages/SupportPage';
 import { LecturePlayerModal } from './components/LecturePlayerModal';
+import { StudyPhotoPreviewModal } from './components/StudyPhotoPreviewModal';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
 import { FolderLoadingScreen } from './components/FolderLoadingScreen';
 import { AdminPinModal } from './components/AdminPinModal';
@@ -95,6 +96,8 @@ body.modal-open {
   max-height: 65vh !important;
   background-color: #000 !important;
   overflow: hidden !important;
+}
+
 .study-modal-box:not([data-fullscreen="true"]) .study-pdf-wrapper,
 .study-modal-box[data-fullscreen="false"] .study-pdf-wrapper {
   position: relative !important;
@@ -205,6 +208,10 @@ body.modal-open {
     <div className="min-h-screen w-full bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative">
       {/* Native Dynamic Ambient Smoke Blur Background */}
       <AmbientSmokeBackground subjectId={selectedSubjectId} />
+
+      {/* Full-screen Ambient Effects Portal Root (Escapes all parent container bounds & transform contexts) */}
+      <div id="ambient-effects-root" className="fixed inset-0 pointer-events-none z-0 overflow-hidden" />
+
       {/* Rotation Loading Animation Screen on App Entry */}
       {isLoading && (
         <AppLoadingScreen
@@ -265,13 +272,18 @@ body.modal-open {
       {/* OriginOS & ColorOS Living Bottom Wobble */}
       <LivingBottomBubble />
 
-      {/* Active Video / Lecture / Notes Modal with Landscape Orientation Lock in Lectures */}
-      {activePreviewMaterial && (
+      {/* Active Video / Lecture / Notes / Photos Modal */}
+      {activePreviewMaterial && (activePreviewMaterial.type === 'photo' || activePreviewMaterial.subFolderId === 'photos') ? (
+        <StudyPhotoPreviewModal
+          material={activePreviewMaterial}
+          onClose={() => setActivePreviewMaterial(null)}
+        />
+      ) : activePreviewMaterial ? (
         <LecturePlayerModal
           material={activePreviewMaterial}
           onClose={() => setActivePreviewMaterial(null)}
         />
-      )}
+      ) : null}
 
       {/* Admin Security PIN Modal */}
       <AdminPinModal

@@ -76,13 +76,9 @@ export function detectAndApplyDeviceOptimizations(): DeviceProfile {
   root.style.setProperty('--target-fps', '120');
   root.style.setProperty('--frame-time-ms', '8.33ms');
 
-  // 2. Enable Root Hardware-Accelerated Composition Engine
-  root.style.setProperty('-webkit-transform', 'translate3d(0, 0, 0)');
-  root.style.setProperty('transform', 'translate3d(0, 0, 0)');
+  // 2. Hardware-accelerated compositor hints (without breaking position: fixed containing block)
   root.style.setProperty('backface-visibility', 'hidden');
   root.style.setProperty('-webkit-backface-visibility', 'hidden');
-  root.style.setProperty('perspective', '1000px');
-  root.style.setProperty('-webkit-perspective', '1000px');
 
   // 3. Smooth scrolling and touch optimizations for high refresh rate
   root.style.setProperty('touch-action', 'manipulation');

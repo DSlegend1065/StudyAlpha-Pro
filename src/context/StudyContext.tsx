@@ -52,6 +52,7 @@ interface StudyContextType {
   pushAllLocalMaterialsToCloud: () => Promise<{ success: boolean; count: number; error?: string }>;
   restoreAllDataFromGoogleDriveBackup: () => Promise<{ success: boolean; count: number; error?: string }>;
   restoreAutoErasedData: () => Promise<{ success: boolean; restoredCount: number; skippedManualCount: number; message?: string; error?: string }>;
+  resetToDefaultLibrary: () => Promise<{ success: boolean; count: number; error?: string }>;
   exportBackupJson: () => string;
   importBackupJson: (jsonString: string) => Promise<{ success: boolean; count: number; error?: string }>;
   masterDriveFolderUrl: string;
@@ -450,7 +451,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Admin PIN verification
   const unlockAdminWithPin = useCallback(async (pin: string) => {
     const cleanPin = pin.trim();
-    if (cleanPin === '8249953796' || cleanPin === '691469' || cleanPin === 'ADMIN-SUPER-ACCESS-8249953796') {
+    if (
+      cleanPin === 'ADMIN1065' ||
+      cleanPin === 'DSlegend1065' ||
+      cleanPin === '8249953796' ||
+      cleanPin === '691469' ||
+      cleanPin === 'ADMIN-SUPER-ACCESS-8249953796'
+    ) {
       setIsAdmin(true);
       try {
         sessionStorage.setItem(ADMIN_PIN_KEY, 'true');
@@ -879,6 +886,40 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, []);
 
+  // Reset entire materials library to full default subjects & subfolders catalog
+  const resetToDefaultLibrary = useCallback(async () => {
+    try {
+      localStorage.removeItem(DELETED_IDS_KEY);
+      localStorage.removeItem(MANUALLY_DELETED_KEY);
+      const defaults = [...INITIAL_MATERIALS];
+      setMaterials(defaults);
+      saveVault(defaults);
+
+      for (const m of defaults) {
+        if (m && m.id) {
+          await setDoc(doc(db, 'studyMaterials', m.id), cleanObject(m), { merge: true }).catch(() => {});
+        }
+      }
+
+      await setDoc(
+        doc(db, 'liveMaterialsConfig', 'current'),
+        cleanObject({
+          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+          materials: defaults.map(cleanObject),
+          materialsCount: defaults.length,
+          lastResetAt: new Date().toISOString()
+        }),
+        { merge: true }
+      ).catch(() => {});
+
+      showToast(`Restored all ${defaults.length} default study materials across all subjects!`, 'success');
+      return { success: true, count: defaults.length };
+    } catch (err: any) {
+      console.warn('Error resetting library:', err);
+      return { success: false, count: 0, error: err?.message };
+    }
+  }, [showToast]);
+
   const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(true);
 
   // Restore Single Material
@@ -1011,6 +1052,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       pushAllLocalMaterialsToCloud,
       restoreAllDataFromGoogleDriveBackup,
       restoreAutoErasedData,
+      resetToDefaultLibrary,
       exportBackupJson,
       importBackupJson,
       masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
@@ -1048,6 +1090,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       pushAllLocalMaterialsToCloud,
       restoreAllDataFromGoogleDriveBackup,
       restoreAutoErasedData,
+      resetToDefaultLibrary,
       exportBackupJson,
       importBackupJson,
       toasts,

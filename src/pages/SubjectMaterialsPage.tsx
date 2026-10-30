@@ -24,8 +24,14 @@ import {
   Pause,
   Zap,
   CheckSquare,
-  AlertTriangle
+  AlertTriangle,
+  Image as ImageIcon,
+  Heart
 } from 'lucide-react';
+import { FloatingHeartsBackground } from '../components/FloatingHeartsBackground';
+import { DeviceAccessKeyModal } from '../components/DeviceAccessKeyModal';
+import { ExclusiveVideoUploadModal } from '../components/ExclusiveVideoUploadModal';
+import { isDeviceVerified } from '../utils/deviceKeyVerification';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
 interface SubjectMaterialsPageProps {
@@ -133,6 +139,17 @@ const SUBFOLDER_CARD_LIQUID_STYLES: Record<string, {
     badgeBorder: 'border-fuchsia-500/40',
     badgeText: 'text-fuchsia-300',
     ambientDrop: 'bg-fuchsia-500/25'
+  },
+  photos: {
+    cardBg: 'bg-gradient-to-b from-pink-500/15 via-rose-950/20 to-[#180312]/90',
+    cardBorder: 'border-pink-400/40 hover:border-pink-400',
+    cardGlow: 'hover:shadow-[0_8px_32px_rgba(236,72,153,0.35)]',
+    titleColor: 'text-pink-100',
+    titleHover: 'group-hover:text-pink-400',
+    badgeBg: 'bg-pink-500/20',
+    badgeBorder: 'border-pink-500/40',
+    badgeText: 'text-pink-300',
+    ambientDrop: 'bg-pink-500/25'
   }
 };
 
@@ -160,6 +177,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const [localSearch, setLocalSearch] = useState('');
   const [selectedChapter, setSelectedChapter] = useState<string>('all');
   const [isLoadingSubFolder, setIsLoadingSubFolder] = useState<string | null>(null);
+  const [isDeviceKeyModalOpen, setIsDeviceKeyModalOpen] = useState<boolean>(false);
+  const [isExclusiveUploadModalOpen, setIsExclusiveUploadModalOpen] = useState<boolean>(false);
+  const [pendingMaterial, setPendingMaterial] = useState<StudyMaterial | null>(null);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -212,6 +232,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             ? sub === 'module' || /\bmodule\b/i.test(m.title)
             : selectedSubFolderId === 'lecture'
             ? sub === 'lecture' || m.type === 'video' || /\.(mp4|webm)/i.test(m.driveUrl || '')
+            : selectedSubFolderId === 'photos'
+            ? sub === 'photos' || m.type === 'photo'
             : selectedSubFolderId === 'dpp'
             ? sub === 'dpp' || /\bdpp\b/i.test(m.title)
             : selectedSubFolderId === 'test'
@@ -256,6 +278,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   };
 
   const handleOpenMaterial = (mat: StudyMaterial) => {
+    // Instant Check on Click: verify if this specific Device Name is unlocked
+    if (!isDeviceVerified()) {
+      setPendingMaterial(mat);
+      setIsDeviceKeyModalOpen(true);
+      return;
+    }
+
     setActivePreviewMaterial(mat);
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
@@ -263,6 +292,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   const handleDownloadMaterial = (e: React.MouseEvent, mat: StudyMaterial) => {
     e.stopPropagation();
+    if (!isDeviceVerified()) {
+      setPendingMaterial(mat);
+      setIsDeviceKeyModalOpen(true);
+      return;
+    }
+
     const url = mat.driveUrl || mat.pdfUrl || '';
     if (url) {
       window.open(url, '_blank', 'noopener,noreferrer');
@@ -270,6 +305,15 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
     }
+  };
+
+  const handleDeviceKeySuccess = () => {
+    setIsDeviceKeyModalOpen(false);
+    if (pendingMaterial) {
+      setActivePreviewMaterial(pendingMaterial);
+      setPendingMaterial(null);
+    }
+    showToast('Device verified successfully! Content unlocked.', 'success');
   };
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
@@ -281,11 +325,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   };
 
   const isLectureFolder = selectedSubFolderId === 'lecture';
+  const isPhotosFolder = selectedSubFolderId === 'photos';
+  const isExclusiveSubject = subject.id.startsWith('exclusive_');
 
   return (
-    <div key={selectedSubjectId} className="space-y-5 pb-24 md:pb-12 max-w-7xl mx-auto select-none font-bold animate-fadeIn animate-blur-transition px-1 sm:px-0">
-      {/* Top Breadcrumb & Back Bar */}
-      <div className="rounded-2xl border border-white/10 bg-[#080d20] p-3 shadow-md flex items-center justify-between text-xs font-bold text-slate-300">
+    <div key={selectedSubjectId} className="space-y-5 pb-24 md:pb-12 max-w-7xl mx-auto select-none font-bold animate-fadeIn animate-blur-transition px-1 sm:px-0 relative">
+      {/* Floating Hearts Loop Animation for Pink Love Theme */}
+      {isExclusiveSubject && <FloatingHeartsBackground />}
+
+      {/* Top Breadcrumb & Back Bar - 100% Opaque Solid */}
+      <div className={`rounded-2xl border ${isExclusiveSubject ? 'border-pink-500/40 bg-[#12041c]' : 'border-white/10 bg-[#080d20]'} p-3 shadow-md flex items-center justify-between text-xs font-bold text-slate-300`}>
         <div className="flex items-center gap-2 overflow-x-auto min-w-0 pr-2">
           <button
             onClick={onBack}
@@ -295,14 +344,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             <span className="hidden sm:inline">Batches</span>
           </button>
           <ChevronRight className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-          <span className="text-white font-black uppercase truncate shrink-0">
+          <span className={`${isExclusiveSubject ? 'text-pink-400' : 'text-white'} font-black uppercase truncate shrink-0`}>
             {subject.title}
           </span>
           {selectedSubFolderId && (
             <>
               <ChevronRight className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-              <span className="text-cyan-400 font-black uppercase shrink-0">
-                {subFolders.find((s) => s.id === selectedSubFolderId)?.title || selectedSubFolderId}
+              <span className={`${isExclusiveSubject ? 'text-pink-400' : 'text-cyan-400'} font-black uppercase shrink-0`}>
+                {isExclusiveSubject && selectedSubFolderId === 'lecture'
+                  ? 'Videos'
+                  : subFolders.find((s) => s.id === selectedSubFolderId)?.title || selectedSubFolderId}
               </span>
             </>
           )}
@@ -312,31 +363,101 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           {selectedSubFolderId ? (
             <button
               onClick={() => setSelectedSubFolderId(null)}
-              className="text-[11px] font-black text-cyan-300 hover:text-white bg-cyan-500/10 hover:bg-cyan-500/20 px-3 py-1.5 rounded-xl transition cursor-pointer border border-cyan-500/30"
+              className={`text-[11px] font-black ${
+                isExclusiveSubject
+                  ? 'text-pink-300 hover:text-white bg-[#250833] hover:bg-[#340b47] border border-pink-500/40'
+                  : 'text-cyan-300 hover:text-white bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30'
+              } px-3 py-1.5 rounded-xl transition cursor-pointer`}
             >
               All Folders
             </button>
           ) : (
-            <span className="text-[10px] font-mono font-black text-cyan-400 bg-cyan-950/60 px-2 py-1 rounded-lg border border-cyan-800/60">
+            <span className={`text-[10px] font-mono font-black ${
+              isExclusiveSubject
+                ? 'text-pink-300 bg-[#250833] border border-pink-500/40'
+                : 'text-cyan-400 bg-cyan-950/60 border border-cyan-800/60'
+            } px-2 py-1 rounded-lg`}>
               {subjectMaterials.length} FILES
             </span>
           )}
         </div>
       </div>
 
-      {/* Subject Identity Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-5 sm:p-7 shadow-lg">
+      {/* Subject Identity Banner - 100% Opaque Solid */}
+      <div className={`relative overflow-hidden rounded-3xl border ${
+        isExclusiveSubject
+          ? 'border-pink-500/40 bg-[#13041c] shadow-[0_0_40px_rgba(244,63,94,0.2)]'
+          : 'border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-lg'
+      } p-5 sm:p-7`}>
         <div
           className={`pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-gradient-to-br ${subject.gradient} opacity-20 blur-3xl`}
         />
 
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <h1 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight uppercase">
-              {subject.title}
-            </h1>
+          <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+            {/* Subject Profile Pic / Avatar (DP) */}
+            <div className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden border-2 ${
+              subject.id === 'mps_works'
+                ? 'border-rose-400 shadow-[0_0_20px_rgba(244,63,94,0.5)]'
+                : isExclusiveSubject
+                ? 'border-pink-400 shadow-[0_0_20px_rgba(236,72,153,0.5)]'
+                : 'border-cyan-400/80 shadow-[0_0_15px_rgba(6,182,212,0.4)]'
+            } shrink-0 bg-slate-900 flex items-center justify-center`}>
+              {subject.avatarUrl?.endsWith('.mp4') ? (
+                <video
+                  src={subject.avatarUrl}
+                  poster="/mps-poster.jpg"
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="w-full h-full object-cover object-center"
+                />
+              ) : (
+                <img
+                  src={subject.avatarUrl || (subject.id === 'mps_works' ? '/mps-poster.jpg' : '/favicon.png')}
+                  alt={subject.title}
+                  className="w-full h-full object-cover object-center"
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (subject.id === 'mps_works') {
+                      target.src = '/mps-poster.jpg';
+                    } else if (subject.id === 'marathon') {
+                      target.src = '/marathon-cover.jpg';
+                    }
+                  }}
+                />
+              )}
+            </div>
+
+            <div className="space-y-1 min-w-0">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-white/10 text-[10px] font-mono font-bold text-slate-300">
+                <span>{subject.code}</span>
+              </div>
+              <h1 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight uppercase truncate">
+                {subject.title}
+              </h1>
+              <p className="text-[11px] sm:text-xs text-slate-400 font-medium line-clamp-1 max-w-xl">
+                {subject.description}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {isExclusiveSubject && (
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('pop', soundEnabled);
+                  triggerHaptic('light', hapticsEnabled);
+                  setIsExclusiveUploadModalOpen(true);
+                }}
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-pink-600 via-rose-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 border border-pink-400/50 px-4 py-2.5 text-xs sm:text-sm font-black text-white transition active:scale-95 cursor-pointer shadow-[0_0_20px_rgba(244,63,94,0.35)]"
+                title="Upload exclusive lecture with automatic video thumbnail recognition"
+              >
+                <Sparkles className="w-4 h-4 text-pink-200 animate-pulse" />
+                <span>Upload Lecture (Auto-Thumbnail)</span>
+              </button>
+            )}
             {onOpenMistakeModal && (
               <button
                 type="button"
@@ -371,20 +492,23 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </span>
           </div>
 
-          {/* Small Sized Subfolder Cards Grid Matching Subject Folders Proportions Exactly */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5 font-bold">
+          {/* Subfolder Cards Grid: Responsive Proportions, Enhanced for 2 Subfolders in Exclusive Section */}
+          <div className={currentSubFolders.length === 2 ? "grid grid-cols-2 max-w-lg mx-auto sm:max-w-xl gap-3 sm:gap-5 font-bold" : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5 font-bold"}>
             {currentSubFolders.map((sf, index) => {
               const count = subjectMaterials.filter((m) => {
                 const sub = m.subFolderId || 'notes';
                 if (sf.id === 'acp') return sub === 'acp' || /\bacp\b/i.test(m.title);
                 if (sf.id === 'module') return sub === 'module' || /\bmodule\b/i.test(m.title);
                 if (sf.id === 'lecture') return sub === 'lecture' || m.type === 'video' || /\.(mp4|webm)/i.test(m.driveUrl || '');
+                if (sf.id === 'photos') return sub === 'photos' || m.type === 'photo';
                 if (sf.id === 'dpp') return sub === 'dpp' || /\bdpp\b/i.test(m.title);
                 if (sf.id === 'test') return sub === 'test' || /\btest\b/i.test(m.title);
                 return sub === sf.id;
               }).length;
 
               const isLecture = sf.id === 'lecture';
+              const isPhotos = sf.id === 'photos';
+              const displayTitle = isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title;
               const liquid = SUBFOLDER_CARD_LIQUID_STYLES[sf.id] || SUBFOLDER_CARD_LIQUID_STYLES['notes'];
 
               return (
@@ -392,7 +516,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   key={sf.id}
                   style={{ animationDelay: `${index * 30}ms` }}
                   onClick={() => handleSelectSubFolder(sf.id)}
-                  className={`group folder-hover-premium animate-bouncy-subfolder active:scale-95 relative w-full flex flex-col items-center justify-between p-2.5 sm:p-3 text-center rounded-2xl border ${liquid.cardBorder} ${liquid.cardBg} backdrop-blur-xl ${liquid.cardGlow} shadow-md cursor-pointer overflow-hidden transition-all duration-150 select-none`}
+                  className={`group folder-hover-premium animate-bouncy-subfolder active:scale-95 relative w-full flex flex-col items-center justify-between p-3 sm:p-4 text-center rounded-2xl border ${
+                    isExclusiveSubject
+                      ? 'border-pink-500/40 bg-[#150520] hover:border-pink-300 shadow-xl hover:shadow-[0_0_30px_rgba(244,63,94,0.35)]'
+                      : `${liquid.cardBorder} ${liquid.cardBg} backdrop-blur-xl ${liquid.cardGlow} shadow-md`
+                  } cursor-pointer overflow-hidden transition-all duration-150 select-none`}
                 >
                   {/* Top Specular Liquid Arc Reflection */}
                   <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
@@ -402,20 +530,22 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     <FolderIcon
                       type="subfolder"
                       id={sf.id}
-                      title={sf.title}
+                      title={displayTitle}
                       symbol={sf.symbol}
                       size="sm"
                     />
                   </div>
 
-                  {/* Clean Simple Title & Count matching Subject Folders */}
+                  {/* Clean Simple Title & Count */}
                   <div className="relative z-10 min-w-0 w-full px-0.5 text-center mt-1">
                     <span className={`text-xs sm:text-sm font-black ${liquid.titleColor} ${liquid.titleHover} transition truncate block tracking-wide uppercase`}>
-                      {sf.title}
+                      {displayTitle}
                     </span>
                     <div className="mt-1 flex items-center justify-between text-[10px] sm:text-[11px] font-mono font-bold text-slate-400">
-                      <span className={`inline-block px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-mono font-bold ${liquid.badgeBg} ${liquid.badgeText} border ${liquid.badgeBorder}`}>
-                        {count > 0 ? (isLecture ? `${count} Lects` : `${count} Files`) : '0 Files'}
+                      <span className={`inline-block px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-mono font-bold ${
+                        isExclusiveSubject ? 'bg-[#250833] text-pink-300 border border-pink-500/40' : `${liquid.badgeBg} ${liquid.badgeText} border ${liquid.badgeBorder}`
+                      }`}>
+                        {count > 0 ? (isLecture ? `${count} Lects` : isPhotos ? `${count} Photos` : `${count} Files`) : '0 Files'}
                       </span>
                       <span className={`${liquid.badgeText} font-black uppercase text-[10px] sm:text-xs group-hover:translate-x-0.5 transition-transform`}>
                         →
@@ -441,12 +571,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   onClick={() => handleSelectSubFolder(sf.id)}
                   className={`px-3 py-1.5 rounded-xl whitespace-nowrap transition-all duration-150 cursor-pointer flex items-center gap-1.5 text-xs font-black ${
                     isActive
-                      ? `${liquid.cardBg} ${liquid.titleColor} border ${liquid.cardBorder} shadow-sm`
+                      ? isExclusiveSubject
+                        ? 'bg-[#280838] text-pink-200 border border-pink-400/60 shadow-md'
+                        : `${liquid.cardBg} ${liquid.titleColor} border ${liquid.cardBorder} shadow-sm`
+                      : isExclusiveSubject
+                      ? 'bg-[#150520] text-pink-300/70 hover:text-white border border-pink-500/30'
                       : 'bg-slate-900/80 text-slate-400 hover:text-white border border-white/10'
                   }`}
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-cyan-400 animate-pulse' : 'bg-slate-600'}`} />
-                  <span>{sf.title}</span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isActive ? (isExclusiveSubject ? 'bg-pink-400 animate-pulse' : 'bg-cyan-400 animate-pulse') : 'bg-slate-600'}`} />
+                  <span>{isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title}</span>
                 </button>
               );
             })}
@@ -456,13 +590,17 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="relative flex-1 max-w-md">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <Search className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 ${isExclusiveSubject ? 'text-pink-400' : 'text-slate-400'}`} />
                 <input
                   type="text"
                   value={localSearch}
                   onChange={(e) => setLocalSearch(e.target.value)}
-                  placeholder={`Search ${selectedSubFolderId.toUpperCase()} materials...`}
-                  className="w-full rounded-2xl border border-white/10 bg-slate-900/90 pl-10 pr-9 py-2.5 text-xs font-bold text-white placeholder-slate-400 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 focus:outline-none transition shadow-sm"
+                  placeholder={`Search ${isExclusiveSubject && selectedSubFolderId === 'lecture' ? 'VIDEOS' : selectedSubFolderId.toUpperCase()} materials...`}
+                  className={`w-full rounded-2xl border ${
+                    isExclusiveSubject
+                      ? 'border-pink-500/40 bg-[#14061a] text-white placeholder-pink-300/40 focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20'
+                      : 'border-white/10 bg-slate-900/90 text-white placeholder-slate-400 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20'
+                  } pl-10 pr-9 py-2.5 text-xs font-bold focus:outline-none transition shadow-sm`}
                 />
                 {localSearch && (
                   <button
@@ -475,7 +613,25 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-black text-cyan-400 bg-cyan-950/60 px-2.5 py-1 rounded-xl border border-cyan-800/60">
+                {isExclusiveSubject && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('pop', soundEnabled);
+                      triggerHaptic('light', hapticsEnabled);
+                      setIsExclusiveUploadModalOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white px-3 py-1.5 text-xs font-black transition shadow-md shadow-pink-600/30 cursor-pointer active:scale-95 border border-pink-400/40"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-pink-200 animate-pulse" />
+                    <span>Upload Lecture</span>
+                  </button>
+                )}
+                <span className={`text-xs font-mono font-black ${
+                  isExclusiveSubject
+                    ? 'text-pink-300 bg-[#250833] border border-pink-500/40'
+                    : 'text-cyan-400 bg-cyan-950/60 border border-cyan-800/60'
+                } px-2.5 py-1 rounded-xl`}>
                   {activeMaterials.length} Items
                 </span>
               </div>
@@ -488,7 +644,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   onClick={() => setSelectedChapter('all')}
                   className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                     selectedChapter === 'all'
-                      ? 'bg-cyan-500 text-slate-950 font-black'
+                      ? isExclusiveSubject
+                        ? 'bg-pink-600 text-white font-black shadow-md shadow-pink-600/30'
+                        : 'bg-cyan-500 text-slate-950 font-black'
+                      : isExclusiveSubject
+                      ? 'bg-[#150520] text-pink-300/70 hover:text-white border border-pink-500/30'
                       : 'bg-slate-900/80 text-slate-400 hover:text-white border border-white/10'
                   }`}
                 >
@@ -500,7 +660,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     onClick={() => setSelectedChapter(ch)}
                     className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                       selectedChapter === ch
-                        ? 'bg-cyan-500 text-slate-950 font-black'
+                        ? isExclusiveSubject
+                          ? 'bg-pink-600 text-white font-black shadow-md shadow-pink-600/30'
+                          : 'bg-cyan-500 text-slate-950 font-black'
+                        : isExclusiveSubject
+                        ? 'bg-[#150520] text-pink-300/70 hover:text-white border border-pink-500/30'
                         : 'bg-slate-900/80 text-slate-400 hover:text-white border border-white/10'
                     }`}
                   >
@@ -513,8 +677,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
           {/* Empty State */}
           {activeMaterials.length === 0 ? (
-            <div className="rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-12 text-center space-y-3">
-              <Layers className="w-10 h-10 mx-auto text-slate-400 dark:text-slate-600" />
+            <div className={`rounded-3xl border ${
+              isExclusiveSubject
+                ? 'border-pink-500/30 bg-[#14061a]'
+                : 'border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a]'
+            } p-12 text-center space-y-3`}>
+              <Layers className={`w-10 h-10 mx-auto ${isExclusiveSubject ? 'text-pink-400' : 'text-slate-400 dark:text-slate-600'}`} />
               <h3 className="text-base font-black text-slate-800 dark:text-white">
                 {isLectureFolder ? 'No Lectures Found' : 'No Files Found'}
               </h3>
@@ -536,7 +704,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   key={mat.id}
                   style={{ animationDelay: `${idx * 40}ms` }}
                   onClick={() => handleOpenMaterial(mat)}
-                  className="group file-pop-item animate-bouncy-subfolder interactive-card hardware-accelerated cv-auto relative flex flex-col rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-xs hover:shadow-xl hover:border-blue-500/60 dark:hover:border-blue-500/60 transition-all duration-300 overflow-hidden font-sans cursor-pointer active:scale-95"
+                  className={`group file-pop-item animate-bouncy-subfolder interactive-card hardware-accelerated cv-auto relative flex flex-col rounded-3xl border ${
+                    isExclusiveSubject
+                      ? 'border-pink-500/40 bg-[#14061a] hover:border-pink-400 hover:shadow-[0_0_30px_rgba(244,63,94,0.3)]'
+                      : 'border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#0a0a0a] shadow-xs hover:shadow-xl hover:border-blue-500/60 dark:hover:border-blue-500/60'
+                  } transition-all duration-300 overflow-hidden font-sans cursor-pointer active:scale-95`}
                 >
                   {/* Video Thumbnail DP Viewport */}
                   <div className="relative aspect-video w-full overflow-hidden bg-slate-950 flex items-center justify-center group-hover:brightness-105 transition">
@@ -548,23 +720,34 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     />
 
                     {/* Top-Left Badge: Lecture */}
-                    <div className="absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-3 py-1 text-[11px] font-black text-slate-900 dark:text-white shadow-md border border-white/20 dark:border-white/10">
-                      <Play className="w-3 h-3 text-blue-600 fill-blue-600" />
-                      <span>Lecture</span>
+                    <div className={`absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full ${
+                      isExclusiveSubject
+                        ? 'bg-[#250833] text-pink-300 border border-pink-500/40'
+                        : 'bg-white/95 dark:bg-slate-900/90 backdrop-blur-md text-slate-900 dark:text-white border border-white/20 dark:border-white/10'
+                    } px-3 py-1 text-[11px] font-black shadow-md`}>
+                      <Play className={`w-3 h-3 ${isExclusiveSubject ? 'text-pink-400 fill-pink-400' : 'text-blue-600 fill-blue-600'}`} />
+                      <span>{isExclusiveSubject ? 'Video Lecture' : 'Lecture'}</span>
                     </div>
 
                     {/* Center Animated Hover Play Button */}
                     <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-                      <div className="relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-white text-blue-600 shadow-2xl transition-all duration-300 ease-out border-2 border-white/80 group-hover:scale-125 group-hover:bg-rose-600 group-hover:text-white group-hover:border-rose-300 group-hover:shadow-[0_0_35px_rgba(225,29,72,0.85)]">
-                        <span className="absolute inset-0 rounded-full bg-blue-500/0 group-hover:bg-rose-400/50 group-hover:animate-ping transition-all duration-500 pointer-events-none" />
+                      <div className={`relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full ${
+                        isExclusiveSubject
+                          ? 'bg-[#250833] text-pink-400 border-2 border-pink-400/80 group-hover:scale-125 group-hover:bg-pink-600 group-hover:text-white group-hover:border-pink-300 group-hover:shadow-[0_0_35px_rgba(244,63,94,0.85)]'
+                          : 'bg-white text-blue-600 border-2 border-white/80 group-hover:scale-125 group-hover:bg-rose-600 group-hover:text-white group-hover:border-rose-300 group-hover:shadow-[0_0_35px_rgba(225,29,72,0.85)]'
+                      } shadow-2xl transition-all duration-300 ease-out`}>
                         <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current ml-0.5 transition-all duration-300 ease-out group-hover:scale-0 group-hover:opacity-0 group-hover:rotate-12 absolute" />
                         <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current transition-all duration-300 ease-out scale-0 opacity-0 group-hover:scale-110 group-hover:opacity-100 absolute" />
                       </div>
                     </div>
 
                     {/* Duration / Quality Badge */}
-                    <div className="absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-mono font-bold bg-black/85 backdrop-blur-md px-2 py-0.5 rounded-md text-white border border-white/15 shadow-sm">
-                      <Clock className="w-3 h-3 text-sky-400" />
+                    <div className={`absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-mono font-bold ${
+                      isExclusiveSubject
+                        ? 'bg-[#150520] text-pink-300 border border-pink-500/30'
+                        : 'bg-black/85 backdrop-blur-md text-white border border-white/15'
+                    } px-2 py-0.5 rounded-md shadow-sm`}>
+                      <Clock className={`w-3 h-3 ${isExclusiveSubject ? 'text-pink-400' : 'text-sky-400'}`} />
                       <span>1080p HD</span>
                     </div>
                   </div>
@@ -573,24 +756,32 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   <div className="p-4 sm:p-5 flex flex-col justify-between flex-1 space-y-3">
                     <div>
                       <h3
-                        className="text-sm sm:text-base font-black text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition line-clamp-2 leading-snug tracking-tight"
+                        className={`text-sm sm:text-base font-black ${
+                          isExclusiveSubject
+                            ? 'text-white group-hover:text-pink-400'
+                            : 'text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400'
+                        } transition line-clamp-2 leading-snug tracking-tight`}
                         title={mat.title}
                       >
                         {mat.title}
                       </h3>
-                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-2 truncate">
+                      <p className={`text-xs font-semibold ${isExclusiveSubject ? 'text-pink-200/70' : 'text-slate-500 dark:text-slate-400'} mt-2 truncate`}>
                         {mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
                       </p>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center gap-2">
+                    <div className={`pt-2 border-t ${isExclusiveSubject ? 'border-pink-500/20' : 'border-slate-100 dark:border-white/10'} flex items-center gap-2`}>
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleOpenMaterial(mat);
                         }}
-                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white py-2.5 px-3 text-xs font-black shadow-md transition active:scale-95 cursor-pointer"
+                        className={`open-lecture flex-1 inline-flex items-center justify-center gap-2 rounded-xl ${
+                          isExclusiveSubject
+                            ? 'bg-pink-600 hover:bg-pink-500 text-white shadow-md shadow-pink-600/30'
+                            : 'bg-blue-600 hover:bg-blue-700 text-white shadow-md'
+                        } py-2.5 px-3 text-xs font-black transition active:scale-95 cursor-pointer`}
                       >
                         <Play className="w-4 h-4 fill-current" />
                         <span>Play Video Lecture</span>
@@ -611,9 +802,91 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 </div>
               ))}
             </div>
+          ) : isPhotosFolder ? (
+            /* ============================================================== */
+            /* CASE 2: PHOTOS GALLERY STREAM WITH STUDYALPHAPRO PHOTOS PREVIEW */
+            /* ============================================================== */
+            <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+              {activeMaterials.map((mat, idx) => (
+                <div
+                  key={mat.id}
+                  style={{ animationDelay: `${idx * 40}ms` }}
+                  onClick={() => handleOpenMaterial(mat)}
+                  className="group file-pop-item animate-bouncy-subfolder interactive-card hardware-accelerated cv-auto relative flex flex-col rounded-3xl border border-pink-500/40 bg-[#14061a] shadow-md hover:shadow-[0_0_30px_rgba(244,63,94,0.3)] hover:border-pink-400 transition-all duration-300 overflow-hidden font-sans cursor-pointer active:scale-95"
+                >
+                  {/* Photo Preview Thumbnail Viewport */}
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-950 flex items-center justify-center group-hover:brightness-110 transition">
+                    <img
+                      src={mat.driveUrl || mat.pdfUrl || mat.thumbnailUrl || 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=600&q=80'}
+                      alt={mat.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />
+
+                    {/* Top-Left Badge: Photo Preview - 100% Opaque Solid */}
+                    <div className="absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-[#250833] px-3 py-1 text-[10px] font-black text-pink-300 shadow-md border border-pink-500/40">
+                      <ImageIcon className="w-3 h-3 text-pink-400" />
+                      <span>Photo Preview</span>
+                    </div>
+
+                    {/* Center Animated Hover Zoom Icon */}
+                    <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="h-12 w-12 rounded-full bg-pink-600 text-white flex items-center justify-center shadow-[0_0_25px_rgba(244,63,94,0.8)] border border-pink-300">
+                        <ImageIcon className="w-5 h-5" />
+                      </div>
+                    </div>
+
+                    {/* Duration / Quality Badge - 100% Opaque Solid */}
+                    <div className="absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-mono font-bold bg-[#150520] px-2 py-0.5 rounded-md text-pink-300 border border-pink-500/30 shadow-sm">
+                      <span>{mat.size || 'Ultra-HD'}</span>
+                    </div>
+                  </div>
+
+                  {/* Card Content & Action Bar */}
+                  <div className="p-4 sm:p-5 flex flex-col justify-between flex-1 space-y-3">
+                    <div>
+                      <h3
+                        className="text-sm sm:text-base font-black text-white group-hover:text-pink-400 transition line-clamp-2 leading-snug tracking-tight"
+                        title={mat.title}
+                      >
+                        {mat.title}
+                      </h3>
+                      <p className="text-xs font-semibold text-pink-200/70 mt-1.5 truncate">
+                        {mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
+                      </p>
+                    </div>
+
+                    <div className="pt-2 border-t border-pink-500/20 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenMaterial(mat);
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white py-2.5 px-3 text-xs font-black shadow-md shadow-pink-600/30 transition active:scale-95 cursor-pointer"
+                      >
+                        <ImageIcon className="w-4 h-4" />
+                        <span>StudyAlphaPro Photos preview</span>
+                      </button>
+
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleDelete(e, mat.id)}
+                          className="flex items-center justify-center p-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 hover:text-white transition cursor-pointer shrink-0"
+                          title="Permanently Delete (Admin)"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             /* ============================================================== */
-            /* CASE 2: PDF / NOTES / ACP / MODULE WITH OWN DP (From Netlify)   */
+            /* CASE 3: PDF / NOTES / ACP / MODULE WITH OWN DP (From Netlify)   */
             /* ============================================================== */
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
               {activeMaterials.map((mat, idx) => {
@@ -689,7 +962,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                             e.stopPropagation();
                             handleOpenMaterial(mat);
                           }}
-                          className="flex-1 flex items-center justify-center gap-1.5 text-xs font-black text-white bg-blue-600 hover:bg-blue-500 active:scale-95 py-2.5 px-3 rounded-xl transition cursor-pointer shadow-xs"
+                          className="open-doc flex-1 flex items-center justify-center gap-1.5 text-xs font-black text-white bg-blue-600 hover:bg-blue-500 active:scale-95 py-2.5 px-3 rounded-xl transition cursor-pointer shadow-xs"
                           title="Open PDF in Reader Mode"
                         >
                           <FileText className="w-3.5 h-3.5" />
@@ -726,6 +999,26 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Device-Name-Only Access Key Verification Modal */}
+      <DeviceAccessKeyModal
+        isOpen={isDeviceKeyModalOpen}
+        onClose={() => {
+          setIsDeviceKeyModalOpen(false);
+          setPendingMaterial(null);
+        }}
+        onSuccess={handleDeviceKeySuccess}
+        targetTitle={pendingMaterial?.title}
+      />
+
+      {/* Exclusive Video Upload & Auto Thumbnail Recognizer Modal (Exclusive Content Only) */}
+      {isExclusiveSubject && (
+        <ExclusiveVideoUploadModal
+          isOpen={isExclusiveUploadModalOpen}
+          onClose={() => setIsExclusiveUploadModalOpen(false)}
+          currentSubFolderId={selectedSubFolderId}
+        />
       )}
     </div>
   );

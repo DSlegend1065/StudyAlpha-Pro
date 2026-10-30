@@ -18,7 +18,8 @@ import {
   Award,
   Video,
   HelpCircle,
-  FileCheck
+  FileCheck,
+  Image as ImageIcon
 } from 'lucide-react';
 
 interface FolderIconProps {
@@ -73,6 +74,10 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
         return Sparkles;
       case 'mps_works':
         return FileSpreadsheet;
+      case 'exclusive_study_material':
+        return BookOpen;
+      case 'exclusive_masterpiece':
+        return Sparkles;
 
       // Subfolders
       case 'acp':
@@ -87,6 +92,8 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
         return Award;
       case 'lecture':
         return Video;
+      case 'photos':
+        return ImageIcon;
       case 'qna':
         return HelpCircle;
       case 'sample_papers':
@@ -220,6 +227,18 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
       shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(217,70,239,0.9)]',
       iconColor: 'text-fuchsia-100 drop-shadow-[0_2px_8px_rgba(217,70,239,0.9)]',
       innerBorder: 'border-fuchsia-300/40'
+    },
+    photos: {
+      ambientGlow: 'bg-pink-500/25 group-hover/dp:bg-pink-400/40',
+      tabBg: 'bg-pink-500/80',
+      tabBorder: 'border-pink-300',
+      bodyGradient: 'from-pink-500/35 via-rose-500/25 to-fuchsia-700/35 dark:from-pink-600/40 dark:via-rose-600/30 dark:to-fuchsia-800/40',
+      borderColor: 'border-pink-400',
+      borderHover: 'group-hover/dp:border-pink-300',
+      shadowGlow: 'shadow-[0_0_18px_rgba(236,72,153,0.6)]',
+      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(236,72,153,0.9)]',
+      iconColor: 'text-pink-100 drop-shadow-[0_2px_8px_rgba(236,72,153,0.9)]',
+      innerBorder: 'border-pink-300/40'
     }
   };
 

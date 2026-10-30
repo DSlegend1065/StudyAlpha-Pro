@@ -742,5 +742,31 @@ body.modal-open {
   border: none !important;
 }
 
+/* Floating Hearts Loop Animation for Pink Theme */
+@keyframes floatingHeart {
+  0% {
+    transform: translateY(0) scale(0.8) rotate(-5deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.6;
+  }
+  50% {
+    transform: translateY(-50vh) scale(1.1) rotate(10deg);
+  }
+  85% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translateY(-110vh) scale(0.9) rotate(-15deg);
+    opacity: 0;
+  }
+}
+
+.animate-floating-heart {
+  animation: floatingHeart linear infinite;
+  will-change: transform, opacity;
+}
+
 
 

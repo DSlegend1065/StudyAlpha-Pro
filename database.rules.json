@@ -1,0 +1,20 @@
+{
+  "rules": {
+    "access_keys": {
+      ".read": true,
+      ".write": true,
+      "$keyId": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "materials": {
+      ".read": true,
+      ".write": true
+    },
+    "announcements": {
+      ".read": true,
+      ".write": true
+    }
+  }
+}
