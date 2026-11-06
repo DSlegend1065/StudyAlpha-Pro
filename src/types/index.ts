@@ -28,6 +28,7 @@ export interface SubFolder {
   iconName: string;
   dpGradient: string;
   symbol: string;
+  avatarUrl?: string;
 }
 
 export interface StudyMaterial {
@@ -35,7 +36,8 @@ export interface StudyMaterial {
   title: string;
   code?: string;
   subjectId: string;
-  subFolderId?: string; // 'acp' | 'module' | 'notes' | 'dpp' | 'test' | 'lecture' | 'qna' | 'sample_papers'
+  subFolderId?: string; // 'acp' | 'module' | 'notes' | 'dpp' | 'test' | 'lecture' | 'qna' | 'sample_papers' | 'photos'
+  categoryFolderId?: 'corn' | 'leaks' | string;
   type?: MaterialType;
   driveUrl?: string;
   pdfUrl?: string;
@@ -47,4 +49,31 @@ export interface StudyMaterial {
   createdAt?: string;
   updatedAt?: string;
   content?: string;
+}
+
+export interface LiveClass {
+  id: string;
+  title: string;
+  subjectId: string;
+  subjectName: string;
+  teacherName: string;
+  teacherAvatar?: string;
+  customImageUrl?: string;
+  meetUrl: string;
+  chatUrl?: string;
+  status: 'live' | 'upcoming' | 'ended';
+  scheduledTime: string;
+  description?: string;
+  createdAt: string;
+}
+
+export interface LiveNotificationPayload {
+  id: string;
+  classId?: string;
+  title: string;
+  body: string;
+  subjectName: string;
+  customImageUrl?: string;
+  meetUrl?: string;
+  timestamp: number;
 }

@@ -10,7 +10,7 @@ interface FolderLoadingScreenProps {
 export const FolderLoadingScreen: React.FC<FolderLoadingScreenProps> = ({
   isLoading,
   onFinish,
-  durationMs = 27000
+  durationMs = 300
 }) => {
   const [shouldRender, setShouldRender] = useState(isLoading);
   const [isFadingOut, setIsFadingOut] = useState(false);

@@ -433,7 +433,6 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
           <div className="flex items-center gap-3 text-[10px] text-slate-400">
             <span>Zoom: {zoom}%</span>
             <span>Rotation: {rotation}°</span>
-            <span className="text-pink-400 font-mono">100% Free Access</span>
           </div>
         </div>
       </div>

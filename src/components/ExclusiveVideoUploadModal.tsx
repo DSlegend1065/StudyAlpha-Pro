@@ -22,12 +22,14 @@ interface ExclusiveVideoUploadModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentSubFolderId?: string | null;
+  categoryFolderId?: 'corn' | 'leaks' | null;
 }
 
 export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps> = ({
   isOpen,
   onClose,
-  currentSubFolderId
+  currentSubFolderId,
+  categoryFolderId: initialCategoryFolderId
 }) => {
   const { createStudyMaterial, showToast, soundEnabled, hapticsEnabled } = useStudy();
 
@@ -38,6 +40,9 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
   const [title, setTitle] = useState<string>('');
   const [chapter, setChapter] = useState<string>('Exclusive Masterclass');
+  const [targetCategoryFolderId, setTargetCategoryFolderId] = useState<'corn' | 'leaks'>(
+    initialCategoryFolderId || 'corn'
+  );
   const [subFolderId, setSubFolderId] = useState<string>(
     currentSubFolderId === 'photos' ? 'photos' : 'lecture'
   );
@@ -301,12 +306,13 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         title: title.trim(),
         subjectId: 'exclusive_content', // Strictly inside exclusive content folder!
         subFolderId: subFolderId,
+        categoryFolderId: targetCategoryFolderId,
         driveUrl: driveUrl,
         thumbnailUrl: recognizedThumbnail || undefined,
         type: subFolderId === 'photos' ? 'photo' : 'video',
         chapter: chapter.trim() || 'Exclusive Series',
         size: sizeString,
-        description: `Exclusive content video lecture with automatically recognized thumbnail.`
+        description: `Exclusive content lecture in ${targetCategoryFolderId === 'leaks' ? 'Leaks' : 'Corn'}.`
       });
 
       showToast(`Uploaded "${title}" to Exclusive Content!`, 'success');
@@ -629,7 +635,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               disabled={isSubmitting || (!videoFile && !videoUrlInput)}
               className="w-full py-3.5 rounded-xl bg-gradient-to-r from-pink-600 via-rose-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white font-black text-sm uppercase tracking-wider shadow-lg shadow-pink-600/30 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
             >
-              <span>{isSubmitting ? 'Saving to Exclusive Content...' : 'Save to Exclusive Content 💀'}</span>
+              <span>{isSubmitting ? 'Saving to Exclusive Content...' : 'Save to Exclusive Content'}</span>
               <FileCheck className="w-4 h-4" />
             </button>
           </div>

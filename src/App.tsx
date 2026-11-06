@@ -6,6 +6,8 @@ import { HomePage } from './pages/HomePage';
 import { SubjectMaterialsPage } from './pages/SubjectMaterialsPage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
 import { SupportPage } from './pages/SupportPage';
+import { LiveClassroomHub } from './components/LiveClassroomHub';
+import { LiveNotificationPermissionPrompt } from './components/LiveNotificationPermissionPrompt';
 import { LecturePlayerModal } from './components/LecturePlayerModal';
 import { StudyPhotoPreviewModal } from './components/StudyPhotoPreviewModal';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
@@ -16,6 +18,7 @@ import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AmbientSmokeBackground } from './components/AmbientSmokeBackground';
 import { LivingBottomBubble } from './components/LivingBottomBubble';
+import { OfflineStatusIndicator } from './components/OfflineStatusIndicator';
 import { detectAndApplyDeviceOptimizations } from './utils/deviceAdapter';
 import { CheckCircle2, AlertCircle, Info, Palette } from 'lucide-react';
 
@@ -36,7 +39,7 @@ const MainAppContent: React.FC = () => {
   } = useStudy();
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [activeNavTab, setActiveNavTab] = useState<'explore' | 'support'>('explore');
+  const [activeNavTab, setActiveNavTab] = useState<'explore' | 'live' | 'support'>('explore');
   const [isAdminPortalOpen, setIsAdminPortalOpen] = useState<boolean>(false);
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState<boolean>(false);
 
@@ -54,7 +57,7 @@ body.modal-open {
   overflow: hidden !important;
 }
 
-.study-modal-overlay, [data-modal="true"], .modal-backdrop {
+.study-modal-overlay, .modal-backdrop {
   position: fixed !important;
   top: 0 !important;
   left: 0 !important;
@@ -170,15 +173,29 @@ body.modal-open {
 `;
       document.head.appendChild(style);
     }
+
+    // Proactively trigger notification prompt modal on first user interaction if permission is default
+    const handleFirstUserInteraction = () => {
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+        window.dispatchEvent(new CustomEvent('open-notification-prompt'));
+      }
+      window.removeEventListener('click', handleFirstUserInteraction);
+      window.removeEventListener('touchstart', handleFirstUserInteraction);
+    };
+
+    window.addEventListener('click', handleFirstUserInteraction, { once: true });
+    window.addEventListener('touchstart', handleFirstUserInteraction, { once: true });
   }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [selectedSubjectId, selectedSubFolderId, isAdminPortalOpen, activeNavTab]);
 
-  const handleNavTabChange = (tab: 'explore' | 'support') => {
+  const handleNavTabChange = (tab: 'explore' | 'live' | 'support') => {
     setActiveNavTab(tab);
     setIsAdminPortalOpen(false);
+    setSelectedSubjectId(null);
+    setSelectedSubFolderId(null);
   };
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState<boolean>(() => {
     try {
@@ -220,6 +237,18 @@ body.modal-open {
         />
       )}
 
+      {/* Device Live Class Real-time Notification Banner & Permission Prompt */}
+      <LiveNotificationPermissionPrompt
+        onJoinLiveClass={() => {
+          setActiveNavTab('live');
+          setIsAdminPortalOpen(false);
+          setSelectedSubjectId(null);
+        }}
+      />
+
+      {/* Subtle Offline Status Indicator (Appears ONLY when user goes offline) */}
+      <OfflineStatusIndicator />
+
       {/* Top Header with Dynamic Color Shift and Non-Overlapping Mobile Rows */}
       <Header
         activeNavTab={activeNavTab}
@@ -228,13 +257,19 @@ body.modal-open {
       />
 
       {/* Main Content Area with Clean Responsive Padding and Native Slide Animation */}
-      <main id="main-content-area" className="relative z-10 flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 min-w-0 transition-opacity duration-300">
+      <main
+        id="main-content-area"
+        style={{
+          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)'
+        }}
+        className="relative z-10 flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 min-w-0 transition-opacity duration-300"
+      >
         {isAdminPortalOpen ? (
           <div key="admin-portal" className="w-full animate-blur-transition animate-os-morph">
             <AdminPortalPage onSwitchToLiveMode={() => setIsAdminPortalOpen(false)} />
           </div>
         ) : selectedSubjectId ? (
-          <div key={`subject-${selectedSubjectId}`} className="w-full animate-blur-transition animate-os-morph">
+          <div key={`subject-${selectedSubjectId}`} className={`w-full animate-blur-transition animate-os-morph ${selectedSubjectId === 'exclusive_content' ? 'animate-spring-balance' : ''}`}>
             <SubjectMaterialsPage
               onBack={() => {
                 setSelectedSubjectId(null);
@@ -242,6 +277,10 @@ body.modal-open {
               }}
               onOpenAdmin={handleOpenAdmin}
             />
+          </div>
+        ) : activeNavTab === 'live' ? (
+          <div key="live-classes-hub" className="w-full animate-blur-transition animate-os-morph">
+            <LiveClassroomHub />
           </div>
         ) : (
           <div

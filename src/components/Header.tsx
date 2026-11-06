@@ -12,16 +12,19 @@ import {
   Headphones,
   Settings,
   X,
-  RefreshCw,
   Sparkles,
   RotateCcw,
-  Cloud
+  Cloud,
+  Radio,
+  Bell,
+  BellRing
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { getNotificationPermissionStatus } from '../utils/liveClassroomService';
 
 interface HeaderProps {
-  activeNavTab: 'explore' | 'support';
-  setActiveNavTab: (tab: 'explore' | 'support') => void;
+  activeNavTab: 'explore' | 'live' | 'support';
+  setActiveNavTab: (tab: 'explore' | 'live' | 'support') => void;
   onOpenAdminPinModal: () => void;
 }
 
@@ -82,29 +85,39 @@ export const Header: React.FC<HeaderProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Nav Switcher Component with yellow/amber glow for Class 10th and emerald green glow for Support
+  // Nav Switcher Component with yellow/amber glow for Class 10th, cyan/red for Live Classes, emerald green glow for Support
   const NavSwitcher = ({ isMobile = false }: { isMobile?: boolean }) => (
     <nav
       style={{
         transition: 'border-color 0.65s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.65s cubic-bezier(0.22, 1, 0.36, 1)'
       }}
-      className={`relative grid grid-cols-2 p-1 rounded-2xl bg-slate-950/95 border text-xs font-bold shrink-0 select-none shadow-md ${
-        isMobile ? 'w-full max-w-[340px] mx-auto' : 'w-[230px] lg:w-[260px]'
+      className={`relative grid grid-cols-3 p-1 rounded-2xl bg-slate-950/95 border text-xs font-bold shrink-0 select-none shadow-md ${
+        isMobile ? 'w-full max-w-[390px] mx-auto' : 'w-[310px] lg:w-[340px]'
       } ${
         activeNavTab === 'explore'
           ? 'border-yellow-400/60 shadow-[0_0_18px_rgba(250,204,21,0.3)]'
+          : activeNavTab === 'live'
+          ? 'border-cyan-400/60 shadow-[0_0_18px_rgba(6,182,212,0.35)]'
           : 'border-emerald-400/60 shadow-[0_0_18px_rgba(52,211,153,0.3)]'
       }`}
     >
       {/* Dynamic Animated Sliding Background with Slow Smooth Transition */}
       <div
         style={{
-          transform: activeNavTab === 'explore' ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
-          transition: 'transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), background 0.65s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.65s cubic-bezier(0.22, 1, 0.36, 1)'
+          transform:
+            activeNavTab === 'explore'
+              ? 'translate3d(0, 0, 0)'
+              : activeNavTab === 'live'
+              ? 'translate3d(100%, 0, 0)'
+              : 'translate3d(200%, 0, 0)',
+          transition:
+            'transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), background 0.65s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.65s cubic-bezier(0.22, 1, 0.36, 1)'
         }}
-        className={`absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-xl z-0 will-change-transform ${
+        className={`absolute top-1 bottom-1 left-1 w-[calc(33.333%-0.25rem)] rounded-xl z-0 will-change-transform ${
           activeNavTab === 'explore'
             ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-yellow-500 shadow-[0_0_22px_rgba(250,204,21,0.9)]'
+            : activeNavTab === 'live'
+            ? 'bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 shadow-[0_0_22px_rgba(6,182,212,0.9)]'
             : 'bg-gradient-to-r from-emerald-400 via-green-400 to-emerald-500 shadow-[0_0_22px_rgba(52,211,153,0.9)]'
         }`}
       />
@@ -119,7 +132,7 @@ export const Header: React.FC<HeaderProps> = ({
           playSound('click', soundEnabled);
           triggerHaptic('light', hapticsEnabled);
         }}
-        className={`relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl transition-colors duration-200 cursor-pointer w-full text-center ${
+        className={`relative z-10 flex items-center justify-center gap-1 py-1.5 px-1 rounded-xl transition-colors duration-200 cursor-pointer w-full text-center ${
           activeNavTab === 'explore'
             ? 'text-slate-950 font-black'
             : 'text-slate-300 hover:text-white font-bold'
@@ -133,6 +146,30 @@ export const Header: React.FC<HeaderProps> = ({
         <span className="whitespace-nowrap text-[11px] sm:text-xs">Class 10th</span>
       </button>
 
+      {/* Live Classes Button */}
+      <button
+        type="button"
+        onClick={() => {
+          setSelectedSubjectId(null);
+          setSelectedSubFolderId(null);
+          setActiveNavTab('live');
+          playSound('click', soundEnabled);
+          triggerHaptic('light', hapticsEnabled);
+        }}
+        className={`relative z-10 flex items-center justify-center gap-1 py-1.5 px-1 rounded-xl transition-colors duration-200 cursor-pointer w-full text-center ${
+          activeNavTab === 'live'
+            ? 'text-slate-950 font-black'
+            : 'text-slate-300 hover:text-white font-bold'
+        }`}
+      >
+        <Radio
+          className={`w-3.5 h-3.5 shrink-0 transition-colors duration-200 ${
+            activeNavTab === 'live' ? 'text-slate-950' : 'text-cyan-400 animate-pulse'
+          }`}
+        />
+        <span className="whitespace-nowrap text-[11px] sm:text-xs">Live</span>
+      </button>
+
       {/* Support Button */}
       <button
         type="button"
@@ -143,7 +180,7 @@ export const Header: React.FC<HeaderProps> = ({
           playSound('click', soundEnabled);
           triggerHaptic('light', hapticsEnabled);
         }}
-        className={`relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl transition-colors duration-200 cursor-pointer w-full text-center ${
+        className={`relative z-10 flex items-center justify-center gap-1 py-1.5 px-1 rounded-xl transition-colors duration-200 cursor-pointer w-full text-center ${
           activeNavTab === 'support'
             ? 'text-slate-950 font-black'
             : 'text-slate-300 hover:text-white font-bold'
@@ -168,12 +205,14 @@ export const Header: React.FC<HeaderProps> = ({
         />
       )}
 
-      {/* Top Header with Dynamic Color Shift: Amber for Explore, Emerald for Support */}
+      {/* Top Header with Dynamic Color Shift: Amber for Explore, Cyan for Live, Emerald for Support */}
       <header
         className={`sticky top-0 z-50 w-full border-b backdrop-blur-md pt-[max(0.4rem,env(safe-area-inset-top))] pb-2 shadow-xs select-none transition-colors duration-300 ${
           activeNavTab === 'explore'
-            ? 'border-yellow-500/20 bg-white/95 dark:bg-[#050811]/95 shadow-[0_4px_20px_rgba(250,204,21,0.06)]'
-            : 'border-emerald-500/20 bg-white/95 dark:bg-[#050811]/95 shadow-[0_4px_20px_rgba(52,211,153,0.06)]'
+            ? 'border-yellow-500/20 bg-[#050811]/95 shadow-[0_4px_20px_rgba(250,204,21,0.06)]'
+            : activeNavTab === 'live'
+            ? 'border-cyan-500/20 bg-[#050811]/95 shadow-[0_4px_20px_rgba(6,182,212,0.08)]'
+            : 'border-emerald-500/20 bg-[#050811]/95 shadow-[0_4px_20px_rgba(52,211,153,0.06)]'
         }`}
       >
         {/* Dynamic Top Edge Ambient Glow Beam */}
@@ -181,6 +220,8 @@ export const Header: React.FC<HeaderProps> = ({
           className={`h-[1px] w-full transition-all duration-300 ${
             activeNavTab === 'explore'
               ? 'bg-gradient-to-r from-transparent via-amber-400/80 to-transparent'
+              : activeNavTab === 'live'
+              ? 'bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent'
               : 'bg-gradient-to-r from-transparent via-emerald-400/80 to-transparent'
           }`}
         />
@@ -195,7 +236,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {selectedSubjectId && (
                   <button
                     onClick={handleBackToBatches}
-                    className="flex items-center justify-center h-8 w-8 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 transition active:scale-95 shadow-2xs cursor-pointer shrink-0"
+                    className="flex items-center justify-center h-8 w-8 rounded-xl border border-white/15 bg-slate-900 text-slate-200 transition active:scale-95 shadow-2xs cursor-pointer shrink-0"
                     title="Back to All Subjects"
                   >
                     <ArrowLeft className="w-4 h-4 text-cyan-400" />
@@ -210,7 +251,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="flex items-center gap-1.5 cursor-pointer group shrink-0"
                 >
                   <div className="flex items-center gap-1">
-                    <span className="text-xs sm:text-sm font-black tracking-tight text-cyan-400 dark:text-cyan-400 font-sans uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.85)]">
+                    <span className="text-xs sm:text-sm font-black tracking-tight text-cyan-400 font-sans uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.85)]">
                       <span className="hidden min-[360px]:inline">STUDY </span>ALPHA
                     </span>
                     <span className="text-yellow-400 font-black text-[10px] sm:text-xs drop-shadow-[0_0_10px_rgba(250,204,21,0.85)] uppercase tracking-wider">
@@ -227,24 +268,33 @@ export const Header: React.FC<HeaderProps> = ({
                   href="https://t.me/Studyalphapro"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-center h-8 w-8 sm:w-auto sm:px-2 rounded-xl border border-sky-300 dark:border-sky-800/80 bg-sky-50/90 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 shadow-2xs active:scale-95 transition shrink-0"
+                  className="flex items-center justify-center h-8 w-8 sm:w-auto sm:px-2 rounded-xl border border-sky-800/80 bg-sky-950/60 text-sky-300 shadow-2xs active:scale-95 transition shrink-0"
                   title="Join Telegram Channel"
                 >
                   <Send className="w-3.5 h-3.5 text-sky-500" />
                   <span className="hidden sm:inline text-[10px] font-black">Telegram</span>
                 </a>
 
-                {/* Live Access Status Badge */}
-                <div
-                  className="hidden min-[380px]:flex items-center gap-1 rounded-xl border border-emerald-300 dark:border-emerald-800/80 bg-emerald-50/90 dark:bg-emerald-950/60 px-1.5 py-1 text-[10px] font-black text-emerald-700 dark:text-emerald-300 shadow-2xs shrink-0"
-                  title="Free Student Pass Active"
+                {/* Device Live Notification Prompt Trigger Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light', hapticsEnabled);
+                    window.dispatchEvent(new CustomEvent('open-notification-prompt'));
+                  }}
+                  className={`flex items-center justify-center h-8 w-8 rounded-xl border shadow-2xs active:scale-95 transition shrink-0 cursor-pointer ${
+                    getNotificationPermissionStatus() === 'granted'
+                      ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-400'
+                      : 'border-cyan-400/80 bg-cyan-500/20 text-cyan-300 animate-pulse'
+                  }`}
+                  title="Live Class Device Notifications Status"
                 >
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                  </span>
-                  <span className="hidden min-[420px]:inline">Access</span>
-                </div>
+                  {getNotificationPermissionStatus() === 'granted' ? (
+                    <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <BellRing className="w-3.5 h-3.5 text-cyan-300 animate-bounce-subtle" />
+                  )}
+                </button>
 
                 {/* High-Visibility Admin Button for Small Hand Devices */}
                 <button
@@ -264,92 +314,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="tracking-wide">Admin</span>
                 </button>
 
-                {/* Settings / Account Menu Trigger */}
-                <div ref={menuRef} className="relative z-50">
-                  <button
-                    type="button"
-                    onClick={() => setIsMenuOpen(!isMenuOpen)}
-                    className="flex items-center justify-center h-8 w-8 rounded-xl border border-slate-200 dark:border-white/20 bg-white dark:bg-slate-900 p-0.5 shadow-2xs cursor-pointer active:scale-95 transition hover:ring-2 hover:ring-cyan-400/50 shrink-0"
-                    title="Account & Settings"
-                  >
-                    <Settings className="w-4 h-4 text-cyan-400" />
-                  </button>
-
-                  {/* Dropdown Menu */}
-                  {isMenuOpen && (
-                    <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 p-2 shadow-2xl backdrop-blur-xl z-50 animate-fadeIn space-y-1">
-                      <div className="px-3 py-2 border-b border-slate-100 dark:border-white/10">
-                        <p className="text-xs font-black text-slate-900 dark:text-white flex items-center justify-between">
-                          <span>Student Account</span>
-                          <span className="text-[10px] font-mono text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/20 flex items-center gap-1">
-                            <Cloud className="w-3 h-3 text-cyan-400" />
-                            <span>Cloud Sync</span>
-                          </span>
-                        </p>
-                        <p className="text-[10px] font-mono text-emerald-400 font-bold flex items-center gap-1 mt-1">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
-                          <span>Firebase Real-time Connected ({isAdmin ? 'Admin' : 'Active'})</span>
-                        </p>
-                      </div>
-
-                      <button
-                        onClick={async () => {
-                          setIsMenuOpen(false);
-                          playSound('click', soundEnabled);
-                          triggerHaptic('medium', hapticsEnabled);
-                          showToast('Bringing back deleted materials & syncing cloud...', 'info');
-                          await restoreAllDeletedMaterials();
-                        }}
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-amber-500/10 text-xs font-bold text-amber-500 dark:text-amber-400 transition cursor-pointer"
-                        title="Bring back all deleted materials and sync across all devices"
-                      >
-                        <div className="flex items-center gap-2">
-                          <RotateCcw className="w-4 h-4 text-amber-400" />
-                          <span>Bring Back Deleted Data</span>
-                        </div>
-                        <span className="text-[10px] bg-amber-500/20 px-1.5 py-0.5 rounded font-mono font-bold">
-                          SYNC
-                        </span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          toggleSound();
-                          setIsMenuOpen(false);
-                        }}
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-slate-100 dark:hover:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2">
-                          {soundEnabled ? (
-                            <Volume2 className="w-4 h-4 text-cyan-400" />
-                          ) : (
-                            <VolumeX className="w-4 h-4 text-slate-400" />
-                          )}
-                          <span>Sound Effects</span>
-                        </div>
-                        <span className="text-[10px] font-mono text-slate-400">
-                          {soundEnabled ? 'ON' : 'OFF'}
-                        </span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          onOpenAdminPinModal();
-                          setIsMenuOpen(false);
-                        }}
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left hover:bg-cyan-50 dark:hover:bg-cyan-950/50 text-xs font-bold text-cyan-600 dark:text-cyan-400 transition cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Shield className="w-4 h-4 text-cyan-400" />
-                          <span>Admin Console</span>
-                        </div>
-                        <span className="text-[10px] bg-cyan-500/20 px-1.5 py-0.5 rounded font-mono font-bold">
-                          PIN
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {/* End of mobile action items (Gear button permanently removed) */}
               </div>
             </div>
 
@@ -366,7 +331,7 @@ export const Header: React.FC<HeaderProps> = ({
               {selectedSubjectId && (
                 <button
                   onClick={handleBackToBatches}
-                  className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 transition active:scale-95 shadow-2xs cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 transition active:scale-95 shadow-2xs cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4 text-cyan-400" />
                   <span>All Subjects</span>
@@ -402,16 +367,37 @@ export const Header: React.FC<HeaderProps> = ({
                 href="https://t.me/Studyalphapro"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 rounded-xl border border-sky-200 dark:border-sky-800/60 bg-sky-50/80 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/60 px-3 py-1.5 text-xs font-bold text-sky-700 dark:text-sky-300 transition active:scale-95 shadow-2xs"
+                className="flex items-center gap-1.5 rounded-xl border border-sky-800/60 bg-sky-950/40 hover:bg-sky-900/60 px-3 py-1.5 text-xs font-bold text-sky-300 transition active:scale-95 shadow-2xs"
               >
-                <Send className="w-3.5 h-3.5 text-sky-500" />
+                <Send className="w-3.5 h-3.5 text-sky-400" />
                 <span>Telegram</span>
               </a>
 
               <button
                 type="button"
+                onClick={() => {
+                  triggerHaptic('light', hapticsEnabled);
+                  window.dispatchEvent(new CustomEvent('open-notification-prompt'));
+                }}
+                className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black shadow-2xs active:scale-95 transition shrink-0 cursor-pointer ${
+                  getNotificationPermissionStatus() === 'granted'
+                    ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-400'
+                    : 'border-cyan-400/80 bg-cyan-500/20 text-cyan-300 animate-pulse'
+                }`}
+                title="Live Class Device Notifications Access"
+              >
+                {getNotificationPermissionStatus() === 'granted' ? (
+                  <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <BellRing className="w-3.5 h-3.5 text-cyan-300 animate-bounce-subtle" />
+                )}
+                <span>{getNotificationPermissionStatus() === 'granted' ? 'Alerts On' : 'Alerts'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={toggleSound}
-                className="flex items-center justify-center h-8 w-8 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-300 shadow-2xs active:scale-95 transition shrink-0 cursor-pointer"
+                className="flex items-center justify-center h-8 w-8 rounded-xl border border-white/10 bg-slate-900 text-slate-300 shadow-2xs active:scale-95 transition shrink-0 cursor-pointer"
                 title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
               >
                 {soundEnabled ? (
@@ -421,18 +407,7 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="flex items-center justify-center h-8 w-8 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-300 shadow-2xs active:scale-95 transition shrink-0 cursor-pointer"
-                title={isAmoled ? 'Light Mode' : 'AMOLED Dark Mode'}
-              >
-                {isAmoled ? (
-                  <Moon className="w-3.5 h-3.5 text-amber-400" />
-                ) : (
-                  <Sun className="w-3.5 h-3.5 text-amber-500" />
-                )}
-              </button>
+
 
               <button
                 type="button"

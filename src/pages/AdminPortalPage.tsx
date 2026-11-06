@@ -29,8 +29,16 @@ import {
   Clock,
   Search,
   RefreshCw,
-  Film
+  Film,
+  Radio
 } from 'lucide-react';
+import { AdminLiveClassesManager } from '../components/AdminLiveClassesManager';
+import {
+  DEFAULT_3HR_EXCLUSIVE_KEYS,
+  MASTER_EXCLUSIVE_KEYS,
+  getCustomExclusiveKeys,
+  saveCustomExclusiveKey
+} from '../components/ExclusiveSecretCodeModal';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { ref, onValue, update as rtdbUpdate } from 'firebase/database';
 import { rtdb } from '../firebase/config';
@@ -79,7 +87,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     isFirebaseConnected
   } = useStudy();
 
-  const [activeAdminTab, setActiveAdminTab] = useState<'materials' | 'reorder' | 'keys'>('materials');
+  const [activeAdminTab, setActiveAdminTab] = useState<'materials' | 'live_classes' | 'reorder' | 'keys'>('materials');
   // Initialize immediately with the full 20,003 keys
   const [allAdminKeysCache, setAllAdminKeysCache] = useState<Record<string, AccessKeyRecord>>(() => get20000Keys().keysMap);
   const [isGeneratingKeys, setIsGeneratingKeys] = useState(false);
@@ -88,6 +96,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'UNUSED' | 'USED' | 'EXPIRED' | 'SPECIAL'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [newExclusiveKeyInput, setNewExclusiveKeyInput] = useState('');
+  const [customExclusiveKeysList, setCustomExclusiveKeysList] = useState<string[]>(() => getCustomExclusiveKeys());
 
   // Live Realtime Database Subscription for Keys with automatic starter seed fallback
   useEffect(() => {
@@ -802,7 +812,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       </div>
 
       {/* Mode Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-white/10 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-2">
         <button
           onClick={() => {
             setActiveAdminTab('materials');
@@ -816,6 +826,21 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         >
           <Plus className="w-4 h-4" />
           <span>Upload Study Material</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveAdminTab('live_classes');
+            playSound('pop', soundEnabled);
+          }}
+          className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-lg ${
+            activeAdminTab === 'live_classes'
+              ? 'bg-gradient-to-r from-red-500 to-rose-600 text-white font-black shadow-[0_0_20px_rgba(244,63,94,0.5)]'
+              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10 backdrop-blur-md'
+          }`}
+        >
+          <Radio className="w-4 h-4 text-red-400 animate-pulse" />
+          <span>Live Classes &amp; Broadcast</span>
         </button>
 
         <button
@@ -848,6 +873,18 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           <span>SA-PRO Keys (20,000 RTDB Generator)</span>
         </button>
       </div>
+
+      {/* ============================================================== */}
+      {/* TAB: LIVE CLASSES & BROADCAST CONTROL                          */}
+      {/* ============================================================== */}
+      {activeAdminTab === 'live_classes' && (
+        <AdminLiveClassesManager
+          subjects={subjects}
+          soundEnabled={soundEnabled}
+          hapticsEnabled={hapticsEnabled}
+          showToast={showToast}
+        />
+      )}
 
       {/* ============================================================== */}
       {/* TAB 1: ADD NEW STUDY MATERIAL                                 */}
@@ -1449,6 +1486,131 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 <span className="text-2xl sm:text-3xl font-black text-rose-400 font-mono">
                   {expiredKeysCount.toLocaleString()}
                 </span>
+              </div>
+            </div>
+
+            {/* Dedicated Exclusive Content 3-Hour Temporary Keys Showcase Card */}
+            <div className="mb-6 p-5 rounded-3xl border-2 border-pink-500/50 bg-gradient-to-br from-pink-950/40 via-purple-950/30 to-slate-950/90 backdrop-blur-xl relative z-10 shadow-2xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-pink-500/20">
+                <div className="flex items-start sm:items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-pink-500/20 text-pink-300 border border-pink-500/40 font-bold text-sm shadow-inner">
+                    🔐
+                  </div>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-pink-300 uppercase tracking-wide flex flex-wrap items-center gap-2">
+                      <span>Exclusive Content Folders — 3-Hour Temporary Key Codes</span>
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-pink-500/20 border border-pink-400/40 text-pink-200 font-bold">
+                        3-Hr Auto Expire
+                      </span>
+                    </h3>
+                    <p className="text-xs text-slate-300 font-semibold mt-0.5 leading-relaxed">
+                      Temporary key codes developed specifically for Exclusive Content Folders (Corn & Leaks). Gives users exactly 3 Hours (10,800,000 ms) temporary access upon entry.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Developer Custom Key Creator Input */}
+              <div className="flex flex-col sm:flex-row items-center gap-2 bg-slate-900/80 p-3 rounded-2xl border border-pink-500/30">
+                <input
+                  type="text"
+                  value={newExclusiveKeyInput}
+                  onChange={(e) => setNewExclusiveKeyInput(e.target.value)}
+                  placeholder="Create Custom 3-Hour Key Code (e.g. EXCL-3HR-PHYSICS)"
+                  className="flex-1 w-full bg-black/60 border border-pink-500/40 rounded-xl px-3.5 py-2 text-xs font-mono font-bold text-white placeholder-slate-500 focus:outline-none focus:border-pink-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newExclusiveKeyInput.trim()) {
+                      showToast('Please enter a key code string', 'error');
+                      return;
+                    }
+                    saveCustomExclusiveKey(newExclusiveKeyInput);
+                    setCustomExclusiveKeysList(getCustomExclusiveKeys());
+                    setNewExclusiveKeyInput('');
+                    showToast('New 3-Hour Exclusive Access Key created!', 'success');
+                    playSound('success', soundEnabled);
+                    triggerHaptic('success', hapticsEnabled);
+                  }}
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-400 hover:to-rose-500 text-white font-black text-xs uppercase tracking-wider shadow-md transition cursor-pointer active:scale-95 shrink-0"
+                >
+                  + Add 3-Hour Key
+                </button>
+              </div>
+
+              {/* 3-Hour Temporary Keys Grid */}
+              <div className="space-y-2">
+                <span className="text-xs font-black uppercase text-pink-300/80 tracking-wider block">
+                  Active 3-Hour Temporary Access Keys ({DEFAULT_3HR_EXCLUSIVE_KEYS.length + customExclusiveKeysList.length})
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {[...DEFAULT_3HR_EXCLUSIVE_KEYS, ...customExclusiveKeysList].map((code) => (
+                    <div
+                      key={code}
+                      className="p-3 rounded-xl border border-pink-500/30 bg-slate-900/90 flex items-center justify-between gap-2 shadow-sm"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-black text-pink-300 text-xs sm:text-sm truncate block">
+                          {code}
+                        </span>
+                        <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[9px] font-black uppercase bg-pink-500/20 text-pink-300 border border-pink-500/40">
+                          ⏱️ 3-Hr Access Key
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleCopyKey(code)}
+                        className="px-2.5 py-1.5 rounded-lg bg-pink-500/20 hover:bg-pink-500/30 border border-pink-500/40 text-pink-200 text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95 shrink-0"
+                      >
+                        {copiedKey === code ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Master Keys Section */}
+              <div className="pt-2 border-t border-pink-500/20 space-y-2">
+                <span className="text-xs font-black uppercase text-purple-300/80 tracking-wider block">
+                  Master Access Passcodes (Unlimited Access)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {MASTER_EXCLUSIVE_KEYS.map((code) => (
+                    <div
+                      key={code}
+                      className="p-3 rounded-xl border border-purple-500/30 bg-slate-900/90 flex items-center justify-between gap-2 shadow-sm"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-black text-purple-300 text-xs truncate block">
+                          {code}
+                        </span>
+                        <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[9px] font-black uppercase bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                          👑 Master Code
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleCopyKey(code)}
+                        className="px-2.5 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-200 text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95 shrink-0"
+                      >
+                        {copiedKey === code ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
 

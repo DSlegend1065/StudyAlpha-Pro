@@ -9,6 +9,7 @@ import {
   Firestore
 } from 'firebase/firestore';
 import { getDatabase, Database } from 'firebase/database';
+import { getAuth, Auth } from 'firebase/auth';
 
 // Prevent transient connection/offline warnings from polluting browser console
 try {
@@ -77,3 +78,7 @@ try {
 }
 
 export const rtdb: Database | null = rtdbInstance;
+
+// Firebase Auth instance
+export const auth: Auth = getAuth(app);
+

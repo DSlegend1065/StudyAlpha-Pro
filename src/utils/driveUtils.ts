@@ -33,7 +33,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       streamUrl: `https://drive.google.com/file/d/${raw}/preview`,
       viewerUrl: `https://drive.google.com/file/d/${raw}/preview`,
       directStreamUrl: `https://drive.google.com/uc?export=download&id=${raw}`,
-      openInNativeUrl: `https://drive.google.com/file/d/${raw}/view?usp=sharing`,
+      openInNativeUrl: `https://drive.google.com/file/d/${raw}/preview`,
       originalUrl: raw,
       isDirectVideo: false,
       canEmbed: true
@@ -86,13 +86,17 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   }
 
   if (driveId) {
+    // To completely prevent Google from prompting the "Choose an account" / Gmail picker screen:
+    // 1. Use drive.google.com/file/d/{id}/preview (which is public and never forces account chooser)
+    // 2. Include embedded viewer fallback docs.google.com/viewer?srcid={id}&pid=explorer&efh=false&a=v&chrome=false&embedded=true
+    const previewUrl = `https://drive.google.com/file/d/${driveId}/preview`;
     return {
       type: 'gdrive',
       fileId: driveId,
-      streamUrl: `https://drive.google.com/file/d/${driveId}/preview`,
-      viewerUrl: `https://drive.google.com/file/d/${driveId}/preview`,
+      streamUrl: previewUrl,
+      viewerUrl: previewUrl,
       directStreamUrl: `https://drive.google.com/uc?export=download&id=${driveId}`,
-      openInNativeUrl: `https://drive.google.com/file/d/${driveId}/view?usp=sharing`,
+      openInNativeUrl: previewUrl,
       originalUrl: raw,
       isDirectVideo: false,
       canEmbed: true

@@ -5,14 +5,7 @@ import { resolveMediaUrl, toEmbeddableDriveUrl } from '../utils/driveUtils';
 import { useStudy } from '../context/StudyContext';
 import {
   X,
-  Play,
-  FileText,
-  Maximize2,
-  Minimize2,
   AlertCircle,
-  ZoomIn,
-  ZoomOut,
-  Download,
   ExternalLink,
   FolderOpen
 } from 'lucide-react';
@@ -33,13 +26,36 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(initialFullscreen);
   const [showRotationNotice, setShowRotationNotice] = useState(false);
-  const [zoom, setZoom] = useState(100);
+  const [isMountedAnimationDone, setIsMountedAnimationDone] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const modalBoxRef = useRef<HTMLDivElement>(null);
   const savedScrollYRef = useRef<number>(0);
 
   const media = resolveMediaUrl(material.driveUrl || material.pdfUrl);
   const embeddableUrl = toEmbeddableDriveUrl(material.driveUrl || material.pdfUrl);
+
+  // Mount animation completion effect & video initialization strategy
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsMountedAnimationDone(true);
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (isMountedAnimationDone && videoRef.current && media.type === 'direct_video') {
+      try {
+        videoRef.current.load();
+        const playPromise = videoRef.current.play();
+        if (playPromise !== undefined) {
+          playPromise.catch((e) => console.debug('Post-mount video playback note:', e));
+        }
+      } catch (err) {
+        console.debug('Video init error:', err);
+      }
+    }
+  }, [isMountedAnimationDone, media.type, media.streamUrl]);
 
   const isVideo =
     material.subjectId === 'marathon' ||
@@ -113,10 +129,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     }, 2000);
     return () => clearTimeout(timer);
   }, [material.id, embeddableUrl]);
-
-  const zoomIn = () => setZoom((z) => Math.min(z + 25, 250));
-  const zoomOut = () => setZoom((z) => Math.max(z - 25, 50));
-  const zoomReset = () => setZoom(100);
 
   const handleClose = () => {
     playSound('click', soundEnabled);
@@ -246,71 +258,41 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: isFullscreen ? '0' : '16px',
+    padding: 0,
     boxSizing: 'border-box',
-    backgroundColor: 'rgba(5, 12, 34, 0.94)',
-    backdropFilter: 'blur(24px)',
-    WebkitBackdropFilter: 'blur(24px)',
+    backgroundColor: '#000000',
     overflow: 'hidden',
   };
 
-  // CLEAN MODAL CONTAINER BOX WITH IN-APP FULLSCREEN WIDESCREEN EXPANSION
+  // CLEAN IMMERSIVE FULLSCREEN CONTAINER (NO BARS, ONLY STUDY MATERIAL)
   const modalBoxStyle: React.CSSProperties = {
     position: 'relative',
-    width: isFullscreen ? '100vw' : '94vw',
-    maxWidth: isFullscreen ? '100vw' : isVideo ? '760px' : '860px',
-    height: isFullscreen ? '100dvh' : isVideo ? 'auto' : '82vh',
-    maxHeight: isFullscreen ? '100dvh' : isVideo ? '90vh' : '86vh',
-    margin: 'auto',
+    width: '100vw',
+    height: '100dvh',
+    maxWidth: '100vw',
+    maxHeight: '100dvh',
+    margin: 0,
     display: 'flex',
     flexDirection: 'column',
-    borderRadius: isFullscreen ? '0' : '20px',
+    borderRadius: 0,
     overflow: 'hidden',
-    backgroundColor: '#0b1120',
-    border: isFullscreen ? 'none' : '2px solid rgba(0, 242, 254, 0.75)',
-    boxShadow: isFullscreen ? 'none' : '0 0 45px rgba(0, 242, 254, 0.45)',
+    backgroundColor: '#000000',
+    border: 'none',
+    boxShadow: 'none',
     color: '#ffffff',
-    transition: 'all 0.25s ease',
   };
 
-  const topHeaderStyle: React.CSSProperties = {
-    flexShrink: 0,
-    height: '52px',
-    width: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '0 16px',
-    backgroundColor: '#0f172a',
-    borderBottom: '1px solid rgba(0, 242, 254, 0.2)',
-    zIndex: 20,
-    boxSizing: 'border-box',
-  };
-
-  // STRICT 16:9 WIDESCREEN VIDEO FRAME WRAPPER
+  // 100% FULLSCREEN VIDEO FRAME WRAPPER
   const videoMiddleContainerStyle: React.CSSProperties = {
     position: 'relative',
     width: '100%',
-    aspectRatio: isFullscreen ? 'auto' : '16 / 9',
-    height: isFullscreen ? 'calc(100dvh - 98px)' : 'auto',
+    height: '100%',
     backgroundColor: '#000000',
     overflow: 'hidden',
-    flex: isFullscreen ? 1 : '0 0 auto'
-  };
-
-  const bottomFooterStyle: React.CSSProperties = {
-    flexShrink: 0,
-    height: '46px',
-    minHeight: '46px',
-    width: '100%',
-    backgroundColor: '#0f172a',
+    flex: '1 1 auto',
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '0 16px',
-    borderTop: '1px solid rgba(0, 242, 254, 0.15)',
-    zIndex: 20,
-    boxSizing: 'border-box',
+    justifyContent: 'center'
   };
 
   const modalContent = (
@@ -326,84 +308,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         ref={modalBoxRef}
         className="study-modal-box"
         data-modal-box="true"
-        data-fullscreen={isFullscreen ? 'true' : 'false'}
+        data-fullscreen="true"
         data-mode={isVideo ? 'video' : 'pdf'}
         style={modalBoxStyle}
       >
-        {/* TOP HEADER */}
-        <div style={topHeaderStyle}>
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 shrink-0">
-              {isVideo ? <Play className="w-3.5 h-3.5 fill-current" /> : <FileText className="w-3.5 h-3.5" />}
-            </div>
-            <h2 className="text-xs sm:text-sm font-black text-white truncate max-w-[180px] xs:max-w-[260px] sm:max-w-md">
-              {material.title}
-            </h2>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {/* In-App & Native Fullscreen Toggle Button */}
-            <button
-              type="button"
-              onClick={handleToggleFullscreen}
-              className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 cursor-pointer transition active:scale-95"
-              title={isFullscreen ? 'Compact View (Esc)' : 'Fullscreen (F)'}
-            >
-              {isFullscreen ? <Minimize2 className="w-4 h-4 text-cyan-400" /> : <Maximize2 className="w-4 h-4 text-cyan-400" />}
-            </button>
-
-            {/* PDF Zoom Controls */}
-            {!isVideo && !media.isFolder && (
-              <div className="hidden xs:flex items-center gap-0.5 bg-slate-900 border border-slate-700/60 p-0.5 rounded-xl">
-                <button
-                  type="button"
-                  onClick={zoomOut}
-                  className="p-1 text-slate-300 hover:text-cyan-400 cursor-pointer"
-                  title="Zoom Out"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={zoomReset}
-                  className="px-1.5 text-[10px] font-mono font-bold text-cyan-300 cursor-pointer"
-                >
-                  {zoom}%
-                </button>
-                <button
-                  type="button"
-                  onClick={zoomIn}
-                  className="p-1 text-slate-300 hover:text-cyan-400 cursor-pointer"
-                  title="Zoom In"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Open Direct / Download Icon (Hidden for Video Lecture Preview, shown for PDF/Docs) */}
-            {!isVideo && (
-              <button
-                type="button"
-                onClick={handleDownload}
-                className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 cursor-pointer transition"
-                title={media.isFolder ? 'Open Folder in Google Drive' : 'Download or Open in New Tab'}
-              >
-                {media.isFolder ? <ExternalLink className="w-4 h-4 text-cyan-400" /> : <Download className="w-4 h-4 text-cyan-400" />}
-              </button>
-            )}
-
-            {/* Close Icon */}
-            <button
-              type="button"
-              onClick={handleClose}
-              className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600/50 cursor-pointer transition"
-              title="Close Modal"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        {/* Floating Minimalist Close Button */}
+        <button
+          type="button"
+          onClick={handleClose}
+          className="fixed top-3 right-3 sm:top-4 sm:right-4 z-50 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/60 hover:bg-black/90 text-white/90 hover:text-white border border-white/20 flex items-center justify-center backdrop-blur-md shadow-2xl transition cursor-pointer active:scale-90"
+          title="Close (Esc)"
+          aria-label="Close"
+        >
+          <X className="w-5 h-5" />
+        </button>
 
         {/* FROSTED GLASS AUTO-ROTATE NOTIFICATION POPUP MODAL (ONLY ON LECTURE PREVIEW) */}
         {isVideo && showRotationNotice && (
@@ -510,7 +428,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           </div>
         )}
 
-        {/* MIDDLE CONTENT AREA */}
+        {/* MIDDLE CONTENT AREA: ONLY THE STUDY MATERIAL */}
         {isVideo ? (
           <div
             className="study-video-wrapper"
@@ -531,6 +449,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 controls
                 autoPlay
                 playsInline
+                preload="metadata"
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -540,6 +459,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   border: 'none',
                   objectFit: 'contain'
                 }}
+                onLoadedMetadata={() => setIframeLoaded(true)}
                 onLoadedData={() => setIframeLoaded(true)}
               />
             ) : media.streamUrl ? (
@@ -596,25 +516,24 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </a>
           </div>
         ) : (
-          /* PDF / DOCUMENT READER VIEWPORT */
+          /* PDF / DOCUMENT READER VIEWPORT: 100% ONLY THE STUDY MATERIAL */
           <div
             className="study-pdf-wrapper"
             data-pdf-wrapper="true"
             style={{
               position: 'relative',
               width: '100%',
-              height: isFullscreen ? 'calc(100dvh - 98px)' : '72vh',
-              minHeight: isFullscreen ? 'calc(100dvh - 98px)' : '440px',
-              backgroundColor: '#0f172a',
+              height: '100%',
+              backgroundColor: '#000000',
               overflow: 'hidden',
-              flex: isFullscreen ? '1 1 auto' : '0 0 auto',
+              flex: '1 1 auto',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center'
             }}
           >
             {!iframeLoaded && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#0b1120] text-cyan-400 space-y-3 pointer-events-none">
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#000000] text-cyan-400 space-y-3 pointer-events-none">
                 <div className="w-8 h-8 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
                 <p className="text-xs font-mono font-bold text-slate-300">Loading Document Reader...</p>
               </div>
@@ -625,13 +544,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 width: '100%',
                 height: '100%',
                 position: 'relative',
-                overflow: 'hidden',
-                ...(zoom !== 100
-                  ? {
-                      transform: `scale(${zoom / 100})`,
-                      transformOrigin: 'top center'
-                    }
-                  : {})
+                overflow: 'hidden'
               }}
             >
               {embeddableUrl ? (
@@ -668,38 +581,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </div>
           </div>
         )}
-
-        {/* BOTTOM FOOTER */}
-        <div style={bottomFooterStyle}>
-          <span style={{ color: '#00f2fe', fontSize: '13px', fontWeight: 500 }} className="flex items-center gap-1.5 truncate">
-            {isVideo ? <Play className="w-3.5 h-3.5 shrink-0 fill-current" /> : <FileText className="w-3.5 h-3.5 shrink-0" />}
-            <span className="truncate">
-              {isVideo
-                ? 'Study Alpha Pro HD Stream'
-                : media.isFolder
-                ? 'Study Alpha Pro Drive Folder'
-                : 'Study Alpha Pro PDF Reader'}
-            </span>
-          </span>
-
-          <div className="flex items-center gap-2">
-            {!isVideo && !media.isFolder && (
-              <button
-                type="button"
-                onClick={handleDownload}
-                className="text-[11px] font-bold text-slate-400 hover:text-cyan-300 transition cursor-pointer flex items-center gap-1"
-                title="Open directly in browser tab"
-              >
-                <span>Direct Tab</span>
-                <ExternalLink className="w-3 h-3" />
-              </button>
-            )}
-
-            <span style={{ fontSize: '12px', padding: '4px 10px', borderRadius: '12px', background: 'rgba(0, 242, 254, 0.1)', color: '#00f2fe', border: '1px solid rgba(0, 242, 254, 0.3)' }} className="select-none font-bold">
-              ⚡ Fast
-            </span>
-          </div>
-        </div>
       </div>
     </div>
   );

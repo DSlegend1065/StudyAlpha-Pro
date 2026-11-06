@@ -13,6 +13,10 @@ import {
 } from 'firebase/firestore';
 import { getYouTubeThumbnail } from '../utils/driveUtils';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import {
+  getCachedMaterialsFromIndexedDB,
+  saveMaterialsToIndexedDB
+} from '../utils/indexedDbCache';
 
 export interface ToastMessage {
   id: string;
@@ -135,7 +139,24 @@ function getStoredVault(): StudyMaterial[] {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) {
         const deleted = getDeletedIds();
-        return arr.filter((m: StudyMaterial) => m && m.id && !deleted.has(m.id));
+        // Permanently filter out any legacy dummy/mock/extra sample IDs
+        return arr.filter((m: StudyMaterial) => {
+          if (!m || !m.id || deleted.has(m.id)) return false;
+          const id = m.id.toLowerCase();
+          const title = (m.title || '').toLowerCase();
+          if (
+            id.includes('dummy') ||
+            id.includes('mock_mat') ||
+            id.startsWith('sample_') ||
+            id.startsWith('extra_') ||
+            title.includes('dummy') ||
+            title.includes('sample mock lecture') ||
+            title.includes('test sample')
+          ) {
+            return false;
+          }
+          return true;
+        });
       }
     }
   } catch {}
@@ -148,6 +169,8 @@ function saveVault(materials: StudyMaterial[]) {
     const clean = materials.filter((m) => m && m.id && !deleted.has(m.id));
     localStorage.setItem(PERMANENT_VAULT_KEY, JSON.stringify(clean));
     localStorage.setItem(SYNCED_MATERIALS_KEY, JSON.stringify(clean));
+    // Asynchronously update IndexedDB cache layer
+    saveMaterialsToIndexedDB(clean).catch(() => {});
   } catch (e) {
     console.warn('Vault storage write note:', e);
   }
@@ -213,12 +236,14 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
       cleanPdfUrl = 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview';
     }
 
-    const isVideo = sub === 'lecture' || mat.type === 'video' || /\.(mp4|webm|m4v|m3u8)/i.test(cleanDriveUrl || '') || /(youtube\.com|youtu\.be)/i.test(cleanDriveUrl || '');
+    const isPhoto = sub === 'photos' || mat.type === 'photo';
+    const isVideo = !isPhoto && (sub === 'lecture' || mat.type === 'video' || /\.(mp4|webm|m4v|m3u8)/i.test(cleanDriveUrl || '') || /(youtube\.com|youtu\.be)/i.test(cleanDriveUrl || ''));
     let finalType: any = mat.type;
-    if (['notes', 'acp', 'module'].includes(sub || '')) finalType = 'notes';
+    if (isPhoto) finalType = 'photo';
+    else if (['notes', 'acp', 'module'].includes(sub || '')) finalType = 'notes';
     else if (['dpp', 'test'].includes(sub || '')) finalType = 'questions';
     else if (isVideo) finalType = 'video';
-    else finalType = 'notes';
+    else finalType = mat.type || 'notes';
 
     const ytThumb = getYouTubeThumbnail(cleanDriveUrl || cleanPdfUrl);
     return {
@@ -251,6 +276,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedSubFolderId, setSelectedSubFolderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activePreviewMaterial, setActivePreviewMaterial] = useState<StudyMaterial | null>(null);
+
   const [isAdmin, setIsAdmin] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem(ADMIN_PIN_KEY) === 'true';
@@ -287,14 +313,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     onLoadAction();
   }, [soundEnabled, hapticsEnabled]);
 
-  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>(() => {
-    try {
-      const saved = localStorage.getItem(THEME_KEY);
-      return (saved as any) || 'amoled';
-    } catch {
-      return 'amoled';
-    }
-  });
+  const [theme, setThemeState] = useState<'amoled' | 'dark'>('amoled');
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -324,32 +343,43 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
   }, []);
 
-  const setTheme = useCallback((t: 'amoled' | 'dark' | 'light') => {
-    setThemeState(t);
+  const setTheme = useCallback((_t: 'amoled' | 'dark' | 'light') => {
+    // Forcefully fixed to pure dark/amoled mode across all native OS & client preferences
+    setThemeState('amoled');
     try {
-      localStorage.setItem(THEME_KEY, t);
+      localStorage.setItem(THEME_KEY, 'amoled');
       const root = document.documentElement;
-      if (t === 'light') {
-        root.classList.remove('dark', 'amoled');
-      } else if (t === 'amoled') {
-        root.classList.add('dark', 'amoled');
-      } else {
-        root.classList.add('dark');
-        root.classList.remove('amoled');
-      }
+      root.classList.add('dark', 'amoled');
     } catch {}
   }, []);
 
-  // Sync theme to root on mount
+  // Forcefully ensure dark amoled is always applied to HTML root on mount and update
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'light') {
-      root.classList.remove('dark', 'amoled');
-    } else {
-      root.classList.add('dark');
-      if (theme === 'amoled') root.classList.add('amoled');
-    }
-  }, [theme]);
+    root.classList.add('dark', 'amoled');
+  }, []);
+
+  // Instant content availability: Load high-performance IndexedDB cache on initial load
+  useEffect(() => {
+    let active = true;
+    getCachedMaterialsFromIndexedDB()
+      .then((cached) => {
+        if (!active || !Array.isArray(cached) || cached.length === 0) return;
+        const deleted = getDeletedIds();
+        const valid = cached.filter((m) => m && m.id && !deleted.has(m.id));
+        if (valid.length > 0) {
+          setMaterials((curr) => {
+            // Merge cached materials with current state
+            return mergeMaterials([], [...curr, ...valid]);
+          });
+        }
+      })
+      .catch((e) => console.debug('IndexedDB initial hydration note:', e));
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Real-time Firestore sync with offline resilience
   useEffect(() => {
@@ -450,10 +480,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Admin PIN verification
   const unlockAdminWithPin = useCallback(async (pin: string) => {
-    const cleanPin = pin.trim();
+    const cleanPin = pin.trim().toUpperCase();
     if (
       cleanPin === 'ADMIN1065' ||
-      cleanPin === 'DSlegend1065' ||
+      cleanPin === 'DSLEGEND1065' ||
       cleanPin === '8249953796' ||
       cleanPin === '691469' ||
       cleanPin === 'ADMIN-SUPER-ACCESS-8249953796'

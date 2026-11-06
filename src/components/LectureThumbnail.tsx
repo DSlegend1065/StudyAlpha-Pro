@@ -17,15 +17,15 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
   className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-500'
 }) => {
   const ytId = extractYouTubeId(url);
-  const maxres = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : null;
   const hq = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : null;
-  const [src, setSrc] = useState<string | null>(thumbnailUrl || maxres || hq);
+  const maxres = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : null;
+  const [src, setSrc] = useState<string | null>(thumbnailUrl || hq || maxres);
   const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
-    setSrc(thumbnailUrl || maxres || hq);
+    setSrc(thumbnailUrl || hq || maxres);
     setHasError(false);
-  }, [thumbnailUrl, maxres, hq]);
+  }, [thumbnailUrl, hq, maxres]);
 
   if (src && !hasError) {
     return (

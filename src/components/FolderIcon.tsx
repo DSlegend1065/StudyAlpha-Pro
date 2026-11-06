@@ -21,6 +21,8 @@ import {
   FileCheck,
   Image as ImageIcon
 } from 'lucide-react';
+import { VideoDp } from './VideoDp';
+import { CustomGoogleEmoji } from './CustomGoogleEmoji';
 
 interface FolderIconProps {
   type?: 'subfolder' | 'subject';
@@ -32,6 +34,7 @@ interface FolderIconProps {
   avatarUrl?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   isHovered?: boolean;
+  noGlow?: boolean;
 }
 
 export const FolderIcon: React.FC<FolderIconProps> = ({
@@ -41,7 +44,8 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
   gradient = 'from-blue-600 to-indigo-700',
   accentHex = '#0284c7',
   avatarUrl,
-  size = 'md'
+  size = 'md',
+  noGlow = false
 }) => {
   const [imgError, setImgError] = useState(false);
 
@@ -101,6 +105,20 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
       default:
         return FileText;
     }
+  };
+
+  const SUBFOLDER_EMOJIS: Record<string, string> = {
+    module: '📚',
+    notes: '📝',
+    dpp: '🎯',
+    test: '🏆',
+    lecture: '🎬',
+    photos: '🖼️',
+    acp: '⚡',
+    qna: '💡',
+    sample_papers: '📜',
+    corn: '🍿',
+    leaks: '🔥'
   };
 
   const IconComp = getIconComponent();
@@ -244,26 +262,84 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
 
   // Subfolder: Liquid UI Curved Square Folder with Vibrant Unique Colors
   if (type === 'subfolder') {
+    if (id === 'corn') {
+      return (
+        <div className="relative shrink-0 flex items-center justify-center select-none py-1 group/dp">
+          <div className="absolute inset-0 rounded-2xl bg-amber-500/30 group-hover/dp:bg-amber-400/50 blur-md transition-all duration-300 pointer-events-none" />
+          <div className="relative w-12 h-12 sm:w-14 sm:h-14 aspect-square flex items-center justify-center rounded-xl bg-gradient-to-br from-amber-500/40 via-yellow-600/30 to-orange-700/40 border-2 border-amber-400 shadow-[0_0_18px_rgba(245,158,11,0.6)] group-hover/dp:shadow-[0_0_28px_rgba(245,158,11,0.9)] transition-all overflow-hidden">
+            <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
+            <span className="relative z-10 text-2xl animate-emoji-glow-pulse filter drop-shadow-[0_0_12px_rgba(245,158,11,0.9)] select-none">
+              🍿
+            </span>
+            <div className="absolute inset-0 rounded-xl border border-amber-300/40 pointer-events-none" />
+          </div>
+        </div>
+      );
+    }
+
+    if (id === 'leaks') {
+      return (
+        <div className="relative shrink-0 flex items-center justify-center select-none py-1 group/dp">
+          <div className="absolute inset-0 rounded-2xl bg-cyan-500/30 group-hover/dp:bg-cyan-400/50 blur-md transition-all duration-300 pointer-events-none" />
+          <div className="relative w-12 h-12 sm:w-14 sm:h-14 aspect-square flex items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500/40 via-blue-600/30 to-indigo-700/40 border-2 border-cyan-400 shadow-[0_0_18px_rgba(6,182,212,0.6)] group-hover/dp:shadow-[0_0_28px_rgba(6,182,212,0.9)] transition-all overflow-hidden">
+            <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
+            <span className="relative z-10 text-2xl animate-emoji-glow-pulse filter drop-shadow-[0_0_12px_rgba(6,182,212,0.9)] select-none">
+              🔥
+            </span>
+            <div className="absolute inset-0 rounded-xl border border-cyan-300/40 pointer-events-none" />
+          </div>
+        </div>
+      );
+    }
+
+    // Subfolders with custom avatar picture DP (lecture, test, module, notes, acp, dpp, etc.)
+    const SUBFOLDER_DEFAULT_DPS: Record<string, string> = {
+      lecture: '/lecture-dp.jpg',
+      test: '/test-dp.jpg',
+      module: '/module-dp.jpg',
+      notes: '/notes-dp.jpg',
+      acp: '/acp-dp.jpg',
+      dpp: '/dpp-dp.jpg'
+    };
+
+    const subfolderDp = avatarUrl || SUBFOLDER_DEFAULT_DPS[id];
+    if (subfolderDp && !imgError) {
+      return (
+        <div className="relative w-full h-full aspect-video rounded-xl overflow-hidden select-none">
+          <img
+            src={subfolderDp}
+            alt={title || id}
+            loading="eager"
+            decoding="async"
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover object-center"
+          />
+        </div>
+      );
+    }
+
     const liquidTheme = SUBFOLDER_LIQUID_THEMES[id] || SUBFOLDER_LIQUID_THEMES['notes'];
 
     return (
       <div className="relative shrink-0 flex items-center justify-center select-none py-1 group/dp">
         {/* Soft Ambient Neon Glow specific to this subfolder */}
-        <div className={`absolute inset-0 rounded-2xl ${liquidTheme.ambientGlow} blur-md transition-all duration-300 pointer-events-none`} />
+        {!noGlow && (
+          <div className={`absolute inset-0 rounded-2xl ${liquidTheme.ambientGlow} blur-md transition-all duration-300 pointer-events-none`} />
+        )}
 
         {/* Square Folder Shell with Curved Edges */}
         <div className="relative w-12 h-12 sm:w-14 sm:h-14 aspect-square flex items-center justify-center">
           {/* Top Folder Tab with Soft Curved Edges & Liquid Color */}
           <div className={`absolute top-0.5 left-1 w-5 sm:w-6 h-2.5 sm:h-3 rounded-t-md ${liquidTheme.tabBg} backdrop-blur-md border-t-2 border-x-2 ${liquidTheme.tabBorder} shadow-sm`} />
 
-          {/* Front Glowing Glassy Liquid Folder Body */}
-          <div className={`absolute bottom-0 inset-x-0 h-10 sm:h-12 rounded-xl bg-gradient-to-br ${liquidTheme.bodyGradient} backdrop-blur-xl border-2 ${liquidTheme.borderColor} ${liquidTheme.borderHover} ${liquidTheme.shadowGlow} ${liquidTheme.shadowHover} transition-all duration-300 flex items-center justify-center overflow-hidden`}>
+          {/* Front Glassy Liquid Folder Body */}
+          <div className={`absolute bottom-0 inset-x-0 h-10 sm:h-12 rounded-xl bg-gradient-to-br ${liquidTheme.bodyGradient} backdrop-blur-xl border-2 ${liquidTheme.borderColor} ${liquidTheme.borderHover} ${!noGlow ? `${liquidTheme.shadowGlow} ${liquidTheme.shadowHover}` : ''} transition-all duration-300 flex items-center justify-center overflow-hidden`}>
             {/* Liquid Specular Light Reflection Arc */}
             <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
 
-            {/* Glowing Center Lucide Icon with theme drop shadow */}
-            <div className={`relative z-10 ${liquidTheme.iconColor} flex items-center justify-center`}>
-              <IconComp className={iconSizes[size] || 'w-5 h-5 sm:w-6 sm:h-6'} strokeWidth={2.2} />
+            {/* Custom Google-Style Vector Emoji */}
+            <div className={`relative z-10 flex items-center justify-center ${!noGlow ? 'animate-emoji-glow-pulse' : ''}`}>
+              <CustomGoogleEmoji id={id} size={size === 'lg' || size === 'xl' ? 'md' : 'sm'} />
             </div>
 
             {/* Inner Glass Refraction Border with Curved Edges */}
@@ -281,27 +357,21 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
       style={{ backgroundColor: accentHex }}
     >
       <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-95`} />
-      {avatarUrl && !imgError ? (
-        avatarUrl.endsWith('.mp4') ? (
-          <video
-            src={avatarUrl}
-            poster="/mps-poster.jpg"
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="relative z-10 w-full h-full object-cover object-center rounded-[inherit]"
-          />
-        ) : (
-          <img
-            src={avatarUrl}
-            alt={title}
-            loading="eager"
-            decoding="async"
-            onError={() => setImgError(true)}
-            className="relative z-10 w-full h-full object-cover object-center rounded-[inherit]"
-          />
-        )
+      {id === 'mps_works' || id === 'mps' || (avatarUrl && !imgError && (avatarUrl.endsWith('.mp4') || avatarUrl.endsWith('.webm'))) ? (
+        <VideoDp
+          src={avatarUrl || '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4'}
+          poster="/mps-poster.jpg"
+          className="relative z-10 w-full h-full object-cover object-center rounded-[inherit]"
+        />
+      ) : avatarUrl && !imgError ? (
+        <img
+          src={avatarUrl}
+          alt={title}
+          loading="eager"
+          decoding="async"
+          onError={() => setImgError(true)}
+          className="relative z-10 w-full h-full object-cover object-center rounded-[inherit]"
+        />
       ) : (
         <div className="relative z-10 text-white flex items-center justify-center">
           <IconComp className={iconSizes[size]} strokeWidth={2.2} />

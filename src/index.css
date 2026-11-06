@@ -1,4 +1,13 @@
 @import "tailwindcss";
+@variant dark (&:where(.dark, .dark *));
+
+:root,
+html,
+body {
+  color-scheme: dark !important;
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
 
 /* Vivo Sans High-Weight Typeface Declarations */
 @font-face {
@@ -197,16 +206,64 @@
   animation: fadeInSnappy 0.12s ease-out forwards;
 }
 
-/* Smooth Full-Width Tab Page Fade Transitions */
-@keyframes pageSmoothFadeIn {
+/* Folder and File Pop-Up with Blur Transition */
+@keyframes folderRenderPop {
   0% {
     opacity: 0;
-    transform: translate3d(0, 4px, 0);
+    transform: translate3d(0, 16px, 0) scale(0.94);
+    filter: blur(8px);
+  }
+  60% {
+    opacity: 0.95;
+    transform: translate3d(0, -2px, 0) scale(1.01);
+    filter: blur(2px);
   }
   100% {
     opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes fileRenderPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.96);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+.animate-folder-pop {
+  animation: folderRenderPop 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+.animate-file-pop {
+  animation: fileRenderPop 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+/* Hardware-Accelerated Horizontal Error Shake (0 vertical layout displacement) */
+@keyframes errorShake {
+  0%, 100% {
     transform: translate3d(0, 0, 0);
   }
+  15%, 45%, 75% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  30%, 60%, 90% {
+    transform: translate3d(5px, 0, 0);
+  }
+}
+
+.animate-shake {
+  animation: errorShake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  will-change: transform;
 }
 
 .animate-slide-to-support,
@@ -763,10 +820,57 @@ body.modal-open {
   }
 }
 
-.animate-floating-heart {
-  animation: floatingHeart linear infinite;
+/* Full-Page Spring Balance Oscillation / Elastic Physics Bounce Effect */
+@keyframes springBalanceBounce {
+  0% {
+    transform: translateY(-90px) scaleY(1.18) scaleX(0.9);
+    opacity: 0.1;
+  }
+  22% {
+    transform: translateY(40px) scaleY(0.85) scaleX(1.1);
+    opacity: 0.85;
+  }
+  42% {
+    transform: translateY(-24px) scaleY(1.08) scaleX(0.94);
+    opacity: 1;
+  }
+  62% {
+    transform: translateY(12px) scaleY(0.95) scaleX(1.02);
+  }
+  80% {
+    transform: translateY(-5px) scaleY(1.02) scaleX(0.99);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-spring-balance {
+  animation: springBalanceBounce 0.85s cubic-bezier(0.175, 0.885, 0.32, 1.35) forwards;
+  transform-origin: top center;
   will-change: transform, opacity;
 }
+
+/* Custom Emoji / Icon Glow then Dim Pulsing Effect */
+@keyframes emojiGlowPulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.95);
+    filter: drop-shadow(0 0 4px currentColor) brightness(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+    filter: drop-shadow(0 0 16px currentColor) drop-shadow(0 0 28px currentColor) brightness(1.35);
+  }
+}
+
+.animate-emoji-glow-pulse {
+  animation: emojiGlowPulse 2.4s ease-in-out infinite;
+  will-change: transform, opacity, filter;
+}
+
 
 
 

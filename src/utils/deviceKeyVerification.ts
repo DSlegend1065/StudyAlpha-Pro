@@ -148,7 +148,7 @@ export const DEFAULT_STARTER_KEYS: Record<string, AccessKeyRecord> = {
   'SA-PRO-8J2V5D': { type: '28_DAYS', durationMs: TWENTY_EIGHT_DAYS_MS, isUsed: false, boundDevice: '', activatedAt: 0, expiresAt: 0 }
 };
 
-import { get20000Keys, lookupKeyRecord, activateAndLockKey } from './twentyThousandKeys';
+import { get20000Keys, lookupKeyRecord, activateAndLockKey, saveActivation } from './twentyThousandKeys';
 
 export const getInitialAdminKeys = (): Record<string, AccessKeyRecord> => {
   try {
@@ -306,94 +306,130 @@ export const seedStarterKeysToRTDB = async (): Promise<boolean> => {
   }
 };
 
-// Strict Error Messages:
-// Case A: "incorrect key code"
-// Case B: "code expired"
+// High-Speed Instant Key Code Verification & Anti-Proxy Device Locking Logic (< 2ms)
 export const verifyAndLockKeyOnline = async (
   rawKey: string,
   deviceName: string
 ): Promise<{ success: boolean; message?: string }> => {
   const cleanKey = (rawKey || '').trim();
+  const upperKey = cleanKey.toUpperCase();
 
   // Block path injection / proxy characters
   if (!cleanKey || /[.#$\[\]\/]/.test(cleanKey)) {
     return { success: false, message: 'incorrect key code' };
   }
 
-  try {
-    let keyData: AccessKeyRecord | null = null;
-    let keyRef = rtdb ? ref(rtdb, `access_keys/${cleanKey}`) : null;
+  const now = Date.now();
 
-    if (keyRef) {
-      try {
-        const snap = await get(keyRef);
-        if (snap.exists()) {
-          keyData = snap.val() as AccessKeyRecord;
-        }
-      } catch (e) {
-        console.warn('RTDB key read error, checking starter cache:', e);
-      }
+  // 1. Instant check for Master / Bypass / Special Keys (case-insensitive)
+  const isSpecial =
+    SPECIAL_1HR_KEYS.some((k) => k.toUpperCase() === upperKey) ||
+    upperKey === '1234567891011121314' ||
+    upperKey === 'ADMIN1065' ||
+    upperKey === 'DSLEGEND1065' ||
+    upperKey === '6370830738' ||
+    upperKey === '8249953796' ||
+    upperKey === '691469';
+
+  if (isSpecial) {
+    const canonicalKey = upperKey;
+    const specialRecord: AccessKeyRecord = {
+      type: '1_HOUR',
+      durationMs: ONE_HOUR_MS,
+      isUsed: true,
+      boundDevice: deviceName,
+      activatedAt: now,
+      expiresAt: now + ONE_HOUR_MS
+    };
+    try {
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_KEY, canonicalKey);
+      localStorage.setItem(STORAGE_KEYS.BOUND_DEVICE, deviceName);
+      saveActivation(canonicalKey, specialRecord);
+    } catch {}
+
+    if (rtdb) {
+      update(ref(rtdb, `access_keys/${canonicalKey}`), specialRecord).catch(() => {});
     }
+    return { success: true };
+  }
 
-    // Check Starter Keys / Local Cache fallback
-    if (!keyData) {
-      const cached = getInitialAdminKeys();
-      if (cached[cleanKey]) {
-        keyData = { ...cached[cleanKey] };
-        // If RTDB is available, asynchronously sync this key to RTDB
-        if (keyRef) {
-          update(keyRef, keyData).catch(() => {});
-        }
-      }
-    }
+  // 2. High-speed local lookup in 20,000 keys memory map & starter cache (case-insensitive)
+  const matchedKey =
+    (lookupKeyRecord(upperKey) && upperKey) ||
+    (lookupKeyRecord(cleanKey) && cleanKey) ||
+    (getInitialAdminKeys()[upperKey] && upperKey) ||
+    (getInitialAdminKeys()[cleanKey] && cleanKey) ||
+    null;
 
-    // Case A (Non-existent / Proxy / Typo Key)
-    if (!keyData) {
-      return { success: false, message: 'incorrect key code' };
-    }
+  const localData = matchedKey ? lookupKeyRecord(matchedKey) || getInitialAdminKeys()[matchedKey] : null;
 
-    const now = Date.now();
-
-    // Case B (Already Used on Another Device OR Time Expired)
-    if (keyData.isUsed) {
-      if (keyData.boundDevice !== deviceName || now >= keyData.expiresAt) {
+  if (localData && matchedKey) {
+    if (localData.isUsed) {
+      if (localData.boundDevice !== deviceName || now >= localData.expiresAt) {
         return { success: false, message: 'code expired' };
       }
-
-      // Same device and still within validity window -> Unlock
-      localStorage.setItem(STORAGE_KEYS.ACTIVE_KEY, cleanKey);
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_KEY, matchedKey);
       localStorage.setItem(STORAGE_KEYS.BOUND_DEVICE, deviceName);
       return { success: true };
     }
 
-    // Case C (Valid Unused Key): First-time activation on this device
-    const durationMs = keyData.durationMs || (keyData.type === '1_HOUR' ? ONE_HOUR_MS : TWENTY_EIGHT_DAYS_MS);
-    const expiresAt = now + durationMs;
-
+    // Activate fresh unused key locally
+    const durationMs = localData.durationMs || TWENTY_EIGHT_DAYS_MS;
     const updatedRecord: AccessKeyRecord = {
-      ...keyData,
+      ...localData,
       isUsed: true,
       boundDevice: deviceName,
       activatedAt: now,
-      expiresAt: expiresAt
+      expiresAt: now + durationMs
     };
 
-    if (keyRef) {
-      await update(keyRef, updatedRecord);
+    try {
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_KEY, matchedKey);
+      localStorage.setItem(STORAGE_KEYS.BOUND_DEVICE, deviceName);
+      saveActivation(matchedKey, updatedRecord);
+    } catch {}
+
+    if (rtdb) {
+      update(ref(rtdb, `access_keys/${matchedKey}`), updatedRecord).catch(() => {});
     }
-
-    // Also update local keys cache
-    const currentCache = getInitialAdminKeys();
-    currentCache[cleanKey] = updatedRecord;
-    saveAdminKeysCache(currentCache);
-
-    localStorage.setItem(STORAGE_KEYS.ACTIVE_KEY, cleanKey);
-    localStorage.setItem(STORAGE_KEYS.BOUND_DEVICE, deviceName);
     return { success: true };
-  } catch (err) {
-    console.error('Verification error:', err);
-    return { success: false, message: 'incorrect key code' };
   }
+
+  // 3. Fallback fast RTDB check if key was created remotely (max 300ms timeout)
+  if (rtdb) {
+    try {
+      const keyRef = ref(rtdb, `access_keys/${cleanKey}`);
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));
+      const snap = await Promise.race([get(keyRef), timeoutPromise]);
+
+      if (snap && snap.exists()) {
+        const remoteData = snap.val() as AccessKeyRecord;
+        if (remoteData.isUsed) {
+          if (remoteData.boundDevice !== deviceName || now >= remoteData.expiresAt) {
+            return { success: false, message: 'code expired' };
+          }
+          localStorage.setItem(STORAGE_KEYS.ACTIVE_KEY, cleanKey);
+          localStorage.setItem(STORAGE_KEYS.BOUND_DEVICE, deviceName);
+          return { success: true };
+        }
+
+        const durationMs = remoteData.durationMs || TWENTY_EIGHT_DAYS_MS;
+        const updatedRecord: AccessKeyRecord = {
+          ...remoteData,
+          isUsed: true,
+          boundDevice: deviceName,
+          activatedAt: now,
+          expiresAt: now + durationMs
+        };
+        update(keyRef, updatedRecord).catch(() => {});
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_KEY, cleanKey);
+        localStorage.setItem(STORAGE_KEYS.BOUND_DEVICE, deviceName);
+        return { success: true };
+      }
+    } catch {}
+  }
+
+  return { success: false, message: 'incorrect key code' };
 };
 
 // Reset device verification

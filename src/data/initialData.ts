@@ -150,12 +150,12 @@ export const INITIAL_SUBJECTS: Subject[] = [
     iconName: 'Flower2',
     dpGradient: 'from-rose-900 via-pink-950 to-purple-950',
     symbol: 'MPS',
-    avatarUrl: '/mps-video.mp4',
+    avatarUrl: '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4',
     allowedSubFolders: ['lecture', 'notes', 'qna', 'sample_papers']
   },
   {
     id: 'exclusive_content',
-    title: 'Exclusive Content 💀',
+    title: 'Exclusive Content',
     code: 'EXCL-PRO-01',
     description: 'Exclusive formula compendiums, master study notes, revision roadmaps, video lectures and photo diagrams.',
     gradient: 'from-pink-600 via-rose-600 to-fuchsia-600',
@@ -165,12 +165,38 @@ export const INITIAL_SUBJECTS: Subject[] = [
     iconName: 'Sparkles',
     dpGradient: 'from-pink-600 via-rose-700 to-fuchsia-800',
     symbol: 'EXCL',
-    avatarUrl: '/red-background-diagonal-pattern-white-plus-age-restriction-symbols-various-sizes-451572374.jpg',
-    allowedSubFolders: ['lecture', 'photos']
+    avatarUrl: '/exclusive-content-dp.jpg',
+    allowedSubFolders: ['corn', 'leaks', 'lecture', 'photos']
   }
 ];
 
 export const SUB_FOLDERS: SubFolder[] = [
+  {
+    id: 'corn',
+    title: 'Corn',
+    code: 'EXCL-CORN',
+    description: 'Exclusive High-Yield Video Sessions & Special Lectures',
+    gradient: 'from-amber-500 via-yellow-500 to-orange-600',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'Video',
+    dpGradient: 'from-amber-600 via-yellow-600 to-orange-700',
+    symbol: 'CORN'
+  },
+  {
+    id: 'leaks',
+    title: 'Leaks',
+    code: 'EXCL-LEAKS',
+    description: 'Top Secret Exam Paper Leaks, Solved Papers & High-Yield Notes',
+    gradient: 'from-cyan-500 via-blue-600 to-indigo-600',
+    accentHex: '#06b6d4',
+    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
+    badgeText: 'text-cyan-400',
+    iconName: 'Zap',
+    dpGradient: 'from-cyan-600 via-blue-700 to-indigo-800',
+    symbol: 'LEAKS'
+  },
   {
     id: 'acp',
     title: 'ACP',
@@ -182,7 +208,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-violet-400',
     iconName: 'Zap',
     dpGradient: 'from-violet-600 via-purple-700 to-indigo-800',
-    symbol: 'ACP'
+    symbol: 'ACP',
+    avatarUrl: '/acp-dp.jpg'
   },
   {
     id: 'module',
@@ -195,7 +222,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-amber-400',
     iconName: 'Layers',
     dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
-    symbol: 'MOD'
+    symbol: 'MOD',
+    avatarUrl: '/module-dp.jpg'
   },
   {
     id: 'notes',
@@ -208,7 +236,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-emerald-400',
     iconName: 'FileText',
     dpGradient: 'from-emerald-600 via-teal-700 to-cyan-800',
-    symbol: 'NOTE'
+    symbol: 'NOTE',
+    avatarUrl: '/notes-dp.jpg'
   },
   {
     id: 'dpp',
@@ -221,7 +250,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-rose-400',
     iconName: 'CheckSquare',
     dpGradient: 'from-rose-600 via-pink-700 to-red-800',
-    symbol: 'DPP'
+    symbol: 'DPP',
+    avatarUrl: '/dpp-dp.jpg'
   },
   {
     id: 'test',
@@ -234,7 +264,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-blue-400',
     iconName: 'Award',
     dpGradient: 'from-blue-600 via-indigo-700 to-violet-800',
-    symbol: 'TEST'
+    symbol: 'TEST',
+    avatarUrl: '/test-dp.jpg'
   },
   {
     id: 'lecture',
@@ -247,7 +278,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-cyan-400',
     iconName: 'PlayCircle',
     dpGradient: 'from-cyan-600 via-sky-700 to-blue-800',
-    symbol: 'LEC'
+    symbol: 'LEC',
+    avatarUrl: '/lecture-dp.jpg'
   },
   {
     id: 'qna',
@@ -290,722 +322,4 @@ export const SUB_FOLDERS: SubFolder[] = [
   }
 ];
 
-export const INITIAL_MATERIALS: StudyMaterial[] = [
-  // ==========================================
-  // MARATHON
-  // ==========================================
-  {
-    id: 'mat_marathon_phy_01',
-    title: 'Physics Full Syllabus Revision Marathon - 100% Concepts in One Shot',
-    subjectId: 'marathon',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=ZM8ECpBuQYE',
-    chapter: 'Physics Marathon',
-    size: 'Full HD Stream',
-    description: 'Complete physics high-yield marathon covering kinematics, laws of motion, gravitation and optics with solved numericals.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-01T10:00:00.000Z'
-  },
-  {
-    id: 'mat_marathon_chem_01',
-    title: 'Chemistry Complete Organic & Inorganic Fast-Track Marathon',
-    subjectId: 'marathon',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=S3B2b1Nl-tE',
-    chapter: 'Chemistry Marathon',
-    size: 'Full HD Stream',
-    description: 'All essential reaction mechanisms, periodic trends, named reactions and formulas summarized in a master session.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1603126857599-f6e157fa2fe6?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 2,
-    createdAt: '2026-03-02T10:00:00.000Z'
-  },
-  {
-    id: 'mat_marathon_math_01',
-    title: 'Mathematics Super Marathon - Algebra, Calculus & Geometry Master Class',
-    subjectId: 'marathon',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=WUvTyaaNkzM',
-    chapter: 'Maths Marathon',
-    size: 'Full HD Stream',
-    description: 'Complete one-shot marathon solving 100 high-yield board and entrance level mathematics questions.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 3,
-    createdAt: '2026-03-02T12:00:00.000Z'
-  },
-  {
-    id: 'mat_marathon_notes_01',
-    title: 'All-Subjects Master Formula & Key Revision Sheet',
-    subjectId: 'marathon',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Grand Summary Handout',
-    size: '4.8 MB',
-    description: 'Ultimate condensed cheat sheet covering Physics, Chemistry and Math high-yield formulas.',
-    orderIndex: 4,
-    createdAt: '2026-03-02T14:00:00.000Z'
-  },
-
-  // ==========================================
-  // MPS WORKS
-  // ==========================================
-  {
-    id: 'mat_mps_lecture_01',
-    title: 'MPS Foundation Class: Advanced Problem Solving & Concept Mastery',
-    subjectId: 'mps_works',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=WUvTyaaNkzM',
-    chapter: 'MPS Special Series',
-    size: 'Full HD Stream',
-    description: 'Exclusive MPS works curated lecture series breaking down difficult concepts into simple crystal-clear steps.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-03T10:00:00.000Z'
-  },
-  {
-    id: 'mat_mps_notes_01',
-    title: 'MPS Ultimate Topper Revision Notes & Formula Handout',
-    subjectId: 'mps_works',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'MPS Core Compendium',
-    size: '3.4 MB',
-    description: 'Comprehensive handwritten summary notes and formula sheet for quick last-minute exam recall.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 2,
-    createdAt: '2026-03-04T10:00:00.000Z'
-  },
-  {
-    id: 'mat_mps_qna_01',
-    title: 'MPS High-Yield Q&A Solved Doubt Clarification Series',
-    subjectId: 'mps_works',
-    subFolderId: 'qna',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'MPS Q&A Solution Vault',
-    size: '2.9 MB',
-    description: 'In-depth answers and step-by-step marking scheme breakdown for top-tier exam problems.',
-    orderIndex: 3,
-    createdAt: '2026-03-04T12:00:00.000Z'
-  },
-  {
-    id: 'mat_mps_smp_01',
-    title: 'MPS Official Board Pattern Practice Mock Paper 2026',
-    subjectId: 'mps_works',
-    subFolderId: 'sample_papers',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'MPS Mock Assessment',
-    size: '1.9 MB',
-    description: 'Full syllabus replica sample paper with official question distribution and answer key.',
-    orderIndex: 4,
-    createdAt: '2026-03-04T14:00:00.000Z'
-  },
-
-  // ==========================================
-  // PHYSICS
-  // ==========================================
-  {
-    id: 'mat_phy_lec_01',
-    title: 'Kinematics & 1D Motion - Core Concepts & Graphical Analysis',
-    subjectId: 'physics',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=ZM8ECpBuQYE',
-    chapter: 'Motion in a Straight Line',
-    size: 'Full HD Stream',
-    description: 'Understanding displacement, velocity, acceleration graphs, equations of motion and relative velocity.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-05T10:00:00.000Z'
-  },
-  {
-    id: 'mat_phy_notes_01',
-    title: 'Kinematics Formulas & Important Derivations Cheatsheet',
-    subjectId: 'physics',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Motion in a Straight Line',
-    size: '1.8 MB',
-    description: 'Crisp summary of all kinematics formulas, calculus shortcuts and graph slopes.',
-    orderIndex: 2,
-    createdAt: '2026-03-05T11:00:00.000Z'
-  },
-  {
-    id: 'mat_phy_acp_01',
-    title: 'Physics ACP: Advanced Problem Set on Newton Laws & Friction',
-    subjectId: 'physics',
-    subFolderId: 'acp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Laws of Motion',
-    size: '2.4 MB',
-    description: 'Challenging Kota top-ranker problems involving multi-block pulley systems and pseudo force.',
-    orderIndex: 3,
-    createdAt: '2026-03-05T12:00:00.000Z'
-  },
-  {
-    id: 'mat_phy_dpp_01',
-    title: 'Physics DPP #01: Vectors, Projectile Motion & Relative Velocity',
-    subjectId: 'physics',
-    subFolderId: 'dpp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Motion in a Plane',
-    size: '1.2 MB',
-    description: '25 Daily practice numericals with answer keys and complete step-by-step hints.',
-    orderIndex: 4,
-    createdAt: '2026-03-05T13:00:00.000Z'
-  },
-  {
-    id: 'mat_phy_test_01',
-    title: 'Physics Chapter Test: Mechanics, Work Energy & Power',
-    subjectId: 'physics',
-    subFolderId: 'test',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Work, Energy & Power',
-    size: '1.5 MB',
-    description: 'Timed 45-mark test paper with official marking criteria and negative marking instructions.',
-    orderIndex: 5,
-    createdAt: '2026-03-05T14:00:00.000Z'
-  },
-
-  // ==========================================
-  // CHEMISTRY
-  // ==========================================
-  {
-    id: 'mat_chem_lec_01',
-    title: 'Chemical Bonding & Hybridization Mastery - VSEPR & MOT Explained',
-    subjectId: 'chemistry',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=S3B2b1Nl-tE',
-    chapter: 'Chemical Bonding',
-    size: 'Full HD Stream',
-    description: 'Lewis structures, dipole moments, VSEPR shapes and molecular orbital theory in full detail.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1603126857599-f6e157fa2fe6?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-06T10:00:00.000Z'
-  },
-  {
-    id: 'mat_chem_notes_01',
-    title: 'Organic Chemistry Reaction Roadmap & Named Reactions Compendium',
-    subjectId: 'chemistry',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'General Organic Chemistry',
-    size: '2.2 MB',
-    description: 'All nucleophilic substitutions, elimination reactions and reagent charts in high-resolution.',
-    orderIndex: 2,
-    createdAt: '2026-03-06T11:00:00.000Z'
-  },
-  {
-    id: 'mat_chem_acp_01',
-    title: 'Chemistry ACP: Thermodynamics, Enthalpy & Equilibrium Problems',
-    subjectId: 'chemistry',
-    subFolderId: 'acp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Thermodynamics',
-    size: '2.1 MB',
-    description: 'Advanced numerical sets focusing on Gibbs free energy, Hess law and Le Chatelier principle.',
-    orderIndex: 3,
-    createdAt: '2026-03-06T12:00:00.000Z'
-  },
-  {
-    id: 'mat_chem_dpp_01',
-    title: 'Chemistry DPP #01: Periodic Classification & Trends Worksheet',
-    subjectId: 'chemistry',
-    subFolderId: 'dpp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Periodic Classification',
-    size: '1.1 MB',
-    description: '30 Daily practice objective and assertion-reason questions on ionization enthalpy & electronegativity.',
-    orderIndex: 4,
-    createdAt: '2026-03-06T13:00:00.000Z'
-  },
-  {
-    id: 'mat_chem_test_01',
-    title: 'Chemistry Unit Test: Solutions, Electrochemistry & Kinetics',
-    subjectId: 'chemistry',
-    subFolderId: 'test',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Physical Chemistry Unit Test',
-    size: '1.4 MB',
-    description: 'Rigorous exam paper covering Raoult law, Nernst equation and rate laws with complete solutions.',
-    orderIndex: 5,
-    createdAt: '2026-03-06T14:00:00.000Z'
-  },
-
-  // ==========================================
-  // MATHEMATICS
-  // ==========================================
-  {
-    id: 'mat_math_lec_01',
-    title: 'Limits, Continuity & Derivatives - From Basics to Advanced Problems',
-    subjectId: 'math',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=WUvTyaaNkzM',
-    chapter: 'Calculus',
-    size: 'Full HD Stream',
-    description: 'L’Hopital rule, standard limits, sandwich theorem and differentiability concepts solved with tricks.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-07T10:00:00.000Z'
-  },
-  {
-    id: 'mat_math_module_01',
-    title: 'Mathematics Comprehensive Theory & Solved Exercises Module Vol 1',
-    subjectId: 'math',
-    subFolderId: 'module',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Relations, Functions & Matrices',
-    size: '5.2 MB',
-    description: 'Complete classroom module with step-by-step theory proofs, standard examples and unsolved problem tiers.',
-    orderIndex: 2,
-    createdAt: '2026-03-07T11:00:00.000Z'
-  },
-  {
-    id: 'mat_math_notes_01',
-    title: 'Maths Master Derivations & Complete Formula Handout',
-    subjectId: 'math',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Coordinate Geometry & Trigonometry',
-    size: '2.0 MB',
-    description: 'Handwritten formula book for rapid recall of straight lines, circles, conics and trigonometric identities.',
-    orderIndex: 3,
-    createdAt: '2026-03-07T12:00:00.000Z'
-  },
-  {
-    id: 'mat_math_dpp_01',
-    title: 'Maths DPP #01: Quadratic Equations, Complex Numbers & Sequences',
-    subjectId: 'math',
-    subFolderId: 'dpp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Algebra',
-    size: '1.3 MB',
-    description: '30 Daily practice problems with graded difficulty levels (Easy, Medium, Olympiad/Advanced).',
-    orderIndex: 4,
-    createdAt: '2026-03-07T13:00:00.000Z'
-  },
-  {
-    id: 'mat_math_test_01',
-    title: 'Maths Full Chapter Assessment: Vectors & 3D Geometry Mock Test',
-    subjectId: 'math',
-    subFolderId: 'test',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: '3D Geometry & Vectors',
-    size: '1.6 MB',
-    description: 'Standard 80-mark mock paper simulating the exact board question pattern with solution key.',
-    orderIndex: 5,
-    createdAt: '2026-03-07T14:00:00.000Z'
-  },
-
-  // ==========================================
-  // BIOLOGY
-  // ==========================================
-  {
-    id: 'mat_bio_lec_01',
-    title: 'Cell Structure and Organelles - High-Yield NCERT Lecture',
-    subjectId: 'biology',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=8IlzKri08kk',
-    chapter: 'Cell Biology',
-    size: 'Full HD Stream',
-    description: 'Detailed analysis of plant vs animal cell, mitochondria, chloroplasts, nucleus and ribosome functions.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1530026405186-ed1f139313f8?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-08T10:00:00.000Z'
-  },
-  {
-    id: 'mat_bio_notes_01',
-    title: 'Biology NCERT Rapid Revision Summary Notes & Diagram Atlas',
-    subjectId: 'biology',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Human Physiology & Genetics',
-    size: '3.1 MB',
-    description: 'Line-by-line NCERT extract with labeled diagrams of heart, nephron, neural reflex arc and DNA replication.',
-    orderIndex: 2,
-    createdAt: '2026-03-08T11:00:00.000Z'
-  },
-  {
-    id: 'mat_bio_acp_01',
-    title: 'Biology ACP: Molecular Genetics & Biotechnology Advanced Questions',
-    subjectId: 'biology',
-    subFolderId: 'acp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Molecular Basis of Inheritance',
-    size: '2.5 MB',
-    description: 'Pedigree charts, recombinant DNA vectors, PCR cycles and lac operon case studies.',
-    orderIndex: 3,
-    createdAt: '2026-03-08T12:00:00.000Z'
-  },
-  {
-    id: 'mat_bio_dpp_01',
-    title: 'Biology DPP #01: Plant Physiology, Photosynthesis & Respiration',
-    subjectId: 'biology',
-    subFolderId: 'dpp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Plant Physiology',
-    size: '1.4 MB',
-    description: '35 Daily practice questions on Calvin cycle, light reactions, ETS and oxidative phosphorylation.',
-    orderIndex: 4,
-    createdAt: '2026-03-08T13:00:00.000Z'
-  },
-  {
-    id: 'mat_bio_test_01',
-    title: 'Biology Full Syllabus Diagnostic Mock Examination',
-    subjectId: 'biology',
-    subFolderId: 'test',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Full Syllabus Mock',
-    size: '1.8 MB',
-    description: 'Comprehensive 70-mark paper with detailed explanation of assertions and multi-statement questions.',
-    orderIndex: 5,
-    createdAt: '2026-03-08T14:00:00.000Z'
-  },
-
-  // ==========================================
-  // ENGLISH
-  // ==========================================
-  {
-    id: 'mat_eng_lec_01',
-    title: 'English Masterclass: Reading Comprehension & Formal Writing Skills',
-    subjectId: 'english',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=ZM8ECpBuQYE',
-    chapter: 'Writing & Comprehension',
-    size: 'Full HD Stream',
-    description: 'Proven strategies for unseen passages, analytical paragraphs, formal letters and literature answers.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-09T09:00:00.000Z'
-  },
-  {
-    id: 'mat_eng_notes_01',
-    title: 'English Grammar Rules, Literature Summaries & Poetic Devices',
-    subjectId: 'english',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Grammar & Literature Handbook',
-    size: '2.8 MB',
-    description: 'All tenses, subject-verb agreement, reported speech rules and chapter-by-chapter character sketches.',
-    orderIndex: 2,
-    createdAt: '2026-03-09T10:00:00.000Z'
-  },
-  {
-    id: 'mat_eng_dpp_01',
-    title: 'English DPP #01: Error Correction, Editing & Cloze Test Practice',
-    subjectId: 'english',
-    subFolderId: 'dpp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Integrated Grammar DPP',
-    size: '1.0 MB',
-    description: 'Daily practice worksheet covering fill-in-the-blanks, jumbled sentences and error detection.',
-    orderIndex: 3,
-    createdAt: '2026-03-09T11:00:00.000Z'
-  },
-  {
-    id: 'mat_eng_test_01',
-    title: 'English Board Standard Practice Examination with Solutions',
-    subjectId: 'english',
-    subFolderId: 'test',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Complete Board Mock',
-    size: '1.5 MB',
-    description: 'Timed full-length test designed as per latest CBSE board blueprints with sample high-scoring answers.',
-    orderIndex: 4,
-    createdAt: '2026-03-09T12:00:00.000Z'
-  },
-
-  // ==========================================
-  // HINDI
-  // ==========================================
-  {
-    id: 'mat_hin_lec_01',
-    title: 'हिंदी व्याकरण एवं काव्य खंड संपूर्ण व्याख्या - One Shot Lecture',
-    subjectId: 'hindi',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=S3B2b1Nl-tE',
-    chapter: 'हिंदी व्याकरण व काव्य',
-    size: 'Full HD Stream',
-    description: 'समास, रचना के आधार पर वाक्य रूपांतरण, पद परिचय, अलंकार एवं पाठ्य पुस्तक सारांश।',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-10T09:00:00.000Z'
-  },
-  {
-    id: 'mat_hin_notes_01',
-    title: 'संपूर्ण हिंदी व्याकरण हस्तलिखित नोट्स, मुहावरे एवं पत्र लेखन गाइड',
-    subjectId: 'hindi',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'हिंदी व्याकरण संग्रह',
-    size: '2.6 MB',
-    description: 'सरल भाषा में प्रस्तुत व्याकरण के सभी नियम, औपचारिक व अनौपचारिक पत्र, अनुच्छेद लेखन व विज्ञापन।',
-    orderIndex: 2,
-    createdAt: '2026-03-10T10:00:00.000Z'
-  },
-  {
-    id: 'mat_hin_dpp_01',
-    title: 'हिंदी DPP #01: वाक्य भेद, समास, पद परिचय व मुहावरे अभ्यास पत्र',
-    subjectId: 'hindi',
-    subFolderId: 'dpp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'दैनिक व्याकरण अभ्यास',
-    size: '1.1 MB',
-    description: '30 महत्वपूर्ण वस्तुनिष्ठ एवं वर्णनात्मक प्रश्नोत्तर बोर्ड परीक्षा तैयारी हेतु।',
-    orderIndex: 3,
-    createdAt: '2026-03-10T11:00:00.000Z'
-  },
-  {
-    id: 'mat_hin_test_01',
-    title: 'हिंदी बोर्ड परीक्षा अभ्यास प्रश्न पत्र (80 अंक) उत्तरमाला सहित',
-    subjectId: 'hindi',
-    subFolderId: 'test',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'हिंदी संपूर्ण पाठ्यक्रम मॉक टेस्ट',
-    size: '1.7 MB',
-    description: 'नवीनतम प्रारूप पर आधारित संपूर्ण प्रश्न पत्र जिसमें अपठित गद्यांश, व्याकरण व पाठ्य पुस्तक प्रश्न शामिल हैं।',
-    orderIndex: 4,
-    createdAt: '2026-03-10T12:00:00.000Z'
-  },
-
-  // ==========================================
-  // SST (SOCIAL STUDIES)
-  // ==========================================
-  {
-    id: 'mat_sst_lec_01',
-    title: 'SST Masterclass: Rise of Nationalism & Indian Independence Movement',
-    subjectId: 'sst',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=WUvTyaaNkzM',
-    chapter: 'History - Nationalism',
-    size: 'Full HD Stream',
-    description: 'Complete breakdown of European nationalism, French Revolution, Non-Cooperation and Civil Disobedience.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1461360370896-922624d12aa1?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-11T09:00:00.000Z'
-  },
-  {
-    id: 'mat_sst_notes_01',
-    title: 'SST Ultimate Revision Notes: Timeline Charts, Map Work & Key Facts',
-    subjectId: 'sst',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'History, Geography, Civics & Economics',
-    size: '3.6 MB',
-    description: 'Comprehensive bullet-point notes with exact dates, rivers, minerals, federalism and money & credit concepts.',
-    orderIndex: 2,
-    createdAt: '2026-03-11T10:00:00.000Z'
-  },
-  {
-    id: 'mat_sst_dpp_01',
-    title: 'SST DPP #01: Geography Resources, Agriculture & Map Practice Worksheet',
-    subjectId: 'sst',
-    subFolderId: 'dpp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Geography Practice DPP',
-    size: '1.3 MB',
-    description: '30 Daily practice questions and outline map identification tasks with answer keys.',
-    orderIndex: 3,
-    createdAt: '2026-03-11T11:00:00.000Z'
-  },
-  {
-    id: 'mat_sst_test_01',
-    title: 'SST Pre-Board Mock Examination (80 Marks) with Topper Solutions',
-    subjectId: 'sst',
-    subFolderId: 'test',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Full Syllabus SST Exam',
-    size: '1.9 MB',
-    description: 'Standard board mock assessment covering case-based questions, source-based extracts and map items.',
-    orderIndex: 4,
-    createdAt: '2026-03-11T12:00:00.000Z'
-  },
-
-  // ==========================================
-  // IT (INFORMATION TECHNOLOGY - 402)
-  // ==========================================
-  {
-    id: 'mat_it_lec_01',
-    title: 'IT 402 Full Course: Web Applications, HTML5, Database & Cyber Security',
-    subjectId: 'it',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=8IlzKri08kk',
-    chapter: 'Web Applications & DBMS',
-    size: 'Full HD Stream',
-    description: 'Comprehensive IT class walking through LibreOffice/Word styles, digital spreadsheets, SQL and network safety.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-12T09:00:00.000Z'
-  },
-  {
-    id: 'mat_it_notes_01',
-    title: 'IT Code 402 Complete Revision Notes & SQL Query Cheatsheet',
-    subjectId: 'it',
-    subFolderId: 'notes',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Employability Skills & Subject Skills',
-    size: '2.5 MB',
-    description: 'Summarized guide covering communication skills, green skills, database operations and web security protocols.',
-    orderIndex: 2,
-    createdAt: '2026-03-12T10:00:00.000Z'
-  },
-  {
-    id: 'mat_it_dpp_01',
-    title: 'IT DPP #01: Practical SQL Queries, Table Creation & Spreadsheet Formulas',
-    subjectId: 'it',
-    subFolderId: 'dpp',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'Database Management Practice',
-    size: '1.2 MB',
-    description: '25 Hands-on problem exercises on SELECT, INSERT, UPDATE, primary keys and foreign keys.',
-    orderIndex: 3,
-    createdAt: '2026-03-12T11:00:00.000Z'
-  },
-  {
-    id: 'mat_it_test_01',
-    title: 'IT 402 Theory & Practical Mock Assessment Paper (50 Marks)',
-    subjectId: 'it',
-    subFolderId: 'test',
-    type: 'notes',
-    driveUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    pdfUrl: 'https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs/preview',
-    chapter: 'IT 402 Full Mock Test',
-    size: '1.4 MB',
-    description: 'Official CBSE board pattern mock test with answer evaluation guidelines and sample student answers.',
-    orderIndex: 4,
-    createdAt: '2026-03-12T12:00:00.000Z'
-  },
-
-  // ==========================================
-  // EXCLUSIVE CONTENT 💀
-  // ==========================================
-  {
-    id: 'mat_excl_sm_video_01',
-    title: 'Exclusive Content - High-Yield Physics Blueprint Lecture',
-    subjectId: 'exclusive_content',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=WUvTyaaNkzM',
-    chapter: 'Exclusive Blueprint',
-    size: 'Full HD Stream',
-    description: 'Special high-yield physics lecture reviewing the most repeated question types with shortcut methods.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 1,
-    createdAt: '2026-03-09T10:00:00.000Z'
-  },
-  {
-    id: 'mat_excl_sm_photo_01',
-    title: 'Exclusive Content - Ultimate Formula Mindmap & Reaction Diagram',
-    subjectId: 'exclusive_content',
-    subFolderId: 'photos',
-    type: 'photo',
-    driveUrl: 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=1600&q=80',
-    chapter: 'Formula Sheets',
-    size: '4.2 MB Ultra-HD',
-    description: 'High-resolution diagram sheet covering complete chemistry reactions and physics formulas in single glance.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 2,
-    createdAt: '2026-03-09T11:00:00.000Z'
-  },
-  {
-    id: 'mat_excl_mst_video_01',
-    title: 'Exclusive Content - Grand Strategy & Exam Secrets Masterclass',
-    subjectId: 'exclusive_content',
-    subFolderId: 'lecture',
-    type: 'video',
-    driveUrl: 'https://www.youtube.com/watch?v=8IlzKri08kk',
-    chapter: 'Masterclass Lecture',
-    size: 'Full HD Stream',
-    description: 'Top-tier masterclass lecture walking through strategic exam time-management and advanced derivations.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 3,
-    createdAt: '2026-03-10T10:00:00.000Z'
-  },
-  {
-    id: 'mat_excl_mst_photo_01',
-    title: 'Exclusive Content - Kota Rankers Shortcut Flowchart & Memory Chart',
-    subjectId: 'exclusive_content',
-    subFolderId: 'photos',
-    type: 'photo',
-    driveUrl: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1600&q=80',
-    chapter: 'Memory Charts',
-    size: '3.8 MB Ultra-HD',
-    description: 'Exclusive memory diagram designed for rapid 5-minute revision before exams.',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=600&q=80',
-    orderIndex: 4,
-    createdAt: '2026-03-10T11:00:00.000Z'
-  }
-];
-
+export const INITIAL_MATERIALS: StudyMaterial[] = [];

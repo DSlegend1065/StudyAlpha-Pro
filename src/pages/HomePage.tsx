@@ -9,7 +9,13 @@ import {
   Heart
 } from 'lucide-react';
 import { FloatingHeartsBackground } from '../components/FloatingHeartsBackground';
+import {
+  ExclusiveSecretCodeModal,
+  isExclusiveContentUnlocked
+} from '../components/ExclusiveSecretCodeModal';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { VideoDp } from '../components/VideoDp';
+import { FolderIcon } from '../components/FolderIcon';
 
 interface HomePageProps {
   onSelectSubject: (subjectId: string) => void;
@@ -33,14 +39,25 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [currentView, setCurrentView] = useState<'root' | 'aarambh' | 'mps' | 'exclusive'>('root');
   const [selectedCategory, setSelectedCategory] = useState<string>('All (Class 10th)');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isExclusiveSecretModalOpen, setIsExclusiveSecretModalOpen] = useState<boolean>(false);
 
   const handleOpenBatch = (batch: 'aarambh' | 'mps' | 'exclusive') => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    if (batch === 'exclusive') {
+      if (!isExclusiveContentUnlocked()) {
+        playSound('pop', soundEnabled);
+        triggerHaptic('light', hapticsEnabled);
+        setIsExclusiveSecretModalOpen(true);
+        return;
+      }
+      openFolderWithLoading(() => {
+        onSelectSubject('exclusive_content');
+      });
+      return;
+    }
     openFolderWithLoading(() => {
       if (batch === 'mps') {
         onSelectSubject('mps_works');
-      } else if (batch === 'exclusive') {
-        onSelectSubject('exclusive_content');
       } else {
         setCurrentView('aarambh');
       }
@@ -48,6 +65,12 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const handleSelectSubject = (subjectId: string) => {
+    if (subjectId.startsWith('exclusive_') && !isExclusiveContentUnlocked()) {
+      playSound('pop', soundEnabled);
+      triggerHaptic('light', hapticsEnabled);
+      setIsExclusiveSecretModalOpen(true);
+      return;
+    }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     openFolderWithLoading(() => {
       onSelectSubject(subjectId);
@@ -91,31 +114,31 @@ export const HomePage: React.FC<HomePageProps> = ({
       {currentView === 'root' && (
         <div key="root-view" className="space-y-5 animate-blur-transition animate-os-morph">
           {/* AUTHENTIC STUDY ALPHA PRO DASHBOARD HERO BANNER (from studyalphapro.netlify.app) */}
-          <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#0a0a0a] p-6 sm:p-8 shadow-xs transition-colors">
+          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#0a0f1d]/90 p-6 sm:p-8 shadow-xl transition-colors">
             {/* Ambient Background Glows */}
-            <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full bg-blue-100/60 dark:bg-blue-600/10 blur-3xl" />
-            <div className="pointer-events-none absolute -left-20 -bottom-20 h-72 w-72 rounded-full bg-sky-100/60 dark:bg-cyan-600/10 blur-3xl" />
+            <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full bg-blue-600/10 blur-3xl" />
+            <div className="pointer-events-none absolute -left-20 -bottom-20 h-72 w-72 rounded-full bg-cyan-600/10 blur-3xl" />
 
             <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               {/* Left Column: Portal Badge, Main Heading & Subtitle */}
               <div className="space-y-3 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-100/80 dark:border-blue-900/50 px-3 py-1 text-xs font-black text-blue-600 dark:text-blue-400">
+                <div className="inline-flex items-center gap-2 rounded-full bg-blue-950/60 border border-blue-900/50 px-3 py-1 text-xs font-black text-blue-400">
                   <span>★ 2026 - 27 Academic Batches Portal</span>
                 </div>
-                <h1 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
+                <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight leading-tight">
                   Unlock Your Potential with{' '}
-                  <span className="text-blue-500 dark:text-blue-400">Study Alpha </span>
+                  <span className="text-blue-400">Study Alpha </span>
                   <span className="text-yellow-400 font-black drop-shadow-[0_0_12px_rgba(250,204,21,0.8)] uppercase">Pro</span>
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium leading-relaxed max-w-xl">
+                <p className="text-xs sm:text-sm text-slate-400 font-medium leading-relaxed max-w-xl">
                   Access premium recorded lectures, curated PDF study materials, interactive practice mock tests, and comprehensive revision notes crafted by expert faculty.
                 </p>
               </div>
 
               {/* Right Column: Study Batches & Free Access Dashboard Stats Card */}
-              <div className="flex items-center gap-4 sm:gap-6 bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-white/10 p-4 sm:p-5 rounded-2xl shrink-0">
-                <div className="text-center px-3 border-r border-slate-200 dark:border-white/10">
-                  <span className="block text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-mono">
+              <div className="flex items-center gap-4 sm:gap-6 bg-slate-900/60 border border-white/10 p-4 sm:p-5 rounded-2xl shrink-0">
+                <div className="text-center px-3 border-r border-white/10">
+                  <span className="block text-2xl sm:text-3xl font-black text-white font-mono">
                     STUDY
                   </span>
                   <span className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
@@ -123,7 +146,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </span>
                 </div>
                 <div className="text-center px-3">
-                  <span className="block text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                  <span className="block text-2xl sm:text-3xl font-black text-emerald-400 font-mono">
                     100%
                   </span>
                   <span className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
@@ -148,8 +171,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             {/* Aarambh Batch 2.0 Folder */}
             <div
+              style={{ animationDelay: '0ms' }}
               onClick={() => handleOpenBatch('aarambh')}
-              className="group folder-hover-premium animate-bouncy-subfolder interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 hover:border-cyan-400 bg-[#0a0f1d]/90 backdrop-blur-2xl shadow-xl hover:shadow-[0_0_35px_rgba(6,182,212,0.25)] transition cursor-pointer overflow-hidden active:scale-95"
+              className="group folder-hover-premium animate-folder-pop interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 hover:border-cyan-400 bg-[#0a0f1d]/90 backdrop-blur-2xl shadow-xl hover:shadow-[0_0_35px_rgba(6,182,212,0.25)] transition cursor-pointer overflow-hidden active:scale-95"
             >
               <div>
                 {/* Main Big Picture (Clean, unobstructed thumbnail) */}
@@ -191,19 +215,16 @@ export const HomePage: React.FC<HomePageProps> = ({
 
             {/* MPS Works Folder */}
             <div
+              style={{ animationDelay: '80ms' }}
               onClick={() => handleOpenBatch('mps')}
-              className="group folder-hover-premium animate-bouncy-subfolder interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 hover:border-rose-400 bg-[#0a0f1d]/90 backdrop-blur-2xl shadow-xl hover:shadow-[0_0_35px_rgba(244,63,94,0.25)] transition cursor-pointer overflow-hidden active:scale-95"
+              className="group folder-hover-premium animate-folder-pop interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 hover:border-rose-400 bg-[#0a0f1d]/90 backdrop-blur-2xl shadow-xl hover:shadow-[0_0_35px_rgba(244,63,94,0.25)] transition cursor-pointer overflow-hidden active:scale-95"
             >
               <div>
                 {/* Main Big Picture / Video (Clean, unobstructed thumbnail) */}
                 <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shrink-0">
-                  <video
-                    src="/mps-video.mp4"
+                  <VideoDp
+                    src={subjects.find((s) => s.id === 'mps_works')?.avatarUrl || "/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4"}
                     poster="/mps-poster.jpg"
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                 </div>
@@ -236,18 +257,19 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             </div>
 
-            {/* Exclusive Content 💀 Folder */}
+            {/* Exclusive Content Folder */}
             <div
+              style={{ animationDelay: '160ms' }}
               onClick={() => handleOpenBatch('exclusive')}
-              className="group folder-hover-premium animate-bouncy-subfolder interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-pink-500/30 bg-[#12071a]/90 backdrop-blur-2xl hover:border-pink-400 shadow-xl hover:shadow-[0_0_35px_rgba(244,63,94,0.3)] transition cursor-pointer overflow-hidden active:scale-95"
+              className="group folder-hover-premium animate-folder-pop interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-pink-500/30 bg-[#12071a]/90 backdrop-blur-2xl hover:border-pink-400 shadow-xl hover:shadow-[0_0_35px_rgba(244,63,94,0.3)] transition cursor-pointer overflow-hidden active:scale-95"
             >
               <div>
                 {/* Main Big Picture (Clean, unobstructed DP thumbnail) */}
                 <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-slate-900 border border-pink-500/30 shrink-0">
                   <img
-                    src="/red-background-diagonal-pattern-white-plus-age-restriction-symbols-various-sizes-451572374.jpg"
+                    src={subjects.find((s) => s.id === 'exclusive_content')?.avatarUrl || "/exclusive-content-dp.jpg"}
                     alt="Exclusive Content"
-                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                    className="w-full h-full object-cover object-center scale-105 group-hover:scale-110 transition-transform duration-500"
                   />
                 </div>
 
@@ -255,7 +277,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <div className="pt-3.5">
                   <h3 className="text-base sm:text-lg font-black text-white tracking-wide uppercase truncate flex items-center gap-1.5 group-hover:text-pink-400 transition-colors">
                     <span>Exclusive Content</span>
-                    <span className="text-pink-400">💀</span>
                   </h3>
                   <p className="text-[11px] sm:text-xs text-pink-200/70 font-medium line-clamp-1 mt-0.5">
                     Videos &amp; Photos with Auto-Thumbnail Detection
@@ -265,11 +286,11 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               {/* Card Footer */}
               <div className="flex items-center justify-between pt-3.5 mt-3 border-t border-white/10 text-xs">
-                {/* Small Glass Frosted UI 'FREE' Badge */}
-                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-pink-500/10 border border-pink-400/35 shadow-[0_0_12px_rgba(244,63,94,0.25)] select-none">
-                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-pink-400 animate-pulse shadow-[0_0_6px_#f43f5e]" />
-                  <span className="relative z-10 text-[10px] sm:text-[11px] font-mono font-black uppercase tracking-wider text-pink-400 drop-shadow-[0_0_6px_rgba(244,63,94,0.6)]">
-                    Free
+                {/* Small Glass Frosted UI 'PAID' Badge */}
+                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-amber-500/15 border border-amber-400/40 shadow-[0_0_12px_rgba(245,158,11,0.3)] select-none">
+                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_6px_#f59e0b]" />
+                  <span className="relative z-10 text-[10px] sm:text-[11px] font-mono font-black uppercase tracking-wider text-amber-300 drop-shadow-[0_0_6px_rgba(245,158,11,0.6)]">
+                    Paid
                   </span>
                 </div>
 
@@ -307,55 +328,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               ← Back to Batches
             </button>
           </div>
-
-          {/* AARAMBH BATCH 2.0 HERO BANNER WITH ORIGINAL IMAGE & DP */}
-          {currentView === 'aarambh' && (
-            <div className="relative overflow-hidden rounded-3xl border border-blue-500/30 bg-gradient-to-br from-[#07132b]/95 via-[#0a0f24]/95 to-[#060b18]/95 p-5 sm:p-7 shadow-[0_0_40px_rgba(6,182,212,0.15)] transition-all backdrop-blur-2xl">
-              <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-blue-500/15 blur-3xl" />
-              <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
-                <div className="flex items-center gap-4">
-                  {/* Original Profile Pic / Avatar (DP) */}
-                  <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.5)] bg-slate-900 shrink-0">
-                    <img
-                      src="/aarambh-batch.jpeg"
-                      alt="Aarambh Batch 2.0 Profile Pic"
-                      className="w-full h-full object-cover object-top"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="inline-flex items-center gap-2 rounded-full bg-blue-500/20 border border-blue-400/40 px-2.5 py-0.5 text-[10px] sm:text-xs font-black text-cyan-300">
-                      <span>★ Class 10th CBSE 2026-27</span>
-                    </div>
-                    <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight uppercase">
-                      Aarambh Batch 2.0
-                    </h2>
-                    <p className="text-[11px] sm:text-xs text-slate-300 font-medium">
-                      All 9 Academic Subjects: Math, Physics, Chemistry, Biology, English, Hindi, SST, IT &amp; Marathon.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 bg-blue-950/40 border border-blue-500/30 p-3 sm:p-3.5 rounded-2xl shrink-0 backdrop-blur-md">
-                  <div className="text-center px-3 border-r border-blue-500/25">
-                    <span className="block text-xl sm:text-2xl font-black text-cyan-300 font-mono">
-                      9
-                    </span>
-                    <span className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
-                      SUBJECTS
-                    </span>
-                  </div>
-                  <div className="text-center px-3">
-                    <span className="block text-xl sm:text-2xl font-black text-emerald-400 font-mono">
-                      100%
-                    </span>
-                    <span className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
-                      FREE ACCESS
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Search Bar for Aarambh / Standard Subjects */}
           {currentView !== 'exclusive' && (
@@ -399,32 +371,22 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5">
               {filteredSubjects.map((s, idx) => {
                 const allForSubject = studyMaterials.filter((m) => m.subjectId === s.id);
-                const lectureCount = allForSubject.filter(
-                  (m) =>
-                    m.subFolderId === 'lecture' ||
-                    m.type === 'video' ||
-                    /\.(mp4|webm)/i.test(m.driveUrl || '')
-                ).length;
-                const isVideoDp = s.avatarUrl?.endsWith('.mp4') || s.id === 'mps';
+                const isVideoDp = Boolean(s.avatarUrl?.endsWith('.mp4') || s.avatarUrl?.endsWith('.webm') || s.id === 'mps_works' || s.id === 'mps');
                 const dpImage = s.avatarUrl || '/mps-poster.jpg';
 
                 return (
                   <div
                     key={s.id}
-                    style={{ animationDelay: `${idx * 30}ms` }}
+                    style={{ animationDelay: `${idx * 35}ms` }}
                     onClick={() => handleSelectSubject(s.id)}
-                    className="group folder-hover-premium animate-bouncy-subfolder interactive-card hardware-accelerated cv-auto relative flex flex-col justify-between p-2.5 sm:p-3 rounded-2xl border border-white/10 hover:border-cyan-400/80 bg-[#0a0f1d]/90 backdrop-blur-xl shadow-md hover:shadow-cyan-500/10 transition-all duration-150 cursor-pointer overflow-hidden active:scale-95"
+                    className="group folder-hover-premium animate-folder-pop interactive-card hardware-accelerated cv-auto relative flex flex-col justify-between p-2.5 sm:p-3 rounded-2xl border border-white/10 hover:border-cyan-400/80 bg-[#0a0f1d]/90 backdrop-blur-xl shadow-md hover:shadow-cyan-500/10 transition-all duration-150 cursor-pointer overflow-hidden active:scale-95"
                   >
                     {/* Compact Folder Preview Image / Video */}
                     <div className="relative aspect-[16/11] w-full rounded-xl overflow-hidden bg-slate-950 border border-white/10 flex items-center justify-center shadow-inner group/img">
                       {isVideoDp ? (
-                        <video
-                          src={s.avatarUrl || '/mps-video.mp4'}
+                        <VideoDp
+                          src={s.avatarUrl || '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4'}
                           poster="/mps-poster.jpg"
-                          autoPlay
-                          loop
-                          muted
-                          playsInline
                           className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                         />
                       ) : (
@@ -455,9 +417,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </h4>
                       <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono font-bold text-slate-400 mt-1">
                         <span>
-                          {allForSubject.length > 0
-                            ? (lectureCount > 0 ? `${lectureCount} Lects` : `${allForSubject.length} Files`)
-                            : '0 Files'}
+                          {allForSubject.length > 0 ? `${allForSubject.length} Files` : '0 Files'}
                         </span>
                         <span className="text-cyan-400 font-black uppercase text-[10px] sm:text-xs group-hover:translate-x-0.5 transition-transform">
                           →
@@ -471,6 +431,17 @@ export const HomePage: React.FC<HomePageProps> = ({
           )}
         </div>
       )}
+
+      {/* Secret Code Verification Modal for Exclusive Content Folder */}
+      <ExclusiveSecretCodeModal
+        isOpen={isExclusiveSecretModalOpen}
+        onClose={() => setIsExclusiveSecretModalOpen(false)}
+        onSuccess={() => {
+          openFolderWithLoading(() => {
+            onSelectSubject('exclusive_content');
+          });
+        }}
+      />
     </div>
   );
 };
