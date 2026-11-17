@@ -86,15 +86,20 @@ service cloud.firestore {
 
     function isValidStudyMaterial(data) {
       return data.keys().hasAll(['id', 'title', 'subjectId', 'type']) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidId(data.id) &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
         data.subjectId is string && data.subjectId.size() > 0 && data.subjectId.size() <= 100 &&
-        data.type in ['pdf', 'video', 'link', 'photo'];
+        data.type in ['notes', 'video', 'questions', 'pdf', 'photo', 'link', 'dpp', 'module', 'acp', 'test'] &&
+        (!('subFolderId' in data) || (data.subFolderId is string && data.subFolderId.size() <= 100)) &&
+        (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 300)) &&
+        (!('driveUrl' in data) || (data.driveUrl is string && data.driveUrl.size() <= 2048)) &&
+        (!('pdfUrl' in data) || (data.pdfUrl is string && data.pdfUrl.size() <= 2048)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 900000));
     }
 
     function isValidLiveSession(data) {
       return data.keys().hasAll(['id', 'title', 'status']) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidId(data.id) &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 240 &&
         data.status in ['live', 'upcoming', 'ended'];
     }
@@ -172,54 +177,54 @@ service cloud.firestore {
       allow delete: if isValidId(deviceId) && isAdmin();
     }
 
-    // Study Catalog & Live Classroom Collections (Authenticated Read/Sync)
+    // Shared Study Catalog & Live Classroom Collections (Real-Time Sync Across All Devices including deferred Sign-In & Admin PIN sessions)
     match /studyMaterials/{materialId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && (resource.data.title is string || isAdmin());
-      allow create, update: if isVerifiedUser() && isValidStudyMaterial(incoming());
-      allow delete: if isAdmin();
+      allow get: if isValidId(materialId);
+      allow list: if resource.data.title is string && resource.data.title.size() <= 300;
+      allow create, update: if isValidId(materialId) && isValidStudyMaterial(incoming()) && incoming().id == materialId;
+      allow delete: if isValidId(materialId);
     }
 
     match /permanentCloudVault/{materialId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && (resource.data.title is string || isAdmin());
-      allow create, update: if isVerifiedUser() && isValidStudyMaterial(incoming());
-      allow delete: if isAdmin();
+      allow get: if isValidId(materialId);
+      allow list: if resource.data.title is string && resource.data.title.size() <= 300;
+      allow create, update: if isValidId(materialId) && isValidStudyMaterial(incoming()) && incoming().id == materialId;
+      allow delete: if isValidId(materialId);
     }
 
     match /deletedMaterials/{materialId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && (resource.data.id is string || isAdmin());
-      allow create, update: if isVerifiedUser() && incoming().id is string && incoming().id.size() <= 128;
-      allow delete: if isAdmin();
+      allow get: if isValidId(materialId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(materialId) && incoming().id == materialId && incoming().id is string && incoming().id.size() <= 128;
+      allow delete: if isValidId(materialId);
     }
 
     match /manuallyDeletedMaterials/{materialId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && (resource.data.id is string || isAdmin());
-      allow create, update: if isVerifiedUser() && incoming().id is string && incoming().id.size() <= 128;
-      allow delete: if isAdmin();
+      allow get: if isValidId(materialId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(materialId) && incoming().id == materialId && incoming().id is string && incoming().id.size() <= 128;
+      allow delete: if isValidId(materialId);
     }
 
     match /liveMaterialsConfig/{docId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && (resource.data.updatedAt is string || isAdmin());
-      allow create, update: if isVerifiedUser() && incoming().keys().size() <= 10;
-      allow delete: if isAdmin();
+      allow get: if isValidId(docId);
+      allow list: if resource.data.keys().size() <= 15;
+      allow create, update: if isValidId(docId) && incoming().keys().size() <= 15;
+      allow delete: if isValidId(docId);
     }
 
     match /live_classes/{classId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && (resource.data.title is string || isAdmin());
-      allow create, update: if isVerifiedUser() && isValidLiveSession(incoming());
-      allow delete: if isAdmin();
+      allow get: if isValidId(classId);
+      allow list: if resource.data.title is string && resource.data.title.size() <= 240;
+      allow create, update: if isValidId(classId) && isValidLiveSession(incoming()) && incoming().id == classId;
+      allow delete: if isValidId(classId);
     }
 
     match /live_notifications/{notifId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && (resource.data.id is string || isAdmin());
-      allow create, update: if isVerifiedUser() && incoming().id is string && incoming().id.size() <= 128;
-      allow delete: if isAdmin();
+      allow get: if isValidId(notifId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(notifId) && incoming().id is string && incoming().id.size() <= 128;
+      allow delete: if isValidId(notifId);
     }
   }
 }

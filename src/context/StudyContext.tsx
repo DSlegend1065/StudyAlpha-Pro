@@ -229,6 +229,67 @@ function cleanObject<T extends Record<string, any>>(obj: T): T {
   return result;
 }
 
+const VALID_MATERIAL_TYPES = new Set([
+  'notes',
+  'video',
+  'questions',
+  'pdf',
+  'photo',
+  'link',
+  'dpp',
+  'module',
+  'acp',
+  'test'
+]);
+
+function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
+  const safeId = String(mat.id || `mat_${Date.now()}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 120);
+  const safeTitle = String(mat.title || 'Untitled Study Material').trim().slice(0, 295) || 'Untitled Study Material';
+  const safeSubjectId = String(mat.subjectId || 'physics').trim().slice(0, 95) || 'physics';
+  const sub = mat.subFolderId ? String(mat.subFolderId).trim().slice(0, 95) : undefined;
+  const rawType = String(mat.type || 'notes').toLowerCase();
+  const isVideo =
+    sub === 'lecture' ||
+    rawType === 'video' ||
+    /\.(mp4|webm|m4v|m3u8)/i.test(mat.driveUrl || '') ||
+    /(youtube\.com|youtu\.be)/i.test(mat.driveUrl || '');
+  const isPhoto = sub === 'photos' || rawType === 'photo';
+  const safeType: any = VALID_MATERIAL_TYPES.has(rawType)
+    ? rawType
+    : isPhoto
+    ? 'photo'
+    : isVideo
+    ? 'video'
+    : 'notes';
+
+  const primaryUrl = (mat.driveUrl || mat.pdfUrl || '').trim().slice(0, 2000) || undefined;
+  const secondaryPdfUrl = (mat.pdfUrl || (!isVideo && !isPhoto ? primaryUrl : undefined) || '')
+    .trim()
+    .slice(0, 2000) || undefined;
+  const safeThumb =
+    mat.thumbnailUrl && String(mat.thumbnailUrl).length <= 850000
+      ? String(mat.thumbnailUrl)
+      : getYouTubeThumbnail(primaryUrl || secondaryPdfUrl) || undefined;
+
+  return cleanObject({
+    ...mat,
+    id: safeId,
+    title: safeTitle,
+    subjectId: safeSubjectId,
+    subFolderId: sub || (isVideo ? 'lecture' : 'notes'),
+    type: safeType,
+    driveUrl: primaryUrl,
+    pdfUrl: secondaryPdfUrl,
+    chapter: mat.chapter ? String(mat.chapter).trim().slice(0, 290) : undefined,
+    size: mat.size ? String(mat.size).trim().slice(0, 90) : undefined,
+    thumbnailUrl: safeThumb,
+    createdAt: mat.createdAt ? String(mat.createdAt).slice(0, 60) : new Date().toISOString(),
+    updatedAt: mat.updatedAt ? String(mat.updatedAt).slice(0, 60) : new Date().toISOString()
+  });
+}
+
 function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMaterial[] = []): StudyMaterial[] {
   const map = new Map<string, StudyMaterial>();
   const deleted = getDeletedIds();
@@ -733,39 +794,81 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Real-time Firestore sync (only attached once authenticated)
+  const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(true);
+  const autoSyncedIdsRef = useRef<Set<string>>(new Set());
+
+  // Real-time Firestore sync across ALL devices (works for both Google-signed-in and "Later" sessions)
   useEffect(() => {
-    if (!authReady || !authUser) return;
+    if (!authReady) return;
     let active = true;
 
-    const deletedColRef = collection(db, 'deletedMaterials');
-    const unsubDeleted = onSnapshot(
-      deletedColRef,
-      (snap) => {
-        if (!active) return;
-        const deletedIds: string[] = [];
-        snap.forEach((d) => deletedIds.push(d.id));
-        if (deletedIds.length > 0) {
-          const localDeleted = getDeletedIds();
-          let changed = false;
-          deletedIds.forEach((id) => {
-            if (!localDeleted.has(id)) {
-              localDeleted.add(id);
-              changed = true;
-            }
-          });
-          if (changed) {
-            try {
-              localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(localDeleted)));
-            } catch {}
+    let matChannel: BroadcastChannel | null = null;
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        matChannel = new BroadcastChannel('study_alpha_materials_channel_v1');
+        matChannel.onmessage = (ev) => {
+          if (!active) return;
+          const { type, payload } = ev.data || {};
+          if (type === 'MATERIALS_SYNC' && Array.isArray(payload)) {
             setMaterials((curr) => {
-              const filtered = curr.filter((m) => !localDeleted.has(m.id));
+              const merged = mergeMaterials(payload, curr);
+              saveVault(merged);
+              return merged;
+            });
+          } else if (type === 'MATERIAL_DELETED' && typeof payload === 'string') {
+            addDeletedId(payload);
+            setMaterials((curr) => {
+              const filtered = curr.filter((m) => m.id !== payload);
               saveVault(filtered);
               return filtered;
             });
           }
+        };
+      }
+    } catch {}
+
+    const syncDeletedSnapshot = (snap: any, isManualCollection = false) => {
+      if (!active) return;
+      const localDeleted = getDeletedIds();
+      const manualDeleted = getManuallyDeletedIds();
+      let changed = false;
+
+      snap.docChanges().forEach((change: any) => {
+        const docId = change.doc.id;
+        if (change.type === 'removed' && !isManualCollection) {
+          if (!manualDeleted.has(docId) && localDeleted.has(docId)) {
+            localDeleted.delete(docId);
+            changed = true;
+          }
+        } else {
+          if (!localDeleted.has(docId)) {
+            localDeleted.add(docId);
+            changed = true;
+          }
+          if (isManualCollection && !manualDeleted.has(docId)) {
+            manualDeleted.add(docId);
+            try {
+              localStorage.setItem(MANUALLY_DELETED_KEY, JSON.stringify(Array.from(manualDeleted)));
+            } catch {}
+          }
         }
-      },
+      });
+
+      if (changed) {
+        try {
+          localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(localDeleted)));
+        } catch {}
+        setMaterials((curr) => {
+          const filtered = curr.filter((m) => !localDeleted.has(m.id));
+          saveVault(filtered);
+          return filtered;
+        });
+      }
+    };
+
+    const unsubDeleted = onSnapshot(
+      collection(db, 'deletedMaterials'),
+      (snap) => syncDeletedSnapshot(snap, false),
       (err) => {
         if ((err as any)?.code === 'unavailable' || (err as any)?.code === 'failed-precondition') {
           return;
@@ -774,26 +877,70 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     );
 
+    const unsubManualDeleted = onSnapshot(
+      collection(db, 'manuallyDeletedMaterials'),
+      (snap) => syncDeletedSnapshot(snap, true),
+      () => {}
+    );
+
     const materialsColRef = collection(db, 'studyMaterials');
     const unsubMaterials = onSnapshot(
       materialsColRef,
       (snap) => {
         if (!active) return;
+        setIsFirebaseConnected(true);
+
+        // Propagate real-time deletions across devices
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'removed') {
+            addDeletedId(change.doc.id);
+          }
+        });
+
         const deleted = getDeletedIds();
+        const manualDeleted = getManuallyDeletedIds();
         const incoming: StudyMaterial[] = [];
+        const cloudIds = new Set<string>();
+
         snap.forEach((d) => {
-          if (!deleted.has(d.id)) {
+          cloudIds.add(d.id);
+          if (!deleted.has(d.id) && !manualDeleted.has(d.id)) {
             incoming.push({ ...(d.data() as any), id: d.id });
           }
         });
+
         setMaterials((curr) => {
-          const merged = mergeMaterials(incoming, curr);
+          const aliveCurr = curr.filter((m) => !deleted.has(m.id) && !manualDeleted.has(m.id));
+          const merged = mergeMaterials(incoming, aliveCurr);
           saveVault(merged);
           return merged;
         });
+
+        // Automatic background cloud backfill: upload any local vault materials not yet in Firestore
+        const localVault = getStoredVault().filter(
+          (m) =>
+            m &&
+            m.id &&
+            !deleted.has(m.id) &&
+            !manualDeleted.has(m.id) &&
+            !cloudIds.has(m.id) &&
+            !autoSyncedIdsRef.current.has(m.id)
+        );
+
+        if (localVault.length > 0) {
+          localVault.forEach((mat) => {
+            autoSyncedIdsRef.current.add(mat.id);
+            const cleanMat = sanitizeMaterialForFirestore(mat);
+            setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {
+              autoSyncedIdsRef.current.delete(mat.id);
+            });
+            setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
+          });
+        }
       },
       (err) => {
         if ((err as any)?.code === 'unavailable' || (err as any)?.code === 'failed-precondition') {
+          setIsFirebaseConnected(false);
           return;
         }
         console.warn('Real-time study materials listener status:', err?.message || err);
@@ -804,30 +951,53 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const unsubLiveConfig = onSnapshot(
       liveConfigDocRef,
       (docSnap) => {
-        if (!active) return;
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          const deleted = getDeletedIds();
-          if (Array.isArray(data?.materials) && data.materials.length > 0) {
-            const incoming = data.materials.filter((m: any) => m && m.id && !deleted.has(m.id));
-            setMaterials((curr) => {
-              const merged = mergeMaterials(incoming, curr);
-              saveVault(merged);
-              return merged;
-            });
-          }
+        if (!active || !docSnap.exists()) return;
+        const data = docSnap.data();
+        const deleted = getDeletedIds();
+        const manualDeleted = getManuallyDeletedIds();
+        if (data?.lastAdded && data.lastAdded.id && !deleted.has(data.lastAdded.id) && !manualDeleted.has(data.lastAdded.id)) {
+          setMaterials((curr) => {
+            if (curr.some((m) => m.id === data.lastAdded.id)) return curr;
+            const merged = mergeMaterials([data.lastAdded as StudyMaterial], curr);
+            saveVault(merged);
+            return merged;
+          });
         }
       },
       () => {}
     );
 
+    const handleOnlineSync = () => {
+      if (!active) return;
+      const deleted = getDeletedIds();
+      const manualDeleted = getManuallyDeletedIds();
+      const vault = getStoredVault().filter((m) => m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id));
+      vault.forEach((mat) => {
+        const cleanMat = sanitizeMaterialForFirestore(mat);
+        setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
+      });
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnlineSync);
+    }
+
     return () => {
       active = false;
+      if (matChannel) {
+        try {
+          matChannel.close();
+        } catch {}
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnlineSync);
+      }
       unsubDeleted();
+      unsubManualDeleted();
       unsubMaterials();
       unsubLiveConfig();
     };
-  }, [authReady, authUser]);
+  }, [authReady]);
 
   // Admin PIN verification
   const unlockAdminWithPin = useCallback(async (pin: string) => {
@@ -860,43 +1030,79 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (/\b(acp|advanced concept problem)\b/i.test(matData.title)) sub = 'acp';
       else if (/\b(dpp|daily practice problem)\b/i.test(matData.title)) sub = 'dpp';
 
-      const isVideo = sub === 'lecture' || matData.type === 'video' || /\.(mp4|webm|m4v|m3u8)/i.test(matData.driveUrl || '') || /(youtube\.com|youtu\.be)/i.test(matData.driveUrl || '');
-      const type = ['notes', 'acp', 'module'].includes(sub || '') ? 'notes' : ['dpp', 'test'].includes(sub || '') ? 'questions' : isVideo ? 'video' : matData.type || 'notes';
+      const isPhoto = sub === 'photos' || matData.type === 'photo';
+      const isVideo =
+        !isPhoto &&
+        (sub === 'lecture' ||
+          matData.type === 'video' ||
+          /\.(mp4|webm|m4v|m3u8)/i.test(matData.driveUrl || '') ||
+          /(youtube\.com|youtu\.be)/i.test(matData.driveUrl || ''));
+      const type = isPhoto
+        ? 'photo'
+        : ['notes', 'acp', 'module'].includes(sub || '')
+        ? 'notes'
+        : ['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')
+        ? 'questions'
+        : isVideo
+        ? 'video'
+        : matData.type || 'notes';
 
       const ytThumb = getYouTubeThumbnail(matData.driveUrl || matData.pdfUrl);
-      const newMat: StudyMaterial = cleanObject({
+      const nowIso = new Date().toISOString();
+      const newMat: StudyMaterial = sanitizeMaterialForFirestore({
         ...matData,
         subFolderId: sub,
         type,
+        pdfUrl: matData.pdfUrl || (!isVideo && !isPhoto ? matData.driveUrl : undefined),
         thumbnailUrl: matData.thumbnailUrl || ytThumb || undefined,
         id: `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        createdAt: new Date().toISOString()
+        createdAt: nowIso,
+        updatedAt: nowIso
       });
+
+      autoSyncedIdsRef.current.add(newMat.id);
 
       setMaterials((curr) => {
         const next = [newMat, ...curr];
         saveVault(next);
+        try {
+          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+            const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
+            bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
+            bc.close();
+          }
+        } catch {}
         return next;
       });
 
       try {
-        await setDoc(doc(db, 'studyMaterials', newMat.id), newMat);
-        await setDoc(doc(db, 'permanentCloudVault', newMat.id), cleanObject(newMat), { merge: true }).catch(() => {});
+        await setDoc(doc(db, 'studyMaterials', newMat.id), newMat, { merge: true });
+        await setDoc(doc(db, 'permanentCloudVault', newMat.id), newMat, { merge: true }).catch(() => {});
+        // Keep liveMaterialsConfig lightweight (strip large base64 thumbnailUrl so config doc stays tiny)
+        const lightLastAdded = cleanObject({
+          ...newMat,
+          thumbnailUrl:
+            newMat.thumbnailUrl && !newMat.thumbnailUrl.startsWith('data:')
+              ? newMat.thumbnailUrl
+              : undefined
+        });
         await setDoc(
           doc(db, 'liveMaterialsConfig', 'current'),
           cleanObject({
-            lastAdded: newMat,
+            lastAdded: lightLastAdded,
             materialsCount: materials.length + 1,
             masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-            updatedAt: new Date().toISOString()
+            updatedAt: nowIso
           }),
           { merge: true }
-        );
-        showToast(`Material "${newMat.title}" broadcasted live!`, 'success');
+        ).catch(() => {});
+        setIsFirebaseConnected(true);
+        showToast(`Material "${newMat.title}" broadcasted live to all devices!`, 'success');
         playSound('success', soundEnabled);
         triggerHaptic('success', hapticsEnabled);
       } catch (err) {
         console.warn('Broadcasting notice (stored locally):', err);
+        autoSyncedIdsRef.current.delete(newMat.id);
         showToast('Saved locally in vault; Cloud sync will resume online.', 'info');
       }
     },
@@ -907,15 +1113,44 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateStudyMaterial = useCallback(
     async (id: string, updates: Partial<StudyMaterial>) => {
       const updatedAt = new Date().toISOString();
+      let fullUpdatedMat: StudyMaterial | null = null;
+
       setMaterials((curr) => {
-        const next = curr.map((m) => (m.id === id ? { ...m, ...updates, updatedAt } : m));
+        const next = curr.map((m) => {
+          if (m.id === id) {
+            fullUpdatedMat = sanitizeMaterialForFirestore({ ...m, ...updates, id, updatedAt });
+            return fullUpdatedMat;
+          }
+          return m;
+        });
         saveVault(next);
+        try {
+          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+            const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
+            bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
+            bc.close();
+          }
+        } catch {}
         return next;
       });
 
+      if (!fullUpdatedMat) {
+        const fromVault = getStoredVault().find((m) => m.id === id);
+        if (fromVault) {
+          fullUpdatedMat = sanitizeMaterialForFirestore({ ...fromVault, ...updates, id, updatedAt });
+        }
+      }
+
       try {
-        await setDoc(doc(db, 'studyMaterials', id), cleanObject({ ...updates, updatedAt }), { merge: true });
-        showToast('Material updated successfully', 'success');
+        const payloadToWrite = fullUpdatedMat
+          ? fullUpdatedMat
+          : cleanObject({ ...updates, id, updatedAt });
+        await setDoc(doc(db, 'studyMaterials', id), payloadToWrite, { merge: true });
+        if (fullUpdatedMat) {
+          await setDoc(doc(db, 'permanentCloudVault', id), fullUpdatedMat, { merge: true }).catch(() => {});
+        }
+        setIsFirebaseConnected(true);
+        showToast('Material updated & synced across devices!', 'success');
       } catch (err) {
         console.warn('Update notice (stored locally):', err);
       }
@@ -931,6 +1166,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setMaterials((curr) => {
         const next = curr.filter((m) => m.id !== id);
         saveVault(next);
+        try {
+          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+            const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
+            bc.postMessage({ type: 'MATERIAL_DELETED', payload: id });
+            bc.close();
+          }
+        } catch {}
         return next;
       });
 
@@ -938,15 +1180,23 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         await Promise.all([
           deleteDoc(doc(db, 'studyMaterials', id)).catch(() => {}),
           deleteDoc(doc(db, 'permanentCloudVault', id)).catch(() => {}),
-          setDoc(doc(db, 'manuallyDeletedMaterials', id), {
-            id,
-            manuallyDeletedAt: new Date().toISOString(),
-            isManual: true,
-            canNeverBeRestored: true
-          }, { merge: true }).catch(() => {}),
-          setDoc(doc(db, 'deletedMaterials', id), { id, deletedAt: new Date().toISOString(), isManual: true }, { merge: true }).catch(() => {})
+          setDoc(
+            doc(db, 'manuallyDeletedMaterials', id),
+            {
+              id,
+              manuallyDeletedAt: new Date().toISOString(),
+              isManual: true,
+              canNeverBeRestored: true
+            },
+            { merge: true }
+          ).catch(() => {}),
+          setDoc(
+            doc(db, 'deletedMaterials', id),
+            { id, deletedAt: new Date().toISOString(), isManual: true },
+            { merge: true }
+          ).catch(() => {})
         ]);
-        showToast('Material permanently deleted by developer (will never be auto-restored)', 'info');
+        showToast('Material permanently deleted across all devices', 'info');
         playSound('delete', soundEnabled);
         triggerHaptic('medium', hapticsEnabled);
       } catch (err) {
@@ -976,9 +1226,14 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
 
       try {
-        const batchUpdates = reordered.map((m, idx) =>
-          setDoc(doc(db, 'studyMaterials', m.id), cleanObject({ ...m, orderIndex: idx, updatedAt: new Date().toISOString() }), { merge: true })
-        );
+        const nowIso = new Date().toISOString();
+        const batchUpdates = reordered.map((m, idx) => {
+          const cleanMat = sanitizeMaterialForFirestore({ ...m, orderIndex: idx, updatedAt: nowIso });
+          return Promise.all([
+            setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }),
+            setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {})
+          ]);
+        });
         await Promise.all(batchUpdates);
         showToast('New lecture order saved & broadcasted live!', 'success');
         return { success: true, count: reordered.length };
@@ -994,29 +1249,43 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const pushAllLocalMaterialsToCloud = useCallback(async () => {
     try {
       const deleted = getDeletedIds();
-      const vault = getStoredVault().filter((m) => m && m.id && !deleted.has(m.id));
-      const target = vault.length > 0 ? vault : materials;
+      const manualDeleted = getManuallyDeletedIds();
+      const vault = getStoredVault().filter(
+        (m) => m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id)
+      );
+      const combinedMap = new Map<string, StudyMaterial>();
+      for (const m of vault) combinedMap.set(m.id, m);
+      for (const m of materials) {
+        if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id)) {
+          combinedMap.set(m.id, m);
+        }
+      }
+      const target = Array.from(combinedMap.values());
       if (target.length === 0) return { success: true, count: 0 };
 
       let count = 0;
-      for (const mat of target) {
-        if (mat && mat.id && !deleted.has(mat.id)) {
-          await setDoc(doc(db, 'studyMaterials', mat.id), cleanObject(mat), { merge: true });
+      await Promise.all(
+        target.map(async (mat) => {
+          const cleanMat = sanitizeMaterialForFirestore(mat);
+          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+          await setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
+          autoSyncedIdsRef.current.add(cleanMat.id);
           count++;
-        }
-      }
+        })
+      );
 
       await setDoc(
         doc(db, 'liveMaterialsConfig', 'current'),
         cleanObject({
           masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materials: target.map(cleanObject),
-          materialsCount: target.length,
-          lastLiveSyncAt: new Date().toISOString()
+          materialsCount: count,
+          lastLiveSyncAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
         }),
         { merge: true }
-      );
+      ).catch(() => {});
 
+      setIsFirebaseConnected(true);
       return { success: true, count };
     } catch (err: any) {
       console.warn('Sync notice (operating offline):', err);
@@ -1049,7 +1318,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       for (const m of restored) {
         if (m && m.id) {
-          await setDoc(doc(db, 'studyMaterials', m.id), cleanObject(m), { merge: true }).catch(() => {});
+          const cleanMat = sanitizeMaterialForFirestore(m);
+          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
         }
       }
 
@@ -1057,9 +1327,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         doc(db, 'liveMaterialsConfig', 'current'),
         cleanObject({
           masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materials: restored.map(cleanObject),
           materialsCount: restored.length,
-          lastGoogleDriveRestoreAt: new Date().toISOString()
+          lastGoogleDriveRestoreAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
         }),
         { merge: true }
       ).catch(() => {});
@@ -1170,9 +1440,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       // 5. Restore missing materials live into Firestore studyMaterials and cloud vault
       for (const mat of toRestore) {
+        const cleanMat = sanitizeMaterialForFirestore(mat);
         await Promise.all([
-          setDoc(doc(db, 'studyMaterials', mat.id), cleanObject(mat), { merge: true }).catch(() => {}),
-          setDoc(doc(db, 'permanentCloudVault', mat.id), cleanObject(mat), { merge: true }).catch(() => {})
+          setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {}),
+          setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {})
         ]);
       }
 
@@ -1186,9 +1457,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         doc(db, 'liveMaterialsConfig', 'current'),
         cleanObject({
           masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materials: nextMaterials.map(cleanObject),
           materialsCount: nextMaterials.length,
-          lastAutoCloudRestoredAt: new Date().toISOString()
+          lastAutoCloudRestoredAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
         }),
         { merge: true }
       ).catch(() => {});
@@ -1244,7 +1515,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       for (const m of list) {
         if (m && m.id) {
-          await setDoc(doc(db, 'studyMaterials', m.id), cleanObject(m), { merge: true }).catch(() => {});
+          const cleanMat = sanitizeMaterialForFirestore(m);
+          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
+          await setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
         }
       }
 
@@ -1253,7 +1526,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         {
           masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
           lastRestoreAt: new Date().toISOString(),
-          restoredCount: list.length
+          restoredCount: list.length,
+          updatedAt: new Date().toISOString()
         },
         { merge: true }
       ).catch(() => {});
@@ -1275,7 +1549,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       for (const m of defaults) {
         if (m && m.id) {
-          await setDoc(doc(db, 'studyMaterials', m.id), cleanObject(m), { merge: true }).catch(() => {});
+          const cleanMat = sanitizeMaterialForFirestore(m);
+          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
         }
       }
 
@@ -1283,9 +1558,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         doc(db, 'liveMaterialsConfig', 'current'),
         cleanObject({
           masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materials: defaults.map(cleanObject),
           materialsCount: defaults.length,
-          lastResetAt: new Date().toISOString()
+          lastResetAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
         }),
         { merge: true }
       ).catch(() => {});
@@ -1297,8 +1572,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { success: false, count: 0, error: err?.message };
     }
   }, [showToast]);
-
-  const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(true);
 
   // Restore Single Material
   const restoreStudyMaterial = useCallback(
@@ -1371,7 +1644,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       for (const m of restored) {
         if (m && m.id) {
-          await setDoc(doc(db, 'studyMaterials', m.id), cleanObject(m), { merge: true }).catch(() => {});
+          const cleanMat = sanitizeMaterialForFirestore(m);
+          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
         }
       }
 
@@ -1379,9 +1653,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         doc(db, 'liveMaterialsConfig', 'current'),
         cleanObject({
           masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materials: restored.map(cleanObject),
           materialsCount: restored.length,
-          lastRestoredAllAt: new Date().toISOString()
+          lastRestoredAllAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
         }),
         { merge: true }
       ).catch(() => {});

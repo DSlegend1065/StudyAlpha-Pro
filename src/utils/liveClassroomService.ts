@@ -381,7 +381,7 @@ export async function updateLiveClassInCloud(
 
   // 3. Update Firestore
   try {
-    await setDoc(doc(db, 'live_classes', id), updates, { merge: true });
+    await setDoc(doc(db, 'live_classes', id), updatedItem || { ...updates, id }, { merge: true });
   } catch (e) {
     console.warn('Firestore updateLiveClass note:', e);
   }

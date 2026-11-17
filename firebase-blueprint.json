@@ -130,7 +130,7 @@
     },
     "StudyMaterial": {
       "title": "StudyMaterial",
-      "description": "Academic study file (lecture, notes, DPP, module, ACP, Q&A, sample paper, or photo).",
+      "description": "Academic study file (lecture, notes, DPP, module, ACP, Q&A, sample paper, PDF, or photo) synced in real time across all devices.",
       "type": "object",
       "properties": {
         "id": {
@@ -152,11 +152,38 @@
         },
         "chapter": {
           "type": "string",
-          "maxLength": 200
+          "maxLength": 300
         },
         "type": {
           "type": "string",
-          "enum": ["pdf", "video", "link", "photo"]
+          "enum": ["notes", "video", "questions", "pdf", "photo", "link", "dpp", "module", "acp", "test"]
+        },
+        "driveUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "pdfUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "orderIndex": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
         }
       },
       "required": ["id", "title", "subjectId", "type"]
@@ -198,7 +225,11 @@
     },
     "/studyMaterials/{materialId}": {
       "schema": { "$ref": "#/entities/StudyMaterial" },
-      "description": "Shared study materials catalog."
+      "description": "Shared real-time study materials catalog synced across all devices."
+    },
+    "/permanentCloudVault/{materialId}": {
+      "schema": { "$ref": "#/entities/StudyMaterial" },
+      "description": "Permanent cloud backup vault for study materials."
     },
     "/live_classes/{classId}": {
       "schema": { "$ref": "#/entities/LiveClassSession" },
