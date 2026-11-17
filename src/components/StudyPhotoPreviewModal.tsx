@@ -235,7 +235,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] font-black uppercase tracking-wider text-pink-400 bg-pink-500/15 border border-pink-500/30 px-1.5 py-0.2 rounded-md">
-                  StudyAlphaPro Photos preview
+                  Study Alpha pro Photos preview
                 </span>
               </div>
               <h2 className="text-xs sm:text-sm font-black text-white truncate max-w-[200px] xs:max-w-xs sm:max-w-md">
@@ -428,7 +428,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
         >
           <div className="flex items-center gap-2">
             <Heart className="w-3.5 h-3.5 text-pink-400 fill-pink-500 animate-pulse" />
-            <span className="font-bold text-pink-300">StudyAlphaPro Photos Vault</span>
+            <span className="font-bold text-pink-300">Study Alpha pro Photos Vault</span>
           </div>
           <div className="flex items-center gap-3 text-[10px] text-slate-400">
             <span>Zoom: {zoom}%</span>

@@ -7,18 +7,16 @@ import {
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
 
-// Primary Workspace Scopes configured via OAuth
+// Primary Workspace Scopes configured via OAuth (Google Classroom & Education)
 export const WORKSPACE_SCOPES = [
-  'https://www.googleapis.com/auth/meetings.space.created',
-  'https://www.googleapis.com/auth/meetings.space.readonly',
-  'https://www.googleapis.com/auth/chat.messages',
-  'https://www.googleapis.com/auth/chat.messages.readonly',
-  'https://www.googleapis.com/auth/chat.spaces',
-  'https://www.googleapis.com/auth/chat.spaces.readonly',
   'https://www.googleapis.com/auth/classroom.courses.readonly',
+  'https://www.googleapis.com/auth/classroom.courses',
   'https://www.googleapis.com/auth/classroom.coursework.me',
   'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
+  'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
+  'https://www.googleapis.com/auth/classroom.announcements',
   'https://www.googleapis.com/auth/classroom.announcements.readonly',
+  'https://www.googleapis.com/auth/classroom.rosters.readonly',
   'https://www.googleapis.com/auth/tasks',
   'https://www.googleapis.com/auth/tasks.readonly',
   'https://www.googleapis.com/auth/presentations',
@@ -113,111 +111,7 @@ export const logoutGoogle = async () => {
 };
 
 // ============================================================================
-// 1. GOOGLE MEET API
-// ============================================================================
-
-export interface MeetSpace {
-  name: string;
-  meetingUri: string;
-  meetingCode: string;
-  config?: {
-    accessType?: string;
-    entryPointAccess?: string;
-  };
-}
-
-/**
- * Create a new Google Meet space
- */
-export async function createGoogleMeetSpace(): Promise<MeetSpace> {
-  const token = await getAccessToken();
-  if (!token) throw new Error('Google Sign-In required to create Meet space');
-
-  const res = await fetch('https://meet.googleapis.com/v2/spaces', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({})
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error?.message || `Failed to create Meet space (${res.status})`);
-  }
-
-  return await res.json();
-}
-
-// ============================================================================
-// 2. GOOGLE CHAT API
-// ============================================================================
-
-export interface ChatSpace {
-  name: string;
-  displayName?: string;
-  type?: 'SPACE' | 'GROUP_CHAT' | 'DIRECT_MESSAGE';
-  spaceThreadingState?: string;
-}
-
-export interface ChatMessage {
-  name: string;
-  text?: string;
-  createTime?: string;
-  sender?: {
-    displayName?: string;
-    avatarUrl?: string;
-    name?: string;
-  };
-}
-
-/**
- * List Google Chat spaces
- */
-export async function listGoogleChatSpaces(): Promise<ChatSpace[]> {
-  const token = await getAccessToken();
-  if (!token) throw new Error('Google Sign-In required for Google Chat');
-
-  const res = await fetch('https://chat.googleapis.com/v1/spaces', {
-    headers: { Authorization: `Bearer ${token}` }
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error?.message || `Failed to fetch Chat spaces (${res.status})`);
-  }
-
-  const data = await res.json();
-  return data.spaces || [];
-}
-
-/**
- * Send message to Google Chat space
- */
-export async function sendGoogleChatMessage(spaceName: string, text: string): Promise<ChatMessage> {
-  const token = await getAccessToken();
-  if (!token) throw new Error('Google Sign-In required');
-
-  const res = await fetch(`https://chat.googleapis.com/v1/${spaceName}/messages`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ text })
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error?.message || `Failed to send chat message (${res.status})`);
-  }
-
-  return await res.json();
-}
-
-// ============================================================================
-// 3. GOOGLE CLASSROOM API
+// 1. GOOGLE CLASSROOM API (Live Class & Coursework Integration)
 // ============================================================================
 
 export interface ClassroomCourse {
@@ -227,7 +121,9 @@ export interface ClassroomCourse {
   descriptionHeading?: string;
   room?: string;
   alternateLink?: string;
+  enrollmentCode?: string;
   courseState?: string;
+  teacherGroupEmail?: string;
 }
 
 export interface ClassroomCourseWork {
@@ -256,7 +152,7 @@ export interface ClassroomAnnouncement {
 }
 
 /**
- * List enrolled Google Classroom courses
+ * List enrolled Google Classroom courses (Teacher / Student)
  */
 export async function listGoogleClassroomCourses(): Promise<ClassroomCourse[]> {
   const token = await getAccessToken();
@@ -273,6 +169,59 @@ export async function listGoogleClassroomCourses(): Promise<ClassroomCourse[]> {
 
   const data = await res.json();
   return data.courses || [];
+}
+
+/**
+ * Get a specific Google Classroom course by ID
+ */
+export async function getGoogleClassroomCourse(courseId: string): Promise<ClassroomCourse> {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Google Sign-In required');
+
+  const res = await fetch(`https://classroom.googleapis.com/v1/courses/${courseId}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || `Failed to fetch course details (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+/**
+ * Create a new Google Classroom course (for Teachers via Admin Portal)
+ */
+export async function createGoogleClassroomCourse(
+  name: string,
+  section?: string,
+  descriptionHeading?: string
+): Promise<ClassroomCourse> {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Google Sign-In required to create Google Classroom course');
+
+  const res = await fetch('https://classroom.googleapis.com/v1/courses', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      name,
+      section: section || 'Class 10th Live Batch',
+      descriptionHeading: descriptionHeading || 'Study Alpha pro Live Stream Classroom',
+      ownerId: 'me',
+      courseState: 'ACTIVE'
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || `Failed to create Classroom course (${res.status})`);
+  }
+
+  return await res.json();
 }
 
 /**
@@ -313,6 +262,36 @@ export async function listGoogleClassroomAnnouncements(courseId: string): Promis
 
   const data = await res.json();
   return data.announcements || [];
+}
+
+/**
+ * Create an announcement in Google Classroom (e.g. Broadcast Live Session)
+ */
+export async function createGoogleClassroomAnnouncement(
+  courseId: string,
+  text: string
+): Promise<ClassroomAnnouncement> {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Google Sign-In required to post Classroom announcement');
+
+  const res = await fetch(`https://classroom.googleapis.com/v1/courses/${courseId}/announcements`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      text,
+      state: 'PUBLISHED'
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || `Failed to post announcement (${res.status})`);
+  }
+
+  return await res.json();
 }
 
 // ============================================================================

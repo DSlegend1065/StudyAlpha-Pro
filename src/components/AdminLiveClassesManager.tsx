@@ -1,24 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Radio,
-  Video,
   Plus,
   Trash2,
   Bell,
   Clock,
   Calendar,
-  Image as ImageIcon,
-  Check,
   ExternalLink,
-  MessageSquare,
-  Sparkles,
   Upload,
-  Copy,
-  AlertCircle,
   Play,
   Square,
   RefreshCw,
-  Send
+  GraduationCap,
+  ShieldCheck,
+  BookOpen,
+  Send,
+  Check
 } from 'lucide-react';
 import { LiveClass, LiveNotificationPayload, Subject } from '../types';
 import {
@@ -30,8 +27,20 @@ import {
   requestLiveNotificationPermission,
   getNotificationPermissionStatus
 } from '../utils/liveClassroomService';
-import { createGoogleMeetSpace } from '../services/googleWorkspaceService';
+import {
+  listGoogleClassroomCourses,
+  createGoogleClassroomCourse,
+  createGoogleClassroomAnnouncement,
+  ClassroomCourse,
+  googleSignIn,
+  getGoogleUser
+} from '../services/googleWorkspaceService';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import {
+  AdminCustomAvatar,
+  ADMIN_AVATAR_OPTIONS,
+  AdminAvatarVariant
+} from './AdminCustomAvatar';
 
 interface AdminLiveClassesManagerProps {
   subjects: Subject[];
@@ -49,44 +58,31 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
   const [classes, setClasses] = useState<LiveClass[]>([]);
   const [permissionStatus, setPermissionStatus] = useState<NotificationPermission>('default');
 
-  // Form State for New Live Class
   const [title, setTitle] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState(subjects[0]?.id || 'physics');
   const [teacherName, setTeacherName] = useState('MPS Sir');
   const [scheduledTime, setScheduledTime] = useState('Today at 6:00 PM');
-  const [meetUrl, setMeetUrl] = useState('https://meet.google.com/study-alpha-live');
-  const [chatUrl, setChatUrl] = useState('https://chat.google.com');
+  const [classroomUrl, setClassroomUrl] = useState('https://classroom.google.com');
+  const [classroomId, setClassroomId] = useState('');
   const [customImageUrl, setCustomImageUrl] = useState('/marathon-cover.jpg');
+  const [selectedPresetAvatar, setSelectedPresetAvatar] = useState<AdminAvatarVariant | null>(null);
   const [description, setDescription] = useState('');
   const [startImmediately, setStartImmediately] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const customImageFileRef = useRef<HTMLInputElement>(null);
-  const [isGeneratingMeet, setIsGeneratingMeet] = useState(false);
 
-  const handleGenerateMeetSpace = async () => {
-    setIsGeneratingMeet(true);
-    playSound('click', soundEnabled);
-    try {
-      const space = await createGoogleMeetSpace();
-      if (space.meetingUri) {
-        setMeetUrl(space.meetingUri);
-        showToast('Created official Google Meet space!', 'success');
-        playSound('success', soundEnabled);
-        triggerHaptic('success', hapticsEnabled);
-      }
-    } catch {
-      const uniqueCode = 'meet-' + Math.random().toString(36).substring(2, 6) + '-' + Math.random().toString(36).substring(2, 6);
-      setMeetUrl(`https://meet.google.com/${uniqueCode}`);
-      showToast(`Generated Google Meet room: meet.google.com/${uniqueCode}`, 'info');
-      playSound('pop', soundEnabled);
-    } finally {
-      setIsGeneratingMeet(false);
-    }
-  };
+  const [classroomCourses, setClassroomCourses] = useState<ClassroomCourse[]>([]);
+  const [isLoadingCourses, setIsLoadingCourses] = useState(false);
+  const [googleUserEmail, setGoogleUserEmail] = useState<string | null>(null);
+  const [isCreatingCourse, setIsCreatingCourse] = useState(false);
+  const [newCourseName, setNewCourseName] = useState('');
+  const [postingAnnouncementClassId, setPostingAnnouncementClassId] = useState<string | null>(null);
+  const [courseIdPromptClassId, setCourseIdPromptClassId] = useState<string | null>(null);
+  const [manualCourseIdInput, setManualCourseIdInput] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Custom Quick Alert Broadcast Form
-  const [customAlertTitle, setCustomAlertTitle] = useState('🔴 Special Live Session Starting Soon!');
-  const [customAlertBody, setCustomAlertBody] = useState('Join Google Meet for Class 10th live marathon session.');
+  const [customAlertTitle, setCustomAlertTitle] = useState('Special Live Class Starting Soon');
+  const [customAlertBody, setCustomAlertBody] = useState('Open Google Classroom to join the live session.');
   const [isBroadcastingAlert, setIsBroadcastingAlert] = useState(false);
 
   useEffect(() => {
@@ -96,16 +92,94 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
       setClasses(cloudClasses);
     });
 
+    const user = getGoogleUser();
+    if (user?.email) {
+      setGoogleUserEmail(user.email);
+    }
+
     return () => unsubscribe();
   }, []);
 
-  // Handle custom image file upload from teacher's device
+  const handleConnectClassroom = async () => {
+    setIsLoadingCourses(true);
+    playSound('click', soundEnabled);
+    try {
+      let user = getGoogleUser();
+      if (!user) {
+        const signinRes = await googleSignIn();
+        user = signinRes?.user || null;
+      }
+      if (user?.email) {
+        setGoogleUserEmail(user.email);
+      }
+
+      const courses = await listGoogleClassroomCourses();
+      setClassroomCourses(courses);
+      if (courses.length > 0) {
+        showToast(`Loaded ${courses.length} Google Classroom courses.`, 'success');
+        if (!classroomId && courses[0]) {
+          setClassroomId(courses[0].id);
+          setClassroomUrl(courses[0].alternateLink || `https://classroom.google.com/c/${courses[0].id}`);
+        }
+      } else {
+        showToast('Signed in. No active courses found yet.', 'info');
+      }
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not load Google Classroom courses.', 'error');
+    } finally {
+      setIsLoadingCourses(false);
+    }
+  };
+
+  const handleCreateNewClassroomCourse = async () => {
+    if (!newCourseName.trim()) {
+      showToast('Please enter a course name first', 'error');
+      return;
+    }
+
+    setIsCreatingCourse(true);
+    playSound('click', soundEnabled);
+    try {
+      const subjectObj = subjects.find((s) => s.id === selectedSubjectId);
+      const created = await createGoogleClassroomCourse(
+        newCourseName.trim(),
+        subjectObj?.title || 'Class 10th Live Batch',
+        'Study Alpha pro Official Live Classroom'
+      );
+      showToast(`Created course: ${created.name}`, 'success');
+      setClassroomCourses((prev) => [created, ...prev]);
+      setClassroomId(created.id);
+      setClassroomUrl(created.alternateLink || `https://classroom.google.com/c/${created.id}`);
+      setNewCourseName('');
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not create Google Classroom course', 'error');
+    } finally {
+      setIsCreatingCourse(false);
+    }
+  };
+
+  const handleSelectCourse = (courseId: string) => {
+    setClassroomId(courseId);
+    const found = classroomCourses.find((c) => c.id === courseId);
+    if (found) {
+      setClassroomUrl(found.alternateLink || `https://classroom.google.com/c/${found.id}`);
+      if (!title) {
+        setTitle(found.name);
+      }
+      showToast(`Selected course: ${found.name}`, 'info');
+    }
+  };
+
   const handleCustomImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      showToast('Please select a valid image file (.png, .jpg, .jpeg)', 'error');
+      showToast('Please select an image file (.png or .jpg)', 'error');
       return;
     }
 
@@ -113,7 +187,8 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
     reader.onload = () => {
       const result = reader.result as string;
       setCustomImageUrl(result);
-      showToast('Custom teacher image loaded for live class & notifications!', 'success');
+      setSelectedPresetAvatar(null);
+      showToast('Class picture updated.', 'success');
       playSound('success', soundEnabled);
       triggerHaptic('light', hapticsEnabled);
     };
@@ -121,11 +196,10 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
     e.target.value = '';
   };
 
-  // Submit New Live Class
   const handleCreateLiveClass = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      showToast('Please enter a class title or topic', 'error');
+      showToast('Please enter a class title', 'error');
       return;
     }
 
@@ -137,14 +211,17 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
     triggerHaptic('medium', hapticsEnabled);
 
     try {
+      const targetClassroomUrl = classroomUrl.trim() || 'https://classroom.google.com';
+
       await createLiveClassInCloud({
         title: title.trim(),
         subjectId: selectedSubjectId,
         subjectName,
         teacherName: teacherName.trim() || 'Teacher',
         customImageUrl: customImageUrl.trim(),
-        meetUrl: meetUrl.trim() || 'https://meet.google.com/study-alpha-live',
-        chatUrl: chatUrl.trim() || 'https://chat.google.com',
+        classroomUrl: targetClassroomUrl,
+        classroomId: classroomId || undefined,
+        meetUrl: targetClassroomUrl,
         status: startImmediately ? 'live' : 'upcoming',
         scheduledTime: scheduledTime.trim() || 'Scheduled',
         description: description.trim()
@@ -152,82 +229,105 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
 
       showToast(
         startImmediately
-          ? 'Live session launched & real-time notification sent to all devices!'
-          : 'Live class scheduled and synced to cloud!',
+          ? 'Class is now live and students have been notified.'
+          : 'Live class saved to schedule.',
         'success'
       );
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
 
-      // Reset form
       setTitle('');
       setDescription('');
       setStartImmediately(false);
     } catch {
-      showToast('Failed to create live class in cloud', 'error');
+      showToast('Could not save live class', 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Switch session status (Go Live / End)
   const handleToggleLiveStatus = async (item: LiveClass) => {
     const nextStatus = item.status === 'live' ? 'ended' : 'live';
     playSound('click', soundEnabled);
     triggerHaptic('heavy', hapticsEnabled);
 
     try {
-      await updateLiveClassInCloud(item.id, {
-        status: nextStatus
-      });
-
+      await updateLiveClassInCloud(item.id, { status: nextStatus });
       if (nextStatus === 'live') {
-        showToast(`"${item.title}" is now LIVE on all devices!`, 'success');
+        showToast(`"${item.title}" is now live.`, 'success');
         playSound('success', soundEnabled);
       } else {
-        showToast(`"${item.title}" ended.`, 'info');
+        showToast(`"${item.title}" has ended.`, 'info');
       }
     } catch {
-      showToast('Failed to update live class status', 'error');
+      showToast('Could not change class status', 'error');
     }
   };
 
-  // Re-broadcast notification
+  const handlePostClassroomAnnouncement = async (item: LiveClass) => {
+    const targetCourseId = item.classroomId || classroomId;
+    if (!targetCourseId) {
+      setCourseIdPromptClassId(item.id);
+      setManualCourseIdInput('');
+      return;
+    }
+    await executePostAnnouncement(targetCourseId, item);
+  };
+
+  const executePostAnnouncement = async (targetCourseId: string, item: LiveClass) => {
+    setPostingAnnouncementClassId(item.id);
+    setCourseIdPromptClassId(null);
+    playSound('click', soundEnabled);
+    try {
+      const text = `LIVE CLASS NOW: "${item.title}" with ${item.teacherName} (${item.subjectName}). Join here: ${
+        item.classroomUrl || item.meetUrl || 'https://classroom.google.com'
+      }`;
+      await createGoogleClassroomAnnouncement(targetCourseId, text);
+      showToast('Posted update to Google Classroom.', 'success');
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not post to Google Classroom.', 'error');
+    } finally {
+      setPostingAnnouncementClassId(null);
+    }
+  };
+
   const handleBroadcastAlert = async (item: LiveClass) => {
     playSound('click', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);
 
+    const targetUrl = item.classroomUrl || item.meetUrl || 'https://classroom.google.com';
     const payload: LiveNotificationPayload = {
       id: `alert_${item.id}_${Date.now()}`,
       classId: item.id,
-      title: `🔴 LIVE NOW: ${item.subjectName}`,
-      body: `${item.teacherName} is live for "${item.title}". Join Google Meet now!`,
+      title: `LIVE NOW: ${item.subjectName}`,
+      body: `${item.teacherName} is live for "${item.title}". Open Google Classroom to join.`,
       subjectName: item.subjectName,
       customImageUrl: item.customImageUrl,
-      meetUrl: item.meetUrl,
+      classroomUrl: targetUrl,
+      meetUrl: targetUrl,
       timestamp: Date.now()
     };
 
     await broadcastCloudLiveNotification(payload);
-    showToast('Live notification broadcasted to all connected devices!', 'success');
+    showToast('Alert sent to student devices.', 'success');
     playSound('success', soundEnabled);
   };
 
-  // Delete live class
-  const handleDeleteClass = async (id: string, title: string) => {
-    if (!confirm(`Delete live class "${title}"?`)) return;
+  const handleDeleteClass = async (id: string) => {
+    setConfirmDeleteId(null);
     playSound('pop', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);
 
     try {
       await deleteLiveClassInCloud(id);
-      showToast('Live class deleted from cloud', 'info');
+      showToast('Class removed.', 'info');
     } catch {
-      showToast('Failed to delete live class', 'error');
+      showToast('Could not remove class', 'error');
     }
   };
 
-  // Custom Quick Alert
   const handleSendCustomAlert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customAlertTitle.trim()) return;
@@ -236,7 +336,8 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
     playSound('click', soundEnabled);
 
     const subjectObj = subjects.find((s) => s.id === selectedSubjectId);
-    const subjectName = subjectObj ? subjectObj.title : 'Study Alpha Pro';
+    const subjectName = subjectObj ? subjectObj.title : 'Study Alpha pro';
+    const targetUrl = classroomUrl.trim() || 'https://classroom.google.com';
 
     await broadcastCloudLiveNotification({
       id: 'custom_alert_' + Date.now(),
@@ -244,12 +345,13 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
       body: customAlertBody.trim(),
       subjectName,
       customImageUrl,
-      meetUrl: meetUrl.trim(),
+      classroomUrl: targetUrl,
+      meetUrl: targetUrl,
       timestamp: Date.now()
     });
 
     setIsBroadcastingAlert(false);
-    showToast('Real-time announcement broadcasted across devices!', 'success');
+    showToast('Message sent to all student devices.', 'success');
     playSound('success', soundEnabled);
     triggerHaptic('success', hapticsEnabled);
   };
@@ -258,167 +360,241 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
     const res = await requestLiveNotificationPermission();
     setPermissionStatus(res);
     if (res === 'granted') {
-      showToast('Browser notification permissions active!', 'success');
+      showToast('Alerts are turned on for this browser.', 'success');
     } else {
-      showToast('Please allow notifications in your browser address bar', 'error');
+      showToast('Please allow alerts in your browser bar.', 'error');
     }
   };
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      {/* 1. Header Banner */}
-      <div className="rounded-3xl border border-red-500/30 bg-gradient-to-r from-red-950/40 via-purple-950/30 to-[#080d20] p-5 sm:p-6 backdrop-blur-xl shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-red-500/20 text-red-400 border border-red-500/40 shadow-inner">
-            <Radio className="w-6 h-6 animate-pulse" />
+    <div className="space-y-6">
+      {/* 1. Teacher Host Header & Google Classroom Connect */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-gradient-to-br from-sky-500 to-cyan-500 text-white shadow-sm">
+            <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base sm:text-lg font-black text-white uppercase tracking-wide">
-                Live Classroom &amp; Real-Time Broadcast Control
-              </h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-red-500 text-white animate-pulse">
-                Cloud Realtime
-              </span>
-            </div>
-            <p className="text-xs text-slate-300 font-semibold mt-1 max-w-2xl leading-relaxed">
-              When a teacher clicks <span className="text-red-400 font-bold">Go Live</span>, it instantly displays on every device in real time with the custom picture, Google Meet room link, and triggers browser push notifications.
+            <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+              Teacher Live Classes
+            </h2>
+            <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5 max-w-2xl leading-relaxed">
+              Only teachers can start or host classes here. Students join from the Live tab using Google Classroom.
             </p>
           </div>
         </div>
 
-        {/* Browser Notification Status & Test Button */}
-        <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleConnectClassroom}
+            disabled={isLoadingCourses}
+            className="liquid-btn px-4 py-2.5 rounded-full border border-sky-500/35 bg-sky-500/12 text-xs font-bold text-sky-700 dark:text-sky-300 cursor-pointer flex items-center gap-2 whitespace-nowrap min-h-[42px] disabled:opacity-50"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>
+              {isLoadingCourses
+                ? 'Connecting...'
+                : googleUserEmail
+                ? `Connected: ${googleUserEmail.split('@')[0]}`
+                : 'Connect Google Classroom'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={handleTestBrowserNotification}
-            className="px-3.5 py-2 rounded-xl border border-white/15 bg-slate-900/90 text-xs font-black text-slate-200 hover:text-white hover:border-cyan-400 transition cursor-pointer flex items-center gap-1.5 shadow-md"
+            className="liquid-btn px-4 py-2.5 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer flex items-center gap-2 whitespace-nowrap min-h-[42px]"
           >
-            <Bell className="w-3.5 h-3.5 text-amber-400" />
-            <span>Test Device Alerts ({permissionStatus})</span>
+            <Bell className="w-4 h-4 text-amber-500" />
+            <span>Alerts: {permissionStatus === 'granted' ? 'On' : 'Turn On'}</span>
           </button>
         </div>
       </div>
 
-      {/* 2. Schedule / Launch New Live Class Form */}
-      <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-7 shadow-2xl relative overflow-hidden">
-        <div className="flex items-center gap-2 mb-4 pb-3 border-b border-white/10">
-          <Plus className="w-5 h-5 text-cyan-400" />
-          <h3 className="text-sm sm:text-base font-black text-white uppercase tracking-wide">
-            Schedule or Launch Live Session
+      {/* 2. Google Classroom Course Picker */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
+          <h3 className="text-sm font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+            Google Classroom Courses
           </h3>
+          <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
+            {classroomCourses.length > 0
+              ? `${classroomCourses.length} courses ready`
+              : 'Connect your Google account above to pick a course'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+              Pick an Existing Course
+            </label>
+            <select
+              value={classroomId}
+              onChange={(e) => handleSelectCourse(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 cursor-pointer min-h-[44px]"
+            >
+              <option value="" className="bg-white dark:bg-slate-900">
+                Choose a Google Classroom course...
+              </option>
+              {classroomCourses.map((c) => (
+                <option key={c.id} value={c.id} className="bg-white dark:bg-slate-900">
+                  {c.name} {c.section ? `(${c.section})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+              Or Create a New Course
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="Example: Physics Class 10"
+                value={newCourseName}
+                onChange={(e) => setNewCourseName(e.target.value)}
+                className="flex-1 px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
+              />
+              <button
+                type="button"
+                onClick={handleCreateNewClassroomCourse}
+                disabled={isCreatingCourse || !newCourseName.trim()}
+                className="liquid-btn px-4 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 disabled:opacity-40 text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[44px]"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isCreatingCourse ? 'Creating...' : 'Create'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Create / Schedule New Live Class */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-5">
+        <div className="border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
+          <h3 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+            Add a Live Class
+          </h3>
+          <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+            Fill in the details below to schedule a class or start it right away.
+          </p>
         </div>
 
         <form onSubmit={handleCreateLiveClass} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* Class Title / Topic */}
             <div className="space-y-1.5 md:col-span-2">
-              <label className="text-xs font-bold text-slate-300">
-                Live Lecture Title / Topic <span className="text-red-400">*</span>
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                Class Title <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
                 required
-                placeholder="e.g. Light Reflection & Refraction - Live Numerical Solving"
+                placeholder="Example: Light Chapter Revision"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
               />
             </div>
 
-            {/* Subject Dropdown */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300">
-                Subject <span className="text-red-400">*</span>
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                Subject
               </label>
               <select
                 value={selectedSubjectId}
                 onChange={(e) => setSelectedSubjectId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 cursor-pointer min-h-[44px]"
               >
                 {subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>
+                  <option key={sub.id} value={sub.id} className="bg-white dark:bg-slate-900">
                     {sub.title}
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* Teacher Name */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300">Teacher / Host Name</label>
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                Teacher Name
+              </label>
               <input
                 type="text"
-                placeholder="e.g. MPS Sir / Teacher Name"
+                placeholder="Example: MPS Sir"
                 value={teacherName}
                 onChange={(e) => setTeacherName(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
               />
             </div>
 
-            {/* Scheduled Date/Time */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300">Scheduled Time / Countdown</label>
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                Class Time
+              </label>
               <input
                 type="text"
-                placeholder="e.g. Today at 6:30 PM / Starts in 20 mins"
+                placeholder="Example: Today at 6:00 PM"
                 value={scheduledTime}
                 onChange={(e) => setScheduledTime(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
               />
             </div>
 
-            {/* Google Meet Link */}
             <div className="space-y-1.5">
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                Short Note (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="What will be covered in this class"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-3">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-300">
-                  Google Meet Link <span className="text-red-400">*</span>
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                  Google Classroom Link <span className="text-rose-500">*</span>
                 </label>
                 <button
                   type="button"
-                  onClick={handleGenerateMeetSpace}
-                  disabled={isGeneratingMeet}
-                  className="text-cyan-400 hover:text-cyan-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  onClick={() => {
+                    setClassroomUrl('https://classroom.google.com');
+                    showToast('Reset to main Google Classroom link', 'info');
+                  }}
+                  className="no-liquid text-sky-600 dark:text-sky-400 text-xs font-bold cursor-pointer"
                 >
-                  <Video className="w-3 h-3" />
-                  {isGeneratingMeet ? 'Creating Space...' : '⚡ Generate Meet Link'}
+                  Use Default Link
                 </button>
               </div>
               <input
                 type="url"
                 required
-                placeholder="https://meet.google.com/abc-defg-hij"
-                value={meetUrl}
-                onChange={(e) => setMeetUrl(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                placeholder="https://classroom.google.com/c/..."
+                value={classroomUrl}
+                onChange={(e) => setClassroomUrl(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
               />
             </div>
 
-            {/* Google Chat Doubts Link */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300">Google Chat Link (Optional)</label>
-              <input
-                type="url"
-                placeholder="https://chat.google.com/..."
-                value={chatUrl}
-                onChange={(e) => setChatUrl(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-              />
-            </div>
-
-            {/* Teacher's Custom Picture URL & File Upload */}
-            <div className="space-y-1.5 md:col-span-2">
-              <label className="text-xs font-bold text-slate-300 flex items-center justify-between">
-                <span>Teacher's Custom Picture (Displays on Live Class &amp; Real-Time Notifications)</span>
+            <div className="space-y-2.5 md:col-span-3 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                  Class Picture (Shown on Student Screen &amp; Alerts)
+                </label>
                 <button
                   type="button"
                   onClick={() => customImageFileRef.current?.click()}
-                  className="text-cyan-400 hover:text-cyan-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  className="no-liquid text-sky-600 dark:text-sky-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Upload className="w-3 h-3" />
-                  Upload from Device
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Choose Photo from Device</span>
                 </button>
-              </label>
+              </div>
               <input
                 type="file"
                 ref={customImageFileRef}
@@ -426,81 +602,97 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
                 accept="image/*"
                 className="hidden"
               />
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Paste Image URL or click Upload from Device"
-                  value={customImageUrl}
-                  onChange={(e) => setCustomImageUrl(e.target.value)}
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-                />
-                {customImageUrl && (
-                  <img
-                    src={customImageUrl}
-                    alt="Preview"
-                    className="w-10 h-10 rounded-xl object-cover border border-white/20 shrink-0"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = '/marathon-cover.jpg';
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex items-center gap-2 flex-1">
+                  <input
+                    type="text"
+                    placeholder="Paste image link or upload a photo"
+                    value={customImageUrl}
+                    onChange={(e) => {
+                      setCustomImageUrl(e.target.value);
+                      setSelectedPresetAvatar(null);
                     }}
+                    className="flex-1 px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
                   />
-                )}
+                  {selectedPresetAvatar ? (
+                    <AdminCustomAvatar variant={selectedPresetAvatar} size="sm" />
+                  ) : (
+                    customImageUrl && (
+                      <img
+                        src={customImageUrl}
+                        alt="Class cover preview"
+                        className="w-11 h-11 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = '/marathon-cover.jpg';
+                        }}
+                      />
+                    )
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] mr-1 whitespace-nowrap">
+                    Quick DP:
+                  </span>
+                  {ADMIN_AVATAR_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPresetAvatar(opt.id);
+                        setCustomImageUrl('/marathon-cover.jpg');
+                      }}
+                      className={`p-0.5 rounded-xl border transition cursor-pointer ${
+                        selectedPresetAvatar === opt.id
+                          ? 'border-sky-500'
+                          : 'border-transparent hover:border-black/20 dark:hover:border-white/25'
+                      }`}
+                      title={`Preview ${opt.label} badge`}
+                    >
+                      <AdminCustomAvatar variant={opt.id} size="sm" />
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Description */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-300">Class Highlights / Syllabus Breakdown</label>
-            <input
-              type="text"
-              placeholder="e.g. Chapter 10 complete revision, ray diagrams, formula cheat sheets and 10 most repeated CBSE questions."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-            />
-          </div>
-
-          {/* Go Live Immediately Checkbox */}
-          <div className="flex items-center gap-3 pt-2">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none min-h-[40px]">
               <input
                 type="checkbox"
                 checked={startImmediately}
                 onChange={(e) => setStartImmediately(e.target.checked)}
-                className="w-4 h-4 accent-red-500 rounded cursor-pointer"
+                className="w-4 h-4 accent-rose-500 rounded cursor-pointer"
               />
-              <span className="text-xs font-black text-red-400 flex items-center gap-1.5">
-                <Radio className="w-3.5 h-3.5 animate-pulse" />
-                Go LIVE Now Immediately (Sends Real-Time Cloud Notification across devices)
+              <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                Start class live right now and alert students
               </span>
             </label>
-          </div>
 
-          {/* Submit Button */}
-          <div className="pt-2 flex justify-end">
             <button
               type="submit"
               disabled={isSubmitting}
-              className={`px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all cursor-pointer active:scale-95 disabled:opacity-50 ${
+              className={`liquid-btn px-6 py-2.5 rounded-full font-bold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 whitespace-nowrap min-h-[44px] ${
                 startImmediately
-                  ? 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-red-500/30'
-                  : 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 shadow-cyan-500/30'
+                  ? 'bg-gradient-to-r from-rose-500 to-pink-500 text-white'
+                  : 'bg-gradient-to-r from-sky-500 to-cyan-500 text-white'
               }`}
             >
               {isSubmitting ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Syncing to Cloud...</span>
+                  <span>Saving...</span>
                 </>
               ) : startImmediately ? (
                 <>
-                  <Radio className="w-4 h-4 animate-pulse" />
-                  <span>Start Live Session &amp; Notify Devices</span>
+                  <Radio className="w-4 h-4" />
+                  <span>Go Live Now</span>
                 </>
               ) : (
                 <>
                   <Plus className="w-4 h-4" />
-                  <span>Schedule Live Class</span>
+                  <span>Save Class</span>
                 </>
               )}
             </button>
@@ -508,178 +700,247 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
         </form>
       </div>
 
-      {/* 3. Existing Live & Scheduled Classes List */}
-      <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-7 shadow-2xl">
-        <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
+      {/* 4. Scheduled & Active Classes */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
           <div className="flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-purple-400" />
-            <h3 className="text-sm sm:text-base font-black text-white uppercase tracking-wide">
-              All Cloud Live Classes ({classes.length})
+            <Calendar className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+            <h3 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+              Your Classes ({classes.length})
             </h3>
           </div>
-          <span className="text-xs text-slate-400 font-semibold">
-            Realtime synced with Firestore &amp; RTDB
+          <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4" />
+            Teacher Host Access Ready
           </span>
         </div>
 
         {classes.length > 0 ? (
-          <div className="space-y-3">
-            {classes.map((item) => (
-              <div
-                key={item.id}
-                className={`p-4 rounded-2xl border backdrop-blur-md transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 ${
-                  item.status === 'live'
-                    ? 'border-red-500/50 bg-red-950/20 shadow-[0_0_25px_rgba(239,68,68,0.2)]'
-                    : 'border-white/10 bg-white/5 hover:border-white/20'
-                }`}
-              >
-                <div className="flex items-start gap-3.5 min-w-0">
-                  {/* Thumbnail */}
-                  <img
-                    src={item.customImageUrl || '/marathon-cover.jpg'}
-                    alt={item.title}
-                    className="w-16 h-14 rounded-xl object-cover border border-white/10 shrink-0 shadow-md"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = '/marathon-cover.jpg';
-                    }}
-                  />
+          <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+            {classes.map((item) => {
+              const liveUrl = item.classroomUrl || item.meetUrl || 'https://classroom.google.com';
 
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      {item.status === 'live' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-red-500 text-white animate-pulse flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                          LIVE NOW
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                          Upcoming
-                        </span>
-                      )}
+              return (
+                <div key={item.id} className="py-4 first:pt-1 last:pb-1 space-y-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                      <img
+                        src={item.customImageUrl || '/marathon-cover.jpg'}
+                        alt={item.title}
+                        className="w-14 h-14 sm:w-16 sm:h-16 rounded-[14px] object-cover border border-black/10 dark:border-white/15 shrink-0"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = '/marathon-cover.jpg';
+                        }}
+                      />
 
-                      <span className="text-xs font-bold text-cyan-300">{item.subjectName}</span>
-                      <span className="text-xs text-slate-400">• Teacher: {item.teacherName}</span>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span
+                            className={`font-bold ${
+                              item.status === 'live'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-amber-600 dark:text-amber-300'
+                            }`}
+                          >
+                            {item.status === 'live' ? 'Live Now' : 'Scheduled'}
+                          </span>
+                          <span className="text-[#5A6275] dark:text-[#9AA3B8]" aria-hidden="true">/</span>
+                          <span className="text-sky-600 dark:text-sky-400 font-semibold">
+                            {item.subjectName}
+                          </span>
+                          <span className="text-[#5A6275] dark:text-[#9AA3B8]" aria-hidden="true">/</span>
+                          <span className="text-[#5A6275] dark:text-[#9AA3B8] font-medium">
+                            {item.teacherName}
+                          </span>
+                        </div>
+
+                        <h4 className="text-sm sm:text-base font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
+                          {item.title}
+                        </h4>
+
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-[#5A6275] dark:text-[#9AA3B8]">
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                            {item.scheduledTime}
+                          </span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                            {item.classroomId ? `Course ${item.classroomId}` : 'Google Classroom Link'}
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
-                    <h4 className="text-sm font-black text-white truncate max-w-md">
-                      {item.title}
-                    </h4>
-
-                    <div className="flex items-center gap-3 text-[11px] text-slate-400 mt-1">
-                      <span className="flex items-center gap-1 text-slate-300">
-                        <Clock className="w-3 h-3 text-cyan-400" />
-                        {item.scheduledTime}
-                      </span>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 justify-end">
                       <a
-                        href={item.meetUrl}
+                        href={liveUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-cyan-400 hover:text-cyan-300 flex items-center gap-1 truncate max-w-[200px]"
+                        className="px-4 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold text-xs flex items-center gap-1.5 whitespace-nowrap min-h-[40px]"
                       >
-                        <Video className="w-3 h-3" />
-                        Meet Link
-                        <ExternalLink className="w-2.5 h-2.5" />
+                        <GraduationCap className="w-4 h-4" />
+                        <span>Host Class</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
                       </a>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleLiveStatus(item)}
+                        className={`liquid-btn px-3.5 py-2 rounded-full text-xs font-bold cursor-pointer flex items-center gap-1.5 whitespace-nowrap min-h-[40px] ${
+                          item.status === 'live'
+                            ? 'bg-rose-500/15 border border-rose-500/35 text-rose-700 dark:text-rose-300'
+                            : 'bg-gradient-to-r from-rose-500 to-pink-500 text-white'
+                        }`}
+                      >
+                        {item.status === 'live' ? (
+                          <>
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                            <span>End Class</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            <span>Go Live</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handlePostClassroomAnnouncement(item)}
+                        disabled={postingAnnouncementClassId === item.id}
+                        className="liquid-btn px-3.5 py-2 rounded-full liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8] text-xs font-semibold cursor-pointer flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap min-h-[40px]"
+                        title="Post notice to Google Classroom"
+                      >
+                        <Send className="w-3.5 h-3.5 text-sky-500" />
+                        <span>
+                          {postingAnnouncementClassId === item.id ? 'Posting...' : 'Post Notice'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleBroadcastAlert(item)}
+                        className="liquid-btn p-2.5 rounded-full liquid-acrylic-tile text-amber-600 dark:text-amber-300 cursor-pointer min-h-[40px]"
+                        title="Send phone alert to students"
+                      >
+                        <Bell className="w-4 h-4" />
+                      </button>
+
+                      {confirmDeleteId === item.id ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteClass(item.id)}
+                          className="liquid-btn px-3.5 py-2 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer flex items-center gap-1 min-h-[40px]"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Confirm</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          className="liquid-btn p-2.5 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-rose-600 dark:hover:text-rose-300 cursor-pointer min-h-[40px]"
+                          title="Delete class"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
+
+                  {courseIdPromptClassId === item.id && (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-[18px] liquid-acrylic-tile">
+                      <input
+                        type="text"
+                        value={manualCourseIdInput}
+                        onChange={(e) => setManualCourseIdInput(e.target.value)}
+                        placeholder="Enter Google Classroom Course ID..."
+                        className="flex-1 px-4 py-2 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (manualCourseIdInput.trim()) {
+                              executePostAnnouncement(manualCourseIdInput.trim(), item);
+                            }
+                          }}
+                          className="liquid-btn px-4 py-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Post Now
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCourseIdPromptClassId(null)}
+                          className="liquid-btn px-3.5 py-2 rounded-full liquid-acrylic-card text-[#5A6275] dark:text-[#9AA3B8] text-xs font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-
-                {/* Teacher Actions */}
-                <div className="flex flex-wrap items-center gap-2 self-start md:self-auto shrink-0">
-                  {/* Toggle Go Live / End */}
-                  <button
-                    type="button"
-                    onClick={() => handleToggleLiveStatus(item)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 shadow-md active:scale-95 ${
-                      item.status === 'live'
-                        ? 'bg-rose-500/20 border border-rose-500/40 text-rose-300 hover:bg-rose-500/30'
-                        : 'bg-red-600 hover:bg-red-500 text-white shadow-red-500/40'
-                    }`}
-                  >
-                    {item.status === 'live' ? (
-                      <>
-                        <Square className="w-3.5 h-3.5 fill-rose-300" />
-                        <span>End Live</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5 fill-white" />
-                        <span>Go Live Now</span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Broadcast Alert */}
-                  <button
-                    type="button"
-                    onClick={() => handleBroadcastAlert(item)}
-                    className="p-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-bold transition cursor-pointer"
-                    title="Send instant live notification across devices"
-                  >
-                    <Bell className="w-4 h-4" />
-                  </button>
-
-                  {/* Delete Class */}
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteClass(item.id, item.title)}
-                    className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition cursor-pointer"
-                    title="Delete Class"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
-          <div className="p-8 rounded-2xl bg-white/5 border border-white/10 text-center">
-            <Radio className="w-10 h-10 text-slate-500 mx-auto mb-2 opacity-50" />
-            <p className="text-sm font-bold text-slate-300">
-              No live classes created yet.
+          <div className="p-8 rounded-[18px] liquid-acrylic-tile text-center">
+            <p className="text-sm text-[#14171F] dark:text-[#F2F4F8] font-semibold">
+              No classes added yet.
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Use the form above to schedule a live class or go live instantly.
+            <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1">
+              Use the form above to add your first live class.
             </p>
           </div>
         )}
       </div>
 
-      {/* 4. Instant Cloud Push Announcement to All Devices */}
-      <div className="rounded-3xl border border-purple-500/30 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-7 shadow-2xl">
-        <div className="flex items-center gap-2 mb-3 pb-3 border-b border-white/10">
-          <Sparkles className="w-5 h-5 text-purple-400" />
-          <h3 className="text-sm sm:text-base font-black text-white uppercase tracking-wide">
-            Broadcast Custom Announcement to All Devices
+      {/* 5. Send Quick Message to All Students */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
+        <div className="border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
+          <h3 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+            Send Quick Alert to Students
           </h3>
+          <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+            Send an instant alert banner to every student device currently open.
+          </p>
         </div>
 
         <form onSubmit={handleSendCustomAlert} className="space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <input
-              type="text"
-              placeholder="Announcement Heading (e.g. 🔴 Special Live Marathon Starting!)"
-              value={customAlertTitle}
-              onChange={(e) => setCustomAlertTitle(e.target.value)}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white focus:outline-none focus:border-purple-400"
-            />
-            <input
-              type="text"
-              placeholder="Notification Details (e.g. Join Google Meet for Class 10th science problem solving)"
-              value={customAlertBody}
-              onChange={(e) => setCustomAlertBody(e.target.value)}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-xs text-white focus:outline-none focus:border-purple-400"
-            />
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                Alert Heading
+              </label>
+              <input
+                type="text"
+                value={customAlertTitle}
+                onChange={(e) => setCustomAlertTitle(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                Message
+              </label>
+              <input
+                type="text"
+                value={customAlertBody}
+                onChange={(e) => setCustomAlertBody(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
+              />
+            </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end pt-1">
             <button
               type="submit"
               disabled={isBroadcastingAlert}
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white font-black text-xs transition cursor-pointer flex items-center gap-1.5 shadow-md active:scale-95 disabled:opacity-50"
+              className="liquid-btn px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold text-xs cursor-pointer flex items-center gap-2 whitespace-nowrap min-h-[44px]"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>Broadcast Announcement Now</span>
+              <Bell className="w-4 h-4" />
+              <span>{isBroadcastingAlert ? 'Sending...' : 'Send Alert'}</span>
             </button>
           </div>
         </form>

@@ -1,0 +1,225 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isPrimaryAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'naikkabita40@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'deviceId', 'deviceName',
+          'uiChoice', 'uiLocked', 'createdAt', 'updatedAt', 'lastLoginAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'deviceId',
+          'deviceName', 'uiChoice', 'uiLocked', 'createdAt', 'updatedAt', 'lastLoginAt', 'setupEpoch'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() > 3 && data.email.size() <= 254 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+        data.role in ['student', 'admin'] &&
+        isValidId(data.deviceId) &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 160 &&
+        data.uiChoice in ['pending', 'old', 'varom'] &&
+        data.uiLocked is bool &&
+        (!('setupEpoch' in data) || (data.setupEpoch is int && data.setupEpoch >= 1 && data.setupEpoch <= 100)) &&
+        (data.uiLocked == false || data.uiChoice in ['old', 'varom']);
+    }
+
+    function isValidDeviceDecision(data) {
+      return data.keys().hasAll([
+          'deviceId', 'deviceName', 'hardwareSignature', 'uid',
+          'email', 'uiChoice', 'locked', 'selectedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'deviceId', 'deviceName', 'hardwareSignature', 'uid',
+          'email', 'uiChoice', 'locked', 'selectedAt', 'setupEpoch'
+        ]) &&
+        isValidId(data.deviceId) &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 160 &&
+        data.hardwareSignature is string && data.hardwareSignature.size() >= 1 && data.hardwareSignature.size() <= 200 &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() > 3 && data.email.size() <= 254 &&
+        data.uiChoice in ['old', 'varom'] &&
+        (!('setupEpoch' in data) || (data.setupEpoch is int && data.setupEpoch >= 1 && data.setupEpoch <= 100)) &&
+        data.locked == true;
+    }
+
+    function isValidStudyMaterial(data) {
+      return data.keys().hasAll(['id', 'title', 'subjectId', 'type']) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+        data.subjectId is string && data.subjectId.size() > 0 && data.subjectId.size() <= 100 &&
+        data.type in ['pdf', 'video', 'link', 'photo'];
+    }
+
+    function isValidLiveSession(data) {
+      return data.keys().hasAll(['id', 'title', 'status']) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 240 &&
+        data.status in ['live', 'upcoming', 'ended'];
+    }
+
+    // Connection validation document for startup check
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // Admin allowlist lookup
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid) || isAdmin();
+      allow write: if false;
+    }
+
+    // User Accounts (PII isolated to owner or admin; one-time UI decision locked per setupEpoch)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isPrimaryAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isVerifiedUser() &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().role == 'student' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastLoginAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            (
+              existing().uiLocked == false ||
+              (!('setupEpoch' in existing()) && 'setupEpoch' in incoming() && incoming().setupEpoch >= 2) ||
+              ('setupEpoch' in existing() && 'setupEpoch' in incoming() && incoming().setupEpoch > existing().setupEpoch) ||
+              (incoming().uiChoice == existing().uiChoice && incoming().uiLocked == existing().uiLocked)
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'deviceId', 'deviceName',
+              'uiChoice', 'uiLocked', 'lastLoginAt', 'updatedAt', 'setupEpoch'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Irreversible Per-Device UI Decision Lock (per active setupEpoch; admin can clear today's test data)
+    match /deviceDecisions/{deviceId} {
+      allow get: if isValidId(deviceId) && isSignedIn();
+      allow list: if isPrimaryAdmin();
+      allow create: if isValidId(deviceId) &&
+        isVerifiedUser() &&
+        isValidDeviceDecision(incoming()) &&
+        incoming().deviceId == deviceId &&
+        incoming().uid == request.auth.uid &&
+        incoming().selectedAt == request.time;
+      allow update: if isValidId(deviceId) &&
+        isVerifiedUser() &&
+        isValidDeviceDecision(incoming()) &&
+        incoming().deviceId == deviceId &&
+        incoming().uid == request.auth.uid &&
+        incoming().selectedAt == request.time &&
+        (
+          (!('setupEpoch' in existing()) && 'setupEpoch' in incoming() && incoming().setupEpoch >= 2) ||
+          ('setupEpoch' in existing() && 'setupEpoch' in incoming() && incoming().setupEpoch > existing().setupEpoch)
+        );
+      allow delete: if isValidId(deviceId) && isAdmin();
+    }
+
+    // Study Catalog & Live Classroom Collections (Authenticated Read/Sync)
+    match /studyMaterials/{materialId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (resource.data.title is string || isAdmin());
+      allow create, update: if isVerifiedUser() && isValidStudyMaterial(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /permanentCloudVault/{materialId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (resource.data.title is string || isAdmin());
+      allow create, update: if isVerifiedUser() && isValidStudyMaterial(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /deletedMaterials/{materialId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (resource.data.id is string || isAdmin());
+      allow create, update: if isVerifiedUser() && incoming().id is string && incoming().id.size() <= 128;
+      allow delete: if isAdmin();
+    }
+
+    match /manuallyDeletedMaterials/{materialId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (resource.data.id is string || isAdmin());
+      allow create, update: if isVerifiedUser() && incoming().id is string && incoming().id.size() <= 128;
+      allow delete: if isAdmin();
+    }
+
+    match /liveMaterialsConfig/{docId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (resource.data.updatedAt is string || isAdmin());
+      allow create, update: if isVerifiedUser() && incoming().keys().size() <= 10;
+      allow delete: if isAdmin();
+    }
+
+    match /live_classes/{classId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (resource.data.title is string || isAdmin());
+      allow create, update: if isVerifiedUser() && isValidLiveSession(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /live_notifications/{notifId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (resource.data.id is string || isAdmin());
+      allow create, update: if isVerifiedUser() && incoming().id is string && incoming().id.size() <= 128;
+      allow delete: if isAdmin();
+    }
+  }
+}

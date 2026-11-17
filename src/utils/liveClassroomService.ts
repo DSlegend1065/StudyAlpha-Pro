@@ -98,7 +98,7 @@ export async function requestLiveNotificationPermission(): Promise<NotificationP
         id: 'welcome_' + Date.now(),
         title: '🔔 Live Class Alerts Active!',
         body: 'You will receive real-time notifications on this device when teachers start a live class.',
-        subjectName: 'Study Alpha Pro',
+        subjectName: 'Study Alpha pro',
         customImageUrl: '/thunder-logo.svg',
         timestamp: Date.now()
       });
@@ -138,7 +138,7 @@ export async function triggerNativeNotification(payload: LiveNotificationPayload
             badge: '/thunder-logo.svg',
             tag: payload.id || 'live_class_' + Date.now(),
             requireInteraction: true,
-            data: { meetUrl: payload.meetUrl || '/' }
+            data: { classroomUrl: payload.classroomUrl || payload.meetUrl || '/' }
           });
           return;
         }
@@ -155,10 +155,11 @@ export async function triggerNativeNotification(payload: LiveNotificationPayload
       requireInteraction: true
     });
 
+    const joinUrl = payload.classroomUrl || payload.meetUrl;
     notif.onclick = () => {
       window.focus();
-      if (payload.meetUrl) {
-        window.open(payload.meetUrl, '_blank');
+      if (joinUrl) {
+        window.open(joinUrl, '_blank');
       }
       notif.close();
     };
@@ -232,10 +233,11 @@ export function subscribeToLiveClasses(
               id: `live_${c.id}_${Date.now()}`,
               classId: c.id,
               title: `🔴 LIVE NOW: ${c.subjectName}`,
-              body: `${c.teacherName} started "${c.title}". Tap to join Google Meet now!`,
+              body: `${c.teacherName} started "${c.title}". Tap to enter Google Classroom now!`,
               subjectName: c.subjectName,
               customImageUrl: c.customImageUrl,
-              meetUrl: c.meetUrl,
+              classroomUrl: c.classroomUrl || c.meetUrl,
+              meetUrl: c.classroomUrl || c.meetUrl,
               timestamp: Date.now()
             };
             if (onLiveAlert) onLiveAlert(alertPayload);
@@ -340,10 +342,11 @@ export async function createLiveClassInCloud(
       id: `live_${created.id}_${Date.now()}`,
       classId: created.id,
       title: `🔴 LIVE NOW: ${created.subjectName}`,
-      body: `${created.teacherName} started "${created.title}". Join Google Meet now!`,
+      body: `${created.teacherName} started "${created.title}". Join Google Classroom now!`,
       subjectName: created.subjectName,
       customImageUrl: created.customImageUrl,
-      meetUrl: created.meetUrl,
+      classroomUrl: created.classroomUrl || created.meetUrl,
+      meetUrl: created.classroomUrl || created.meetUrl,
       timestamp: Date.now()
     });
   }
@@ -398,10 +401,11 @@ export async function updateLiveClassInCloud(
       id: `live_${id}_${Date.now()}`,
       classId: id,
       title: `🔴 LIVE NOW: ${updatedItem.subjectName}`,
-      body: `${updatedItem.teacherName} is now LIVE for "${updatedItem.title}". Click to join session!`,
+      body: `${updatedItem.teacherName} is now LIVE for "${updatedItem.title}". Click to join Google Classroom!`,
       subjectName: updatedItem.subjectName,
       customImageUrl: updatedItem.customImageUrl,
-      meetUrl: updatedItem.meetUrl,
+      classroomUrl: updatedItem.classroomUrl || updatedItem.meetUrl,
+      meetUrl: updatedItem.classroomUrl || updatedItem.meetUrl,
       timestamp: Date.now()
     });
   }

@@ -1,0 +1,208 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated Study Alpha pro user profile and one-time UI preference state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in Google user.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google email address.",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Google account display name.",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Google profile photo URL.",
+          "maxLength": 512
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "admin"],
+          "description": "Account role (always student on self-registration)."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Primary recognized device fingerprint ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceName": {
+          "type": "string",
+          "description": "Human-readable hardware/browser name.",
+          "maxLength": 160
+        },
+        "uiChoice": {
+          "type": "string",
+          "enum": ["pending", "old", "varom"],
+          "description": "Irreversible UI selection ('old' for Old UI (dark), 'varom' for Varom UI (beta))."
+        },
+        "uiLocked": {
+          "type": "boolean",
+          "description": "Whether the one-time UI choice is permanently locked."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of first sign-in."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest sign-in."
+        },
+        "setupEpoch": {
+          "type": "integer",
+          "description": "Fresh launch epoch version (currently 2)."
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "deviceId", "deviceName", "uiChoice", "uiLocked", "createdAt", "updatedAt", "lastLoginAt"]
+    },
+    "DeviceUiDecision": {
+      "title": "DeviceUiDecision",
+      "description": "Immutable per-device UI decision record recognized by the backend device intelligence layer.",
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "description": "Deterministic device identifier.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceName": {
+          "type": "string",
+          "description": "Detected hardware/OS name.",
+          "maxLength": 160
+        },
+        "hardwareSignature": {
+          "type": "string",
+          "description": "Anonymized hardware capabilities signature (platform, screen, CPU).",
+          "maxLength": 200
+        },
+        "uid": {
+          "type": "string",
+          "description": "UID of the Google account that completed onboarding on this device.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Email associated with the first setup on this device.",
+          "maxLength": 254
+        },
+        "uiChoice": {
+          "type": "string",
+          "enum": ["old", "varom"],
+          "description": "Permanently selected UI mode for this device."
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Must be true; prevents any future modification or welcome re-trigger."
+        },
+        "selectedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the device made its permanent selection."
+        },
+        "setupEpoch": {
+          "type": "integer",
+          "description": "Fresh launch epoch version (currently 2)."
+        }
+      },
+      "required": ["deviceId", "deviceName", "hardwareSignature", "uid", "email", "uiChoice", "locked", "selectedAt"]
+    },
+    "StudyMaterial": {
+      "title": "StudyMaterial",
+      "description": "Academic study file (lecture, notes, DPP, module, ACP, Q&A, sample paper, or photo).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "subFolderId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "chapter": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "type": {
+          "type": "string",
+          "enum": ["pdf", "video", "link", "photo"]
+        }
+      },
+      "required": ["id", "title", "subjectId", "type"]
+    },
+    "LiveClassSession": {
+      "title": "LiveClassSession",
+      "description": "Scheduled or active live streaming class session.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "subjectName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["live", "upcoming", "ended"]
+        }
+      },
+      "required": ["id", "title", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Google-authenticated user accounts with permanent UI selection tracking."
+    },
+    "/deviceDecisions/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceUiDecision" },
+      "description": "Irreversible per-device onboarding decisions recognized on launch and sign-in."
+    },
+    "/studyMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/StudyMaterial" },
+      "description": "Shared study materials catalog."
+    },
+    "/live_classes/{classId}": {
+      "schema": { "$ref": "#/entities/LiveClassSession" },
+      "description": "Live classroom broadcast sessions."
+    }
+  }
+}

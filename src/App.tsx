@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { MotionConfig, motion } from 'framer-motion';
 import { StudyProvider, useStudy } from './context/StudyContext';
-import { MotionBlurProvider } from './context/MotionBlurContext';
+import { MotionBlurProvider, useMotionBlur } from './context/MotionBlurContext';
+import {
+  initSilentBackgroundOptimizer,
+  runSilentRuntimeOptimization
+} from './services/backgroundOptimizerService';
 import { Header } from './components/Header';
 import { HomePage } from './pages/HomePage';
 import { SubjectMaterialsPage } from './pages/SubjectMaterialsPage';
@@ -11,22 +16,26 @@ import { LiveNotificationPermissionPrompt } from './components/LiveNotificationP
 import { LecturePlayerModal } from './components/LecturePlayerModal';
 import { StudyPhotoPreviewModal } from './components/StudyPhotoPreviewModal';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
-import { FolderLoadingScreen } from './components/FolderLoadingScreen';
+import { GoogleSignInGate } from './components/GoogleSignInGate';
+import { WelcomeBootOnboarding } from './components/WelcomeBootOnboarding';
 import { AdminPinModal } from './components/AdminPinModal';
 import { TelegramModal } from './components/TelegramModal';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AmbientSmokeBackground } from './components/AmbientSmokeBackground';
 import { LivingBottomBubble } from './components/LivingBottomBubble';
+import { FloatingNotepad } from './components/FloatingNotepad';
 import { OfflineStatusIndicator } from './components/OfflineStatusIndicator';
 import { detectAndApplyDeviceOptimizations } from './utils/deviceAdapter';
+import { warmUpAllFolderDps } from './utils/imagePreloader';
 import { CheckCircle2, AlertCircle, Info, Palette } from 'lucide-react';
+
+const FLUID_SPRING = { type: 'spring' as const, stiffness: 560, damping: 34, mass: 0.6 };
 
 const MainAppContent: React.FC = () => {
   const {
     selectedSubjectId,
     setSelectedSubjectId,
-    selectedSubFolderId,
     setSelectedSubFolderId,
     activePreviewMaterial,
     setActivePreviewMaterial,
@@ -34,8 +43,12 @@ const MainAppContent: React.FC = () => {
     setIsAdmin,
     toasts,
     removeToast,
-    isFolderLoading,
-    setIsFolderLoading
+    authUser,
+    authReady,
+    isSignInDeferred,
+    deviceDecisionLoading,
+    onboardingRequired,
+    uiMode
   } = useStudy();
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -45,136 +58,9 @@ const MainAppContent: React.FC = () => {
 
   useEffect(() => {
     detectAndApplyDeviceOptimizations();
+    warmUpAllFolderDps();
+    const stopBgOptimizer = initSilentBackgroundOptimizer(uiMode);
 
-    // Global DOM Shield: forcibly control the layout of modals and video wrappers at the DOM level
-    const styleId = 'global-dom-shield';
-    if (!document.getElementById(styleId)) {
-      const style = document.createElement('style');
-      style.id = styleId;
-      style.innerHTML = `
-/* Force global centering and prevent vertical stretching on modals */
-body.modal-open {
-  overflow: hidden !important;
-}
-
-.study-modal-overlay, .modal-backdrop {
-  position: fixed !important;
-  top: 0 !important;
-  left: 0 !important;
-  width: 100vw !important;
-  height: 100dvh !important;
-  z-index: 2147483647 !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  background-color: rgba(5, 12, 34, 0.92) !important;
-  backdrop-filter: blur(24px) !important;
-  -webkit-backdrop-filter: blur(24px) !important;
-  overflow: hidden !important;
-  box-sizing: border-box !important;
-}
-
-/* Normal Compact Mode */
-.study-modal-box:not([data-fullscreen="true"]),
-.study-modal-box[data-fullscreen="false"] {
-  position: relative !important;
-  width: 94vw !important;
-  max-width: 760px !important;
-  margin: auto !important;
-  display: flex !important;
-  flex-direction: column !important;
-  border-radius: 20px !important;
-  overflow: hidden !important;
-  background-color: #0b1120 !important;
-  border: 2px solid rgba(0, 242, 254, 0.75) !important;
-  box-shadow: 0 0 45px rgba(0, 242, 254, 0.45) !important;
-}
-
-.study-modal-box:not([data-fullscreen="true"]) .study-video-wrapper,
-.study-modal-box[data-fullscreen="false"] .study-video-wrapper {
-  position: relative !important;
-  width: 100% !important;
-  aspect-ratio: 16 / 9 !important;
-  height: auto !important;
-  max-height: 65vh !important;
-  background-color: #000 !important;
-  overflow: hidden !important;
-}
-
-.study-modal-box:not([data-fullscreen="true"]) .study-pdf-wrapper,
-.study-modal-box[data-fullscreen="false"] .study-pdf-wrapper {
-  position: relative !important;
-  width: 100% !important;
-  height: 72vh !important;
-  min-height: 440px !important;
-  max-height: 78vh !important;
-  background-color: #0f172a !important;
-  overflow: hidden !important;
-}
-
-/* Fullscreen Mode - Full Screen Expansion */
-.study-modal-box[data-fullscreen="true"] {
-  position: fixed !important;
-  top: 0 !important;
-  left: 0 !important;
-  width: 100vw !important;
-  height: 100dvh !important;
-  max-width: 100vw !important;
-  max-height: 100dvh !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  border-radius: 0 !important;
-  border: none !important;
-  box-shadow: none !important;
-  display: flex !important;
-  flex-direction: column !important;
-  background-color: #000000 !important;
-  z-index: 2147483647 !important;
-}
-
-.study-modal-box[data-fullscreen="true"] .study-video-wrapper,
-.study-modal-box[data-fullscreen="true"] [data-video-wrapper="true"] {
-  position: relative !important;
-  width: 100% !important;
-  height: calc(100dvh - 98px) !important;
-  max-height: none !important;
-  aspect-ratio: auto !important;
-  flex: 1 1 auto !important;
-  background-color: #000000 !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  overflow: hidden !important;
-}
-
-.study-modal-box[data-fullscreen="true"] .study-pdf-wrapper,
-.study-modal-box[data-fullscreen="true"] [data-pdf-wrapper="true"] {
-  position: relative !important;
-  width: 100vw !important;
-  height: calc(100dvh - 98px) !important;
-  min-height: calc(100dvh - 98px) !important;
-  max-height: none !important;
-  flex: 1 1 auto !important;
-  background-color: #0f172a !important;
-  overflow: hidden !important;
-}
-
-.study-video-wrapper iframe,
-.study-video-wrapper video,
-.study-pdf-wrapper iframe,
-[data-pdf-wrapper="true"] iframe {
-  position: absolute !important;
-  top: 0 !important;
-  left: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  border: none !important;
-}
-`;
-      document.head.appendChild(style);
-    }
-
-    // Proactively trigger notification prompt modal on first user interaction if permission is default
     const handleFirstUserInteraction = () => {
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
         window.dispatchEvent(new CustomEvent('open-notification-prompt'));
@@ -185,18 +71,31 @@ body.modal-open {
 
     window.addEventListener('click', handleFirstUserInteraction, { once: true });
     window.addEventListener('touchstart', handleFirstUserInteraction, { once: true });
+
+    return () => {
+      stopBgOptimizer();
+    };
   }, []);
 
   useEffect(() => {
+    runSilentRuntimeOptimization({
+      uiMode,
+      activeMaterialType: activePreviewMaterial?.type || null
+    }).catch(() => {});
+  }, [uiMode, activePreviewMaterial?.id, activePreviewMaterial?.type]);
+
+  useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  }, [selectedSubjectId, selectedSubFolderId, isAdminPortalOpen, activeNavTab]);
+  }, [selectedSubjectId, isAdminPortalOpen, activeNavTab]);
 
   const handleNavTabChange = (tab: 'explore' | 'live' | 'support') => {
     setActiveNavTab(tab);
     setIsAdminPortalOpen(false);
+    setIsAdmin(false);
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
   };
+
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState<boolean>(() => {
     try {
       const welcomed = localStorage.getItem('study_alpha_telegram_welcomed');
@@ -214,30 +113,54 @@ body.modal-open {
   };
 
   const handleOpenAdmin = () => {
-    if (isAdmin) {
-      setIsAdminPortalOpen(true);
-    } else {
+    if (!isAdminPortalOpen) {
       setIsAdminPinModalOpen(true);
     }
   };
 
+  const viewKey =
+    isAdminPortalOpen && isAdmin
+      ? 'admin-portal'
+      : selectedSubjectId
+      ? `subject-${selectedSubjectId}`
+      : activeNavTab;
+
+  const initialBootPending = !authReady;
+
+  if (isLoading || initialBootPending) {
+    return (
+      <AppLoadingScreen
+        isReady={!initialBootPending}
+        onComplete={() => setIsLoading(false)}
+        onSkip={() => setIsLoading(false)}
+      />
+    );
+  }
+
+  if ((!authUser && !isSignInDeferred) || (Boolean(authUser) && deviceDecisionLoading)) {
+    return <GoogleSignInGate />;
+  }
+
+  if (onboardingRequired) {
+    return <WelcomeBootOnboarding />;
+  }
+
+  const isOldUi = uiMode === 'old';
+
   return (
-    <div className="min-h-screen w-full bg-[#050811] text-white font-sans antialiased flex flex-col selection:bg-cyan-400 selection:text-slate-950 relative">
-      {/* Native Dynamic Ambient Smoke Blur Background */}
+    <div
+      data-ui-mode={uiMode}
+      className={`min-h-screen w-full font-sans antialiased flex flex-col selection:bg-sky-500 selection:text-white relative transition-colors duration-300 ${
+        isOldUi
+          ? 'bg-[#050811] text-slate-100'
+          : 'bg-[#F6F7FA] dark:bg-[#0D1017] text-[#14171F] dark:text-[#F2F4F8]'
+      }`}
+    >
+      {/* Ambient Luminous Orbs / Classic Dark Backdrop */}
       <AmbientSmokeBackground subjectId={selectedSubjectId} />
 
-      {/* Full-screen Ambient Effects Portal Root (Escapes all parent container bounds & transform contexts) */}
       <div id="ambient-effects-root" className="fixed inset-0 pointer-events-none z-0 overflow-hidden" />
 
-      {/* Rotation Loading Animation Screen on App Entry */}
-      {isLoading && (
-        <AppLoadingScreen
-          onComplete={() => setIsLoading(false)}
-          onSkip={() => setIsLoading(false)}
-        />
-      )}
-
-      {/* Device Live Class Real-time Notification Banner & Permission Prompt */}
       <LiveNotificationPermissionPrompt
         onJoinLiveClass={() => {
           setActiveNavTab('live');
@@ -246,50 +169,51 @@ body.modal-open {
         }}
       />
 
-      {/* Subtle Offline Status Indicator (Appears ONLY when user goes offline) */}
       <OfflineStatusIndicator />
 
-      {/* Top Header with Dynamic Color Shift and Non-Overlapping Mobile Rows */}
-      <Header
-        activeNavTab={activeNavTab}
-        setActiveNavTab={handleNavTabChange}
-        onOpenAdminPinModal={handleOpenAdmin}
-      />
-
-      {/* Main Content Area with Clean Responsive Padding and Native Slide Animation */}
-      <main
-        id="main-content-area"
-        style={{
-          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)'
-        }}
-        className="relative z-10 flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 min-w-0 transition-opacity duration-300"
+      {/* 100% Full-Screen Spring Viewport */}
+      <div
+        id="coloros-spring-viewport"
+        className="relative z-10 flex-1 flex flex-col w-full min-h-screen"
       >
-        {isAdminPortalOpen ? (
-          <div key="admin-portal" className="w-full animate-blur-transition animate-os-morph">
-            <AdminPortalPage onSwitchToLiveMode={() => setIsAdminPortalOpen(false)} />
-          </div>
-        ) : selectedSubjectId ? (
-          <div key={`subject-${selectedSubjectId}`} className={`w-full animate-blur-transition animate-os-morph ${selectedSubjectId === 'exclusive_content' ? 'animate-spring-balance' : ''}`}>
-            <SubjectMaterialsPage
-              onBack={() => {
-                setSelectedSubjectId(null);
-                setSelectedSubFolderId(null);
-              }}
-              onOpenAdmin={handleOpenAdmin}
-            />
-          </div>
-        ) : activeNavTab === 'live' ? (
-          <div key="live-classes-hub" className="w-full animate-blur-transition animate-os-morph">
-            <LiveClassroomHub />
-          </div>
-        ) : (
-          <div
-            key={activeNavTab}
-            className={`w-full animate-blur-transition animate-os-morph ${
-              activeNavTab === 'support' ? 'animate-slide-to-support' : 'animate-slide-to-explore'
-            }`}
+        <Header
+          activeNavTab={activeNavTab}
+          setActiveNavTab={handleNavTabChange}
+          onOpenAdminPinModal={handleOpenAdmin}
+        />
+
+        <main
+          id="main-content-area"
+          style={{
+            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2.5rem)'
+          }}
+          className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0"
+        >
+          <motion.div
+            key={viewKey}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={FLUID_SPRING}
+            className="w-full"
           >
-            {activeNavTab === 'support' ? (
+            {isAdminPortalOpen && isAdmin ? (
+              <AdminPortalPage
+                onSwitchToLiveMode={() => {
+                  setIsAdminPortalOpen(false);
+                  setIsAdmin(false);
+                }}
+              />
+            ) : selectedSubjectId ? (
+              <SubjectMaterialsPage
+                onBack={() => {
+                  setSelectedSubjectId(null);
+                  setSelectedSubFolderId(null);
+                }}
+                onOpenAdmin={handleOpenAdmin}
+              />
+            ) : activeNavTab === 'live' ? (
+              <LiveClassroomHub />
+            ) : activeNavTab === 'support' ? (
               <SupportPage />
             ) : (
               <HomePage
@@ -301,17 +225,15 @@ body.modal-open {
                 onOpenAdmin={handleOpenAdmin}
               />
             )}
-          </div>
-        )}
-      </main>
+          </motion.div>
+        </main>
 
-      {/* Footer */}
-      <Footer />
+        <Footer />
+      </div>
 
-      {/* OriginOS & ColorOS Living Bottom Wobble */}
       <LivingBottomBubble />
+      <FloatingNotepad />
 
-      {/* Active Video / Lecture / Notes / Photos Modal */}
       {activePreviewMaterial && (activePreviewMaterial.type === 'photo' || activePreviewMaterial.subFolderId === 'photos') ? (
         <StudyPhotoPreviewModal
           material={activePreviewMaterial}
@@ -324,7 +246,6 @@ body.modal-open {
         />
       ) : null}
 
-      {/* Admin Security PIN Modal */}
       <AdminPinModal
         isOpen={isAdminPinModalOpen}
         onClose={() => setIsAdminPinModalOpen(false)}
@@ -334,26 +255,24 @@ body.modal-open {
         }}
       />
 
-      {/* Telegram Community Welcome Modal */}
       <TelegramModal
         isOpen={isTelegramModalOpen}
         onClose={handleTelegramClose}
       />
 
-
-      {/* Toast Notifications */}
+      {/* Liquid Acrylic Toast Stack */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
             onClick={() => removeToast(t.id)}
-            className="pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#090d1e]/95 border border-white/15 text-xs text-white shadow-2xl backdrop-blur-md animate-fadeIn transition cursor-pointer"
+            className="pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full liquid-acrylic-bar text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] animate-fadeIn transition cursor-pointer"
           >
-            {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
-            {t.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />}
-            {t.type === 'theme' && <Palette className="w-4 h-4 text-amber-400 shrink-0" />}
-            {t.type === 'info' && <Info className="w-4 h-4 text-cyan-400 shrink-0" />}
-            <span className="font-bold">{t.message}</span>
+            {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+            {t.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />}
+            {t.type === 'theme' && <Palette className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />}
+            {t.type === 'info' && <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
+            <span>{t.message}</span>
           </div>
         ))}
       </div>
@@ -361,12 +280,19 @@ body.modal-open {
   );
 };
 
+const AdaptiveMotionWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isLowEndDevice } = useMotionBlur();
+  return <MotionConfig reducedMotion={isLowEndDevice ? 'always' : 'user'}>{children}</MotionConfig>;
+};
+
 export default function App() {
   return (
     <ErrorBoundary>
       <StudyProvider>
         <MotionBlurProvider>
-          <MainAppContent />
+          <AdaptiveMotionWrapper>
+            <MainAppContent />
+          </AdaptiveMotionWrapper>
         </MotionBlurProvider>
       </StudyProvider>
     </ErrorBoundary>

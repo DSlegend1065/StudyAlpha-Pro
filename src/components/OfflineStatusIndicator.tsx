@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { WifiOff, Check } from 'lucide-react';
 
 export const OfflineStatusIndicator: React.FC = () => {
@@ -6,18 +6,26 @@ export const OfflineStatusIndicator: React.FC = () => {
     return typeof navigator !== 'undefined' ? !navigator.onLine : false;
   });
   const [showReconnected, setShowReconnected] = useState<boolean>(false);
+  const reconnectTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const handleOnline = () => {
       setIsOffline(false);
       setShowReconnected(true);
-      const timer = setTimeout(() => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
+      reconnectTimerRef.current = window.setTimeout(() => {
         setShowReconnected(false);
+        reconnectTimerRef.current = null;
       }, 2500);
-      return () => clearTimeout(timer);
     };
 
     const handleOffline = () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
       setShowReconnected(false);
       setIsOffline(true);
     };
@@ -26,12 +34,14 @@ export const OfflineStatusIndicator: React.FC = () => {
     window.addEventListener('offline', handleOffline);
 
     return () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
-  // When fully online and not showing reconnect toast, render nothing (100% clean interface)
   if (!isOffline && !showReconnected) {
     return null;
   }
@@ -46,16 +56,16 @@ export const OfflineStatusIndicator: React.FC = () => {
       aria-live="polite"
     >
       {isOffline ? (
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/90 text-amber-300 border border-amber-500/40 shadow-[0_0_20px_rgba(245,158,11,0.25)] backdrop-blur-md text-[11px] font-mono font-bold select-none">
-          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_#f59e0b]" />
-          <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span>Offline Mode &bull; Cached Vault Active</span>
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full liquid-acrylic-dock text-amber-700 dark:text-amber-300 text-[11px] font-mono font-bold select-none">
+          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+          <WifiOff className="w-3.5 h-3.5 shrink-0" />
+          <span>Offline Mode · Cached Vault Active</span>
         </div>
       ) : showReconnected ? (
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/90 text-emerald-300 border border-emerald-500/40 shadow-[0_0_20px_rgba(16,185,129,0.25)] backdrop-blur-md text-[11px] font-mono font-bold select-none">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span>Back Online &bull; Cloud Synced</span>
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full liquid-acrylic-dock text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold select-none">
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>Back Online · Cloud Synced</span>
         </div>
       ) : null}
     </div>

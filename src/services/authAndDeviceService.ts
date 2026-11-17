@@ -1,0 +1,721 @@
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+  User
+} from 'firebase/auth';
+import {
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  deleteDoc,
+  collection,
+  serverTimestamp,
+  Timestamp
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  defaultAuthDomain,
+  sameOriginAuthProxyVerified,
+  handleFirestoreError,
+  OperationType
+} from '../firebase/config';
+import { detectUserDeviceName } from '../utils/deviceKeyVerification';
+
+export type UiExperienceMode = 'old' | 'varom';
+
+export interface DeviceDecisionRecord {
+  deviceId: string;
+  deviceName: string;
+  hardwareSignature: string;
+  uid: string;
+  email: string;
+  uiChoice: UiExperienceMode;
+  locked: boolean;
+  selectedAt?: unknown;
+  setupEpoch?: number;
+}
+
+export interface UserOnboardingResolution {
+  status: 'locked' | 'needs_onboarding';
+  uiMode: UiExperienceMode;
+  deviceId: string;
+  deviceName: string;
+  hardwareSignature: string;
+  recognizedBy?: 'backend_device' | 'backend_user' | 'local_lock';
+}
+
+export const CURRENT_SETUP_EPOCH = 2;
+
+const LEGACY_STORAGE_KEYS = [
+  'sapro_recognized_device_id_v1',
+  'sapro_permanent_ui_mode_v1',
+  'sapro_permanent_ui_uid_v1',
+  'sapro_signin_deferred_v1',
+  'study_alpha_telegram_welcomed'
+];
+
+const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v2_done';
+const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v2';
+const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v2';
+const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v2';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v2';
+
+/**
+ * Clears pre-reset local onboarding, deferred sign-in, and UI choice locks once per browser
+ * so every returning user experiences a completely fresh Study Alpha pro setup.
+ * Returns true on the first run of this reset epoch.
+ */
+export function runFreshEpochResetIfNeeded(): boolean {
+  try {
+    if (localStorage.getItem(EPOCH_RESET_DONE_KEY) === 'true') {
+      return false;
+    }
+    for (const k of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(k);
+    }
+    localStorage.removeItem(LOCKED_UI_STORAGE_KEY);
+    localStorage.removeItem(LOCKED_UID_STORAGE_KEY);
+    localStorage.removeItem(DEVICE_ID_STORAGE_KEY);
+    localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+    localStorage.setItem(EPOCH_RESET_DONE_KEY, 'true');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: 'select_account'
+});
+
+let gapiWarmPromise: Promise<void> | null = null;
+
+/**
+ * Pre-loads Google APIs `gapi.iframes` before the user taps "Continue with Google"
+ * so mobile Chrome does not hit Firebase's 5s iframe ping timeout or popup blockers.
+ */
+export function warmGapiIframeLibrary(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  const win = window as any;
+  if (win.gapi?.iframes?.Iframe) return Promise.resolve();
+  if (gapiWarmPromise) return gapiWarmPromise;
+
+  gapiWarmPromise = new Promise<void>((resolve) => {
+    const finish = () => resolve();
+    const timer = window.setTimeout(finish, 6000);
+
+    const loadIframes = () => {
+      try {
+        if (win.gapi?.load) {
+          win.gapi.load('gapi.iframes', {
+            callback: () => {
+              window.clearTimeout(timer);
+              resolve();
+            },
+            timeout: 5500,
+            ontimeout: () => {
+              window.clearTimeout(timer);
+              resolve();
+            }
+          });
+          return;
+        }
+      } catch {}
+      window.clearTimeout(timer);
+      resolve();
+    };
+
+    if (win.gapi?.load) {
+      loadIframes();
+      return;
+    }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src^="https://apis.google.com/js/api.js"]'
+    );
+    if (existingScript) {
+      existingScript.addEventListener('load', loadIframes, { once: true });
+      existingScript.addEventListener('error', finish, { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/api.js';
+    script.async = true;
+    script.defer = true;
+    script.onload = loadIframes;
+    script.onerror = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    (document.head || document.documentElement).appendChild(script);
+  });
+
+  return gapiWarmPromise;
+}
+
+function sanitizeFirestoreId(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '');
+  return cleaned.slice(0, 120) || 'dev_standard_browser';
+}
+
+/**
+ * Generates an anonymized deterministic hardware + browser capability signature
+ */
+export function buildHardwareSignature(): string {
+  if (typeof window === 'undefined') return 'ssr-server';
+  const nav = window.navigator;
+  const scr = window.screen;
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const traits = [
+    nav.platform || 'web',
+    `${scr?.width || 0}x${scr?.height || 0}x${scr?.colorDepth || 24}`,
+    `c${nav.hardwareConcurrency || 4}`,
+    `t${nav.maxTouchPoints || 0}`,
+    tz
+  ].join('|');
+  return traits.slice(0, 190);
+}
+
+function hashStringToId(input: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const combined = (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  return combined.toUpperCase();
+}
+
+/**
+ * Stable Device ID backed by localStorage + hardware fingerprint so backend recognizes
+ * returning devices automatically and never repeats one-time onboarding.
+ */
+export function getOrCreateRecognizedDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{8,120}$/.test(existing)) {
+      return existing;
+    }
+  } catch {}
+
+  const hw = buildHardwareSignature();
+  const entropy =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 10)
+      : Math.random().toString(36).slice(2, 12);
+  const generated = sanitizeFirestoreId(`sapro_${hashStringToId(hw)}_${entropy}`);
+
+  try {
+    localStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
+  } catch {}
+  return generated;
+}
+
+export function getCachedLockedUiMode(): UiExperienceMode | null {
+  try {
+    const mode = localStorage.getItem(LOCKED_UI_STORAGE_KEY);
+    if (mode === 'old' || mode === 'varom') return mode;
+  } catch {}
+  return null;
+}
+
+export function getCachedLockedUiModeForUid(uid: string): UiExperienceMode | null {
+  try {
+    const storedUid = localStorage.getItem(LOCKED_UID_STORAGE_KEY);
+    const mode = localStorage.getItem(LOCKED_UI_STORAGE_KEY);
+    if (storedUid === uid && (mode === 'old' || mode === 'varom')) {
+      return mode;
+    }
+  } catch {}
+  return null;
+}
+
+function saveLocalUiLock(mode: UiExperienceMode, uid: string): void {
+  try {
+    localStorage.setItem(LOCKED_UI_STORAGE_KEY, mode);
+    localStorage.setItem(LOCKED_UID_STORAGE_KEY, uid);
+  } catch {}
+}
+
+/**
+ * Instant local device lock when the user chooses "Later" on Sign-In.
+ * Persists deviceId & permanent UI selection locally so onboarding stays strictly one-time
+ * and syncs automatically to Firestore if/when the user signs in with Google later.
+ */
+export function lockLocalUiDecisionDeferred(
+  uiChoice: UiExperienceMode,
+  deviceName = 'Recognized Device'
+): UserOnboardingResolution {
+  const deviceId = getOrCreateRecognizedDeviceId();
+  const hardwareSignature = buildHardwareSignature();
+  saveLocalUiLock(uiChoice, 'deferred_guest');
+  return {
+    status: 'locked',
+    uiMode: uiChoice,
+    deviceId,
+    deviceName: (deviceName || 'Recognized Device').slice(0, 155),
+    hardwareSignature,
+    recognizedBy: 'local_lock'
+  };
+}
+
+/**
+ * Real-life Firebase Google Sign-In using popup with automatic fallback across
+ * same-origin proxy authDomain and firebaseapp.com authDomain on network-request-failed.
+ */
+export async function signInWithGoogleAccount(): Promise<User> {
+  // Call signInWithPopup immediately inside click gesture so mobile browsers never block the popup
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    if (!result.user) {
+      throw new Error('Google Sign-In did not return a user account.');
+    }
+    return result.user;
+  } catch (err: any) {
+    if (err?.code === 'auth/network-request-failed') {
+      await warmGapiIframeLibrary().catch(() => {});
+
+      const authCfg = auth.config as { authDomain?: string };
+      const currentDomain = authCfg.authDomain;
+      const hostDomain = typeof window !== 'undefined' ? window.location.host : defaultAuthDomain;
+      const alternateDomain =
+        currentDomain === defaultAuthDomain && sameOriginAuthProxyVerified
+          ? hostDomain
+          : defaultAuthDomain;
+
+      if (alternateDomain && alternateDomain !== currentDomain) {
+        authCfg.authDomain = alternateDomain;
+        try {
+          const retryResult = await signInWithPopup(auth, googleProvider);
+          if (retryResult.user) {
+            return retryResult.user;
+          }
+        } catch (retryErr) {
+          throw retryErr;
+        }
+      }
+    }
+    throw err;
+  }
+}
+
+export async function signOutGoogleAccount(): Promise<void> {
+  await signOut(auth);
+}
+
+export async function waitForInitialAuthState(): Promise<User | null> {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+    return auth.currentUser;
+  }
+  return auth.currentUser;
+}
+
+export function subscribeToAuthState(callback: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, callback);
+}
+
+function isTransientFirestoreError(err: unknown): boolean {
+  const code = String((err as any)?.code || '').toLowerCase();
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'aborted' ||
+    msg.includes('offline') ||
+    msg.includes('network')
+  );
+}
+
+/**
+ * Backend Device Intelligence & Recognition Resolver:
+ * Checks Firebase Firestore `deviceDecisions/{deviceId}` and `users/{uid}` (plus local lock)
+ * in parallel to recognize returning devices/users cleanly before entering the workspace.
+ */
+export async function resolveDeviceAndUserUiDecision(
+  user: User
+): Promise<UserOnboardingResolution> {
+  const deviceId = getOrCreateRecognizedDeviceId();
+  const hardwareSignature = buildHardwareSignature();
+  const email = (user.email || 'student@studyalphapro.app').slice(0, 250);
+  const displayName = (user.displayName || email.split('@')[0] || 'Student').slice(0, 115);
+  const photoURL = user.photoURL ? user.photoURL.slice(0, 500) : null;
+
+  const devicePath = `deviceDecisions/${deviceId}`;
+  const userPath = `users/${user.uid}`;
+
+  // Check device name + Firestore device & user records in parallel for minimum latency
+  const [detectedName, devResult, userResult] = await Promise.all([
+    detectUserDeviceName().catch(() => 'Recognized Device'),
+    getDoc(doc(db, 'deviceDecisions', deviceId)).then(
+      (snap) => ({ ok: true as const, snap }),
+      (error) => ({ ok: false as const, error })
+    ),
+    getDoc(doc(db, 'users', user.uid)).then(
+      (snap) => ({ ok: true as const, snap }),
+      (error) => ({ ok: false as const, error })
+    )
+  ]);
+
+  const deviceName = (detectedName || 'Recognized Device').slice(0, 155);
+
+  let deviceChoice: UiExperienceMode | null = null;
+  let userChoice: UiExperienceMode | null = null;
+  let userDocExists = false;
+
+  if (devResult.ok) {
+    if (devResult.snap.exists()) {
+      const data = devResult.snap.data() as Partial<DeviceDecisionRecord>;
+      const recordEpoch = typeof data.setupEpoch === 'number' ? data.setupEpoch : 1;
+      if (
+        recordEpoch >= CURRENT_SETUP_EPOCH &&
+        data.locked &&
+        (data.uiChoice === 'old' || data.uiChoice === 'varom')
+      ) {
+        deviceChoice = data.uiChoice;
+      }
+    }
+  } else if (!isTransientFirestoreError(devResult.error)) {
+    const localFallback = getCachedLockedUiMode();
+    if (!localFallback) {
+      handleFirestoreError(devResult.error, OperationType.GET, devicePath);
+    }
+  }
+
+  if (userResult.ok) {
+    if (userResult.snap.exists()) {
+      userDocExists = true;
+      const uData = userResult.snap.data() as {
+        uiLocked?: boolean;
+        uiChoice?: string;
+        setupEpoch?: number;
+      };
+      const recordEpoch = typeof uData.setupEpoch === 'number' ? uData.setupEpoch : 1;
+      if (
+        recordEpoch >= CURRENT_SETUP_EPOCH &&
+        uData.uiLocked &&
+        (uData.uiChoice === 'old' || uData.uiChoice === 'varom')
+      ) {
+        userChoice = uData.uiChoice;
+      }
+    }
+  } else if (!isTransientFirestoreError(userResult.error)) {
+    const localFallback = getCachedLockedUiMode();
+    if (!localFallback) {
+      handleFirestoreError(userResult.error, OperationType.GET, userPath);
+    }
+  }
+
+  const localChoice = getCachedLockedUiMode();
+  const resolvedChoice = deviceChoice || userChoice || localChoice;
+
+  // Sync user/device telemetry in background so UI navigation never stalls or times out waiting on writes
+  const syncProfileInBackground = async () => {
+    try {
+      if (!userDocExists) {
+        await setDoc(doc(db, 'users', user.uid), {
+          uid: user.uid,
+          email,
+          displayName,
+          photoURL,
+          role: 'student',
+          deviceId,
+          deviceName,
+          uiChoice: resolvedChoice || 'pending',
+          uiLocked: Boolean(resolvedChoice),
+          setupEpoch: CURRENT_SETUP_EPOCH,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(
+          doc(db, 'users', user.uid),
+          {
+            displayName,
+            photoURL,
+            deviceId,
+            deviceName,
+            uiChoice: resolvedChoice || 'pending',
+            uiLocked: Boolean(resolvedChoice),
+            setupEpoch: CURRENT_SETUP_EPOCH,
+            lastLoginAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        );
+      }
+    } catch (error) {
+      if (!resolvedChoice && !isTransientFirestoreError(error)) {
+        console.warn('Firestore user profile sync note:', userPath, error);
+      }
+    }
+
+    if (resolvedChoice && !deviceChoice) {
+      try {
+        await setDoc(doc(db, 'deviceDecisions', deviceId), {
+          deviceId,
+          deviceName,
+          hardwareSignature,
+          uid: user.uid,
+          email,
+          uiChoice: resolvedChoice,
+          locked: true,
+          setupEpoch: CURRENT_SETUP_EPOCH,
+          selectedAt: serverTimestamp()
+        });
+      } catch {
+        // Keep existing device lock if concurrently created
+      }
+    }
+  };
+
+  void syncProfileInBackground();
+
+  if (resolvedChoice) {
+    saveLocalUiLock(resolvedChoice, user.uid);
+    return {
+      status: 'locked',
+      uiMode: resolvedChoice,
+      deviceId,
+      deviceName,
+      hardwareSignature,
+      recognizedBy: deviceChoice
+        ? 'backend_device'
+        : userChoice
+        ? 'backend_user'
+        : 'local_lock'
+    };
+  }
+
+  return {
+    status: 'needs_onboarding',
+    uiMode: 'varom',
+    deviceId,
+    deviceName,
+    hardwareSignature
+  };
+}
+
+/**
+ * Permanently locks the user's one-time UI choice ('old' | 'varom') for both device & user in Firestore.
+ * Once written, Firestore security rules forbid modification or deletion.
+ */
+export async function lockPermanentUiDecision(
+  user: User,
+  uiChoice: UiExperienceMode
+): Promise<UserOnboardingResolution> {
+  const deviceId = getOrCreateRecognizedDeviceId();
+  const hardwareSignature = buildHardwareSignature();
+  const detectedName = await detectUserDeviceName().catch(() => 'Recognized Device');
+  const deviceName = (detectedName || 'Recognized Device').slice(0, 155);
+  const email = (user.email || 'student@studyalphapro.app').slice(0, 250);
+  const displayName = (user.displayName || email.split('@')[0] || 'Student').slice(0, 115);
+  const photoURL = user.photoURL ? user.photoURL.slice(0, 500) : null;
+
+  // Persist local lock immediately so UI switch cannot be bypassed or delayed by slow network
+  saveLocalUiLock(uiChoice, user.uid);
+
+  const syncToFirestore = async () => {
+    const devicePath = `deviceDecisions/${deviceId}`;
+    try {
+      const existingDevice = await getDoc(doc(db, 'deviceDecisions', deviceId));
+      const existingEpoch =
+        existingDevice.exists() && typeof existingDevice.data()?.setupEpoch === 'number'
+          ? (existingDevice.data()?.setupEpoch as number)
+          : 1;
+
+      if (!existingDevice.exists() || existingEpoch < CURRENT_SETUP_EPOCH) {
+        await setDoc(doc(db, 'deviceDecisions', deviceId), {
+          deviceId,
+          deviceName,
+          hardwareSignature,
+          uid: user.uid,
+          email,
+          uiChoice,
+          locked: true,
+          setupEpoch: CURRENT_SETUP_EPOCH,
+          selectedAt: serverTimestamp()
+        });
+      }
+    } catch (error) {
+      console.warn('Firestore device decision write note:', devicePath, error);
+    }
+
+    const userPath = `users/${user.uid}`;
+    try {
+      const existingUser = await getDoc(doc(db, 'users', user.uid));
+      if (!existingUser.exists()) {
+        await setDoc(doc(db, 'users', user.uid), {
+          uid: user.uid,
+          email,
+          displayName,
+          photoURL,
+          role: 'student',
+          deviceId,
+          deviceName,
+          uiChoice,
+          uiLocked: true,
+          setupEpoch: CURRENT_SETUP_EPOCH,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(
+          doc(db, 'users', user.uid),
+          {
+            displayName,
+            photoURL,
+            deviceId,
+            deviceName,
+            uiChoice,
+            uiLocked: true,
+            setupEpoch: CURRENT_SETUP_EPOCH,
+            lastLoginAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        );
+      }
+    } catch (error) {
+      console.warn('Firestore user decision write note:', userPath, error);
+    }
+  };
+
+  // Race Firestore persistence against a short timeout so slow servers never block entry
+  await Promise.race([
+    syncToFirestore(),
+    new Promise<void>((resolve) => setTimeout(resolve, 2500))
+  ]);
+
+  return {
+    status: 'locked',
+    uiMode: uiChoice,
+    deviceId,
+    deviceName,
+    hardwareSignature,
+    recognizedBy: 'backend_device'
+  };
+}
+
+function toJsDate(ts: unknown): Date | null {
+  if (!ts) return null;
+  if (ts instanceof Timestamp) return ts.toDate();
+  if (typeof (ts as any)?.toDate === 'function') return (ts as any).toDate();
+  if (typeof (ts as any)?.seconds === 'number') return new Date((ts as any).seconds * 1000);
+  if (typeof ts === 'string' || typeof ts === 'number') {
+    const parsed = new Date(ts);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  return null;
+}
+
+function isSameCalendarDay(d: Date | null, ref: Date): boolean {
+  if (!d) return false;
+  const sameLocal =
+    d.getFullYear() === ref.getFullYear() &&
+    d.getMonth() === ref.getMonth() &&
+    d.getDate() === ref.getDate();
+  const sameUtc =
+    d.getUTCFullYear() === ref.getUTCFullYear() &&
+    d.getUTCMonth() === ref.getUTCMonth() &&
+    d.getUTCDate() === ref.getUTCDate();
+  return sameLocal || sameUtc;
+}
+
+export interface TodayFirebaseManagementRecord {
+  id: string;
+  label: string;
+  uiChoice?: string;
+}
+
+export async function fetchTodayAuthAndUiRecords(): Promise<{
+  todayUsers: TodayFirebaseManagementRecord[];
+  todayDecisions: TodayFirebaseManagementRecord[];
+}> {
+  const now = new Date();
+  const todayUsers: TodayFirebaseManagementRecord[] = [];
+  const todayDecisions: TodayFirebaseManagementRecord[] = [];
+
+  try {
+    const usersSnap = await getDocs(collection(db, 'users'));
+    usersSnap.forEach((docSnap) => {
+      const data = docSnap.data() as Record<string, any>;
+      const matchToday =
+        isSameCalendarDay(toJsDate(data.lastLoginAt), now) ||
+        isSameCalendarDay(toJsDate(data.createdAt), now) ||
+        isSameCalendarDay(toJsDate(data.updatedAt), now);
+      if (matchToday) {
+        todayUsers.push({
+          id: docSnap.id,
+          label: data.email || data.displayName || docSnap.id,
+          uiChoice: data.uiChoice
+        });
+      }
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users');
+  }
+
+  try {
+    const decisionsSnap = await getDocs(collection(db, 'deviceDecisions'));
+    decisionsSnap.forEach((docSnap) => {
+      const data = docSnap.data() as Record<string, any>;
+      if (isSameCalendarDay(toJsDate(data.selectedAt), now)) {
+        todayDecisions.push({
+          id: docSnap.id,
+          label: `${data.deviceName || docSnap.id} (${data.email || 'device'})`,
+          uiChoice: data.uiChoice
+        });
+      }
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'deviceDecisions');
+  }
+
+  return { todayUsers, todayDecisions };
+}
+
+/**
+ * Deletes ONLY today's signed-in user docs (`users`) and UI selection docs (`deviceDecisions`)
+ * from Firebase Firestore without touching Study Materials, Live Classes, or prior-day records.
+ */
+export async function deleteTodayAuthAndUiRecords(): Promise<{
+  deletedUsers: number;
+  deletedDecisions: number;
+}> {
+  const { todayUsers, todayDecisions } = await fetchTodayAuthAndUiRecords();
+  let deletedUsers = 0;
+  let deletedDecisions = 0;
+
+  for (const u of todayUsers) {
+    try {
+      await deleteDoc(doc(db, 'users', u.id));
+      deletedUsers++;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${u.id}`);
+    }
+  }
+
+  for (const d of todayDecisions) {
+    try {
+      await deleteDoc(doc(db, 'deviceDecisions', d.id));
+      deletedDecisions++;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `deviceDecisions/${d.id}`);
+    }
+  }
+
+  return { deletedUsers, deletedDecisions };
+}

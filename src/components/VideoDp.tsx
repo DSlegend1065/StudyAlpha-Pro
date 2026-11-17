@@ -21,7 +21,6 @@ export const VideoDp: React.FC<VideoDpProps> = ({
 
     let isDestroyed = false;
 
-    // Strict muted & inline attributes required for unconditional autoplay on mobile/desktop
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
@@ -36,7 +35,6 @@ export const VideoDp: React.FC<VideoDpProps> = ({
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise.catch(() => {
-          // Automatic unlock on first user gesture anywhere on screen
           const unlockGesture = () => {
             if (video && !isDestroyed) {
               video.muted = true;
@@ -45,29 +43,18 @@ export const VideoDp: React.FC<VideoDpProps> = ({
           };
           window.addEventListener('pointerdown', unlockGesture, { once: true });
           window.addEventListener('touchstart', unlockGesture, { once: true, passive: true });
-          window.addEventListener('click', unlockGesture, { once: true });
-          window.addEventListener('scroll', unlockGesture, { once: true, passive: true });
         });
       }
     };
 
-    // Kick off playback
-    video.load();
-    safePlay();
-
-    const handleLoadedData = () => safePlay();
-    const handleCanPlay = () => safePlay();
-    const handleEnded = () => {
-      if (!video || isDestroyed) return;
-      video.currentTime = 0;
+    if (video.readyState >= 2) {
       safePlay();
-    };
+    } else {
+      const handleCanPlay = () => safePlay();
+      video.addEventListener('canplay', handleCanPlay, { once: true });
+      safePlay();
+    }
 
-    video.addEventListener('loadeddata', handleLoadedData);
-    video.addEventListener('canplay', handleCanPlay);
-    video.addEventListener('ended', handleEnded);
-
-    // Viewport intersection observer: resume video playback when user scrolls into view
     let observer: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(
@@ -75,6 +62,8 @@ export const VideoDp: React.FC<VideoDpProps> = ({
           entries.forEach((entry) => {
             if (entry.isIntersecting && video && video.paused) {
               safePlay();
+            } else if (!entry.isIntersecting && video && !video.paused) {
+              video.pause();
             }
           });
         },
@@ -85,12 +74,7 @@ export const VideoDp: React.FC<VideoDpProps> = ({
 
     return () => {
       isDestroyed = true;
-      video.removeEventListener('loadeddata', handleLoadedData);
-      video.removeEventListener('canplay', handleCanPlay);
-      video.removeEventListener('ended', handleEnded);
-      if (observer) {
-        observer.disconnect();
-      }
+      if (observer) observer.disconnect();
     };
   }, [primarySrc]);
 
@@ -103,7 +87,7 @@ export const VideoDp: React.FC<VideoDpProps> = ({
       loop
       muted
       playsInline
-      preload="auto"
+      preload="metadata"
       className={className}
       style={{ pointerEvents: 'none' }}
     >

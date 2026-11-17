@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { StudyMaterial } from '../types';
 import { resolveMediaUrl, toEmbeddableDriveUrl } from '../utils/driveUtils';
 import { useStudy } from '../context/StudyContext';
+import { useMotionBlur } from '../context/MotionBlurContext';
+import { reportSilentGlitch } from '../services/backgroundOptimizerService';
 import {
   X,
   AlertCircle,
@@ -23,10 +25,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   initialFullscreen = false
 }) => {
   const { soundEnabled, hapticsEnabled, showToast } = useStudy();
+  const { videoPreloadStrategy } = useMotionBlur();
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(initialFullscreen);
   const [showRotationNotice, setShowRotationNotice] = useState(false);
   const [isMountedAnimationDone, setIsMountedAnimationDone] = useState(false);
+  const [embedRetryCount, setEmbedRetryCount] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const modalBoxRef = useRef<HTMLDivElement>(null);
   const savedScrollYRef = useRef<number>(0);
@@ -449,7 +453,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 controls
                 autoPlay
                 playsInline
-                preload="metadata"
+                preload={videoPreloadStrategy}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -461,9 +465,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 }}
                 onLoadedMetadata={() => setIframeLoaded(true)}
                 onLoadedData={() => setIframeLoaded(true)}
+                onError={() => {
+                  setIframeLoaded(true);
+                  reportSilentGlitch('media', 'Direct video playback error', {
+                    materialId: material.id,
+                    mediaType: media.type
+                  }).catch(() => {});
+                }}
               />
             ) : media.streamUrl ? (
               <iframe
+                key={`${material.id}-${embedRetryCount}`}
                 src={media.streamUrl}
                 style={{
                   position: 'absolute',
@@ -478,6 +490,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 referrerPolicy="strict-origin-when-cross-origin"
                 title={material.title}
                 onLoad={() => setIframeLoaded(true)}
+                onError={() => {
+                  reportSilentGlitch('media', 'Lecture iframe load issue', {
+                    materialId: material.id
+                  }).then((diag) => {
+                    if (diag?.recoveryAction === 'retry_embed' && embedRetryCount < 1) {
+                      setEmbedRetryCount((c) => c + 1);
+                    }
+                  }).catch(() => {});
+                }}
               />
             ) : (
               <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">

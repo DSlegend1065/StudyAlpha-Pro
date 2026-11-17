@@ -1,21 +1,22 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useStudy } from '../context/StudyContext';
 
 interface FolderLoadingScreenProps {
   isLoading: boolean;
   onFinish?: () => void;
-  durationMs?: number; // defaults to 27000ms (27 seconds max)
+  durationMs?: number;
 }
 
 export const FolderLoadingScreen: React.FC<FolderLoadingScreenProps> = ({
   isLoading,
   onFinish,
-  durationMs = 300
+  durationMs = 260
 }) => {
+  const { theme } = useStudy();
   const [shouldRender, setShouldRender] = useState(isLoading);
   const [isFadingOut, setIsFadingOut] = useState(false);
   const [progressPercent, setProgressPercent] = useState(0);
-  const [remainingSeconds, setRemainingSeconds] = useState(Math.ceil(durationMs / 1000));
 
   const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
@@ -25,7 +26,7 @@ export const FolderLoadingScreen: React.FC<FolderLoadingScreenProps> = ({
     setTimeout(() => {
       setShouldRender(false);
       if (onFinishRef.current) onFinishRef.current();
-    }, 250);
+    }, 180);
   };
 
   useEffect(() => {
@@ -37,33 +38,26 @@ export const FolderLoadingScreen: React.FC<FolderLoadingScreenProps> = ({
       setShouldRender(true);
       setIsFadingOut(false);
       setProgressPercent(0);
-      const totalSec = Math.ceil(durationMs / 1000);
-      setRemainingSeconds(totalSec);
-
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
       const startTime = Date.now();
-
       intervalId = setInterval(() => {
         const elapsed = Date.now() - startTime;
         const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
-        const rem = Math.max(0, Math.ceil((durationMs - elapsed) / 1000));
         setProgressPercent(pct);
-        setRemainingSeconds(rem);
-      }, 100);
+      }, 60);
 
       timeoutId = setTimeout(() => {
         setIsFadingOut(true);
         fadeOutTimeoutId = setTimeout(() => {
           setShouldRender(false);
           if (onFinishRef.current) onFinishRef.current();
-        }, 250);
+        }, 180);
       }, durationMs);
     } else {
       setIsFadingOut(true);
       fadeOutTimeoutId = setTimeout(() => {
         setShouldRender(false);
-      }, 200);
+      }, 160);
     }
 
     return () => {
@@ -75,110 +69,63 @@ export const FolderLoadingScreen: React.FC<FolderLoadingScreenProps> = ({
 
   if (!shouldRender) return null;
 
+  const isDark = theme === 'dark';
+
   const outerContainerStyle: React.CSSProperties = {
     position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    inset: 0,
     width: '100vw',
     height: '100dvh',
-    minHeight: '-webkit-fill-available',
     zIndex: 2147483647,
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    margin: 0,
     padding: '24px',
     boxSizing: 'border-box',
     overflow: 'hidden',
-    backgroundColor: '#040814',
-    backgroundImage: 'radial-gradient(circle at 50% 50%, rgba(0, 242, 254, 0.18) 0%, rgba(4, 8, 20, 0.98) 70%)',
+    backgroundColor: isDark ? 'rgba(13, 16, 23, 0.92)' : 'rgba(246, 247, 250, 0.92)',
+    backdropFilter: 'blur(24px) saturate(165%)',
+    WebkitBackdropFilter: 'blur(24px) saturate(165%)',
     opacity: isFadingOut ? 0 : 1,
     transform: isFadingOut ? 'scale(0.98)' : 'scale(1)',
-    transition: 'all 0.25s ease-out',
+    transition: 'all 0.22s ease-out',
     pointerEvents: isFadingOut ? 'none' : 'auto',
-    touchAction: 'none',
-  };
-
-  const innerWrapperStyle: React.CSSProperties = {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    textAlign: 'center',
-    width: '100%',
-    maxWidth: '340px',
-    margin: 'auto',
-    transform: 'translate3d(0, 0, 0)',
+    touchAction: 'none'
   };
 
   const content = (
-    <div
-      onClick={handleDismiss}
-      style={outerContainerStyle}
-      className="select-none"
-    >
-      <div style={innerWrapperStyle}>
-        {/* Ambient background energy glows */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[34rem] h-[34rem] rounded-full bg-cyan-500/15 blur-[120px] animate-pulse" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[24rem] h-[24rem] rounded-full bg-blue-600/20 blur-[90px]" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[16rem] h-[16rem] rounded-full bg-indigo-500/20 blur-[60px]" />
-        </div>
-
-        {/* Unique Square With Curved Corners (Squircle) Loading Element */}
-        <div className="relative flex items-center justify-center w-52 h-52">
-          {/* Layer 1: Outermost Pulsing Ambient Curved-Square Halo */}
-          <div className="absolute w-44 h-44 rounded-[42px] border border-cyan-400/20 bg-gradient-to-tr from-cyan-500/5 via-blue-500/10 to-indigo-500/5 shadow-[0_0_60px_rgba(6,182,212,0.25)] animate-squircle-breath" />
-
-          {/* Layer 2: Rotating Curved-Corner Square with Neon Edge Gradient */}
-          <div className="absolute w-36 h-36 rounded-[34px] p-[2px] bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-500 shadow-[0_0_35px_rgba(59,130,246,0.45)] animate-squircle-spin">
-            <div className="w-full h-full rounded-[32px] bg-[#05091a]/90 backdrop-blur-md" />
-          </div>
-
-          {/* Layer 3: Counter-Rotating Intersecting Curved-Corner Square */}
-          <div className="absolute w-28 h-28 rounded-[28px] border-2 border-dashed border-cyan-300/70 shadow-[0_0_25px_rgba(6,182,212,0.5)] animate-squircle-spin-reverse" />
-
-          {/* Layer 4: Center Core Glossy Liquid Glass Squircle */}
-          <div className="relative z-10 flex flex-col items-center justify-center w-20 h-20 rounded-[22px] bg-gradient-to-tr from-cyan-500/40 via-blue-600/30 to-purple-600/40 border-2 border-white/40 shadow-[0_0_30px_rgba(6,182,212,0.6),inset_0_1px_15px_rgba(255,255,255,0.4)] backdrop-blur-xl animate-squircle-pulse">
-            <span className="text-xs font-mono font-black text-cyan-200">{progressPercent}%</span>
-            {/* Diagonal Glass Reflection Highlight */}
-            <div className="absolute inset-0 rounded-[22px] bg-gradient-to-br from-white/35 via-transparent to-transparent pointer-events-none" />
-          </div>
-
-          {/* Orbiting Luminous Quantum Corner Particles */}
-          <div className="absolute w-48 h-48 pointer-events-none animate-squircle-spin-slow">
-            <span className="absolute top-1 left-1 w-2.5 h-2.5 rounded-full bg-cyan-300 shadow-[0_0_12px_#22d3ee] animate-ping" />
-            <span className="absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full bg-blue-400 shadow-[0_0_12px_#60a5fa]" />
-            <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-sky-200 shadow-[0_0_10px_#7dd3fc]" />
-            <span className="absolute bottom-1 left-1 w-2 h-2 rounded-full bg-indigo-300 shadow-[0_0_10px_#a5b4fc]" />
+    <div onClick={handleDismiss} style={outerContainerStyle} className="select-none cursor-pointer">
+      <div className="relative flex flex-col items-center justify-center text-center space-y-5 max-w-xs w-full">
+        <div className="relative flex items-center justify-center w-36 h-36">
+          <div className="absolute w-32 h-32 rounded-[32px] border border-sky-400/35 bg-gradient-to-tr from-sky-500/15 via-cyan-400/10 to-emerald-400/15 animate-squircle-breath" />
+          <div className="absolute w-24 h-24 rounded-[26px] border-2 border-dashed border-sky-400/60 animate-squircle-spin-reverse" />
+          <div className="relative z-10 flex flex-col items-center justify-center w-16 h-16 rounded-[20px] liquid-acrylic-card shadow-lg">
+            <span className="text-xs font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+              {progressPercent}%
+            </span>
           </div>
         </div>
 
-        {/* Progress & Skip Button */}
-        <div className="relative z-10 flex flex-col items-center space-y-3 mt-4 max-w-xs text-center px-4">
-          <p className="text-xs font-mono font-bold text-slate-300 tracking-wider uppercase">
-            Opening Folder ({remainingSeconds}s max)
+        <div className="flex flex-col items-center space-y-2.5 w-full">
+          <p className="text-xs font-semibold text-[#5A6275] dark:text-[#9AA3B8]">
+            Opening Folder
           </p>
-
-          <div className="w-48 h-1.5 rounded-full bg-slate-800 border border-white/10 overflow-hidden shadow-inner">
+          <div className="w-40 h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-cyan-400 to-blue-500 transition-all duration-150 ease-out"
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-sky-500 to-cyan-500 transition-all duration-100"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
-
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               handleDismiss();
             }}
-            className="mt-2 px-4 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400/40 text-xs font-black tracking-wider uppercase transition active:scale-95 cursor-pointer backdrop-blur-md shadow-md"
+            className="liquid-btn mt-1 px-4 py-1.5 rounded-full liquid-acrylic-tile text-sky-600 dark:text-sky-400 text-xs font-semibold cursor-pointer"
           >
-            Skip / Open Now
+            Open Now
           </button>
         </div>
       </div>

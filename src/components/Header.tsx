@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React from 'react';
+import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import {
   Volume2,
@@ -10,14 +11,11 @@ import {
   ArrowLeft,
   GraduationCap,
   Headphones,
-  Settings,
-  X,
-  Sparkles,
-  RotateCcw,
-  Cloud,
   Radio,
   Bell,
-  BellRing
+  BellRing,
+  LogOut,
+  LogIn
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { getNotificationPermissionStatus } from '../utils/liveClassroomService';
@@ -27,6 +25,36 @@ interface HeaderProps {
   setActiveNavTab: (tab: 'explore' | 'live' | 'support') => void;
   onOpenAdminPinModal: () => void;
 }
+
+const NAV_ITEMS: Array<{
+  id: 'explore' | 'live' | 'support';
+  label: string;
+  varomGrad: string;
+  oldGrad: string;
+  iconColor: string;
+}> = [
+  {
+    id: 'explore',
+    label: 'Class 10th',
+    varomGrad: 'from-sky-500 to-cyan-500 shadow-[0_6px_18px_rgba(14,165,233,0.32)]',
+    oldGrad: 'from-amber-500 to-orange-500 shadow-[0_6px_18px_rgba(245,158,11,0.36)]',
+    iconColor: 'text-sky-600 dark:text-sky-400'
+  },
+  {
+    id: 'live',
+    label: 'Live',
+    varomGrad: 'from-emerald-500 to-teal-500 shadow-[0_6px_18px_rgba(16,185,129,0.32)]',
+    oldGrad: 'from-emerald-500 to-teal-500 shadow-[0_6px_18px_rgba(16,185,129,0.32)]',
+    iconColor: 'text-emerald-600 dark:text-emerald-400'
+  },
+  {
+    id: 'support',
+    label: 'Support',
+    varomGrad: 'from-amber-500 to-orange-500 shadow-[0_6px_18px_rgba(245,158,11,0.32)]',
+    oldGrad: 'from-sky-500 to-cyan-500 shadow-[0_6px_18px_rgba(14,165,233,0.32)]',
+    iconColor: 'text-amber-600 dark:text-amber-400'
+  }
+];
 
 export const Header: React.FC<HeaderProps> = ({
   activeNavTab,
@@ -44,20 +72,22 @@ export const Header: React.FC<HeaderProps> = ({
     theme,
     setTheme,
     showToast,
-    restoreAllDeletedMaterials
+    uiMode,
+    authUser,
+    signOutUser,
+    openSignInGate
   } = useStudy();
 
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const isAmoled = theme === 'amoled' || theme === 'dark';
+  const isOldUi = uiMode === 'old';
+  const isDark = isOldUi || theme === 'dark' || theme === 'amoled';
 
   const toggleTheme = () => {
-    const next = isAmoled ? 'light' : 'amoled';
+    if (isOldUi) return;
+    const next = isDark ? 'light' : 'dark';
     setTheme(next);
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
-    showToast(next === 'amoled' ? 'Switched to AMOLED Dark Mode' : 'Switched to Light Mode', 'theme');
+    showToast(next === 'dark' ? 'Obsidian Dark Mode' : 'Porcelain Light Mode', 'theme');
   };
 
   const toggleSound = () => {
@@ -65,7 +95,7 @@ export const Header: React.FC<HeaderProps> = ({
     setSoundEnabled(next);
     if (next) playSound('success', true);
     triggerHaptic('light', hapticsEnabled);
-    showToast(next ? 'Sound Effects Enabled' : 'Sound Effects Muted', 'info');
+    showToast(next ? 'Sound Effects On' : 'Sound Effects Muted', 'info');
   };
 
   const handleBackToBatches = () => {
@@ -75,303 +105,161 @@ export const Header: React.FC<HeaderProps> = ({
     triggerHaptic('light', hapticsEnabled);
   };
 
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setIsMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const handleSignOut = () => {
+    triggerHaptic('light', hapticsEnabled);
+    signOutUser();
+  };
 
-  // Nav Switcher Component with yellow/amber glow for Class 10th, cyan/red for Live Classes, emerald green glow for Support
-  const NavSwitcher = ({ isMobile = false }: { isMobile?: boolean }) => (
+  const renderIcon = (id: 'explore' | 'live' | 'support', isActive: boolean, defaultColor: string) => {
+    const cls = `w-3.5 h-3.5 shrink-0 transition-colors ${
+      isActive ? (isOldUi && id === 'explore' ? 'text-slate-950' : 'text-white') : defaultColor
+    }`;
+    if (id === 'explore') return <GraduationCap className={cls} />;
+    if (id === 'live') return <Radio className={cls} />;
+    return <Headphones className={cls} />;
+  };
+
+  const NavDropletPill = ({ layoutGroup, compact = false }: { layoutGroup: string; compact?: boolean }) => (
     <nav
-      style={{
-        transition: 'border-color 0.65s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.65s cubic-bezier(0.22, 1, 0.36, 1)'
-      }}
-      className={`relative grid grid-cols-3 p-1 rounded-2xl bg-slate-950/95 border text-xs font-bold shrink-0 select-none shadow-md ${
-        isMobile ? 'w-full max-w-[390px] mx-auto' : 'w-[310px] lg:w-[340px]'
-      } ${
-        activeNavTab === 'explore'
-          ? 'border-yellow-400/60 shadow-[0_0_18px_rgba(250,204,21,0.3)]'
-          : activeNavTab === 'live'
-          ? 'border-cyan-400/60 shadow-[0_0_18px_rgba(6,182,212,0.35)]'
-          : 'border-emerald-400/60 shadow-[0_0_18px_rgba(52,211,153,0.3)]'
-      }`}
+      className={`relative grid grid-cols-3 p-1 rounded-full select-none ${
+        isOldUi
+          ? 'bg-[#0b1222] border border-amber-500/35'
+          : 'bg-black/[0.045] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08]'
+      } ${compact ? 'w-full max-w-[380px] mx-auto' : 'w-[285px] lg:w-[320px]'}`}
     >
-      {/* Dynamic Animated Sliding Background with Slow Smooth Transition */}
-      <div
-        style={{
-          transform:
-            activeNavTab === 'explore'
-              ? 'translate3d(0, 0, 0)'
-              : activeNavTab === 'live'
-              ? 'translate3d(100%, 0, 0)'
-              : 'translate3d(200%, 0, 0)',
-          transition:
-            'transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), background 0.65s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.65s cubic-bezier(0.22, 1, 0.36, 1)'
-        }}
-        className={`absolute top-1 bottom-1 left-1 w-[calc(33.333%-0.25rem)] rounded-xl z-0 will-change-transform ${
-          activeNavTab === 'explore'
-            ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-yellow-500 shadow-[0_0_22px_rgba(250,204,21,0.9)]'
-            : activeNavTab === 'live'
-            ? 'bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 shadow-[0_0_22px_rgba(6,182,212,0.9)]'
-            : 'bg-gradient-to-r from-emerald-400 via-green-400 to-emerald-500 shadow-[0_0_22px_rgba(52,211,153,0.9)]'
-        }`}
-      />
-
-      {/* Class 10th Button */}
-      <button
-        type="button"
-        onClick={() => {
-          setSelectedSubjectId(null);
-          setSelectedSubFolderId(null);
-          setActiveNavTab('explore');
-          playSound('click', soundEnabled);
-          triggerHaptic('light', hapticsEnabled);
-        }}
-        className={`relative z-10 flex items-center justify-center gap-1 py-1.5 px-1 rounded-xl transition-colors duration-200 cursor-pointer w-full text-center ${
-          activeNavTab === 'explore'
-            ? 'text-slate-950 font-black'
-            : 'text-slate-300 hover:text-white font-bold'
-        }`}
-      >
-        <GraduationCap
-          className={`w-3.5 h-3.5 shrink-0 transition-colors duration-200 ${
-            activeNavTab === 'explore' ? 'text-slate-950' : 'text-amber-400'
-          }`}
-        />
-        <span className="whitespace-nowrap text-[11px] sm:text-xs">Class 10th</span>
-      </button>
-
-      {/* Live Classes Button */}
-      <button
-        type="button"
-        onClick={() => {
-          setSelectedSubjectId(null);
-          setSelectedSubFolderId(null);
-          setActiveNavTab('live');
-          playSound('click', soundEnabled);
-          triggerHaptic('light', hapticsEnabled);
-        }}
-        className={`relative z-10 flex items-center justify-center gap-1 py-1.5 px-1 rounded-xl transition-colors duration-200 cursor-pointer w-full text-center ${
-          activeNavTab === 'live'
-            ? 'text-slate-950 font-black'
-            : 'text-slate-300 hover:text-white font-bold'
-        }`}
-      >
-        <Radio
-          className={`w-3.5 h-3.5 shrink-0 transition-colors duration-200 ${
-            activeNavTab === 'live' ? 'text-slate-950' : 'text-cyan-400 animate-pulse'
-          }`}
-        />
-        <span className="whitespace-nowrap text-[11px] sm:text-xs">Live</span>
-      </button>
-
-      {/* Support Button */}
-      <button
-        type="button"
-        onClick={() => {
-          setSelectedSubjectId(null);
-          setSelectedSubFolderId(null);
-          setActiveNavTab('support');
-          playSound('click', soundEnabled);
-          triggerHaptic('light', hapticsEnabled);
-        }}
-        className={`relative z-10 flex items-center justify-center gap-1 py-1.5 px-1 rounded-xl transition-colors duration-200 cursor-pointer w-full text-center ${
-          activeNavTab === 'support'
-            ? 'text-slate-950 font-black'
-            : 'text-slate-300 hover:text-white font-bold'
-        }`}
-      >
-        <Headphones
-          className={`w-3.5 h-3.5 shrink-0 transition-colors duration-200 ${
-            activeNavTab === 'support' ? 'text-slate-950' : 'text-emerald-400'
-          }`}
-        />
-        <span className="whitespace-nowrap text-[11px] sm:text-xs">Support</span>
-      </button>
+      {NAV_ITEMS.map((item) => {
+        const isActive = activeNavTab === item.id;
+        const grad = isOldUi ? item.oldGrad : item.varomGrad;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              setSelectedSubjectId(null);
+              setSelectedSubFolderId(null);
+              setActiveNavTab(item.id);
+              playSound('click', soundEnabled);
+              triggerHaptic('light', hapticsEnabled);
+            }}
+            className={`nav-segment-btn relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              isActive
+                ? isOldUi && item.id === 'explore'
+                  ? 'text-slate-950 font-bold'
+                  : 'text-white font-semibold'
+                : isOldUi
+                ? 'text-slate-300 hover:text-white font-medium'
+                : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white font-medium'
+            }`}
+          >
+            {isActive && (
+              <motion.span
+                layoutId={layoutGroup}
+                transition={{ type: 'spring', stiffness: 460, damping: 30, mass: 0.85 }}
+                className={`absolute inset-0 rounded-full bg-gradient-to-r ${grad} -z-10`}
+              />
+            )}
+            {renderIcon(item.id, isActive, item.iconColor)}
+            <span className="text-[11px] sm:text-xs">{item.label}</span>
+          </button>
+        );
+      })}
     </nav>
   );
 
+  const notifGranted = getNotificationPermissionStatus() === 'granted';
+  const userFirstName =
+    authUser?.displayName?.split(' ')[0] || authUser?.email?.split('@')[0] || 'Student';
+  const userInitial = userFirstName.charAt(0).toUpperCase();
+
   return (
-    <>
-      {isMenuOpen && (
+    <header
+      className={
+        isOldUi
+          ? 'sticky top-0 z-50 w-full bg-[#060a14]/95 backdrop-blur-md border-b border-white/10 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none'
+          : 'sticky top-0 z-50 w-full pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none pointer-events-none'
+      }
+    >
+      <div className={isOldUi ? 'mx-auto max-w-7xl' : 'mx-auto max-w-7xl pointer-events-auto'}>
+        {/* Navigation Shell: Classic Sticky Bar (Old UI dark) vs Global Floating Island Dock (Varom UI beta) */}
         <div
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px]"
-          onClick={() => setIsMenuOpen(false)}
-        />
-      )}
-
-      {/* Top Header with Dynamic Color Shift: Amber for Explore, Cyan for Live, Emerald for Support */}
-      <header
-        className={`sticky top-0 z-50 w-full border-b backdrop-blur-md pt-[max(0.4rem,env(safe-area-inset-top))] pb-2 shadow-xs select-none transition-colors duration-300 ${
-          activeNavTab === 'explore'
-            ? 'border-yellow-500/20 bg-[#050811]/95 shadow-[0_4px_20px_rgba(250,204,21,0.06)]'
-            : activeNavTab === 'live'
-            ? 'border-cyan-500/20 bg-[#050811]/95 shadow-[0_4px_20px_rgba(6,182,212,0.08)]'
-            : 'border-emerald-500/20 bg-[#050811]/95 shadow-[0_4px_20px_rgba(52,211,153,0.06)]'
-        }`}
-      >
-        {/* Dynamic Top Edge Ambient Glow Beam */}
-        <div
-          className={`h-[1px] w-full transition-all duration-300 ${
-            activeNavTab === 'explore'
-              ? 'bg-gradient-to-r from-transparent via-amber-400/80 to-transparent'
-              : activeNavTab === 'live'
-              ? 'bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent'
-              : 'bg-gradient-to-r from-transparent via-emerald-400/80 to-transparent'
-          }`}
-        />
-
-        <div className="mx-auto max-w-7xl px-3 sm:px-6 pt-1">
-          {/* MOBILE HEADER: 2 Non-Overlapping Rows */}
-          <div className="flex md:hidden flex-col gap-2">
-            {/* Mobile Row 1: Logo & Actions */}
-            <div className="flex items-center justify-between gap-1.5 min-w-0 w-full">
-              {/* Left Logo / Back */}
-              <div className="flex items-center gap-1.5 shrink-0 min-w-0">
-                {selectedSubjectId && (
-                  <button
-                    onClick={handleBackToBatches}
-                    className="flex items-center justify-center h-8 w-8 rounded-xl border border-white/15 bg-slate-900 text-slate-200 transition active:scale-95 shadow-2xs cursor-pointer shrink-0"
-                    title="Back to All Subjects"
-                  >
-                    <ArrowLeft className="w-4 h-4 text-cyan-400" />
-                  </button>
-                )}
-
-                <div
-                  onClick={() => {
-                    handleBackToBatches();
-                    setActiveNavTab('explore');
-                  }}
-                  className="flex items-center gap-1.5 cursor-pointer group shrink-0"
-                >
-                  <div className="flex items-center gap-1">
-                    <span className="text-xs sm:text-sm font-black tracking-tight text-cyan-400 font-sans uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.85)]">
-                      <span className="hidden min-[360px]:inline">STUDY </span>ALPHA
-                    </span>
-                    <span className="text-yellow-400 font-black text-[10px] sm:text-xs drop-shadow-[0_0_10px_rgba(250,204,21,0.85)] uppercase tracking-wider">
-                      PRO
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Action Icons: Strictly Spaced */}
-              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                {/* Telegram Channel Button */}
-                <a
-                  href="https://t.me/Studyalphapro"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-center h-8 w-8 sm:w-auto sm:px-2 rounded-xl border border-sky-800/80 bg-sky-950/60 text-sky-300 shadow-2xs active:scale-95 transition shrink-0"
-                  title="Join Telegram Channel"
-                >
-                  <Send className="w-3.5 h-3.5 text-sky-500" />
-                  <span className="hidden sm:inline text-[10px] font-black">Telegram</span>
-                </a>
-
-                {/* Device Live Notification Prompt Trigger Button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light', hapticsEnabled);
-                    window.dispatchEvent(new CustomEvent('open-notification-prompt'));
-                  }}
-                  className={`flex items-center justify-center h-8 w-8 rounded-xl border shadow-2xs active:scale-95 transition shrink-0 cursor-pointer ${
-                    getNotificationPermissionStatus() === 'granted'
-                      ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-400'
-                      : 'border-cyan-400/80 bg-cyan-500/20 text-cyan-300 animate-pulse'
-                  }`}
-                  title="Live Class Device Notifications Status"
-                >
-                  {getNotificationPermissionStatus() === 'granted' ? (
-                    <Bell className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <BellRing className="w-3.5 h-3.5 text-cyan-300 animate-bounce-subtle" />
-                  )}
-                </button>
-
-                {/* High-Visibility Admin Button for Small Hand Devices */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light', hapticsEnabled);
-                    onOpenAdminPinModal();
-                  }}
-                  className={`flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-xl border font-black text-xs shadow-md transition-all active:scale-95 shrink-0 cursor-pointer ${
-                    isAdmin
-                      ? 'border-amber-400 bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/50 shadow-amber-500/20'
-                      : 'border-yellow-400/80 bg-gradient-to-r from-amber-500/30 via-yellow-500/20 to-amber-600/30 text-yellow-300 hover:text-white shadow-[0_0_12px_rgba(250,204,21,0.25)]'
-                  }`}
-                  title="Open Admin Control Portal"
-                >
-                  <Shield className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
-                  <span className="tracking-wide">Admin</span>
-                </button>
-
-                {/* End of mobile action items (Gear button permanently removed) */}
-              </div>
-            </div>
-
-            {/* Mobile Row 2: Full-Width Center Sliding Nav Switcher */}
-            <div className="w-full pt-0.5">
-              <NavSwitcher isMobile={true} />
-            </div>
-          </div>
-
-          {/* DESKTOP HEADER */}
-          <div className="hidden md:flex items-center justify-between gap-3">
-            {/* Left Desktop: Logo & Back Button */}
-            <div className="flex items-center gap-3 shrink-0">
+          className={
+            isOldUi
+              ? 'px-1 py-1'
+              : 'liquid-acrylic-dock rounded-[26px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-300'
+          }
+        >
+          {/* Desktop Single-Row */}
+          <div className="hidden md:flex items-center justify-between gap-4">
+            {/* Zone 1: Brand / Back Navigation */}
+            <div className="flex items-center gap-2.5 shrink-0">
               {selectedSubjectId && (
                 <button
+                  type="button"
                   onClick={handleBackToBatches}
-                  className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 transition active:scale-95 shadow-2xs cursor-pointer"
+                  className={`flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
+                    isOldUi
+                      ? 'bg-slate-900 border-white/15 text-slate-100'
+                      : 'bg-black/[0.05] dark:bg-white/[0.08] border-black/[0.08] dark:border-white/[0.12] text-[#14171F] dark:text-[#F2F4F8]'
+                  }`}
+                  title="All Subjects"
                 >
-                  <ArrowLeft className="w-4 h-4 text-cyan-400" />
-                  <span>All Subjects</span>
+                  <ArrowLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                 </button>
               )}
 
-              <div
+              <button
+                type="button"
                 onClick={() => {
                   handleBackToBatches();
                   setActiveNavTab('explore');
                 }}
-                className="flex items-center gap-2 cursor-pointer group shrink-0"
+                className={`nav-segment-btn text-base lg:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 cursor-pointer ${
+                  isOldUi ? 'text-white' : 'text-[#14171F] dark:text-[#F2F4F8]'
+                }`}
               >
-                <div className="flex items-center gap-1.5">
-                  <span className="text-base lg:text-lg font-black tracking-tight text-cyan-400 dark:text-cyan-400 font-sans uppercase drop-shadow-[0_0_12px_rgba(6,182,212,0.85)]">
-                    STUDY ALPHA
-                  </span>
-                  <span className="text-yellow-400 font-black text-xs sm:text-sm drop-shadow-[0_0_10px_rgba(250,204,21,0.85)] uppercase tracking-wider">
-                    PRO
-                  </span>
-                </div>
-              </div>
+                <span className={isOldUi ? 'text-sky-400' : ''}>Study Alpha</span>{' '}
+                <span className={isOldUi ? 'text-amber-400' : 'text-sky-600 dark:text-sky-400'}>
+                  pro
+                </span>
+              </button>
             </div>
 
-            {/* Center Desktop: Navigation Switcher with Glowing Shift */}
-            <div className="shrink-0">
-              <NavSwitcher isMobile={false} />
-            </div>
+            {/* Zone 2: Nav Tabs */}
+            <NavDropletPill layoutGroup="desktop-island-droplet" />
 
-            {/* Right Desktop: Quick Actions */}
-            <div className="flex items-center gap-2 shrink-0">
-              <a
-                href="https://t.me/Studyalphapro"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1.5 rounded-xl border border-sky-800/60 bg-sky-950/40 hover:bg-sky-900/60 px-3 py-1.5 text-xs font-bold text-sky-300 transition active:scale-95 shadow-2xs"
+            {/* Zone 3: Quick Actions & Google Account */}
+            <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
+              {!isOldUi && (
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="flex items-center justify-center h-8 w-8 rounded-full bg-black/[0.045] dark:bg-white/[0.08] border border-black/[0.08] dark:border-white/[0.12] text-[#14171F] dark:text-[#F2F4F8] cursor-pointer"
+                  title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                >
+                  {isDark ? (
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5 text-slate-700" />
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleSound}
+                className={`flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
+                  isOldUi
+                    ? 'bg-slate-900 border-white/15 text-slate-200'
+                    : 'bg-black/[0.045] dark:bg-white/[0.08] border-black/[0.08] dark:border-white/[0.12] text-[#14171F] dark:text-[#F2F4F8]'
+                }`}
+                title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
               >
-                <Send className="w-3.5 h-3.5 text-sky-400" />
-                <span>Telegram</span>
-              </a>
+                {soundEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 text-[#5A6275] dark:text-[#9AA3B8]" />
+                )}
+              </button>
 
               <button
                 type="button"
@@ -379,52 +267,230 @@ export const Header: React.FC<HeaderProps> = ({
                   triggerHaptic('light', hapticsEnabled);
                   window.dispatchEvent(new CustomEvent('open-notification-prompt'));
                 }}
-                className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black shadow-2xs active:scale-95 transition shrink-0 cursor-pointer ${
-                  getNotificationPermissionStatus() === 'granted'
-                    ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-400'
-                    : 'border-cyan-400/80 bg-cyan-500/20 text-cyan-300 animate-pulse'
+                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  notifGranted
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    : 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
                 }`}
-                title="Live Class Device Notifications Access"
+                title="Live Class Alerts"
               >
-                {getNotificationPermissionStatus() === 'granted' ? (
-                  <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                {notifGranted ? (
+                  <Bell className="w-3.5 h-3.5" />
                 ) : (
-                  <BellRing className="w-3.5 h-3.5 text-cyan-300 animate-bounce-subtle" />
+                  <BellRing className="w-3.5 h-3.5" />
                 )}
-                <span>{getNotificationPermissionStatus() === 'granted' ? 'Alerts On' : 'Alerts'}</span>
+                <span className="hidden lg:inline">{notifGranted ? 'Alerts On' : 'Alerts'}</span>
               </button>
+
+              <a
+                href="https://t.me/Studyalphapro"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="liquid-btn flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 whitespace-nowrap shrink-0"
+                title="Telegram"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Telegram</span>
+              </a>
 
               <button
                 type="button"
-                onClick={toggleSound}
-                className="flex items-center justify-center h-8 w-8 rounded-xl border border-white/10 bg-slate-900 text-slate-300 shadow-2xs active:scale-95 transition shrink-0 cursor-pointer"
-                title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
-              >
-                {soundEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5 text-cyan-400" />
-                ) : (
-                  <VolumeX className="w-3.5 h-3.5 text-slate-500" />
-                )}
-              </button>
-
-
-
-              <button
-                type="button"
-                onClick={onOpenAdminPinModal}
-                className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black shadow-2xs active:scale-95 transition shrink-0 cursor-pointer ${
+                onClick={() => {
+                  triggerHaptic('light', hapticsEnabled);
+                  onOpenAdminPinModal();
+                }}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   isAdmin
-                    ? 'border-amber-400/50 bg-amber-500/20 text-amber-300'
-                    : 'border-yellow-400/60 bg-yellow-500/10 text-yellow-300 hover:bg-yellow-500/20 hover:border-yellow-400'
+                    ? 'border-amber-500/45 bg-amber-500/18 text-amber-700 dark:text-amber-300'
+                    : isOldUi
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                    : 'border-black/[0.1] dark:border-white/[0.15] bg-white/80 dark:bg-white/[0.08] text-[#14171F] dark:text-[#F2F4F8]'
                 }`}
               >
-                <Shield className="w-3.5 h-3.5 text-yellow-400" />
+                <Shield className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>Admin</span>
               </button>
+
+              {authUser ? (
+                <div
+                  className={`flex items-center gap-1.5 rounded-full border pl-1 pr-2 py-1 text-xs shrink-0 ${
+                    isOldUi
+                      ? 'border-white/15 bg-slate-900 text-slate-100'
+                      : 'border-black/[0.08] dark:border-white/[0.12] bg-black/[0.04] dark:bg-white/[0.07] text-[#14171F] dark:text-[#F2F4F8]'
+                  }`}
+                >
+                  {authUser.photoURL ? (
+                    <img
+                      src={authUser.photoURL}
+                      alt={userFirstName}
+                      className="h-6 w-6 rounded-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-500 text-white text-[11px] font-bold">
+                      {userInitial}
+                    </span>
+                  )}
+                  <span className="hidden xl:inline max-w-[84px] truncate font-semibold text-[11px]">
+                    {userFirstName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="flex items-center justify-center h-6 w-6 rounded-full text-[#5A6275] dark:text-slate-300 hover:text-rose-500 cursor-pointer"
+                    title="Sign out"
+                    aria-label="Sign out"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openSignInGate}
+                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                    isOldUi
+                      ? 'border-sky-500/45 bg-sky-500/15 text-sky-300'
+                      : 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                  }`}
+                  title="Sign in with Google"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Sign In</span>
+                </button>
+              )}
             </div>
           </div>
+
+          {/* Mobile Compact Navigation Bar */}
+          <div className="flex md:hidden flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+                {selectedSubjectId && (
+                  <button
+                    type="button"
+                    onClick={handleBackToBatches}
+                    className={`flex items-center justify-center h-8 w-8 rounded-full border shrink-0 cursor-pointer ${
+                      isOldUi
+                        ? 'bg-slate-900 border-white/15'
+                        : 'bg-black/[0.05] dark:bg-white/[0.08] border-black/[0.08] dark:border-white/[0.12]'
+                    }`}
+                    title="All Subjects"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleBackToBatches();
+                    setActiveNavTab('explore');
+                  }}
+                  className={`nav-segment-btn text-sm font-bold tracking-tight whitespace-nowrap cursor-pointer ${
+                    isOldUi ? 'text-white' : 'text-[#14171F] dark:text-[#F2F4F8]'
+                  }`}
+                >
+                  <span className={isOldUi ? 'text-sky-400' : ''}>Study Alpha</span>{' '}
+                  <span className={isOldUi ? 'text-amber-400' : 'text-sky-600 dark:text-sky-400'}>
+                    pro
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!isOldUi && (
+                  <button
+                    type="button"
+                    onClick={toggleTheme}
+                    className="flex items-center justify-center h-8 w-8 rounded-full bg-black/[0.05] dark:bg-white/[0.08] border border-black/[0.08] dark:border-white/[0.12] cursor-pointer"
+                    title={isDark ? 'Light Mode' : 'Dark Mode'}
+                  >
+                    {isDark ? (
+                      <Sun className="w-3.5 h-3.5 text-amber-400" />
+                    ) : (
+                      <Moon className="w-3.5 h-3.5 text-slate-700" />
+                    )}
+                  </button>
+                )}
+
+                <a
+                  href="https://t.me/Studyalphapro"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                  title="Telegram"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light', hapticsEnabled);
+                    window.dispatchEvent(new CustomEvent('open-notification-prompt'));
+                  }}
+                  className={`flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
+                    notifGranted
+                      ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                      : 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                  }`}
+                  title="Live Class Alerts"
+                >
+                  {notifGranted ? <Bell className="w-3.5 h-3.5" /> : <BellRing className="w-3.5 h-3.5" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light', hapticsEnabled);
+                    onOpenAdminPinModal();
+                  }}
+                  className={`flex items-center gap-1 h-8 px-2.5 rounded-full border text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    isOldUi
+                      ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                      : 'border-black/[0.1] dark:border-white/[0.15] bg-white/80 dark:bg-white/[0.08] text-[#14171F] dark:text-[#F2F4F8]'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Admin</span>
+                </button>
+
+                {authUser ? (
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className={`flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
+                      isOldUi
+                        ? 'border-white/15 bg-slate-900 text-slate-300 hover:text-rose-400'
+                        : 'border-black/[0.08] dark:border-white/[0.12] bg-black/[0.05] dark:bg-white/[0.08] text-[#5A6275] dark:text-slate-300 hover:text-rose-500'
+                    }`}
+                    title={`Sign out (${userFirstName})`}
+                    aria-label="Sign out"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={openSignInGate}
+                    className={`flex items-center gap-1 h-8 px-2.5 rounded-full border text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                      isOldUi
+                        ? 'border-sky-500/45 bg-sky-500/15 text-sky-300'
+                        : 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                    }`}
+                    title="Sign in with Google"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Sign In</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <NavDropletPill layoutGroup="mobile-island-droplet" compact />
+          </div>
         </div>
-      </header>
-    </>
+      </div>
+    </header>
   );
 };

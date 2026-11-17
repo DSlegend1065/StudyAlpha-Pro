@@ -1,4 +1,14 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useRef
+} from 'react';
+import { User } from 'firebase/auth';
 import { StudyMaterial, Subject, SubFolder } from '../types';
 import { INITIAL_SUBJECTS, SUB_FOLDERS, MASTER_DRIVE_FOLDER_URL, INITIAL_MATERIALS } from '../data/initialData';
 import { db } from '../firebase/config';
@@ -8,15 +18,29 @@ import {
   onSnapshot,
   setDoc,
   deleteDoc,
-  getDocs,
-  getDoc
+  getDocs
 } from 'firebase/firestore';
+import {
+  UiExperienceMode,
+  getCachedLockedUiMode,
+  getCachedLockedUiModeForUid,
+  getOrCreateRecognizedDeviceId,
+  runFreshEpochResetIfNeeded,
+  waitForInitialAuthState,
+  subscribeToAuthState,
+  signInWithGoogleAccount,
+  signOutGoogleAccount,
+  resolveDeviceAndUserUiDecision,
+  lockPermanentUiDecision,
+  lockLocalUiDecisionDeferred
+} from '../services/authAndDeviceService';
 import { getYouTubeThumbnail } from '../utils/driveUtils';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   getCachedMaterialsFromIndexedDB,
   saveMaterialsToIndexedDB
 } from '../utils/indexedDbCache';
+import { detectUserDeviceName } from '../utils/deviceKeyVerification';
 
 export interface ToastMessage {
   id: string;
@@ -67,6 +91,20 @@ interface StudyContextType {
   isFolderLoading: boolean;
   setIsFolderLoading: (val: boolean) => void;
   openFolderWithLoading: (onLoadAction: () => void) => void;
+  authUser: User | null;
+  authReady: boolean;
+  authLoading: boolean;
+  authError: string | null;
+  isSignInDeferred: boolean;
+  uiMode: UiExperienceMode;
+  onboardingRequired: boolean;
+  deviceDecisionLoading: boolean;
+  recognizedDeviceName: string;
+  signInWithGoogle: () => Promise<void>;
+  deferSignIn: () => void;
+  openSignInGate: () => void;
+  signOutUser: () => Promise<void>;
+  completeOnboardingChoice: (choice: UiExperienceMode) => Promise<void>;
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
@@ -79,6 +117,11 @@ const SOUND_KEY = 'study_alpha_sound_enabled';
 const HAPTICS_KEY = 'study_alpha_haptics_enabled';
 const THEME_KEY = 'study_alpha_theme';
 const ADMIN_PIN_KEY = 'study_alpha_admin_pin_unlocked';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v2';
+
+// Ensure v2 epoch cleanup executes once synchronously before any state reads localStorage
+const DID_EPOCH_RESET_ON_BOOT =
+  typeof window !== 'undefined' ? runFreshEpochResetIfNeeded() : false;
 
 function getManuallyDeletedIds(): Set<string> {
   try {
@@ -279,10 +322,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [isAdmin, setIsAdmin] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem(ADMIN_PIN_KEY) === 'true';
-    } catch {
-      return false;
-    }
+      sessionStorage.removeItem(ADMIN_PIN_KEY);
+    } catch {}
+    return false;
   });
 
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
@@ -313,7 +355,44 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     onLoadAction();
   }, [soundEnabled, hapticsEnabled]);
 
-  const [theme, setThemeState] = useState<'amoled' | 'dark'>('amoled');
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authLoading, setAuthLoading] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isSignInDeferred, setIsSignInDeferred] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(DEFERRED_SIGNIN_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [deviceDecisionLoading, setDeviceDecisionLoading] = useState<boolean>(false);
+  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(() => {
+    try {
+      const deferred = localStorage.getItem(DEFERRED_SIGNIN_KEY) === 'true';
+      const cached = getCachedLockedUiMode();
+      return deferred && !cached;
+    } catch {
+      return false;
+    }
+  });
+  const [recognizedDeviceName, setRecognizedDeviceName] = useState<string>('Recognizing Device...');
+  const [uiMode, setUiModeState] = useState<UiExperienceMode>(() => getCachedLockedUiMode() || 'varom');
+
+  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>(() => {
+    const locked = getCachedLockedUiMode();
+    if (locked === 'old') return 'dark';
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'amoled' || saved === 'light') {
+        return saved;
+      }
+    } catch {}
+    return 'light';
+  });
+
+  const pendingEpochSignOutRef = useRef<boolean>(DID_EPOCH_RESET_ON_BOOT);
+  const authSeqRef = useRef<number>(0);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -343,21 +422,294 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
   }, []);
 
-  const setTheme = useCallback((_t: 'amoled' | 'dark' | 'light') => {
-    // Forcefully fixed to pure dark/amoled mode across all native OS & client preferences
-    setThemeState('amoled');
+  const applyThemeToDom = useCallback((nextTheme: 'amoled' | 'dark' | 'light', mode: UiExperienceMode = uiMode) => {
     try {
-      localStorage.setItem(THEME_KEY, 'amoled');
       const root = document.documentElement;
-      root.classList.add('dark', 'amoled');
+      root.setAttribute('data-ui-mode', mode);
+      const effectiveTheme = mode === 'old' ? 'dark' : nextTheme;
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (effectiveTheme === 'light') {
+        root.classList.remove('dark', 'amoled');
+        root.style.colorScheme = 'light';
+        if (metaTheme) metaTheme.setAttribute('content', '#F6F7FA');
+      } else {
+        root.classList.add('dark');
+        root.classList.toggle('amoled', effectiveTheme === 'amoled');
+        root.style.colorScheme = 'dark';
+        if (metaTheme) metaTheme.setAttribute('content', mode === 'old' ? '#050811' : '#0D1017');
+      }
     } catch {}
+  }, [uiMode]);
+
+  const setTheme = useCallback((t: 'amoled' | 'dark' | 'light') => {
+    if (uiMode === 'old') {
+      setThemeState('dark');
+      applyThemeToDom('dark', 'old');
+      return;
+    }
+    setThemeState(t);
+    try {
+      localStorage.setItem(THEME_KEY, t);
+    } catch {}
+    applyThemeToDom(t, uiMode);
+  }, [applyThemeToDom, uiMode]);
+
+  useLayoutEffect(() => {
+    applyThemeToDom(theme, uiMode);
+  }, [theme, uiMode, applyThemeToDom]);
+
+  // Real Firebase Auth Listener + Atomic Initial Boot & Device Resolution (Zero premature Varom fallback)
+  useEffect(() => {
+    let active = true;
+    let initialAuthSettled = false;
+    let resolvingInFlight = false;
+
+    getOrCreateRecognizedDeviceId();
+    detectUserDeviceName().then((name) => {
+      if (active && name) setRecognizedDeviceName(name);
+    }).catch(() => {});
+
+    const applyResolvedMode = (mode: UiExperienceMode) => {
+      setUiModeState(mode);
+      setOnboardingRequired(false);
+      if (mode === 'old') {
+        setThemeState('dark');
+        applyThemeToDom('dark', 'old');
+      } else {
+        applyThemeToDom(theme, 'varom');
+      }
+    };
+
+    const resolveFallbackWithoutUser = () => {
+      const cached = getCachedLockedUiMode();
+      let deferred = false;
+      try {
+        deferred = localStorage.getItem(DEFERRED_SIGNIN_KEY) === 'true';
+      } catch {}
+      setIsSignInDeferred(deferred);
+      if (cached) {
+        applyResolvedMode(cached);
+      } else if (deferred) {
+        setOnboardingRequired(true);
+      } else {
+        setOnboardingRequired(false);
+      }
+      setDeviceDecisionLoading(false);
+      setAuthReady(true);
+    };
+
+    // Wait for Firebase Auth persistence hydration; only apply a generous last-resort fallback after 4.5s
+    const authSafetyTimeout = window.setTimeout(() => {
+      if (!active || initialAuthSettled || resolvingInFlight) return;
+      initialAuthSettled = true;
+      resolveFallbackWithoutUser();
+    }, 4500);
+
+    waitForInitialAuthState().catch(() => null);
+
+    const unsubAuth = subscribeToAuthState(async (user) => {
+      if (!active) return;
+      const eventSeq = ++authSeqRef.current;
+      resolvingInFlight = true;
+      window.clearTimeout(authSafetyTimeout);
+
+      // On first launch after the v2 fresh reset, sign out any stale session so all users start new
+      if (pendingEpochSignOutRef.current && user) {
+        pendingEpochSignOutRef.current = false;
+        await signOutGoogleAccount().catch(() => {});
+        return;
+      }
+      pendingEpochSignOutRef.current = false;
+
+      setAuthError(null);
+
+      if (!user) {
+        initialAuthSettled = true;
+        resolvingInFlight = false;
+        setAuthUser(null);
+        resolveFallbackWithoutUser();
+        return;
+      }
+
+      // Authenticated user: clear any previous deferred prompt state
+      try {
+        localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+      } catch {}
+      setIsSignInDeferred(false);
+
+      // Fast path only if THIS exact UID already locked a UI choice locally on this device
+      const cachedUiForUid = getCachedLockedUiModeForUid(user.uid);
+      if (cachedUiForUid) {
+        initialAuthSettled = true;
+        resolvingInFlight = false;
+        setAuthUser(user);
+        applyResolvedMode(cachedUiForUid);
+        setDeviceDecisionLoading(false);
+        setAuthReady(true);
+
+        resolveDeviceAndUserUiDecision(user)
+          .then((res) => {
+            if (!active) return;
+            setRecognizedDeviceName(res.deviceName);
+          })
+          .catch(() => {});
+        return;
+      }
+
+      // Hold screen cleanly (splash on initial boot, Sign-In spinner if interactive) until resolved
+      setDeviceDecisionLoading(true);
+      setAuthUser(user);
+      try {
+        const res = await Promise.race([
+          resolveDeviceAndUserUiDecision(user),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4500))
+        ]);
+        if (!active || eventSeq !== authSeqRef.current) return;
+
+        if (!res) {
+          const cachedAny = getCachedLockedUiMode();
+          if (cachedAny) {
+            applyResolvedMode(cachedAny);
+          } else {
+            setOnboardingRequired(true);
+          }
+          return;
+        }
+
+        setRecognizedDeviceName(res.deviceName);
+        if (res.status === 'locked') {
+          applyResolvedMode(res.uiMode);
+        } else {
+          setOnboardingRequired(true);
+        }
+      } catch (err) {
+        if (!active || eventSeq !== authSeqRef.current) return;
+        console.error('Device UI resolution failed:', err);
+        const cachedAny = getCachedLockedUiMode();
+        if (cachedAny) {
+          applyResolvedMode(cachedAny);
+        } else {
+          setOnboardingRequired(true);
+        }
+      } finally {
+        if (active && eventSeq === authSeqRef.current) {
+          initialAuthSettled = true;
+          resolvingInFlight = false;
+          setDeviceDecisionLoading(false);
+          setAuthReady(true);
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      window.clearTimeout(authSafetyTimeout);
+      unsubAuth();
+    };
   }, []);
 
-  // Forcefully ensure dark amoled is always applied to HTML root on mount and update
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add('dark', 'amoled');
-  }, []);
+  const signInWithGoogle = useCallback(async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogleAccount();
+      try {
+        localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+      } catch {}
+      setIsSignInDeferred(false);
+      playSound('success', soundEnabled);
+      triggerHaptic('medium', hapticsEnabled);
+    } catch (err: any) {
+      const code = err?.code || '';
+      const friendly =
+        code === 'auth/popup-closed-by-user'
+          ? 'Sign-in popup was closed. Please try again.'
+          : code === 'auth/popup-blocked'
+          ? 'Popup was blocked by your browser. Allow popups and tap Continue with Google again.'
+          : code === 'auth/network-request-failed'
+          ? 'Network error reaching Google Auth (auth/network-request-failed). Check your internet, disable ad-blockers/Private DNS if active, or tap Later to browse Study Alpha pro now.'
+          : err?.message || 'Google Sign-In failed. Please try again.';
+      setAuthError(friendly);
+      showToast(friendly, 'error');
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [soundEnabled, hapticsEnabled, showToast]);
+
+  const deferSignIn = useCallback(() => {
+    try {
+      localStorage.setItem(DEFERRED_SIGNIN_KEY, 'true');
+    } catch {}
+    setIsSignInDeferred(true);
+    setAuthError(null);
+
+    const cached = getCachedLockedUiMode();
+    if (cached) {
+      setUiModeState(cached);
+      setOnboardingRequired(false);
+      if (cached === 'old') {
+        setThemeState('dark');
+        applyThemeToDom('dark', 'old');
+      } else {
+        applyThemeToDom(theme, 'varom');
+      }
+    } else {
+      setOnboardingRequired(true);
+    }
+
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    showToast('Entered Study Alpha pro — you can sign in anytime', 'info');
+  }, [applyThemeToDom, theme, soundEnabled, hapticsEnabled, showToast]);
+
+  const openSignInGate = useCallback(() => {
+    try {
+      localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+    } catch {}
+    setAuthError(null);
+    setIsSignInDeferred(false);
+    playSound('click', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+  }, [soundEnabled, hapticsEnabled]);
+
+  const signOutUser = useCallback(async () => {
+    try {
+      try {
+        localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+      } catch {}
+      setIsSignInDeferred(false);
+      await signOutGoogleAccount();
+      setIsAdmin(false);
+      setSelectedSubjectId(null);
+      setSelectedSubFolderId(null);
+      showToast('Signed out of Study Alpha pro', 'info');
+    } catch {
+      showToast('Could not sign out cleanly', 'error');
+    }
+  }, [showToast]);
+
+  const completeOnboardingChoice = useCallback(
+    async (choice: UiExperienceMode) => {
+      const res = authUser
+        ? await lockPermanentUiDecision(authUser, choice)
+        : lockLocalUiDecisionDeferred(choice, recognizedDeviceName);
+      setUiModeState(res.uiMode);
+      setOnboardingRequired(false);
+      if (res.uiMode === 'old') {
+        setThemeState('dark');
+        applyThemeToDom('dark', 'old');
+      } else {
+        applyThemeToDom(theme, 'varom');
+      }
+      playSound('success', soundEnabled);
+      triggerHaptic('medium', hapticsEnabled);
+      showToast(
+        res.uiMode === 'old' ? 'Old UI (dark) locked for this device' : 'Varom UI (beta) locked for this device',
+        'success'
+      );
+    },
+    [authUser, recognizedDeviceName, applyThemeToDom, theme, soundEnabled, hapticsEnabled, showToast]
+  );
 
   // Instant content availability: Load high-performance IndexedDB cache on initial load
   useEffect(() => {
@@ -381,8 +733,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Real-time Firestore sync with offline resilience
+  // Real-time Firestore sync (only attached once authenticated)
   useEffect(() => {
+    if (!authReady || !authUser) return;
     let active = true;
 
     const deletedColRef = collection(db, 'deletedMaterials');
@@ -414,7 +767,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       },
       (err) => {
-        // Benign offline or transient unavailable state - seamlessly operate in offline mode
         if ((err as any)?.code === 'unavailable' || (err as any)?.code === 'failed-precondition') {
           return;
         }
@@ -441,7 +793,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
       },
       (err) => {
-        // Benign offline or transient unavailable state
         if ((err as any)?.code === 'unavailable' || (err as any)?.code === 'failed-precondition') {
           return;
         }
@@ -476,7 +827,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubMaterials();
       unsubLiveConfig();
     };
-  }, []);
+  }, [authReady, authUser]);
 
   // Admin PIN verification
   const unlockAdminWithPin = useCallback(async (pin: string) => {
@@ -489,12 +840,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cleanPin === 'ADMIN-SUPER-ACCESS-8249953796'
     ) {
       setIsAdmin(true);
-      try {
-        sessionStorage.setItem(ADMIN_PIN_KEY, 'true');
-      } catch {}
       return { success: true };
     }
-    return { success: false, message: 'Invalid Admin passcode! Access Denied.' };
+    return { success: false, message: 'Invalid verification code. Access denied.' };
   }, []);
 
   const logoutAdmin = useCallback(() => {
@@ -1092,7 +1440,21 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isFirebaseConnected,
       isFolderLoading,
       setIsFolderLoading,
-      openFolderWithLoading
+      openFolderWithLoading,
+      authUser,
+      authReady,
+      authLoading,
+      authError,
+      isSignInDeferred,
+      uiMode,
+      onboardingRequired,
+      deviceDecisionLoading,
+      recognizedDeviceName,
+      signInWithGoogle,
+      deferSignIn,
+      openSignInGate,
+      signOutUser,
+      completeOnboardingChoice
     }),
     [
       subjects,
@@ -1129,7 +1491,21 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isFirebaseConnected,
       isFolderLoading,
       setIsFolderLoading,
-      openFolderWithLoading
+      openFolderWithLoading,
+      authUser,
+      authReady,
+      authLoading,
+      authError,
+      isSignInDeferred,
+      uiMode,
+      onboardingRequired,
+      deviceDecisionLoading,
+      recognizedDeviceName,
+      signInWithGoogle,
+      deferSignIn,
+      openSignInGate,
+      signOutUser,
+      completeOnboardingChoice
     ]
   );
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'framer-motion';
 import { X, ShieldCheck, KeyRound, AlertCircle } from 'lucide-react';
 import {
   detectUserDeviceName,
@@ -41,12 +42,10 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
       setIsSuccess(false);
       setIsShaking(false);
 
-      // Silent Background Device Name Detection (Strictly Device Name Only)
       detectUserDeviceName().then((detected) => {
         setDeviceName(detected);
       });
 
-      // PC Keyboard Listener: Escape key to dismiss
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape' && !isVerifyingRef.current) {
           onCloseRef.current();
@@ -123,7 +122,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
           onClose();
         }
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/85 backdrop-blur-xs p-4 animate-fadeIn font-bold"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-fadeIn font-bold"
       style={{
         position: 'fixed',
         top: 0,
@@ -132,50 +131,46 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
         height: '100dvh'
       }}
     >
-      {/* Small, Square-Shaped Box with Curved Edges */}
-      <div className="relative w-full max-w-[350px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-3xl border border-white/20 bg-[#070b18] p-5 sm:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.85),0_0_35px_rgba(0,242,254,0.2)] space-y-3.5 text-center flex flex-col justify-between select-text">
-        {/* Ambient Top Glow */}
-        <div className="absolute -top-16 -left-16 w-36 h-36 rounded-full bg-cyan-500/15 blur-2xl pointer-events-none" />
-        <div className="absolute -bottom-16 -right-16 w-36 h-36 rounded-full bg-blue-500/10 blur-2xl pointer-events-none" />
-
-        {/* 44px Thumb-Friendly Close Button */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
+        className="relative w-full max-w-[360px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
+      >
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-3 right-3 w-10 h-10 rounded-full text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition cursor-pointer active:scale-95 z-20"
+          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer z-20"
           title="Close (Esc)"
         >
           <X className="w-4 h-4" />
         </button>
 
-        {/* Header Icon in Rounded Square (Matching Admin Box Style) */}
         <div className="flex flex-col items-center text-center space-y-1.5 pt-1 relative z-10 shrink-0">
-          <div className="w-11 h-11 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-sm">
+          <div className="w-12 h-12 rounded-[18px] bg-gradient-to-br from-sky-500 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
             <KeyRound className="w-5 h-5" />
           </div>
 
-          <h3 className="text-sm sm:text-base font-black text-white tracking-tight uppercase">
+          <h3 className="text-base font-extrabold tracking-tight">
             Access Key Code
           </h3>
 
-          {/* Detected Device Name Pill */}
           <div className="inline-block mx-auto max-w-full">
-            <span className="text-[10px] font-mono font-bold text-cyan-400 bg-cyan-500/10 px-2.5 py-0.5 rounded-full border border-cyan-500/25 truncate max-w-[240px] inline-block">
+            <span className="text-[10px] font-mono font-bold text-sky-700 dark:text-sky-300 liquid-acrylic-tile px-3 py-1 rounded-full truncate max-w-[240px] inline-block">
               Device: {deviceName}
             </span>
           </div>
 
           {targetTitle && (
-            <p className="text-[10px] text-slate-400 font-mono truncate max-w-[240px]">
+            <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-mono truncate max-w-[240px]">
               {targetTitle}
             </p>
           )}
         </div>
 
-        {/* Key Form (Input at top so it NEVER shifts when errors appear/clear) */}
         <form onSubmit={handleVerify} noValidate className="space-y-3 relative z-10">
           <div className="relative">
-            <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+            <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8] pointer-events-none" />
             <input
               ref={inputRef}
               type="text"
@@ -186,48 +181,44 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
               value={keyCode}
               onChange={(e) => {
                 setKeyCode(e.target.value);
-                if (errorMessage) {
-                  setErrorMessage('');
-                }
+                if (errorMessage) setErrorMessage('');
               }}
               placeholder="ENTER SA-PRO KEY"
-              className={`w-full rounded-xl border-2 ${
+              className={`w-full rounded-full liquid-acrylic-input pl-10 pr-4 py-3 text-center text-xs sm:text-sm font-mono tracking-wider focus:outline-none transition uppercase font-bold ${
                 errorMessage
-                  ? 'border-rose-500 bg-rose-950/60 text-rose-100 shadow-[0_0_22px_rgba(244,63,94,0.6)] ring-2 ring-rose-500/40'
-                  : 'border-white/15 bg-black/60 text-white focus:border-cyan-400'
-              } ${isShaking ? 'animate-shake' : ''} pl-10 pr-4 py-2.5 text-center text-xs sm:text-sm font-mono tracking-wider placeholder-slate-600 focus:outline-none transition uppercase font-bold`}
+                  ? 'border-rose-500 text-rose-600 dark:text-rose-200 ring-2 ring-rose-500/35'
+                  : 'text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35'
+              } ${isShaking ? 'animate-shake' : ''}`}
             />
           </div>
 
-          {/* Permanent Incorrect Key Code Reminder Alert: remains permanently until user types */}
           {errorMessage && (
             <div
               role="alert"
-              className={`rounded-2xl border-2 border-rose-500 bg-gradient-to-b from-rose-950 to-[#20050e] p-3.5 text-center space-y-1.5 shadow-[0_0_30px_rgba(244,63,94,0.7)] ${
+              className={`rounded-[18px] border border-rose-500/50 bg-rose-500/12 p-3 text-center space-y-1 ${
                 isShaking ? 'animate-shake' : ''
               }`}
             >
-              <div className="flex items-center justify-center gap-2 text-rose-300 font-black text-xs sm:text-sm uppercase tracking-wider">
-                <span className="text-base leading-none">⚠️</span>
-                <span>INCORRECT KEY CODE!</span>
+              <div className="flex items-center justify-center gap-1.5 text-rose-600 dark:text-rose-300 font-bold text-xs uppercase tracking-wider">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>Incorrect Key Code</span>
               </div>
-              <p className="text-xs text-rose-100 font-bold leading-relaxed">
+              <p className="text-xs text-rose-600/90 dark:text-rose-200 font-medium leading-relaxed">
                 {errorMessage}
               </p>
             </div>
           )}
 
           {isSuccess && (
-            <div className="rounded-xl bg-emerald-500/20 border border-emerald-500/30 p-2 text-center text-xs text-emerald-300 font-bold animate-bounce">
+            <div className="rounded-full bg-emerald-500/15 border border-emerald-500/35 p-2.5 text-center text-xs text-emerald-700 dark:text-emerald-300 font-bold">
               Verified! Unlocking content...
             </div>
           )}
 
           <button
             type="submit"
-            onClick={handleVerify}
             disabled={isVerifying || isSuccess}
-            className="w-full min-h-[46px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 py-2.5 text-xs font-black uppercase tracking-wider transition active:scale-95 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 shadow-md shadow-cyan-400/20"
+            className="liquid-btn w-full min-h-[46px] rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20"
           >
             {isVerifying ? (
               <span>Verifying...</span>
@@ -245,20 +236,19 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
           </button>
         </form>
 
-        {/* Mandatory Contact Footer (Exact required text & WhatsApp link) */}
-        <div className="pt-2.5 border-t border-white/10 text-[11px] text-amber-400 font-bold leading-tight relative z-10">
+        <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.1] text-[11px] text-amber-700 dark:text-amber-300 font-semibold leading-tight relative z-10">
           <span>! If you dont have keys contact :- </span>
           <a
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-block text-emerald-400 underline hover:text-emerald-300 transition"
+            className="inline-block text-emerald-600 dark:text-emerald-400 underline font-bold transition"
           >
             8249953796
           </a>
           <span> whatsapp only .</span>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 

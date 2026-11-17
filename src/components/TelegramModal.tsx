@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'framer-motion';
 import { Send, X } from 'lucide-react';
 
 interface TelegramModalProps {
@@ -29,49 +30,51 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-fadeIn select-none font-bold"
+      className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-fadeIn select-none"
     >
-      <div className="relative w-full max-w-sm rounded-2xl border border-sky-500/30 bg-[#070d1e] p-6 shadow-xl space-y-4 text-center">
-        {/* Close Button */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 14 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
+        className="relative w-full max-w-sm rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
+      >
         <button
           onClick={onClose}
-          className="absolute top-3 right-3 p-1.5 rounded-xl text-slate-400 hover:text-white transition cursor-pointer"
+          aria-label="Close"
+          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full liquid-acrylic-tile flex items-center justify-center text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
 
-        {/* Telegram Icon */}
-        <div className="mx-auto w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shadow-md">
-          <Send className="w-6 h-6" />
+        <div className="mx-auto w-12 h-12 rounded-[18px] bg-gradient-to-br from-sky-500 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
+          <Send className="w-5 h-5" />
         </div>
 
-        {/* Content */}
         <div className="space-y-1">
-          <h3 className="text-base font-black text-white tracking-tight uppercase">
+          <h3 className="text-base font-extrabold tracking-tight">
             Join Official Telegram
           </h3>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
             Get daily DPP solutions, notes, and live batch updates.
           </p>
         </div>
 
-        {/* Actions */}
         <div className="space-y-2 pt-1">
           <button
             onClick={handleJoin}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white py-2.5 text-xs font-black uppercase tracking-wider shadow-md transition active:scale-95 cursor-pointer"
+            className="liquid-btn w-full flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide shadow-md shadow-sky-500/20 cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Join Channel</span>
           </button>
           <button
             onClick={onClose}
-            className="w-full py-1 text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer"
+            className="liquid-btn w-full py-2.5 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white cursor-pointer"
           >
             Close
           </button>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 

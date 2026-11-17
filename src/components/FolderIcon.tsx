@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { VideoDp } from './VideoDp';
 import { CustomGoogleEmoji } from './CustomGoogleEmoji';
+import { ProgressiveFolderImage } from './ProgressiveFolderImage';
 
 interface FolderIconProps {
   type?: 'subfolder' | 'subject';
@@ -306,12 +307,10 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
     if (subfolderDp && !imgError) {
       return (
         <div className="relative w-full h-full aspect-video rounded-xl overflow-hidden select-none">
-          <img
+          <ProgressiveFolderImage
             src={subfolderDp}
             alt={title || id}
-            loading="eager"
-            decoding="async"
-            onError={() => setImgError(true)}
+            onAllFailed={() => setImgError(true)}
             className="w-full h-full object-cover object-center"
           />
         </div>
@@ -364,13 +363,12 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
           className="relative z-10 w-full h-full object-cover object-center rounded-[inherit]"
         />
       ) : avatarUrl && !imgError ? (
-        <img
+        <ProgressiveFolderImage
           src={avatarUrl}
           alt={title}
-          loading="eager"
-          decoding="async"
-          onError={() => setImgError(true)}
-          className="relative z-10 w-full h-full object-cover object-center rounded-[inherit]"
+          onAllFailed={() => setImgError(true)}
+          wrapperClassName="relative z-10 w-full h-full rounded-[inherit] overflow-hidden"
+          className="w-full h-full object-cover object-center rounded-[inherit]"
         />
       ) : (
         <div className="relative z-10 text-white flex items-center justify-center">

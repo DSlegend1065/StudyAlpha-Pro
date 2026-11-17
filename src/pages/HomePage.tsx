@@ -1,21 +1,22 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import {
   Folder,
+  ArrowLeft,
   ArrowRight,
   Search,
-  ChevronRight,
-  Sparkles,
-  Heart
+  ChevronRight
 } from 'lucide-react';
-import { FloatingHeartsBackground } from '../components/FloatingHeartsBackground';
 import {
   ExclusiveSecretCodeModal,
   isExclusiveContentUnlocked
 } from '../components/ExclusiveSecretCodeModal';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { VideoDp } from '../components/VideoDp';
-import { FolderIcon } from '../components/FolderIcon';
+import { ElasticScrollRow } from '../components/ElasticScrollRow';
+import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
+import { useMotionBlur } from '../context/MotionBlurContext';
 
 interface HomePageProps {
   onSelectSubject: (subjectId: string) => void;
@@ -31,11 +32,17 @@ const CATEGORY_TABS = [
   'Social Science & IT'
 ];
 
+const CARD_SPRING = { type: 'spring' as const, stiffness: 540, damping: 32, mass: 0.65 };
+
 export const HomePage: React.FC<HomePageProps> = ({
-  onSelectSubject,
-  onOpenAdmin
+  onSelectSubject
 }) => {
-  const { subjects, studyMaterials, soundEnabled, hapticsEnabled, openFolderWithLoading } = useStudy();
+  const { subjects, soundEnabled, hapticsEnabled, openFolderWithLoading, uiMode } = useStudy();
+  const { isLowEndDevice } = useMotionBlur();
+  const isOldUi = uiMode === 'old';
+  const cardTransition = isLowEndDevice
+    ? { duration: 0.14, ease: [0.2, 0, 0, 1] as const }
+    : CARD_SPRING;
   const [currentView, setCurrentView] = useState<'root' | 'aarambh' | 'mps' | 'exclusive'>('root');
   const [selectedCategory, setSelectedCategory] = useState<string>('All (Class 10th)');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -105,332 +112,433 @@ export const HomePage: React.FC<HomePageProps> = ({
     return true;
   });
 
-  const aarambhMaterialsCount = studyMaterials.filter((m) => m.subjectId !== 'mps_works').length;
-  const mpsMaterialsCount = studyMaterials.filter((m) => m.subjectId === 'mps_works').length;
+  const aarambhSubjectsCount = subjects.filter(
+    (s) => s.id !== 'mps_works' && !s.id.startsWith('exclusive_')
+  ).length;
 
   return (
-    <div className="space-y-5 pb-16 md:pb-8 max-w-7xl mx-auto select-none font-bold">
-      {/* VIEW LEVEL 1: ROOT DIRECTORY (Batches Grid) */}
-      {currentView === 'root' && (
-        <div key="root-view" className="space-y-5 animate-blur-transition animate-os-morph">
-          {/* AUTHENTIC STUDY ALPHA PRO DASHBOARD HERO BANNER (from studyalphapro.netlify.app) */}
-          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#0a0f1d]/90 p-6 sm:p-8 shadow-xl transition-colors">
-            {/* Ambient Background Glows */}
-            <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full bg-blue-600/10 blur-3xl" />
-            <div className="pointer-events-none absolute -left-20 -bottom-20 h-72 w-72 rounded-full bg-cyan-600/10 blur-3xl" />
-
-            <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              {/* Left Column: Portal Badge, Main Heading & Subtitle */}
-              <div className="space-y-3 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-blue-950/60 border border-blue-900/50 px-3 py-1 text-xs font-black text-blue-400">
-                  <span>★ 2026 - 27 Academic Batches Portal</span>
-                </div>
-                <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight leading-tight">
-                  Unlock Your Potential with{' '}
-                  <span className="text-blue-400">Study Alpha </span>
-                  <span className="text-yellow-400 font-black drop-shadow-[0_0_12px_rgba(250,204,21,0.8)] uppercase">Pro</span>
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-400 font-medium leading-relaxed max-w-xl">
-                  Access premium recorded lectures, curated PDF study materials, interactive practice mock tests, and comprehensive revision notes crafted by expert faculty.
-                </p>
-              </div>
-
-              {/* Right Column: Study Batches & Free Access Dashboard Stats Card */}
-              <div className="flex items-center gap-4 sm:gap-6 bg-slate-900/60 border border-white/10 p-4 sm:p-5 rounded-2xl shrink-0">
-                <div className="text-center px-3 border-r border-white/10">
-                  <span className="block text-2xl sm:text-3xl font-black text-white font-mono">
-                    STUDY
-                  </span>
-                  <span className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
-                    BATCHES 2026-27
-                  </span>
-                </div>
-                <div className="text-center px-3">
-                  <span className="block text-2xl sm:text-3xl font-black text-emerald-400 font-mono">
-                    100%
-                  </span>
-                  <span className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
-                    FREE ACCESS
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Header Title */}
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2">
-              <Folder className="w-5 h-5 text-cyan-400" />
-              <h1 className="text-base sm:text-lg font-black text-white uppercase tracking-wider">
-                Study Batches
-              </h1>
-            </div>
-          </div>
-
-          {/* Study Batches Folder */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-            {/* Aarambh Batch 2.0 Folder */}
-            <div
-              style={{ animationDelay: '0ms' }}
-              onClick={() => handleOpenBatch('aarambh')}
-              className="group folder-hover-premium animate-folder-pop interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 hover:border-cyan-400 bg-[#0a0f1d]/90 backdrop-blur-2xl shadow-xl hover:shadow-[0_0_35px_rgba(6,182,212,0.25)] transition cursor-pointer overflow-hidden active:scale-95"
-            >
-              <div>
-                {/* Main Big Picture (Clean, unobstructed thumbnail) */}
-                <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shrink-0">
-                  <img
-                    src="/aarambh-batch.jpeg"
-                    alt="Aarambh Batch 2.0"
-                    className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                  />
-                </div>
-
-                {/* Batch Information */}
-                <div className="pt-3.5">
-                  <h3 className="text-base sm:text-lg font-black text-white tracking-wide uppercase truncate group-hover:text-cyan-400 transition-colors">
-                    Aarambh Batch 2.0
-                  </h3>
-                  <p className="text-[11px] sm:text-xs text-slate-400 font-medium line-clamp-1 mt-0.5">
-                    CBSE Board 2026-27 Complete Preparation
+    <div className="space-y-6 pb-16 md:pb-8 max-w-7xl mx-auto select-none">
+      <div>
+        {currentView === 'root' ? (
+          <motion.div
+            key="root-view"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={CARD_SPRING}
+            className="space-y-7"
+          >
+            {/* Hero Section: Classic Obsidian Banner (Old UI dark) vs Living Flow Bento Hero (Varom UI beta) */}
+            {isOldUi ? (
+              <div className="rounded-2xl bg-[#0b1222] border border-amber-500/25 p-6 sm:p-8 shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-6">
+                <div className="space-y-2.5 max-w-2xl">
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                    2026 – 27 Academic Portal · Class 10th CBSE &amp; MPS
+                  </p>
+                  <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight">
+                    Unlock Your Potential with{' '}
+                    <span className="text-sky-400">Study Alpha </span>
+                    <span className="text-amber-400">pro</span>
+                  </h1>
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    Recorded lectures, curated PDF study notes, practice sheets, Q&amp;A banks, and sample papers in the classic dark interface.
                   </p>
                 </div>
-              </div>
 
-              {/* Card Footer */}
-              <div className="flex items-center justify-between pt-3.5 mt-3 border-t border-white/10 text-xs">
-                {/* Small Glass Frosted UI 'FREE' Badge */}
-                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-cyan-500/10 border border-cyan-400/35 shadow-[0_0_12px_rgba(6,182,212,0.25)] select-none">
-                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_6px_#06b6d4]" />
-                  <span className="relative z-10 text-[10px] sm:text-[11px] font-mono font-black uppercase tracking-wider text-cyan-400 drop-shadow-[0_0_6px_rgba(6,182,212,0.6)]">
-                    Free
-                  </span>
-                </div>
-
-                <span className="inline-flex items-center gap-1.5 text-xs font-black text-cyan-400 uppercase tracking-wider group-hover:translate-x-1 transition-transform">
-                  <span>Open Aarambh</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </div>
-
-            {/* MPS Works Folder */}
-            <div
-              style={{ animationDelay: '80ms' }}
-              onClick={() => handleOpenBatch('mps')}
-              className="group folder-hover-premium animate-folder-pop interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-white/10 hover:border-rose-400 bg-[#0a0f1d]/90 backdrop-blur-2xl shadow-xl hover:shadow-[0_0_35px_rgba(244,63,94,0.25)] transition cursor-pointer overflow-hidden active:scale-95"
-            >
-              <div>
-                {/* Main Big Picture / Video (Clean, unobstructed thumbnail) */}
-                <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shrink-0">
-                  <VideoDp
-                    src={subjects.find((s) => s.id === 'mps_works')?.avatarUrl || "/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4"}
-                    poster="/mps-poster.jpg"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                </div>
-
-                {/* Batch Information */}
-                <div className="pt-3.5">
-                  <h3 className="text-base sm:text-lg font-black text-white tracking-wide uppercase truncate group-hover:text-rose-400 transition-colors">
-                    MPS Works
-                  </h3>
-                  <p className="text-[11px] sm:text-xs text-slate-400 font-medium line-clamp-1 mt-0.5">
-                    Lectures, Notes, Q&amp;A and Sample Papers
-                  </p>
+                <div className="grid grid-cols-2 gap-3 shrink-0 min-w-[230px]">
+                  <div className="rounded-xl bg-[#070b16] border border-white/10 p-3.5">
+                    <span className="text-[11px] font-medium text-slate-400">Edition</span>
+                    <span className="block text-xl font-bold text-amber-400 font-mono mt-0.5">2026–27</span>
+                  </div>
+                  <div className="rounded-xl bg-[#070b16] border border-white/10 p-3.5">
+                    <span className="text-[11px] font-medium text-slate-400">Access</span>
+                    <span className="block text-xl font-bold text-sky-400 font-mono mt-0.5">
+                      100% Free
+                    </span>
+                  </div>
                 </div>
               </div>
-
-              {/* Card Footer */}
-              <div className="flex items-center justify-between pt-3.5 mt-3 border-t border-white/10 text-xs">
-                {/* Small Glass Frosted UI 'FREE' Badge */}
-                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-rose-500/10 border border-rose-400/35 shadow-[0_0_12px_rgba(244,63,94,0.25)] select-none">
-                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse shadow-[0_0_6px_#f43f5e]" />
-                  <span className="relative z-10 text-[10px] sm:text-[11px] font-mono font-black uppercase tracking-wider text-rose-400 drop-shadow-[0_0_6px_rgba(244,63,94,0.6)]">
-                    Free
-                  </span>
-                </div>
-
-                <span className="inline-flex items-center gap-1.5 text-xs font-black text-rose-400 uppercase tracking-wider group-hover:translate-x-1 transition-transform">
-                  <span>Open MPS Works</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </div>
-
-            {/* Exclusive Content Folder */}
-            <div
-              style={{ animationDelay: '160ms' }}
-              onClick={() => handleOpenBatch('exclusive')}
-              className="group folder-hover-premium animate-folder-pop interactive-card hardware-accelerated relative flex flex-col justify-between p-4 sm:p-5 rounded-3xl border border-pink-500/30 bg-[#12071a]/90 backdrop-blur-2xl hover:border-pink-400 shadow-xl hover:shadow-[0_0_35px_rgba(244,63,94,0.3)] transition cursor-pointer overflow-hidden active:scale-95"
-            >
-              <div>
-                {/* Main Big Picture (Clean, unobstructed DP thumbnail) */}
-                <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-slate-900 border border-pink-500/30 shrink-0">
-                  <img
-                    src={subjects.find((s) => s.id === 'exclusive_content')?.avatarUrl || "/exclusive-content-dp.jpg"}
-                    alt="Exclusive Content"
-                    className="w-full h-full object-cover object-center scale-105 group-hover:scale-110 transition-transform duration-500"
-                  />
-                </div>
-
-                {/* Batch Information */}
-                <div className="pt-3.5">
-                  <h3 className="text-base sm:text-lg font-black text-white tracking-wide uppercase truncate flex items-center gap-1.5 group-hover:text-pink-400 transition-colors">
-                    <span>Exclusive Content</span>
-                  </h3>
-                  <p className="text-[11px] sm:text-xs text-pink-200/70 font-medium line-clamp-1 mt-0.5">
-                    Videos &amp; Photos with Auto-Thumbnail Detection
-                  </p>
-                </div>
-              </div>
-
-              {/* Card Footer */}
-              <div className="flex items-center justify-between pt-3.5 mt-3 border-t border-white/10 text-xs">
-                {/* Small Glass Frosted UI 'PAID' Badge */}
-                <div className="relative inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg overflow-hidden backdrop-blur-md bg-amber-500/15 border border-amber-400/40 shadow-[0_0_12px_rgba(245,158,11,0.3)] select-none">
-                  <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_6px_#f59e0b]" />
-                  <span className="relative z-10 text-[10px] sm:text-[11px] font-mono font-black uppercase tracking-wider text-amber-300 drop-shadow-[0_0_6px_rgba(245,158,11,0.6)]">
-                    Paid
-                  </span>
-                </div>
-
-                <span className="inline-flex items-center gap-1.5 text-xs font-black text-pink-400 uppercase tracking-wider group-hover:translate-x-1 transition-transform">
-                  <span>Open Exclusive</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* VIEW LEVEL 2: SUBJECT DIRECTORY (Inside Aarambh Batch) */}
-      {currentView !== 'root' && (
-        <div key={currentView} className="space-y-4 animate-blur-transition animate-os-morph">
-          {/* Breadcrumb Navigation Bar */}
-          <div className="rounded-2xl border border-white/10 bg-[#080d20] p-3 flex items-center justify-between text-xs font-bold text-slate-300">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setCurrentView('root')}
-                className="flex items-center gap-1.5 text-slate-400 hover:text-cyan-400 transition cursor-pointer"
-              >
-                <span>Batches</span>
-              </button>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-              <span className="uppercase font-black text-cyan-400">
-                {currentView === 'aarambh' ? 'Aarambh Batch 2.0' : 'MPS Works'}
-              </span>
-            </div>
-            <button
-              onClick={() => setCurrentView('root')}
-              className="text-xs font-mono font-bold text-slate-400 hover:text-white transition cursor-pointer"
-            >
-              ← Back to Batches
-            </button>
-          </div>
-
-          {/* Search Bar for Aarambh / Standard Subjects */}
-          {currentView !== 'exclusive' && (
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search subjects..."
-                className="w-full rounded-2xl border border-white/10 bg-slate-900/90 pl-10 pr-4 py-2.5 text-xs font-bold text-white placeholder-slate-400 focus:border-cyan-400 focus:outline-none transition"
-              />
-            </div>
-          )}
-
-          {/* Category Filter Pills (Aarambh Only) */}
-          {currentView === 'aarambh' && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
-              {CATEGORY_TABS.map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => {
-                    setSelectedCategory(cat);
-                    playSound('click', soundEnabled);
-                    triggerHaptic('light', hapticsEnabled);
-                  }}
-                  className={`px-3 py-1.5 rounded-full whitespace-nowrap transition cursor-pointer ${
-                    selectedCategory === cat
-                      ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
-                      : 'bg-slate-900/90 text-slate-300 hover:text-white border border-white/10'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Small Sized Subject Folders Arranged Next to Each Other in Compact Grid (Aarambh / MPS batches only; excluded in Exclusive Content where big dedicated cards are used) */}
-          {currentView !== 'exclusive' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5">
-              {filteredSubjects.map((s, idx) => {
-                const allForSubject = studyMaterials.filter((m) => m.subjectId === s.id);
-                const isVideoDp = Boolean(s.avatarUrl?.endsWith('.mp4') || s.avatarUrl?.endsWith('.webm') || s.id === 'mps_works' || s.id === 'mps');
-                const dpImage = s.avatarUrl || '/mps-poster.jpg';
-
-                return (
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+                {/* Primary Hero Bento Tile */}
+                <div className="lg:col-span-8 relative overflow-hidden rounded-[28px] liquid-acrylic-card p-6 sm:p-8 flex flex-col justify-between">
+                  {/* Ambient Luminous Inner Gradient Orb */}
                   <div
-                    key={s.id}
-                    style={{ animationDelay: `${idx * 35}ms` }}
-                    onClick={() => handleSelectSubject(s.id)}
-                    className="group folder-hover-premium animate-folder-pop interactive-card hardware-accelerated cv-auto relative flex flex-col justify-between p-2.5 sm:p-3 rounded-2xl border border-white/10 hover:border-cyan-400/80 bg-[#0a0f1d]/90 backdrop-blur-xl shadow-md hover:shadow-cyan-500/10 transition-all duration-150 cursor-pointer overflow-hidden active:scale-95"
-                  >
-                    {/* Compact Folder Preview Image / Video */}
-                    <div className="relative aspect-[16/11] w-full rounded-xl overflow-hidden bg-slate-950 border border-white/10 flex items-center justify-center shadow-inner group/img">
-                      {isVideoDp ? (
-                        <VideoDp
-                          src={s.avatarUrl || '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4'}
-                          poster="/mps-poster.jpg"
-                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-                        />
-                      ) : (
-                        <img
-                          src={dpImage}
-                          alt={s.title}
-                          loading="eager"
-                          decoding="async"
-                          onError={(e) => {
-                            const target = e.currentTarget;
-                            if (s.id === 'marathon' && !target.src.includes('marathon-cover.jpg')) {
-                              target.src = '/marathon-cover.jpg';
-                            } else if (!target.src.includes('mps-poster.jpg')) {
-                              target.src = '/mps-poster.jpg';
-                            }
-                          }}
-                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
-                        />
-                      )}
-                      {/* Subtle bottom gradient */}
-                      <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-14 -top-14 h-64 w-64 rounded-full"
+                    style={{
+                      background: 'radial-gradient(circle, rgba(14,165,233,0.16) 0%, rgba(16,185,129,0.06) 45%, transparent 72%)'
+                    }}
+                  />
+                  <div className="relative z-10 space-y-3 max-w-2xl">
+                    <p className="text-xs font-semibold text-sky-700 dark:text-sky-400 tracking-wide">
+                      2026 – 27 Academic Portal · Class 10th CBSE &amp; MPS
+                    </p>
+                    <h1 className="text-2xl sm:text-4xl font-bold text-[#14171F] dark:text-[#F2F4F8] tracking-tight leading-tight text-balance">
+                      Unlock Your Potential with{' '}
+                      <span className="text-sky-600 dark:text-sky-400">Study Alpha </span>
+                      <span className="text-amber-600 dark:text-amber-400">pro</span>
+                    </h1>
+                    <p className="text-sm sm:text-[15px] text-[#5A6275] dark:text-[#9AA3B8] leading-relaxed max-w-xl">
+                      Recorded lectures, curated PDF study notes, practice sheets, Q&amp;A banks, and sample papers structured in a calm, distraction-free workspace.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Companion Bento Stats Tile */}
+                <div className="lg:col-span-4 rounded-[28px] liquid-acrylic-card p-6 flex flex-col justify-between gap-4">
+                  <div className="grid grid-cols-2 gap-3 h-full">
+                    <div className="rounded-2xl liquid-acrylic-tile p-4 flex flex-col justify-between">
+                      <span className="text-xs font-medium text-[#5A6275] dark:text-[#9AA3B8]">
+                        Batches
+                      </span>
+                      <div>
+                        <span className="block text-2xl sm:text-3xl font-bold text-[#14171F] dark:text-[#F2F4F8] font-mono tabular-nums">
+                          2026–27
+                        </span>
+                        <span className="text-[11px] font-medium text-sky-600 dark:text-sky-400">
+                          Active Edition
+                        </span>
+                      </div>
                     </div>
 
-                    {/* Clean Compact Subject Title & Count */}
-                    <div className="min-w-0 w-full pt-2 pb-0.5">
-                      <h4 className="text-xs sm:text-sm font-black text-white group-hover:text-cyan-400 transition truncate tracking-wide uppercase">
-                        {s.title}
-                      </h4>
-                      <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono font-bold text-slate-400 mt-1">
-                        <span>
-                          {allForSubject.length > 0 ? `${allForSubject.length} Files` : '0 Files'}
+                    <div className="rounded-2xl liquid-acrylic-tile p-4 flex flex-col justify-between">
+                      <span className="text-xs font-medium text-[#5A6275] dark:text-[#9AA3B8]">
+                        Student Access
+                      </span>
+                      <div>
+                        <span className="block text-2xl sm:text-3xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+                          100%
                         </span>
-                        <span className="text-cyan-400 font-black uppercase text-[10px] sm:text-xs group-hover:translate-x-0.5 transition-transform">
-                          →
+                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                          Direct Free
                         </span>
                       </div>
                     </div>
                   </div>
-                );
-              })}
+
+                  <div className="flex items-center justify-between text-xs text-[#5A6275] dark:text-[#9AA3B8] pt-1">
+                    <span>{aarambhSubjectsCount} Core Subjects</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-[#14171F] dark:text-[#F2F4F8]">
+                      CBSE &amp; MPS Portal
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Study Batches Section Header */}
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-2xl border ${
+                    isOldUi
+                      ? 'bg-amber-500/15 border-amber-500/30'
+                      : 'bg-sky-500/12 border-sky-500/20'
+                  }`}
+                >
+                  <Folder className={`w-4 h-4 ${isOldUi ? 'text-amber-400' : 'text-sky-600 dark:text-sky-400'}`} />
+                </div>
+                <h2
+                  className={`text-base sm:text-lg font-bold tracking-tight ${
+                    isOldUi ? 'text-white' : 'text-[#14171F] dark:text-[#F2F4F8]'
+                  }`}
+                >
+                  Study Batches
+                </h2>
+              </div>
+              <span className={`text-xs font-medium ${isOldUi ? 'text-slate-400' : 'text-[#5A6275] dark:text-[#9AA3B8]'}`}>
+                Select a batch to open folders
+              </span>
             </div>
-          )}
-        </div>
-      )}
+
+            {/* Study Batches Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+              {/* Aarambh Batch 2.0 */}
+              <motion.div
+                initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ ...CARD_SPRING, delay: 0.03 }}
+                whileTap={{ scale: 0.965 }}
+                onClick={() => handleOpenBatch('aarambh')}
+                className={`group coloros-folder-card p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-hidden ${
+                  isOldUi
+                    ? 'rounded-2xl bg-[#0c1324] border border-white/10 hover:border-amber-400/50 shadow-xl'
+                    : 'liquid-acrylic-card rounded-[26px]'
+                }`}
+              >
+                <div className="relative z-10">
+                  <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
+                    <ProgressiveFolderImage
+                      src="/aarambh-batch.jpeg"
+                      alt="Aarambh Batch 2.0"
+                      priority="high"
+                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="pt-4">
+                    <h3 className="text-base sm:text-lg font-bold text-[#14171F] dark:text-[#F2F4F8] tracking-tight truncate group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
+                      Aarambh Batch 2.0
+                    </h3>
+                    <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] line-clamp-1 mt-1">
+                      CBSE Board 2026–27 Complete Preparation
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative z-10 flex items-center justify-between pt-3.5 mt-4 border-t border-black/[0.06] dark:border-white/[0.08]">
+                  <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    Free Access · {aarambhSubjectsCount} Subjects
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/12 border border-sky-500/25 px-3.5 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 group-hover:bg-sky-500 group-hover:text-white transition-colors">
+                    <span>Open</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </span>
+                </div>
+              </motion.div>
+
+              {/* MPS Works */}
+              <motion.div
+                initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ ...CARD_SPRING, delay: 0.09 }}
+                whileTap={{ scale: 0.965 }}
+                onClick={() => handleOpenBatch('mps')}
+                className={`group coloros-folder-card p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-hidden ${
+                  isOldUi
+                    ? 'rounded-2xl bg-[#0c1324] border border-white/10 hover:border-emerald-400/50 shadow-xl'
+                    : 'liquid-acrylic-card rounded-[26px]'
+                }`}
+              >
+                <div className="relative z-10">
+                  <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
+                    <VideoDp
+                      src={subjects.find((s) => s.id === 'mps_works')?.avatarUrl || "/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4"}
+                      poster="/mps-poster.jpg"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                  </div>
+                  <div className="pt-4">
+                    <h3 className="text-base sm:text-lg font-bold text-[#14171F] dark:text-[#F2F4F8] tracking-tight truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                      MPS Works
+                    </h3>
+                    <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] line-clamp-1 mt-1">
+                      Lectures, Notes, Q&amp;A and Sample Papers
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative z-10 flex items-center justify-between pt-3.5 mt-4 border-t border-black/[0.06] dark:border-white/[0.08]">
+                  <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    Free Access · 4 Folders
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 group-hover:bg-emerald-500 group-hover:text-white transition-colors">
+                    <span>Open</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </span>
+                </div>
+              </motion.div>
+
+              {/* Exclusive Content */}
+              <motion.div
+                initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ ...CARD_SPRING, delay: 0.15 }}
+                whileTap={{ scale: 0.965 }}
+                onClick={() => handleOpenBatch('exclusive')}
+                className={`group coloros-folder-card p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-hidden ${
+                  isOldUi
+                    ? 'rounded-2xl bg-[#0c1324] border border-white/10 hover:border-amber-400/50 shadow-xl'
+                    : 'liquid-acrylic-card rounded-[26px]'
+                }`}
+              >
+                <div className="relative z-10">
+                  <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
+                    <ProgressiveFolderImage
+                      src={subjects.find((s) => s.id === 'exclusive_content')?.avatarUrl || '/exclusive-content-dp.jpg'}
+                      alt="Exclusive Content"
+                      priority="high"
+                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="pt-4">
+                    <h3 className="text-base sm:text-lg font-bold text-[#14171F] dark:text-[#F2F4F8] tracking-tight truncate group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                      Exclusive Content
+                    </h3>
+                    <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] line-clamp-1 mt-1">
+                      Videos &amp; Photos Vault
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative z-10 flex items-center justify-between pt-3.5 mt-4 border-t border-black/[0.06] dark:border-white/[0.08]">
+                  <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                    Protected Vault
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/12 border border-amber-500/25 px-3.5 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 group-hover:bg-amber-500 group-hover:text-white transition-colors">
+                    <span>Open</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </span>
+                </div>
+              </motion.div>
+            </div>
+          </motion.div>
+        ) : (
+          /* VIEW LEVEL 2: SUBJECT DIRECTORY (Inside Aarambh Batch) */
+          <motion.div
+            key={currentView}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={CARD_SPRING}
+            className="space-y-5"
+          >
+            {/* Unified Curved-Edge Liquid Acrylic Navigation Bar */}
+            <div className="rounded-[24px] liquid-acrylic-bar px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  onClick={() => {
+                    playSound('click', soundEnabled);
+                    triggerHaptic('light', hapticsEnabled);
+                    setCurrentView('root');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/12 border border-sky-500/25 px-3.5 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+
+                <span className="h-4 w-px bg-black/10 dark:bg-white/15 shrink-0" />
+
+                <div className="flex items-center gap-1.5 min-w-0 truncate">
+                  <button
+                    onClick={() => {
+                      playSound('click', soundEnabled);
+                      triggerHaptic('light', hapticsEnabled);
+                      setCurrentView('root');
+                    }}
+                    className="nav-segment-btn text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white font-medium cursor-pointer shrink-0"
+                  >
+                    Batches
+                  </button>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#5A6275]/60 dark:text-[#9AA3B8]/60 shrink-0" />
+                  <span className="font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
+                    {currentView === 'aarambh' ? 'Aarambh Batch 2.0' : 'MPS Works'}
+                  </span>
+                </div>
+              </div>
+
+              <span className="text-[11px] font-medium text-[#5A6275] dark:text-[#9AA3B8] shrink-0">
+                All Folders
+              </span>
+            </div>
+
+            {/* Liquid Acrylic Search Bar */}
+            {currentView !== 'exclusive' && (
+              <div className="relative">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search subjects..."
+                  className="w-full rounded-full liquid-acrylic-input pl-11 pr-4 py-3 text-sm font-medium text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 transition"
+                />
+              </div>
+            )}
+
+            {/* Elastic Swipe Category Filter Tabs with Shared Liquid Droplet Indicator */}
+            {currentView === 'aarambh' && (
+              <ElasticScrollRow className="pb-1">
+                <div className="inline-flex items-center gap-1.5 p-1 rounded-full liquid-acrylic-bar">
+                  {CATEGORY_TABS.map((cat) => {
+                    const isActive = selectedCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        onClick={() => {
+                          setSelectedCategory(cat);
+                          playSound('click', soundEnabled);
+                          triggerHaptic('light', hapticsEnabled);
+                        }}
+                        className={`nav-segment-btn relative z-10 px-4 py-1.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          isActive
+                            ? isOldUi
+                              ? 'text-slate-950 font-bold'
+                              : 'text-white font-semibold'
+                            : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white font-medium'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="category-droplet-pill"
+                            transition={{ type: 'spring', stiffness: 450, damping: 28, mass: 0.85 }}
+                            className={`absolute inset-0 rounded-full -z-10 ${
+                              isOldUi
+                                ? 'bg-gradient-to-r from-amber-500 to-orange-500 shadow-[0_6px_16px_rgba(245,158,11,0.34)]'
+                                : 'bg-gradient-to-r from-sky-500 to-cyan-500 shadow-[0_6px_16px_rgba(14,165,233,0.32)]'
+                            }`}
+                          />
+                        )}
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              </ElasticScrollRow>
+            )}
+
+            {/* Subject Folders Staggered Bento Grid */}
+            {currentView !== 'exclusive' && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-4">
+                {filteredSubjects.map((s, idx) => {
+                  const isVideoDp = Boolean(s.avatarUrl?.endsWith('.mp4') || s.avatarUrl?.endsWith('.webm') || s.id === 'mps_works' || s.id === 'mps');
+                  const dpImage = s.avatarUrl || '/mps-poster.jpg';
+
+                  return (
+                    <motion.div
+                      key={s.id}
+                      initial={{ opacity: 0, y: isLowEndDevice ? 2 : 8, scale: isLowEndDevice ? 1 : 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={isLowEndDevice ? cardTransition : { ...CARD_SPRING, delay: Math.min(idx * 0.012, 0.07) }}
+                      whileTap={isLowEndDevice ? undefined : { scale: 0.965 }}
+                      onClick={() => handleSelectSubject(s.id)}
+                      className="group coloros-folder-card liquid-acrylic-card relative flex flex-col justify-between p-3 rounded-[24px] cursor-pointer overflow-hidden"
+                    >
+                      <div className="relative z-10 aspect-[16/11] w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08] flex items-center justify-center">
+                        {isVideoDp ? (
+                          <VideoDp
+                            src={s.avatarUrl || '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4'}
+                            poster="/mps-poster.jpg"
+                            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <ProgressiveFolderImage
+                            src={dpImage}
+                            fallbackSrc={s.id === 'marathon' ? '/marathon-cover.jpg' : '/mps-poster.jpg'}
+                            alt={s.title}
+                            priority={idx < 4 ? 'high' : 'auto'}
+                            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
+                          />
+                        )}
+                      </div>
+
+                      <div className="relative z-10 min-w-0 w-full pt-3 pb-0.5">
+                        <h4 className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-[#F2F4F8] group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors truncate tracking-tight">
+                          {s.title}
+                        </h4>
+                        <div className="flex items-center justify-between text-[11px] font-medium text-[#5A6275] dark:text-[#9AA3B8] mt-1">
+                          <span>Open Folder</span>
+                          <ArrowRight className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 group-hover:translate-x-0.5 transition-transform" />
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </div>
 
       {/* Secret Code Verification Modal for Exclusive Content Folder */}
       <ExclusiveSecretCodeModal

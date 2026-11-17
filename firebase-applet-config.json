@@ -3,6 +3,7 @@
   "appId": "1:232641024182:web:98191c4fbcab28d7ce9617",
   "apiKey": "AIzaSyDg8qS9kr_9W9STYvBUAoelk0D4nikK2Rc",
   "authDomain": "jovial-archive-442604-g0.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-studypulseapp-6f0470ef-a3bd-4e16-9b4a-cfa848aefb6a",
   "storageBucket": "jovial-archive-442604-g0.firebasestorage.app",
   "messagingSenderId": "232641024182",
   "measurementId": "",

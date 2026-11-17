@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { StudyMaterial } from '../types';
 import {
-  Shield,
   UploadCloud,
   Download,
   RotateCcw,
@@ -11,58 +11,43 @@ import {
   ArrowLeft,
   ChevronUp,
   ChevronDown,
-  Sparkles,
   FileText,
-  Play,
   Save,
   GripVertical,
   Video,
   Image as ImageIcon,
-  Cloud,
   Check,
-  FolderOpen,
-  Layers,
   X,
   Database,
   Key,
-  Copy,
-  Clock,
   Search,
-  RefreshCw,
   Film,
-  Radio
+  Radio,
+  LogOut,
+  Upload,
+  FolderOpen,
+  SlidersHorizontal
 } from 'lucide-react';
 import { AdminLiveClassesManager } from '../components/AdminLiveClassesManager';
+import { AdminKeysPanel } from '../components/AdminKeysPanel';
+import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import {
-  DEFAULT_3HR_EXCLUSIVE_KEYS,
-  MASTER_EXCLUSIVE_KEYS,
-  getCustomExclusiveKeys,
-  saveCustomExclusiveKey
-} from '../components/ExclusiveSecretCodeModal';
+  AdminCustomAvatar,
+  ADMIN_AVATAR_OPTIONS,
+  AdminAvatarVariant
+} from '../components/AdminCustomAvatar';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
-import { ref, onValue, update as rtdbUpdate } from 'firebase/database';
-import { rtdb } from '../firebase/config';
 import {
-  AccessKeyRecord,
-  SPECIAL_1HR_KEYS,
-  DEFAULT_STARTER_KEYS,
-  saveAdminKeysCache,
-  seedStarterKeysToRTDB
-} from '../utils/deviceKeyVerification';
-import {
-  get20000Keys,
-  downloadKeysAsTxt,
-  downloadKeysAsCsv,
-  downloadKeysAsJson,
-  copyUnusedKeysToClipboard,
-  uploadAll20000KeysToRTDB,
-  generate20000KeyCollection,
-  resetSingleKey
-} from '../utils/twentyThousandKeys';
+  fetchTodayAuthAndUiRecords,
+  deleteTodayAuthAndUiRecords
+} from '../services/authAndDeviceService';
 
 interface AdminPortalPageProps {
   onSwitchToLiveMode: () => void;
 }
+
+const AVATAR_STORAGE_KEY = 'study_alpha_admin_dp_variant';
+const FLUID_SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.85 };
 
 export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLiveMode }) => {
   const {
@@ -74,8 +59,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     deleteStudyMaterial,
     reorderStudyMaterials,
     pushAllLocalMaterialsToCloud,
-    restoreAllDataFromGoogleDriveBackup,
-    restoreAllDeletedMaterials,
     restoreAutoErasedData,
     resetToDefaultLibrary,
     exportBackupJson,
@@ -87,65 +70,77 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     isFirebaseConnected
   } = useStudy();
 
-  const [activeAdminTab, setActiveAdminTab] = useState<'materials' | 'live_classes' | 'reorder' | 'keys'>('materials');
-  // Initialize immediately with the full 20,003 keys
-  const [allAdminKeysCache, setAllAdminKeysCache] = useState<Record<string, AccessKeyRecord>>(() => get20000Keys().keysMap);
-  const [isGeneratingKeys, setIsGeneratingKeys] = useState(false);
-  const [genProgress, setGenProgress] = useState('');
-  const [searchKey, setSearchKey] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'ALL' | 'UNUSED' | 'USED' | 'EXPIRED' | 'SPECIAL'>('ALL');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [newExclusiveKeyInput, setNewExclusiveKeyInput] = useState('');
-  const [customExclusiveKeysList, setCustomExclusiveKeysList] = useState<string[]>(() => getCustomExclusiveKeys());
+  const [activeAdminTab, setActiveAdminTab] = useState<
+    'materials' | 'live_classes' | 'reorder' | 'keys' | 'backup'
+  >('materials');
 
-  // Live Realtime Database Subscription for Keys with automatic starter seed fallback
-  useEffect(() => {
-    // 1. Ensure local state starts with full 20,000 keys so stats are immediately 20,003
-    const { keysMap } = get20000Keys();
-    setAllAdminKeysCache(keysMap);
-
-    if (!rtdb) return;
-
+  const [avatarVariant, setAvatarVariant] = useState<AdminAvatarVariant>(() => {
     try {
-      const keysRef = ref(rtdb, 'access_keys');
-      const unsub = onValue(
-        keysRef,
-        (snapshot) => {
-          const data = snapshot.val();
-          if (data && typeof data === 'object' && Object.keys(data).length > 0) {
-            // Merge RTDB keys with our 20,000 keys collection so we never drop below 20,000
-            setAllAdminKeysCache((prev) => ({
-              ...keysMap,
-              ...prev,
-              ...data
-            }));
-          }
-        },
-        (error) => {
-          console.warn('RTDB access_keys read note (using local 20,000 keys):', error.message);
-        }
-      );
-      return () => unsub();
-    } catch (e) {
-      console.warn('RTDB listener setup error:', e);
-    }
-  }, []);
+      const saved = localStorage.getItem(AVATAR_STORAGE_KEY) as AdminAvatarVariant | null;
+      if (saved && ['scholar', 'mentor', 'creator', 'host'].includes(saved)) {
+        return saved;
+      }
+    } catch {}
+    return 'scholar';
+  });
+  const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
+
+  const handleSelectAvatar = (variant: AdminAvatarVariant) => {
+    setAvatarVariant(variant);
+    setIsAvatarMenuOpen(false);
+    try {
+      localStorage.setItem(AVATAR_STORAGE_KEY, variant);
+    } catch {}
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    showToast('Profile picture updated.', 'success');
+  };
 
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [isResettingLibrary, setIsResettingLibrary] = useState(false);
+  const [confirmResetLibrary, setConfirmResetLibrary] = useState(false);
   const [isPublishingOrder, setIsPublishingOrder] = useState(false);
+  const [todaySummary, setTodaySummary] = useState<{ users: number; decisions: number } | null>(null);
+  const [isCheckingToday, setIsCheckingToday] = useState(false);
+  const [isClearingToday, setIsClearingToday] = useState(false);
+  const [confirmClearToday, setConfirmClearToday] = useState(false);
 
-  // Filter state for reordering
-  const [filterSubject, setFilterSubject] = useState<string>('physics');
-  const [filterSubFolder, setFilterSubFolder] = useState<string>('lecture');
+  const handleCheckTodayRecords = async () => {
+    setIsCheckingToday(true);
+    try {
+      const res = await fetchTodayAuthAndUiRecords();
+      setTodaySummary({ users: res.todayUsers.length, decisions: res.todayDecisions.length });
+      showToast(
+        `Found ${res.todayUsers.length} sign-ins & ${res.todayDecisions.length} UI choices from today`,
+        'info'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Sign in with admin Google account first to query Firebase.', 'error');
+    } finally {
+      setIsCheckingToday(false);
+    }
+  };
 
-  // Reorder local state & Dragging state
-  const [reorderList, setReorderList] = useState<StudyMaterial[]>([]);
-  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
-  const [hasReorderChanges, setHasReorderChanges] = useState(false);
+  const handleDeleteTodayRecords = async () => {
+    setIsClearingToday(true);
+    try {
+      const res = await deleteTodayAuthAndUiRecords();
+      setTodaySummary({ users: 0, decisions: 0 });
+      setConfirmClearToday(false);
+      playSound('success', soundEnabled);
+      triggerHaptic('medium', hapticsEnabled);
+      showToast(
+        `Deleted ${res.deletedUsers} today sign-ins & ${res.deletedDecisions} today UI selections`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Admin Google Sign-In required to delete today records.', 'error');
+    } finally {
+      setIsClearingToday(false);
+    }
+  };
 
-  // New Material Form State
   const [newTitle, setNewTitle] = useState('');
   const [newSubjectId, setNewSubjectId] = useState('physics');
   const [newSubFolderId, setNewSubFolderId] = useState('lecture');
@@ -154,6 +149,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [newChapter, setNewChapter] = useState('');
   const [newSize, setNewSize] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [materialsSearch, setMaterialsSearch] = useState('');
+  const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lectureDpInputRef = useRef<HTMLInputElement>(null);
   const editDpInputRef = useRef<HTMLInputElement>(null);
@@ -162,19 +160,87 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [isExtractingFrame, setIsExtractingFrame] = useState(false);
   const [extractedVideoName, setExtractedVideoName] = useState('');
 
-  // Auto-recognize and extract thumbnail from video inside Exclusive Content folder
+  const [filterSubject, setFilterSubject] = useState<string>('physics');
+  const [filterSubFolder, setFilterSubFolder] = useState<string>('lecture');
+  const [reorderList, setReorderList] = useState<StudyMaterial[]>([]);
+  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  const [hasReorderChanges, setHasReorderChanges] = useState(false);
+
+  const getAvailableSubFolders = (subjectId: string) => {
+    const sid = (subjectId || '').toLowerCase();
+    const targetSubject = subjects.find((s) => s.id.toLowerCase() === sid);
+    if (targetSubject && Array.isArray(targetSubject.allowedSubFolders)) {
+      return subFolders.filter((sf) => targetSubject.allowedSubFolders.includes(sf.id));
+    }
+
+    return subFolders.filter((sf) => {
+      if (['math', 'maths'].includes(sid) && sf.id === 'acp') return false;
+      if (['physics', 'chemistry', 'biology'].includes(sid) && sf.id === 'module') return false;
+      if (['english', 'sst', 'social', 'hindi', 'it'].includes(sid) && ['acp', 'module'].includes(sf.id)) {
+        return false;
+      }
+      return true;
+    });
+  };
+
+  const availableSubFolders = useMemo(
+    () => getAvailableSubFolders(newSubjectId),
+    [newSubjectId, subjects, subFolders]
+  );
+
+  const reorderAvailableSubFolders = useMemo(
+    () => getAvailableSubFolders(filterSubject),
+    [filterSubject, subjects, subFolders]
+  );
+
+  useEffect(() => {
+    if (!availableSubFolders.some((sf) => sf.id === newSubFolderId) && availableSubFolders.length > 0) {
+      setNewSubFolderId(availableSubFolders[0].id);
+    }
+  }, [availableSubFolders, newSubFolderId]);
+
+  useEffect(() => {
+    if (
+      !reorderAvailableSubFolders.some((sf) => sf.id === filterSubFolder) &&
+      reorderAvailableSubFolders.length > 0
+    ) {
+      setFilterSubFolder(reorderAvailableSubFolders[0].id);
+    }
+  }, [reorderAvailableSubFolders, filterSubFolder]);
+
+  useEffect(() => {
+    const list = studyMaterials
+      .filter((m) => m.subjectId === filterSubject && (m.subFolderId || 'notes') === filterSubFolder)
+      .sort((a, b) => (a.orderIndex ?? 9999) - (b.orderIndex ?? 9999));
+    setReorderList(list);
+    setHasReorderChanges(false);
+  }, [filterSubject, filterSubFolder, studyMaterials]);
+
+  const filteredExistingMaterials = useMemo(() => {
+    const q = materialsSearch.trim().toLowerCase();
+    if (!q) return studyMaterials.slice(0, 40);
+    return studyMaterials
+      .filter(
+        (m) =>
+          m.title.toLowerCase().includes(q) ||
+          m.subjectId.toLowerCase().includes(q) ||
+          (m.chapter || '').toLowerCase().includes(q)
+      )
+      .slice(0, 40);
+  }, [studyMaterials, materialsSearch]);
+
   const handleExclusiveVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (!file.type.startsWith('video/')) {
-      showToast('Please select a valid video file (.mp4, .webm, .mkv)', 'error');
+      showToast('Please choose a video file (.mp4 or .webm)', 'error');
       return;
     }
 
     setIsExtractingFrame(true);
     setExtractedVideoName(file.name);
-    showToast('Extracting thumbnail frame from lecture video...', 'info');
+    showToast('Getting cover photo from your video...', 'info');
 
     const videoUrl = URL.createObjectURL(file);
     const tempVideo = document.createElement('video');
@@ -183,7 +249,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     tempVideo.playsInline = true;
 
     tempVideo.onloadedmetadata = () => {
-      // Seek to 1.5 seconds or 20%
       const seekTime = Math.min(2.0, (tempVideo.duration || 10) * 0.2);
       tempVideo.currentTime = seekTime;
     };
@@ -214,7 +279,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         if (!newTitle.trim()) {
           setNewTitle(file.name.replace(/\.[^/.]+$/, ''));
         }
-        showToast('Thumbnail recognized & extracted from video!', 'success');
+        showToast('Cover photo saved from video.', 'success');
         playSound('success', soundEnabled);
         triggerHaptic('success', hapticsEnabled);
       }
@@ -225,53 +290,19 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     tempVideo.onerror = () => {
       URL.revokeObjectURL(videoUrl);
       setIsExtractingFrame(false);
-      showToast('Could not extract frame from this video format', 'error');
+      showToast('Could not read that video file', 'error');
     };
     e.target.value = '';
   };
 
-  // Conditional SubFolders based on Selected Subject
-  const getAvailableSubFolders = (subjectId: string) => {
-    const sid = (subjectId || '').toLowerCase();
-    const targetSubject = subjects.find((s) => s.id.toLowerCase() === sid);
-    if (targetSubject && Array.isArray(targetSubject.allowedSubFolders)) {
-      return subFolders.filter((sf) => targetSubject.allowedSubFolders.includes(sf.id));
-    }
-
-    return subFolders.filter((sf) => {
-      // If math / maths, do not show ACP folder
-      if (['math', 'maths'].includes(sid) && sf.id === 'acp') return false;
-      // If physics, chemistry, or biology, do not show module folder
-      if (['physics', 'chemistry', 'biology'].includes(sid) && sf.id === 'module') return false;
-      // If english, sst, social, or hindi, do not show both ACP and module folder
-      if (['english', 'sst', 'social', 'hindi'].includes(sid) && ['acp', 'module'].includes(sf.id)) return false;
-      return true;
-    });
-  };
-
-  const availableSubFolders = getAvailableSubFolders(newSubjectId);
-
-  // Ensure newSubFolderId is valid whenever subject changes
-  useEffect(() => {
-    const validFolders = getAvailableSubFolders(newSubjectId);
-    if (!validFolders.some((sf) => sf.id === newSubFolderId)) {
-      if (validFolders.length > 0) {
-        setNewSubFolderId(validFolders[0].id);
-      }
-    }
-  }, [newSubjectId, subFolders]);
-
-  // Handle image file selection from Google Files / Device File Picker
   const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>, isEditMode = false) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      showToast('Please select a valid image file', 'error');
+      showToast('Please choose an image file (.jpg or .png)', 'error');
       return;
     }
-
-    showToast('Processing selected image...', 'info');
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -301,11 +332,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
             if (isEditMode && editingMaterialForDp) {
               updateStudyMaterial(editingMaterialForDp.id, { thumbnailUrl: compressedBase64 });
-              showToast(`Updated DP image for "${editingMaterialForDp.title}"!`, 'success');
+              showToast(`Updated photo for "${editingMaterialForDp.title}".`, 'success');
               setEditingMaterialForDp(null);
             } else {
               setNewThumbnailUrl(compressedBase64);
-              showToast('Image loaded from device / Google Files!', 'success');
+              showToast('Photo ready.', 'success');
             }
             playSound('pop', soundEnabled);
             triggerHaptic('medium', hapticsEnabled);
@@ -318,20 +349,10 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     e.target.value = '';
   };
 
-  // Sync reorder list when filters change or materials update
-  useEffect(() => {
-    const list = studyMaterials
-      .filter((m) => m.subjectId === filterSubject && m.subFolderId === filterSubFolder)
-      .sort((a, b) => (a.orderIndex ?? 9999) - (b.orderIndex ?? 9999));
-    setReorderList(list);
-    setHasReorderChanges(false);
-  }, [filterSubject, filterSubFolder, studyMaterials]);
-
-  // Handle adding new material
   const handleAddMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newUrl.trim()) {
-      showToast('Title and Drive/Video URL are required', 'error');
+      showToast('Please enter both a name and a link', 'error');
       return;
     }
 
@@ -354,7 +375,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         thumbnailUrl: newThumbnailUrl.trim() || undefined,
         type: isVideo ? 'video' : 'pdf',
         chapter: newChapter.trim() || 'General',
-        size: newSize.trim() || (isVideo ? 'Stream' : '1.2 MB')
+        size: newSize.trim() || (isVideo ? 'Video' : 'PDF')
       });
 
       setNewTitle('');
@@ -362,11 +383,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setNewThumbnailUrl('');
       setNewChapter('');
       setNewSize('');
+      setExtractedVideoName('');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
-      showToast('Material added successfully', 'success');
+      showToast('Lesson saved.', 'success');
     } catch {
-      showToast('Failed to add material', 'error');
+      showToast('Could not save lesson', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -381,7 +403,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     setReorderList(updated);
     setHasReorderChanges(true);
     playSound('pop', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
   };
 
   const handleMoveDown = (index: number) => {
@@ -393,7 +414,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     setReorderList(updated);
     setHasReorderChanges(true);
     playSound('pop', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
   };
 
   const handleDragStart = (e: React.DragEvent, index: number) => {
@@ -419,8 +439,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const handleSaveReorder = async () => {
     setIsPublishingOrder(true);
     playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-
     try {
       const itemsToUpdate = reorderList.map((item, index) => ({
         ...item,
@@ -430,9 +448,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setHasReorderChanges(false);
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
-      showToast('Order saved to cloud', 'success');
+      showToast('New order saved.', 'success');
     } catch {
-      showToast('Failed to save order', 'error');
+      showToast('Could not save order', 'error');
     } finally {
       setIsPublishingOrder(false);
     }
@@ -441,14 +459,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const handleBroadcast = async () => {
     setIsBroadcasting(true);
     playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
     try {
       await pushAllLocalMaterialsToCloud();
       playSound('success', soundEnabled);
-      triggerHaptic('success', hapticsEnabled);
-      showToast('All materials synced to cloud', 'success');
+      showToast('Everything saved to cloud.', 'success');
     } catch {
-      showToast('Cloud sync failed', 'error');
+      showToast('Cloud save failed', 'error');
     } finally {
       setIsBroadcasting(false);
     }
@@ -457,146 +473,20 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const handleRestoreAutoErased = async () => {
     setIsRestoring(true);
     playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
     try {
       const res = await restoreAutoErasedData();
       if (res.success) {
         playSound('success', soundEnabled);
-        triggerHaptic('success', hapticsEnabled);
       }
     } catch {
-      showToast('Cloud auto-recovery failed', 'error');
+      showToast('Could not recover files', 'error');
     } finally {
       setIsRestoring(false);
     }
   };
 
-  const handleExportBackup = () => {
-    exportBackupJson();
-    showToast('Exporting backup JSON', 'info');
-  };
-
-  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const text = event.target?.result as string;
-      const success = await importBackupJson(text);
-      if (success) {
-        showToast('Backup imported successfully', 'success');
-      } else {
-        showToast('Invalid backup file', 'error');
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  const currentSubjectObj = subjects.find((s) => s.id === filterSubject);
-  const currentSubFolderObj = subFolders.find((sf) => sf.id === filterSubFolder);
-
-  // Color punches for subjects & subfolders glass frosted UI
-  const subjectColors: Record<string, { bg: string; border: string; text: string; glow: string }> = {
-    physics: { bg: 'from-blue-600/20 to-indigo-600/20', border: 'border-blue-500/50', text: 'text-blue-300', glow: 'shadow-[0_0_20px_rgba(59,130,246,0.35)]' },
-    chemistry: { bg: 'from-emerald-600/20 to-teal-600/20', border: 'border-emerald-500/50', text: 'text-emerald-300', glow: 'shadow-[0_0_20px_rgba(16,185,129,0.35)]' },
-    biology: { bg: 'from-rose-600/20 to-pink-600/20', border: 'border-rose-500/50', text: 'text-rose-300', glow: 'shadow-[0_0_20px_rgba(244,63,94,0.35)]' },
-    maths: { bg: 'from-amber-600/20 to-orange-600/20', border: 'border-amber-500/50', text: 'text-amber-300', glow: 'shadow-[0_0_20px_rgba(245,158,11,0.35)]' },
-    english: { bg: 'from-purple-600/20 to-fuchsia-600/20', border: 'border-purple-500/50', text: 'text-purple-300', glow: 'shadow-[0_0_20px_rgba(168,85,247,0.35)]' },
-    social: { bg: 'from-cyan-600/20 to-sky-600/20', border: 'border-cyan-500/50', text: 'text-cyan-300', glow: 'shadow-[0_0_20px_rgba(6,182,212,0.35)]' },
-    hindi: { bg: 'from-orange-600/20 to-amber-600/20', border: 'border-orange-500/50', text: 'text-orange-300', glow: 'shadow-[0_0_20px_rgba(249,115,22,0.35)]' },
-    mps_works: { bg: 'from-violet-600/20 to-purple-600/20', border: 'border-violet-500/50', text: 'text-violet-300', glow: 'shadow-[0_0_20px_rgba(139,92,246,0.35)]' }
-  };
-
-  const subFolderColors: Record<string, { bg: string; border: string; text: string; glow: string }> = {
-    lecture: { bg: 'from-blue-600/20 to-cyan-600/20', border: 'border-blue-400/50', text: 'text-blue-300', glow: 'shadow-[0_0_20px_rgba(59,130,246,0.35)]' },
-    notes: { bg: 'from-emerald-600/20 to-teal-600/20', border: 'border-emerald-400/50', text: 'text-emerald-300', glow: 'shadow-[0_0_20px_rgba(16,185,129,0.35)]' },
-    dpp: { bg: 'from-amber-600/20 to-yellow-600/20', border: 'border-amber-400/50', text: 'text-amber-300', glow: 'shadow-[0_0_20px_rgba(245,158,11,0.35)]' },
-    acp: { bg: 'from-purple-600/20 to-indigo-600/20', border: 'border-purple-400/50', text: 'text-purple-300', glow: 'shadow-[0_0_20px_rgba(168,85,247,0.35)]' },
-    module: { bg: 'from-rose-600/20 to-pink-600/20', border: 'border-rose-400/50', text: 'text-rose-300', glow: 'shadow-[0_0_20px_rgba(244,63,94,0.35)]' },
-    test: { bg: 'from-cyan-600/20 to-sky-600/20', border: 'border-cyan-400/50', text: 'text-cyan-300', glow: 'shadow-[0_0_20px_rgba(6,182,212,0.35)]' }
-  };
-
-  // Key Management Handlers & Instant Downloads
-  const handleBulkGenerate = async () => {
-    if (!confirm('Sync and upload all 20,000 SA-PRO (28-Day) keys + 3 Special (1-Hr) keys to Firebase Realtime Database in chunks?')) return;
-    setIsGeneratingKeys(true);
-    setGenProgress('Starting upload of 20,003 keys to Firebase Realtime Database...');
-    playSound('click', soundEnabled);
-    try {
-      const result = await uploadAll20000KeysToRTDB((text) => setGenProgress(text));
-      if (result.success) {
-        showToast(result.message, 'success');
-        playSound('success', soundEnabled);
-        triggerHaptic('success', hapticsEnabled);
-      } else {
-        showToast(result.message, 'error');
-      }
-    } catch (e: any) {
-      showToast('Error syncing keys: ' + (e?.message || 'Unknown error'), 'error');
-    } finally {
-      setIsGeneratingKeys(false);
-      setGenProgress('');
-    }
-  };
-
-  const handleDownloadTxt = () => {
-    playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    downloadKeysAsTxt();
-    showToast('Downloaded 20,000 keys TXT file successfully!', 'success');
-  };
-
-  const handleDownloadCsv = () => {
-    playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    downloadKeysAsCsv();
-    showToast('Exported 20,000 keys CSV spreadsheet!', 'success');
-  };
-
-  const handleDownloadJson = () => {
-    playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    downloadKeysAsJson();
-    showToast('Exported full keys JSON backup!', 'success');
-  };
-
-  const handleCopyUnused = async () => {
-    playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    const res = await copyUnusedKeysToClipboard(50);
-    showToast(`Copied ${res.copied} fresh unused keys to clipboard!`, 'success');
-  };
-
-  const handleRegenerateNewBatch = () => {
-    if (!confirm('Generate a brand new batch of 20,000 unique keys? Existing activated keys will remain preserved.')) return;
-    playSound('click', soundEnabled);
-    const newSeed = Date.now();
-    const { keysMap } = generate20000KeyCollection(newSeed);
-    setAllAdminKeysCache(keysMap);
-    showToast('Generated 20,000 BRAND NEW keys successfully!', 'success');
-    playSound('success', soundEnabled);
-    triggerHaptic('success', hapticsEnabled);
-  };
-
-  const handleSyncStarterKeys = async () => {
-    playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    try {
-      showToast('Syncing starter keys to Firebase RTDB...', 'info');
-      await seedStarterKeysToRTDB();
-      const { keysMap } = get20000Keys();
-      setAllAdminKeysCache(keysMap);
-      showToast('20,000 keys initialized & synchronized with Firebase RTDB!', 'success');
-      playSound('success', soundEnabled);
-      triggerHaptic('success', hapticsEnabled);
-    } catch {
-      showToast('Failed to sync starter keys', 'error');
-    }
-  };
-
-  const [isResettingLibrary, setIsResettingLibrary] = useState(false);
   const handleResetToDefaultLibrary = async () => {
-    if (!confirm('Reset all materials back to the full default catalog across all subjects? Any deleted core files will be restored.')) return;
+    setConfirmResetLibrary(false);
     setIsResettingLibrary(true);
     playSound('click', soundEnabled);
     try {
@@ -606,437 +496,319 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         triggerHaptic('success', hapticsEnabled);
       }
     } catch {
-      showToast('Failed to reset library', 'error');
+      showToast('Could not reload folders', 'error');
     } finally {
       setIsResettingLibrary(false);
     }
   };
 
-  const handleResetKey = async (keyCode: string) => {
-    try {
-      await resetSingleKey(keyCode);
-      setAllAdminKeysCache((prev) => ({
-        ...prev,
-        [keyCode]: {
-          ...(prev[keyCode] || { type: '28_DAYS', durationMs: 2419200000 }),
-          isUsed: false,
-          boundDevice: '',
-          activatedAt: 0,
-          expiresAt: 0
-        }
-      }));
-      showToast(`Key "${keyCode}" reset to Unused`, 'success');
-      playSound('pop', soundEnabled);
-      triggerHaptic('medium', hapticsEnabled);
-    } catch {
-      showToast('Failed to reset key', 'error');
-    }
-  };
-
-  const handleCopyKey = (keyCode: string) => {
-    try {
-      navigator.clipboard.writeText(keyCode);
-      setCopiedKey(keyCode);
-      showToast(`Copied ${keyCode} to clipboard`, 'info');
-      playSound('pop', soundEnabled);
-      setTimeout(() => setCopiedKey(null), 2000);
-    } catch {}
-  };
-
-  // Stats calculation for RTDB keys
-  const allKeyEntries = Object.entries(allAdminKeysCache);
-  const now = Date.now();
-  const totalKeysCount = allKeyEntries.length;
-  let unusedKeysCount = 0;
-  let usedKeysCount = 0;
-  let expiredKeysCount = 0;
-
-  allKeyEntries.forEach(([_, info]) => {
-    if (!info.isUsed) {
-      unusedKeysCount++;
-    } else if (now >= info.expiresAt) {
-      expiredKeysCount++;
-    } else {
-      usedKeysCount++;
-    }
-  });
-
-  const filteredKeyEntries = allKeyEntries.filter(([code, info]) => {
-    const isSpecial = SPECIAL_1HR_KEYS.includes(code);
-    if (filterStatus === 'SPECIAL' && !isSpecial) return false;
-
-    let status: 'UNUSED' | 'USED' | 'EXPIRED' = 'UNUSED';
-    if (info.isUsed) {
-      status = now >= info.expiresAt ? 'EXPIRED' : 'USED';
-    }
-    if (filterStatus !== 'ALL' && filterStatus !== 'SPECIAL' && status !== filterStatus) return false;
-    if (searchKey.trim()) {
-      const q = searchKey.toLowerCase();
-      if (!code.toLowerCase().includes(q) && !(info.boundDevice || '').toLowerCase().includes(q)) {
-        return false;
+  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const text = event.target?.result as string;
+      const res = await importBackupJson(text);
+      if (res.success) {
+        showToast('Backup loaded.', 'success');
+      } else {
+        showToast(res.error || 'That file is not a valid backup', 'error');
       }
-    }
-    return true;
-  });
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
-  const pageSize = 50;
-  const totalPages = Math.max(1, Math.ceil(filteredKeyEntries.length / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const displayedEntries = filteredKeyEntries.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const currentSubjectObj = subjects.find((s) => s.id === filterSubject);
+  const currentSubFolderObj = subFolders.find((sf) => sf.id === filterSubFolder);
+
+  const folderAvailabilityHint = useMemo(() => {
+    const sid = newSubjectId.toLowerCase();
+    if (sid === 'math' || sid === 'maths') return 'ACP folder is hidden for Mathematics';
+    if (['physics', 'chemistry', 'biology'].includes(sid)) return 'Module folder is hidden for Science';
+    if (['english', 'sst', 'social', 'hindi', 'it'].includes(sid)) {
+      return 'ACP and Module folders are hidden here';
+    }
+    return 'Pick the folder where this item belongs';
+  }, [newSubjectId]);
+
+  const adminTabs: {
+    id: 'materials' | 'live_classes' | 'reorder' | 'keys' | 'backup';
+    label: string;
+    icon: React.ReactNode;
+  }[] = [
+    { id: 'materials', label: 'Add Material', icon: <Plus className="w-4 h-4" /> },
+    { id: 'live_classes', label: 'Live Classes', icon: <Radio className="w-4 h-4" /> },
+    { id: 'reorder', label: 'Manage & Sort', icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { id: 'keys', label: 'Access Codes', icon: <Key className="w-4 h-4" /> },
+    { id: 'backup', label: 'Backup & Sync', icon: <Database className="w-4 h-4" /> }
+  ];
 
   return (
-    <div className="space-y-6 pb-20 md:pb-12 max-w-6xl mx-auto select-none font-bold animate-fadeIn">
-      {/* Top Header & Fast Live Action Strip */}
-      <div className="rounded-3xl border border-white/10 bg-[#080d20]/80 backdrop-blur-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-72 h-72 rounded-full bg-cyan-500/10 blur-3xl pointer-events-none" />
-        <div className="flex items-center gap-3 relative z-10">
-          <button
-            onClick={onSwitchToLiveMode}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-slate-900/90 text-xs font-black text-slate-300 hover:text-white hover:border-cyan-400 transition cursor-pointer active:scale-95 shadow-lg"
-          >
-            <ArrowLeft className="w-4 h-4 text-cyan-400" />
-            <span>App View</span>
-          </button>
-          <div>
-            <h1 className="text-base sm:text-lg font-black text-white flex items-center gap-2 uppercase tracking-wide">
-              <Shield className="w-5 h-5 text-cyan-400" />
-              <span>Admin Management Portal</span>
-            </h1>
-            <p className="text-[11px] text-slate-400 font-semibold mt-0.5">
-              Upload study materials with dynamic conditional subfolder selection.
-            </p>
-          </div>
-        </div>
-
-        {/* Quick Power Actions */}
-        <div className="flex flex-wrap items-center gap-2 relative z-10">
-          <button
-            onClick={handleBroadcast}
-            disabled={isBroadcasting}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-cyan-400/40 bg-cyan-500/20 text-cyan-300 text-xs font-black hover:bg-cyan-500/30 transition cursor-pointer disabled:opacity-50 shadow-md active:scale-95"
-            title="Broadcast and sync all current study materials to real-time cloud"
-          >
-            <UploadCloud className="w-4 h-4 text-cyan-400" />
-            <span>{isBroadcasting ? 'Syncing...' : 'Sync Cloud'}</span>
-          </button>
-
-          <button
-            onClick={handleRestoreAutoErased}
-            disabled={isRestoring}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-400/50 bg-emerald-500/25 text-emerald-300 text-xs font-black hover:bg-emerald-500/35 transition cursor-pointer disabled:opacity-50 shadow-md active:scale-95"
-            title="Restores all automatically erased data from real-time cloud database. Files deleted manually by developer can never be restored."
-          >
-            <RotateCcw className={`w-4 h-4 text-emerald-400 ${isRestoring ? 'animate-spin' : ''}`} />
-            <span>{isRestoring ? 'Restoring Live...' : 'Restore Auto-Erased Data'}</span>
-          </button>
-
-          <button
-            onClick={handleResetToDefaultLibrary}
-            disabled={isResettingLibrary}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-300 text-xs font-black hover:bg-amber-500/30 transition cursor-pointer disabled:opacity-50 shadow-md active:scale-95"
-            title="Reloads complete default materials catalog across all subjects (English, Hindi, SST, IT, Math, Physics, Chemistry, Biology, MPS Works, Marathon, Exclusive)"
-          >
-            <Database className="w-4 h-4 text-amber-400" />
-            <span>{isResettingLibrary ? 'Reloading...' : 'Reload All Subjects Data'}</span>
-          </button>
-
-          <button
-            onClick={handleExportBackup}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-slate-900/90 text-slate-300 text-xs font-black hover:text-white transition cursor-pointer shadow-md active:scale-95"
-          >
-            <Download className="w-4 h-4" />
-            <span>Backup</span>
-          </button>
-
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-slate-900/90 text-slate-300 text-xs font-black hover:text-white transition cursor-pointer shadow-md active:scale-95"
-          >
-            <Sparkles className="w-4 h-4 text-purple-400" />
-            <span>Import</span>
-          </button>
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleImportBackup}
-            accept=".json"
-            className="hidden"
-          />
-
-          <button
-            onClick={() => {
-              logoutAdmin();
-              onSwitchToLiveMode();
-            }}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/20 text-rose-300 text-xs font-black hover:bg-rose-500/30 transition cursor-pointer shadow-md active:scale-95"
-          >
-            <span>Exit</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Real-time Cloud Data Sync & Auto-Recovery Banner (Lifetime Free Cloud Database) */}
-      <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-cyan-950/30 to-[#080d20] p-4 sm:p-5 backdrop-blur-xl shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-inner">
-            <Database className="w-5 h-5" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm sm:text-base font-black text-white uppercase tracking-wide">
-                Real-Time Cloud Data Sync & Auto-Recovery
-              </h2>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-mono font-bold border border-emerald-500/40 shadow-xs">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Lifetime Free Cloud Database Active</span>
+    <div className="space-y-6 pb-20 md:pb-12 max-w-6xl mx-auto select-none">
+      {/* 1. Top Profile & Navigation Bar */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={FLUID_SPRING}
+        className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 relative">
+            <button
+              type="button"
+              onClick={() => setIsAvatarMenuOpen((prev) => !prev)}
+              className="group no-liquid relative cursor-pointer focus:outline-none rounded-2xl focus-visible:ring-2 focus-visible:ring-sky-500"
+              title="Change Admin Profile Picture"
+            >
+              <AdminCustomAvatar
+                variant={avatarVariant}
+                size="lg"
+                className="group-hover:border-sky-400 transition"
+              />
+              <span className="mt-1 block text-[10px] font-bold text-sky-600 dark:text-sky-400 text-center">
+                Edit DP
               </span>
+            </button>
+
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#14171F] dark:text-[#F2F4F8] tracking-tight">
+                Admin Panel
+              </h1>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+                {studyMaterials.length} lessons saved
+                <span className="mx-1.5" aria-hidden="true">·</span>
+                <span>{isFirebaseConnected ? 'Cloud connected' : 'Saving locally'}</span>
+              </p>
             </div>
-            <p className="text-xs text-slate-300 font-semibold leading-relaxed">
-              If data automatically gets erased from the app due to cache clearing or storage resets, click the restore button to bring it all back live. 
-              <span className="text-amber-300 font-bold ml-1">
-                🛡️ Note: Files deleted manually by the developer can NEVER be restored (manual deletion protection).
-              </span>
-            </p>
+
+            {isAvatarMenuOpen && (
+              <div className="absolute left-0 top-full mt-2 z-30 rounded-[22px] liquid-acrylic-card p-3.5 shadow-2xl w-72">
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                    Choose Profile Picture
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsAvatarMenuOpen(false)}
+                    className="no-liquid text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white p-1 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {ADMIN_AVATAR_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectAvatar(opt.id)}
+                      className={`flex flex-col items-center gap-1 p-1.5 rounded-[14px] border transition cursor-pointer ${
+                        avatarVariant === opt.id
+                          ? 'border-sky-500 bg-sky-500/12'
+                          : 'liquid-acrylic-tile'
+                      }`}
+                    >
+                      <AdminCustomAvatar variant={opt.id} size="sm" />
+                      <span className="text-[10px] font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                        {opt.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5 self-start sm:self-center shrink-0">
+            <button
+              type="button"
+              onClick={onSwitchToLiveMode}
+              className="liquid-btn flex items-center gap-1.5 px-4 py-2.5 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer whitespace-nowrap min-h-[42px]"
+            >
+              <ArrowLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              <span>Back to App</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                logoutAdmin();
+                onSwitchToLiveMode();
+              }}
+              className="liquid-btn flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-rose-500/30 bg-rose-500/12 hover:bg-rose-500/20 text-xs font-semibold text-rose-700 dark:text-rose-300 cursor-pointer whitespace-nowrap min-h-[42px]"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Log Out</span>
+            </button>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleRestoreAutoErased}
-          disabled={isRestoring}
-          className="shrink-0 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs shadow-lg shadow-emerald-600/30 active:scale-95 transition cursor-pointer disabled:opacity-50"
-        >
-          <RotateCcw className={`w-4 h-4 ${isRestoring ? 'animate-spin' : ''}`} />
-          <span>{isRestoring ? 'Restoring Live...' : 'Restore Auto-Erased Data'}</span>
-        </button>
-      </div>
+        {/* Liquid Droplet Admin Tab Bar */}
+        <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+          <ElasticScrollRow>
+            <nav
+              aria-label="Admin sections"
+              className="inline-flex items-center gap-1.5 p-1 rounded-full liquid-acrylic-bar"
+            >
+              {adminTabs.map((tab) => {
+                const isActive = activeAdminTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveAdminTab(tab.id);
+                      playSound('pop', soundEnabled);
+                    }}
+                    className={`nav-segment-btn relative z-10 px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 min-h-[40px] ${
+                      isActive
+                        ? 'text-white'
+                        : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="admin-droplet-pill"
+                        transition={{ type: 'spring', stiffness: 450, damping: 28, mass: 0.85 }}
+                        className={`absolute inset-0 rounded-full -z-10 ${
+                          tab.id === 'live_classes'
+                            ? 'bg-gradient-to-r from-rose-500 to-pink-500 shadow-sm'
+                            : 'bg-gradient-to-r from-sky-500 to-cyan-500 shadow-sm'
+                        }`}
+                      />
+                    )}
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </ElasticScrollRow>
+        </div>
+      </motion.div>
 
-      {/* Mode Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-2">
-        <button
-          onClick={() => {
-            setActiveAdminTab('materials');
-            playSound('pop', soundEnabled);
-          }}
-          className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-lg ${
-            activeAdminTab === 'materials'
-              ? 'bg-cyan-500 text-slate-950 font-black shadow-[0_0_20px_rgba(6,182,212,0.4)]'
-              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10 backdrop-blur-md'
-          }`}
-        >
-          <Plus className="w-4 h-4" />
-          <span>Upload Study Material</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setActiveAdminTab('live_classes');
-            playSound('pop', soundEnabled);
-          }}
-          className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-lg ${
-            activeAdminTab === 'live_classes'
-              ? 'bg-gradient-to-r from-red-500 to-rose-600 text-white font-black shadow-[0_0_20px_rgba(244,63,94,0.5)]'
-              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10 backdrop-blur-md'
-          }`}
-        >
-          <Radio className="w-4 h-4 text-red-400 animate-pulse" />
-          <span>Live Classes &amp; Broadcast</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setActiveAdminTab('reorder');
-            playSound('pop', soundEnabled);
-          }}
-          className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-lg ${
-            activeAdminTab === 'reorder'
-              ? 'bg-cyan-500 text-slate-950 font-black shadow-[0_0_20px_rgba(6,182,212,0.4)]'
-              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10 backdrop-blur-md'
-          }`}
-        >
-          <GripVertical className="w-4 h-4" />
-          <span>Reorder &amp; Manage Content</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setActiveAdminTab('keys');
-            playSound('pop', soundEnabled);
-          }}
-          className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-lg ${
-            activeAdminTab === 'keys'
-              ? 'bg-amber-400 text-slate-950 font-black shadow-[0_0_20px_rgba(251,191,36,0.4)]'
-              : 'bg-slate-900/80 text-slate-300 hover:text-white border border-white/10 backdrop-blur-md'
-          }`}
-        >
-          <Key className="w-4 h-4" />
-          <span>SA-PRO Keys (20,000 RTDB Generator)</span>
-        </button>
-      </div>
-
-      {/* ============================================================== */}
-      {/* TAB: LIVE CLASSES & BROADCAST CONTROL                          */}
-      {/* ============================================================== */}
-      {activeAdminTab === 'live_classes' && (
-        <AdminLiveClassesManager
-          subjects={subjects}
-          soundEnabled={soundEnabled}
-          hapticsEnabled={hapticsEnabled}
-          showToast={showToast}
-        />
-      )}
-
-      {/* ============================================================== */}
-      {/* TAB 1: ADD NEW STUDY MATERIAL                                 */}
-      {/* ============================================================== */}
+      {/* TAB 1: ADD MATERIAL */}
       {activeAdminTab === 'materials' && (
         <div className="space-y-6">
-          <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-8 shadow-2xl relative overflow-hidden">
-            <div className="absolute -top-32 -left-32 w-80 h-80 rounded-full bg-blue-500/15 blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-32 -right-32 w-80 h-80 rounded-full bg-purple-500/15 blur-3xl pointer-events-none" />
-
-            <div className="flex items-center justify-between mb-6 border-b border-white/10 pb-4 relative z-10">
-              <h2 className="text-base font-black text-white uppercase tracking-wider flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 shadow-md">
-                  <Plus className="w-5 h-5 text-cyan-400" />
-                </div>
-                <span>Upload New Study Material or Video Lecture</span>
+          <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-7 space-y-6">
+            <div className="border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
+              <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                Add New Lesson or File
               </h2>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+                Pick a subject and folder, paste your link, and click save.
+              </p>
             </div>
 
-            <form onSubmit={handleAddMaterial} className="space-y-6 relative z-10">
-              {/* Title */}
+            <form onSubmit={handleAddMaterial} className="space-y-5">
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-300 font-black uppercase tracking-wider">Material Title *</label>
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                  Title <span className="text-rose-500">*</span>
+                </label>
                 <input
                   type="text"
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Light Reflection & Refraction - Lecture 01"
-                  className="w-full rounded-2xl border border-white/15 bg-slate-900/80 backdrop-blur-xl px-4 py-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none shadow-inner"
+                  placeholder="Example: Light Chapter - Part 1"
+                  className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-sm text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                 />
               </div>
 
-              {/* SUBJECT SELECTOR CARDS */}
-              <div className="space-y-2.5">
-                <label className="text-xs text-slate-300 font-black uppercase tracking-wider flex items-center gap-1.5">
-                  <FolderOpen className="w-4 h-4 text-cyan-400" />
-                  <span>Select Subject Folder *</span>
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
+                  <FolderOpen className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>Subject *</span>
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                   {subjects.map((sub) => {
                     const isSelected = newSubjectId === sub.id;
-                    const colorStyle = subjectColors[sub.id] || subjectColors.physics;
                     return (
-                      <div
+                      <button
                         key={sub.id}
+                        type="button"
                         onClick={() => {
                           setNewSubjectId(sub.id);
                           playSound('pop', soundEnabled);
                           triggerHaptic('light', hapticsEnabled);
                         }}
-                        className={`group relative flex flex-col items-center justify-center p-4 rounded-2xl border cursor-pointer transition-all duration-300 backdrop-blur-xl ${
+                        className={`flex items-center justify-between gap-2 px-3.5 py-3 rounded-[16px] border text-left transition cursor-pointer min-h-[44px] ${
                           isSelected
-                            ? `bg-gradient-to-br ${colorStyle.bg} ${colorStyle.border} ${colorStyle.glow} scale-[1.02]`
-                            : 'bg-slate-900/60 border-white/10 hover:border-white/30 hover:bg-slate-800/80'
+                            ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
+                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                         }`}
                       >
-                        <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 to-transparent opacity-60 rounded-t-2xl pointer-events-none" />
-                        
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className={`text-xs sm:text-sm font-black uppercase tracking-wide ${isSelected ? colorStyle.text : 'text-white group-hover:text-cyan-300'}`}>
-                            {sub.title}
-                          </span>
-                        </div>
-
-                        {isSelected && (
-                          <div className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-cyan-400 text-slate-950 shadow-md">
-                            <Check className="w-3 h-3 stroke-[3]" />
-                          </div>
-                        )}
-                      </div>
+                        <span className="text-xs font-bold truncate">{sub.title}</span>
+                        {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
+                      </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* CONDITIONAL SUBFOLDER SELECTOR CARDS */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs text-slate-300 font-black uppercase tracking-wider flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-purple-400" />
-                    <span>Select Category Folder for {newSubjectId.toUpperCase()} *</span>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                    Folder *
                   </label>
-                  <span className="text-[10px] font-mono text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/30">
-                    {newSubjectId === 'maths' ? 'ACP hidden for Maths' : ['physics', 'chemistry', 'biology'].includes(newSubjectId) ? 'Module hidden for Science' : ['english', 'social', 'hindi'].includes(newSubjectId) ? 'ACP & Module hidden' : 'All folders available'}
+                  <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
+                    {folderAvailabilityHint}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                   {availableSubFolders.map((sf) => {
                     const isSelected = newSubFolderId === sf.id;
-                    const sfColor = subFolderColors[sf.id] || subFolderColors.lecture;
                     return (
-                      <div
+                      <button
                         key={sf.id}
+                        type="button"
                         onClick={() => {
                           setNewSubFolderId(sf.id);
                           playSound('pop', soundEnabled);
                           triggerHaptic('light', hapticsEnabled);
                         }}
-                        className={`group relative flex items-center gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all duration-300 backdrop-blur-xl ${
+                        className={`flex items-center justify-between gap-2 px-3.5 py-3 rounded-[16px] border text-left transition cursor-pointer min-h-[44px] ${
                           isSelected
-                            ? `bg-gradient-to-br ${sfColor.bg} ${sfColor.border} ${sfColor.glow} scale-[1.02]`
-                            : 'bg-slate-900/60 border-white/10 hover:border-white/30 hover:bg-slate-800/80'
+                            ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
+                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                         }`}
                       >
-                        <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 to-transparent opacity-60 rounded-t-2xl pointer-events-none" />
-                        
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/5 border border-white/10 text-white shadow-inner">
-                          {sf.id === 'lecture' ? <Video className="w-5 h-5 text-blue-400" /> : <FileText className="w-5 h-5 text-rose-400" />}
+                        <div className="flex items-center gap-2 min-w-0">
+                          {sf.id === 'lecture' ? (
+                            <Video className="w-4 h-4 text-sky-500 shrink-0" />
+                          ) : (
+                            <FileText className="w-4 h-4 text-rose-500 shrink-0" />
+                          )}
+                          <span className="text-xs font-bold truncate">{sf.title}</span>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <p className={`text-xs sm:text-sm font-black uppercase tracking-wide truncate ${isSelected ? sfColor.text : 'text-white'}`}>
-                            {sf.title}
-                          </p>
-                          <p className="text-[10px] font-mono text-slate-400 truncate">Folder ID: {sf.id}</p>
-                        </div>
-
-                        {isSelected && (
-                          <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-400 text-slate-950 shadow-md">
-                            <Check className="w-3 h-3 stroke-[3]" />
-                          </div>
-                        )}
-                      </div>
+                        {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
+                      </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Drive or Video URL */}
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-300 font-black uppercase tracking-wider">Drive / Video URL *</label>
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                  File or Video Link <span className="text-rose-500">*</span>
+                </label>
                 <input
                   type="url"
                   required
                   value={newUrl}
                   onChange={(e) => setNewUrl(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/... or YouTube URL"
-                  className="w-full rounded-2xl border border-white/15 bg-slate-900/80 backdrop-blur-xl px-4 py-3 text-xs text-white placeholder-slate-500 font-mono focus:border-cyan-400 focus:outline-none shadow-inner"
+                  placeholder="https://drive.google.com/file/d/... or YouTube link"
+                  className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                 />
               </div>
 
-              {/* Add Image Option via Google Files / Device File Picker */}
-              <div className="space-y-3 p-4 sm:p-5 rounded-3xl border border-amber-500/40 bg-gradient-to-br from-amber-950/30 via-amber-900/20 to-slate-950/80 backdrop-blur-xl shadow-xl relative overflow-hidden">
-                <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-400/50 to-transparent pointer-events-none" />
-                
-                <div className="flex items-center justify-between">
-                  <label className="text-xs text-amber-300 font-black uppercase tracking-wider flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-amber-400" />
-                    <span>Add Image (Lecture DP Profile Picture)</span>
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                    Cover Photo (Optional)
                   </label>
-                  <span className="text-[10px] font-mono font-bold text-amber-300 bg-amber-500/20 px-2.5 py-0.5 rounded-lg border border-amber-500/30 shadow-sm">
-                    Google Files / Device Selection
+                  <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
+                    Shown only on this lesson
                   </span>
                 </div>
 
@@ -1049,16 +821,20 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 />
 
                 {newThumbnailUrl ? (
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-amber-400/40 bg-slate-950/90 backdrop-blur-md">
-                    <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-[18px] liquid-acrylic-tile">
+                    <div className="flex items-center gap-3 min-w-0">
                       <img
                         src={newThumbnailUrl}
-                        alt="Selected DP Preview"
-                        className="w-12 h-12 rounded-xl object-cover border border-amber-400/60 shrink-0 shadow-lg"
+                        alt="Cover preview"
+                        className="w-12 h-12 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-black text-amber-300">Selected Image Ready!</p>
-                        <p className="text-[10px] font-mono text-slate-400 truncate">Assigned to this video&apos;s DP profile picture</p>
+                        <p className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                          Photo added
+                        </p>
+                        <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                          Ready to save with this lesson
+                        </p>
                       </div>
                     </div>
 
@@ -1066,14 +842,15 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       <button
                         type="button"
                         onClick={() => lectureDpInputRef.current?.click()}
-                        className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-xs font-bold transition cursor-pointer"
+                        className="liquid-btn px-3.5 py-1.5 rounded-full liquid-acrylic-tile text-xs font-bold cursor-pointer min-h-[36px]"
                       >
                         Change
                       </button>
                       <button
                         type="button"
                         onClick={() => setNewThumbnailUrl('')}
-                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 transition cursor-pointer"
+                        className="liquid-btn p-2 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 cursor-pointer"
+                        title="Remove photo"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1083,30 +860,20 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   <button
                     type="button"
                     onClick={() => lectureDpInputRef.current?.click()}
-                    className="w-full flex items-center justify-center gap-2 py-4 px-5 rounded-2xl border-2 border-dashed border-amber-400/50 hover:border-amber-400 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 hover:text-white text-xs font-black uppercase tracking-wider transition cursor-pointer active:scale-95 shadow-md"
+                    className="liquid-btn w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-[18px] border border-dashed border-black/20 dark:border-white/25 hover:border-sky-500 liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer min-h-[48px]"
                   >
-                    <UploadCloud className="w-5 h-5 text-amber-400" />
-                    <span>Select Image from Google Files / Device Storage</span>
+                    <UploadCloud className="w-4 h-4 text-sky-500" />
+                    <span>Choose Photo from Device</span>
                   </button>
                 )}
-
-                <p className="text-[11px] text-slate-300 font-semibold leading-relaxed">
-                  💡 <span className="text-amber-300 font-bold">Note:</span> This image appears strictly as the lecture/video profile picture (DP). Folder DPs remain untouched.
-                </p>
               </div>
 
-              {/* Exclusive Content Only: Auto-Recognize Thumbnail From Video File */}
               {newSubjectId === 'exclusive_content' && (
-                <div className="space-y-3 p-4 sm:p-5 rounded-3xl border-2 border-pink-500/50 bg-gradient-to-br from-pink-950/40 via-purple-950/30 to-slate-950/90 backdrop-blur-xl shadow-xl relative overflow-hidden">
-                  <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-pink-400 to-transparent pointer-events-none" />
-                  
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs text-pink-300 font-black uppercase tracking-wider flex items-center gap-2">
-                      <Film className="w-4 h-4 text-pink-400" />
-                      <span>Exclusive Content: Auto-Recognize Thumbnail From Video</span>
-                    </label>
-                    <span className="text-[10px] font-mono font-bold text-pink-300 bg-pink-500/20 px-2.5 py-0.5 rounded-lg border border-pink-500/40">
-                      Exclusive Video Feature
+                <div className="space-y-2.5 p-4 rounded-[18px] border border-pink-500/35 bg-pink-500/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-pink-700 dark:text-pink-200 flex items-center gap-2">
+                      <Film className="w-4 h-4 text-pink-500" />
+                      <span>Pick Cover From Video File</span>
                     </span>
                   </div>
 
@@ -1122,69 +889,88 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                     type="button"
                     onClick={() => exclusiveVideoInputRef.current?.click()}
                     disabled={isExtractingFrame}
-                    className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-pink-600/30 via-purple-600/30 to-pink-600/30 hover:from-pink-600/40 hover:to-purple-600/40 border border-pink-500/60 text-white text-xs font-black uppercase tracking-wider transition cursor-pointer active:scale-95 shadow-md disabled:opacity-50"
+                    className="liquid-btn w-full flex items-center justify-center gap-2 py-3 px-4 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
                   >
-                    <Video className={`w-4 h-4 text-pink-400 ${isExtractingFrame ? 'animate-spin' : ''}`} />
-                    <span>{isExtractingFrame ? 'Recognizing & Extracting Video Frame...' : '🎥 Select Video File to Auto-Extract Thumbnail'}</span>
+                    <Video className={`w-4 h-4 ${isExtractingFrame ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isExtractingFrame
+                        ? 'Getting cover photo...'
+                        : 'Select Video to Capture Cover Photo'}
+                    </span>
                   </button>
 
                   {extractedVideoName && (
-                    <p className="text-[10px] text-pink-300 font-mono">
-                      Active Video File: {extractedVideoName}
+                    <p className="text-xs text-pink-700 dark:text-pink-200 font-mono truncate">
+                      Selected: {extractedVideoName}
                     </p>
                   )}
-
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
-                    ✨ <strong>Auto-Recognizer:</strong> Select any MP4/WebM video file from your device, and the system will automatically seek into the lecture, capture the high-resolution frame, and set it as the official cover thumbnail!
-                  </p>
                 </div>
               )}
 
-              {/* Chapter & Size */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs text-slate-300 font-black uppercase tracking-wider">Chapter Name</label>
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                    Chapter Name (Optional)
+                  </label>
                   <input
                     type="text"
                     value={newChapter}
                     onChange={(e) => setNewChapter(e.target.value)}
-                    placeholder="e.g. Chapter 01"
-                    className="w-full rounded-2xl border border-white/15 bg-slate-900/80 backdrop-blur-xl px-4 py-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none shadow-inner"
+                    placeholder="Example: Chapter 1"
+                    className="w-full rounded-full liquid-acrylic-input px-4 py-2.5 text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs text-slate-300 font-black uppercase tracking-wider">File Size / Duration</label>
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                    Size or Length (Optional)
+                  </label>
                   <input
                     type="text"
                     value={newSize}
                     onChange={(e) => setNewSize(e.target.value)}
-                    placeholder="e.g. 2.4 MB or 45 Min"
-                    className="w-full rounded-2xl border border-white/15 bg-slate-900/80 backdrop-blur-xl px-4 py-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none shadow-inner"
+                    placeholder="Example: 2 MB or 45 Min"
+                    className="w-full rounded-full liquid-acrylic-input px-4 py-2.5 text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                   />
                 </div>
               </div>
 
-              {/* Submit Button */}
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full flex items-center justify-center gap-2.5 py-4 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black uppercase tracking-wider transition active:scale-95 cursor-pointer disabled:opacity-50 shadow-[0_0_25px_rgba(6,182,212,0.5)]"
-                >
-                  <Plus className="w-5 h-5 stroke-[3]" />
-                  <span>{isSubmitting ? 'Uploading Study Material...' : 'Upload Study Material Now'}</span>
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="liquid-btn w-full flex items-center justify-center gap-2 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-sm font-bold shadow-lg shadow-sky-500/20 cursor-pointer disabled:opacity-50 min-h-[48px]"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>{isSubmitting ? 'Saving Lesson...' : 'Save Lesson'}</span>
+              </button>
             </form>
           </div>
 
-          {/* Existing Materials List */}
-          <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-6 shadow-2xl space-y-4">
-            <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-2">
-              <FileText className="w-4 h-4 text-cyan-400" />
-              <span>Existing Uploaded Materials &amp; Lecture DPs ({studyMaterials.length})</span>
-            </h3>
+          <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h3 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                Saved Lessons ({studyMaterials.length})
+              </h3>
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={materialsSearch}
+                  onChange={(e) => setMaterialsSearch(e.target.value)}
+                  placeholder="Search saved lessons..."
+                  className="w-full rounded-full liquid-acrylic-input pl-9 pr-8 py-2 text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[40px]"
+                />
+                {materialsSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setMaterialsSearch('')}
+                    className="no-liquid absolute right-3 top-1/2 -translate-y-1/2 text-[#5A6275] hover:text-[#14171F] dark:text-[#9AA3B8] dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
 
             <input
               type="file"
@@ -1194,94 +980,140 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               className="hidden"
             />
 
-            <div className="divide-y divide-white/5 max-h-[420px] overflow-y-auto pr-1">
-              {studyMaterials.slice(0, 50).map((mat) => (
-                <div key={mat.id} className="py-3 flex items-center justify-between gap-3 px-2 rounded-xl hover:bg-white/5 transition">
-                  <div className="min-w-0 flex items-center gap-3">
-                    {mat.thumbnailUrl ? (
-                      <img
-                        src={mat.thumbnailUrl}
-                        alt={mat.title}
-                        className="w-10 h-10 rounded-xl object-cover border border-amber-400/40 shrink-0 shadow-sm"
-                      />
-                    ) : mat.type === 'video' ? (
-                      <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shrink-0 text-cyan-400">
-                        <Video className="w-4 h-4" />
+            {filteredExistingMaterials.length === 0 ? (
+              <div className="p-8 rounded-[18px] liquid-acrylic-tile text-center">
+                <p className="text-sm text-[#14171F] dark:text-[#F2F4F8] font-semibold">
+                  No lessons saved yet.
+                </p>
+                <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1">
+                  Add your first lesson using the form above.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08] max-h-[420px] overflow-y-auto pr-1">
+                {filteredExistingMaterials.map((mat) => (
+                  <div
+                    key={mat.id}
+                    className="py-3 flex items-center justify-between gap-3 px-2 rounded-[14px] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition"
+                  >
+                    <div className="min-w-0 flex items-center gap-3">
+                      {mat.thumbnailUrl ? (
+                        <img
+                          src={mat.thumbnailUrl}
+                          alt={mat.title}
+                          className="w-10 h-10 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
+                        />
+                      ) : mat.type === 'video' ? (
+                        <div className="w-10 h-10 rounded-[12px] bg-sky-500/15 border border-sky-500/25 flex items-center justify-center shrink-0 text-sky-600 dark:text-sky-400">
+                          <Video className="w-4 h-4" />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-[12px] bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0 text-rose-600 dark:text-rose-400">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
+                          {mat.title}
+                        </p>
+                        <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                          {mat.subjectId}
+                          <span className="mx-1.5" aria-hidden="true">/</span>
+                          {mat.subFolderId || 'notes'}
+                        </p>
                       </div>
-                    ) : (
-                      <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 text-rose-400">
-                        <FileText className="w-4 h-4" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-white truncate">{mat.title}</p>
-                      <p className="text-[10px] text-slate-400 font-mono truncate">
-                        {mat.subjectId.toUpperCase()} • {(mat.subFolderId || 'general').toUpperCase()}
-                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMaterialForDp(mat);
+                          editDpInputRef.current?.click();
+                        }}
+                        className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-amber-600 dark:text-amber-300 cursor-pointer min-h-[36px]"
+                        title="Change cover photo"
+                      >
+                        <ImageIcon className="w-4 h-4" />
+                      </button>
+
+                      {confirmDeleteMaterialId === mat.id ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteStudyMaterial(mat.id);
+                            setConfirmDeleteMaterialId(null);
+                            showToast('Lesson removed.', 'info');
+                          }}
+                          className="liquid-btn px-3 py-1.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer flex items-center gap-1 min-h-[36px]"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteMaterialId(mat.id)}
+                          className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-rose-600 dark:hover:text-rose-300 cursor-pointer min-h-[36px]"
+                          title="Delete lesson"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => {
-                        setEditingMaterialForDp(mat);
-                        editDpInputRef.current?.click();
-                      }}
-                      className="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-400 transition cursor-pointer shadow-sm"
-                      title="Change Lecture DP Image"
-                    >
-                      <ImageIcon className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (confirm(`Delete "${mat.title}"?`)) {
-                          deleteStudyMaterial(mat.id);
-                          showToast('Deleted item', 'info');
-                        }
-                      }}
-                      className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-400 transition cursor-pointer shadow-sm"
-                      title="Delete item"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* TAB 2: REORDER & MANAGE CONTENT                               */}
-      {/* ============================================================== */}
+      {/* TAB 2: LIVE CLASSES */}
+      {activeAdminTab === 'live_classes' && (
+        <AdminLiveClassesManager
+          subjects={subjects}
+          soundEnabled={soundEnabled}
+          hapticsEnabled={hapticsEnabled}
+          showToast={showToast}
+        />
+      )}
+
+      {/* TAB 3: MANAGE & SORT */}
       {activeAdminTab === 'reorder' && (
         <div className="space-y-5">
-          <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 shadow-2xl space-y-4">
-            <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-2">
-              <FolderOpen className="w-4 h-4 text-cyan-400" />
-              <span>Filter Category to Reorder</span>
-            </h3>
+          <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                Change Order or Remove Lessons
+              </h2>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+                Pick a subject and folder below, then move items up or down.
+              </p>
+            </div>
 
             <div className="space-y-2">
-              <label className="text-[11px] text-slate-400 font-bold uppercase">Subject Filter</label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                1. Pick Subject
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {subjects.map((sub) => {
                   const isSelected = filterSubject === sub.id;
-                  const cStyle = subjectColors[sub.id] || subjectColors.physics;
                   return (
                     <button
                       key={sub.id}
+                      type="button"
                       onClick={() => {
                         setFilterSubject(sub.id);
                         playSound('pop', soundEnabled);
                       }}
-                      className={`p-3 rounded-2xl border text-left transition backdrop-blur-xl ${
+                      className={`px-3.5 py-2.5 rounded-[16px] border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
                         isSelected
-                          ? `bg-gradient-to-br ${cStyle.bg} ${cStyle.border} ${cStyle.text} font-black shadow-md`
-                          : 'bg-slate-900/60 border-white/10 text-slate-300 hover:text-white hover:bg-slate-800/80'
+                          ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
+                          : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                       }`}
                     >
-                      <p className="text-xs uppercase tracking-wide truncate">{sub.title}</p>
+                      {sub.title}
                     </button>
                   );
                 })}
@@ -1289,25 +1121,27 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             </div>
 
             <div className="space-y-2">
-              <label className="text-[11px] text-slate-400 font-bold uppercase">Category Filter</label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {subFolders.map((sf) => {
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                2. Pick Folder
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {reorderAvailableSubFolders.map((sf) => {
                   const isSelected = filterSubFolder === sf.id;
-                  const sfCol = subFolderColors[sf.id] || subFolderColors.lecture;
                   return (
                     <button
                       key={sf.id}
+                      type="button"
                       onClick={() => {
                         setFilterSubFolder(sf.id);
                         playSound('pop', soundEnabled);
                       }}
-                      className={`p-3 rounded-2xl border text-left transition backdrop-blur-xl ${
+                      className={`px-3.5 py-2.5 rounded-[16px] border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
                         isSelected
-                          ? `bg-gradient-to-br ${sfCol.bg} ${sfCol.border} ${sfCol.text} font-black shadow-md`
-                          : 'bg-slate-900/60 border-white/10 text-slate-300 hover:text-white hover:bg-slate-800/80'
+                          ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
+                          : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                       }`}
                     >
-                      <p className="text-xs uppercase tracking-wide truncate">{sf.title}</p>
+                      {sf.title}
                     </button>
                   );
                 })}
@@ -1315,706 +1149,327 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             </div>
           </div>
 
-          <div className="flex items-center justify-between px-2">
-            <span className="text-xs text-slate-300 font-black uppercase tracking-wider">
-              {currentSubjectObj?.title} • {currentSubFolderObj?.title} ({reorderList.length} items)
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+            <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
+              {currentSubjectObj?.title}
+              <span className="mx-1.5 text-[#5A6275] dark:text-[#9AA3B8]" aria-hidden="true">/</span>
+              {currentSubFolderObj?.title} ({reorderList.length} items)
             </span>
+
             {hasReorderChanges && (
               <button
+                type="button"
                 onClick={handleSaveReorder}
                 disabled={isPublishingOrder}
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider transition cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.4)]"
+                className="liquid-btn flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold cursor-pointer min-h-[42px]"
               >
                 <Save className="w-4 h-4" />
-                <span>{isPublishingOrder ? 'Saving...' : 'Save Reorder Sequence'}</span>
+                <span>{isPublishingOrder ? 'Saving...' : 'Save New Order'}</span>
               </button>
             )}
           </div>
 
-          <div className="space-y-2.5">
+          <div className="rounded-[26px] liquid-acrylic-card p-4 sm:p-5">
             {reorderList.length === 0 ? (
-              <div className="p-10 text-center text-xs text-slate-500 rounded-3xl border border-white/10 bg-[#080d20]/90 backdrop-blur-2xl shadow-xl">
-                No materials found in this category.
+              <div className="py-10 text-center text-xs text-[#5A6275] dark:text-[#9AA3B8]">
+                Nothing in this folder yet.
               </div>
             ) : (
-              reorderList.map((mat, index) => (
-                <div
-                  key={mat.id}
-                  draggable
-                  onDragStart={(e) => handleDragStart(e, index)}
-                  onDragOver={(e) => handleDragOver(e, index)}
-                  onDragEnd={handleDragEnd}
-                  className={`p-4 rounded-2xl border flex items-center justify-between gap-3 bg-[#0a0f1d]/90 backdrop-blur-xl transition cursor-move shadow-lg ${
-                    draggingIndex === index
-                      ? 'border-cyan-400 opacity-60 scale-[0.99]'
-                      : 'border-white/10 hover:border-white/20'
-                  }`}
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <span className="text-xs font-mono font-bold text-slate-500 w-6 text-center">
-                      #{index + 1}
-                    </span>
-                    <GripVertical className="w-4 h-4 text-slate-500 shrink-0" />
+              <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                {reorderList.map((mat, index) => (
+                  <div
+                    key={mat.id}
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, index)}
+                    onDragOver={(e) => handleDragOver(e, index)}
+                    onDragEnd={handleDragEnd}
+                    className={`py-3 px-2 flex items-center justify-between gap-3 cursor-move rounded-[14px] transition ${
+                      draggingIndex === index
+                        ? 'opacity-50 bg-sky-500/12'
+                        : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="text-xs font-mono tabular-nums text-[#5A6275] dark:text-[#9AA3B8] w-6 text-center">
+                        {index + 1}
+                      </span>
+                      <GripVertical className="w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8] shrink-0" />
 
-                    {mat.thumbnailUrl ? (
-                      <img
-                        src={mat.thumbnailUrl}
-                        alt={mat.title}
-                        className="w-10 h-10 rounded-xl object-cover border border-amber-400/40 shrink-0 shadow-sm"
-                      />
-                    ) : mat.type === 'video' ? (
-                      <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shrink-0 text-cyan-400">
-                        <Video className="w-4 h-4" />
-                      </div>
-                    ) : (
-                      <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 text-rose-400">
-                        <FileText className="w-4 h-4" />
-                      </div>
-                    )}
+                      {mat.thumbnailUrl ? (
+                        <img
+                          src={mat.thumbnailUrl}
+                          alt={mat.title}
+                          className="w-10 h-10 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
+                        />
+                      ) : mat.type === 'video' ? (
+                        <div className="w-10 h-10 rounded-[12px] bg-sky-500/15 border border-sky-500/25 flex items-center justify-center shrink-0 text-sky-600 dark:text-sky-400">
+                          <Video className="w-4 h-4" />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-[12px] bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0 text-rose-600 dark:text-rose-400">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                      )}
 
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-white truncate">{mat.title}</p>
-                      <p className="text-[10px] text-slate-400 font-mono truncate">{mat.chapter}</p>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
+                          {mat.title}
+                        </p>
+                        <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                          {mat.chapter}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleMoveUp(index)}
+                        disabled={index === 0}
+                        className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8] disabled:opacity-30 cursor-pointer"
+                        title="Move up"
+                      >
+                        <ChevronUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveDown(index)}
+                        disabled={index === reorderList.length - 1}
+                        className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8] disabled:opacity-30 cursor-pointer"
+                        title="Move down"
+                      >
+                        <ChevronDown className="w-4 h-4" />
+                      </button>
+
+                      {confirmDeleteMaterialId === mat.id ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteStudyMaterial(mat.id);
+                            setConfirmDeleteMaterialId(null);
+                            showToast('Removed item.', 'info');
+                          }}
+                          className="liquid-btn px-3 py-1.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Confirm
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteMaterialId(mat.id)}
+                          className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-rose-600 dark:hover:text-rose-300 cursor-pointer"
+                          title="Remove item"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => handleMoveUp(index)}
-                      disabled={index === 0}
-                      className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer"
-                    >
-                      <ChevronUp className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleMoveDown(index)}
-                      disabled={index === reorderList.length - 1}
-                      className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (confirm(`Delete "${mat.title}"?`)) {
-                          deleteStudyMaterial(mat.id);
-                          showToast('Deleted item', 'info');
-                        }
-                      }}
-                      className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-400 transition cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* TAB 3: SA-PRO 20,000 REALTIME DATABASE KEY MANAGEMENT PORTAL   */}
-      {/* ============================================================== */}
+      {/* TAB 4: ACCESS CODES */}
       {activeAdminTab === 'keys' && (
-        <div className="space-y-6">
-          <div className="rounded-3xl border border-white/15 bg-[#080d20]/90 backdrop-blur-2xl p-5 sm:p-8 shadow-2xl relative overflow-hidden">
-            <div className="absolute -top-32 -left-32 w-80 h-80 rounded-full bg-amber-500/15 blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-32 -right-32 w-80 h-80 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none" />
+        <AdminKeysPanel
+          soundEnabled={soundEnabled}
+          hapticsEnabled={hapticsEnabled}
+          showToast={showToast}
+        />
+      )}
 
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 border-b border-white/10 pb-4 relative z-10">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-black uppercase tracking-wider">
-                  <span>Firebase Realtime Database</span>
-                </div>
-                <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2 mt-1">
-                  <span>⚡ SA-PRO Key Management Admin Portal</span>
-                </h2>
-                <p className="text-xs text-slate-400 font-medium max-w-xl">
-                  Manage 20,000 SA-PRO (28-Day) keys + 3 Special 1-Hour keys with strict 1-Device-Per-Key anti-proxy locking and auto-expiration.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    playSound('pop', soundEnabled);
-                    showToast('Live connection active with /access_keys', 'info');
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 text-xs font-mono font-bold"
-                >
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  <span>RTDB Live Monitor</span>
-                </button>
-              </div>
+      {/* TAB 5: BACKUP & SYNC */}
+      {activeAdminTab === 'backup' && (
+        <div className="space-y-4">
+          <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                Cloud Sync &amp; File Backup
+              </h2>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+                Save your lessons online, recover files if browser storage clears, or download a backup copy.
+              </p>
             </div>
 
-            {/* 4 Live Dashboard Stats Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 relative z-10">
-              <div className="p-4 rounded-2xl border border-white/10 bg-[#0f172a]/80 text-center shadow-lg">
-                <span className="text-xs text-slate-400 uppercase font-black tracking-wider block mb-1">
-                  Total Keys
-                </span>
-                <span className="text-2xl sm:text-3xl font-black text-white font-mono">
-                  {totalKeysCount.toLocaleString()}
-                </span>
-              </div>
-
-              <div className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-950/20 text-center shadow-lg">
-                <span className="text-xs text-emerald-400 uppercase font-black tracking-wider block mb-1">
-                  Unused (Available)
-                </span>
-                <span className="text-2xl sm:text-3xl font-black text-emerald-400 font-mono">
-                  {unusedKeysCount.toLocaleString()}
-                </span>
-              </div>
-
-              <div className="p-4 rounded-2xl border border-blue-500/30 bg-blue-950/20 text-center shadow-lg">
-                <span className="text-xs text-blue-400 uppercase font-black tracking-wider block mb-1">
-                  Active / Used
-                </span>
-                <span className="text-2xl sm:text-3xl font-black text-blue-400 font-mono">
-                  {usedKeysCount.toLocaleString()}
-                </span>
-              </div>
-
-              <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-950/20 text-center shadow-lg">
-                <span className="text-xs text-rose-400 uppercase font-black tracking-wider block mb-1">
-                  Expired Keys
-                </span>
-                <span className="text-2xl sm:text-3xl font-black text-rose-400 font-mono">
-                  {expiredKeysCount.toLocaleString()}
-                </span>
-              </div>
-            </div>
-
-            {/* Dedicated Exclusive Content 3-Hour Temporary Keys Showcase Card */}
-            <div className="mb-6 p-5 rounded-3xl border-2 border-pink-500/50 bg-gradient-to-br from-pink-950/40 via-purple-950/30 to-slate-950/90 backdrop-blur-xl relative z-10 shadow-2xl space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-pink-500/20">
-                <div className="flex items-start sm:items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-pink-500/20 text-pink-300 border border-pink-500/40 font-bold text-sm shadow-inner">
-                    🔐
-                  </div>
-                  <div>
-                    <h3 className="text-sm sm:text-base font-black text-pink-300 uppercase tracking-wide flex flex-wrap items-center gap-2">
-                      <span>Exclusive Content Folders — 3-Hour Temporary Key Codes</span>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-pink-500/20 border border-pink-400/40 text-pink-200 font-bold">
-                        3-Hr Auto Expire
-                      </span>
-                    </h3>
-                    <p className="text-xs text-slate-300 font-semibold mt-0.5 leading-relaxed">
-                      Temporary key codes developed specifically for Exclusive Content Folders (Corn & Leaks). Gives users exactly 3 Hours (10,800,000 ms) temporary access upon entry.
-                    </p>
-                  </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 rounded-[20px] liquid-acrylic-tile flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                    Save All Lessons Online
+                  </h3>
+                  <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1 leading-relaxed">
+                    Push all lessons you added on this device to the online database so students see them right away.
+                  </p>
                 </div>
-              </div>
-
-              {/* Developer Custom Key Creator Input */}
-              <div className="flex flex-col sm:flex-row items-center gap-2 bg-slate-900/80 p-3 rounded-2xl border border-pink-500/30">
-                <input
-                  type="text"
-                  value={newExclusiveKeyInput}
-                  onChange={(e) => setNewExclusiveKeyInput(e.target.value)}
-                  placeholder="Create Custom 3-Hour Key Code (e.g. EXCL-3HR-PHYSICS)"
-                  className="flex-1 w-full bg-black/60 border border-pink-500/40 rounded-xl px-3.5 py-2 text-xs font-mono font-bold text-white placeholder-slate-500 focus:outline-none focus:border-pink-400"
-                />
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!newExclusiveKeyInput.trim()) {
-                      showToast('Please enter a key code string', 'error');
-                      return;
-                    }
-                    saveCustomExclusiveKey(newExclusiveKeyInput);
-                    setCustomExclusiveKeysList(getCustomExclusiveKeys());
-                    setNewExclusiveKeyInput('');
-                    showToast('New 3-Hour Exclusive Access Key created!', 'success');
-                    playSound('success', soundEnabled);
-                    triggerHaptic('success', hapticsEnabled);
-                  }}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-400 hover:to-rose-500 text-white font-black text-xs uppercase tracking-wider shadow-md transition cursor-pointer active:scale-95 shrink-0"
+                  onClick={handleBroadcast}
+                  disabled={isBroadcasting}
+                  className="liquid-btn w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
                 >
-                  + Add 3-Hour Key
+                  <UploadCloud className="w-4 h-4" />
+                  <span>{isBroadcasting ? 'Saving...' : 'Save to Cloud'}</span>
                 </button>
               </div>
 
-              {/* 3-Hour Temporary Keys Grid */}
-              <div className="space-y-2">
-                <span className="text-xs font-black uppercase text-pink-300/80 tracking-wider block">
-                  Active 3-Hour Temporary Access Keys ({DEFAULT_3HR_EXCLUSIVE_KEYS.length + customExclusiveKeysList.length})
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {[...DEFAULT_3HR_EXCLUSIVE_KEYS, ...customExclusiveKeysList].map((code) => (
-                    <div
-                      key={code}
-                      className="p-3 rounded-xl border border-pink-500/30 bg-slate-900/90 flex items-center justify-between gap-2 shadow-sm"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-mono font-black text-pink-300 text-xs sm:text-sm truncate block">
-                          {code}
-                        </span>
-                        <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[9px] font-black uppercase bg-pink-500/20 text-pink-300 border border-pink-500/40">
-                          ⏱️ 3-Hr Access Key
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleCopyKey(code)}
-                        className="px-2.5 py-1.5 rounded-lg bg-pink-500/20 hover:bg-pink-500/30 border border-pink-500/40 text-pink-200 text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95 shrink-0"
-                      >
-                        {copiedKey === code ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>Copy</span>
-                      </button>
-                    </div>
-                  ))}
+              <div className="p-4 rounded-[20px] liquid-acrylic-tile flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                    Recover Lost Files
+                  </h3>
+                  <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1 leading-relaxed">
+                    Bring back lessons if your browser storage cleared. Items you deleted by hand stay deleted.
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleRestoreAutoErased}
+                  disabled={isRestoring}
+                  className="liquid-btn w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
+                >
+                  <RotateCcw className={`w-4 h-4 ${isRestoring ? 'animate-spin' : ''}`} />
+                  <span>{isRestoring ? 'Recovering...' : 'Recover Files'}</span>
+                </button>
               </div>
 
-              {/* Master Keys Section */}
-              <div className="pt-2 border-t border-pink-500/20 space-y-2">
-                <span className="text-xs font-black uppercase text-purple-300/80 tracking-wider block">
-                  Master Access Passcodes (Unlimited Access)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {MASTER_EXCLUSIVE_KEYS.map((code) => (
-                    <div
-                      key={code}
-                      className="p-3 rounded-xl border border-purple-500/30 bg-slate-900/90 flex items-center justify-between gap-2 shadow-sm"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-mono font-black text-purple-300 text-xs truncate block">
-                          {code}
-                        </span>
-                        <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[9px] font-black uppercase bg-purple-500/20 text-purple-300 border border-purple-500/40">
-                          👑 Master Code
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleCopyKey(code)}
-                        className="px-2.5 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-200 text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95 shrink-0"
-                      >
-                        {copiedKey === code ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>Copy</span>
-                      </button>
-                    </div>
-                  ))}
+              <div className="p-4 rounded-[20px] liquid-acrylic-tile flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                    Backup File (.JSON)
+                  </h3>
+                  <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1 leading-relaxed">
+                    Download a copy of all lessons to your phone or computer, or restore from a saved copy.
+                  </p>
                 </div>
-              </div>
-            </div>
-
-            {/* Special 1-Hour Keys Showcase Card */}
-            <div className="mb-6 p-4 rounded-2xl border border-amber-500/30 bg-amber-950/20 backdrop-blur-xl relative z-10">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-xs">
-                    ⏱️
-                  </span>
-                  <div>
-                    <h3 className="text-xs sm:text-sm font-black text-amber-300 uppercase tracking-wide">
-                      3 Special 1-Hour Emergency Access Keys
-                    </h3>
-                    <p className="text-[11px] text-slate-400">Strictly 1 Hour (3,600,000 ms) duration from first activation</p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300">
-                  Fixed Codes
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {SPECIAL_1HR_KEYS.map((code) => {
-                  const info = allAdminKeysCache[code];
-                  const isUsed = info?.isUsed;
-                  const isExpired = isUsed && now >= (info?.expiresAt || 0);
-                  const isBound = isUsed && !isExpired;
-
-                  return (
-                    <div
-                      key={code}
-                      className="p-3 rounded-xl border border-white/10 bg-slate-900/90 flex items-center justify-between gap-2 shadow-inner"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-black text-amber-400 text-xs sm:text-sm truncate">
-                            {code}
-                          </span>
-                        </div>
-                        <span
-                          className={`inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-black uppercase border ${
-                            !isUsed
-                              ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
-                              : isBound
-                              ? 'bg-blue-500/20 text-blue-400 border-blue-500/40'
-                              : 'bg-rose-500/20 text-rose-400 border-rose-500/40'
-                          }`}
-                        >
-                          {!isUsed ? 'Unused' : isBound ? 'Active (Bound)' : 'Expired'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyKey(code)}
-                          className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95"
-                          title="Copy Key"
-                        >
-                          {copiedKey === code ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          <span>Copy</span>
-                        </button>
-                        {isUsed && (
-                          <button
-                            type="button"
-                            onClick={() => handleResetKey(code)}
-                            className="px-2 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[10px] font-black transition cursor-pointer"
-                            title="Reset to Unused"
-                          >
-                            Reset
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Powerhouse Instant Download & Distribution Toolbar */}
-            <div className="mb-6 p-4 rounded-2xl border border-white/10 bg-slate-900/60 backdrop-blur-xl relative z-10 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                  <Download className="w-4 h-4 text-emerald-400" />
-                  <span>Instant Export &amp; Student Distribution (20,000 Keys)</span>
-                </span>
-                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/15 px-2.5 py-0.5 rounded-full border border-emerald-500/30 font-bold">
-                  Ready to Distribute
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                {/* 1. Download TXT */}
-                <button
-                  type="button"
-                  onClick={handleDownloadTxt}
-                  className="p-3 rounded-xl bg-gradient-to-br from-emerald-600/30 to-teal-700/30 hover:from-emerald-600/40 hover:to-teal-700/40 border border-emerald-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
-                  title="Download all 20,000 keys as plain text file (1 per line)"
-                >
-                  <Download className="w-4 h-4 text-emerald-400" />
-                  <span className="font-black text-emerald-200">Download .TXT</span>
-                  <span className="text-[10px] text-slate-400 font-mono">1 Key Per Line</span>
-                </button>
-
-                {/* 2. Download CSV */}
-                <button
-                  type="button"
-                  onClick={handleDownloadCsv}
-                  className="p-3 rounded-xl bg-gradient-to-br from-blue-600/30 to-indigo-700/30 hover:from-blue-600/40 hover:to-indigo-700/40 border border-blue-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
-                  title="Export all keys with columns into CSV spreadsheet"
-                >
-                  <FileText className="w-4 h-4 text-blue-400" />
-                  <span className="font-black text-blue-200">Export .CSV</span>
-                  <span className="text-[10px] text-slate-400 font-mono">Spreadsheet</span>
-                </button>
-
-                {/* 3. Download JSON */}
-                <button
-                  type="button"
-                  onClick={handleDownloadJson}
-                  className="p-3 rounded-xl bg-gradient-to-br from-purple-600/30 to-violet-700/30 hover:from-purple-600/40 hover:to-violet-700/40 border border-purple-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
-                  title="Export database json file"
-                >
-                  <Database className="w-4 h-4 text-purple-400" />
-                  <span className="font-black text-purple-200">Export .JSON</span>
-                  <span className="text-[10px] text-slate-400 font-mono">Full Schema</span>
-                </button>
-
-                {/* 4. Copy 50 Unused */}
-                <button
-                  type="button"
-                  onClick={handleCopyUnused}
-                  className="p-3 rounded-xl bg-gradient-to-br from-amber-600/30 to-orange-700/30 hover:from-amber-600/40 hover:to-orange-700/40 border border-amber-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
-                  title="Quick copy 50 unused keys to clipboard for WhatsApp/Telegram"
-                >
-                  <Copy className="w-4 h-4 text-amber-400" />
-                  <span className="font-black text-amber-200">Copy 50 Keys</span>
-                  <span className="text-[10px] text-slate-400 font-mono">To Clipboard</span>
-                </button>
-
-                {/* 5. Sync to RTDB */}
-                <button
-                  type="button"
-                  onClick={handleBulkGenerate}
-                  disabled={isGeneratingKeys}
-                  className="p-3 rounded-xl bg-gradient-to-br from-cyan-600/30 to-sky-700/30 hover:from-cyan-600/40 hover:to-sky-700/40 border border-cyan-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 disabled:opacity-50 shadow-md"
-                  title="Upload all 20,000 keys to Firebase Realtime Database in chunks"
-                >
-                  <Cloud className={`w-4 h-4 text-cyan-400 ${isGeneratingKeys ? 'animate-spin' : ''}`} />
-                  <span className="font-black text-cyan-200">{isGeneratingKeys ? 'Uploading...' : 'Sync to RTDB'}</span>
-                  <span className="text-[10px] text-slate-400 font-mono">Chunked Push</span>
-                </button>
-
-                {/* 6. Regenerate Brand New 20,000 Batch */}
-                <button
-                  type="button"
-                  onClick={handleRegenerateNewBatch}
-                  className="p-3 rounded-xl bg-gradient-to-br from-rose-600/30 to-pink-700/30 hover:from-rose-600/40 hover:to-pink-700/40 border border-rose-500/50 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 text-center transition cursor-pointer active:scale-95 shadow-md"
-                  title="Generate a brand new batch of 20,000 keys"
-                >
-                  <RefreshCw className="w-4 h-4 text-rose-400" />
-                  <span className="font-black text-rose-200">New 20k Batch</span>
-                  <span className="text-[10px] text-slate-400 font-mono">Roll Fresh Keys</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Generation Progress Indicator */}
-            {genProgress && (
-              <div className="p-3.5 mb-4 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-mono font-bold flex items-center gap-2 animate-pulse">
-                <RefreshCw className="w-4 h-4 animate-spin text-amber-400" />
-                <span>{genProgress}</span>
-              </div>
-            )}
-
-            {/* Search and Filters Strip */}
-            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between mb-4 relative z-10">
-              <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
-                <span>Total Catalog: <strong className="text-white">{totalKeysCount.toLocaleString()}</strong></span>
-                <span>•</span>
-                <span>Filtered: <strong className="text-amber-400">{filteredKeyEntries.length.toLocaleString()}</strong></span>
-              </div>
-
-              <div className="flex flex-1 items-center gap-2 max-w-lg">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchKey}
-                    onChange={(e) => {
-                      setSearchKey(e.target.value);
-                      setCurrentPage(1);
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exportBackupJson();
+                      showToast('Downloading backup file...', 'info');
                     }}
-                    placeholder="Search key code (e.g. SA-PRO- or DSlegend)..."
-                    className="w-full rounded-xl border border-white/10 bg-[#0f172a] pl-9 pr-8 py-2.5 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none font-mono"
+                    className="liquid-btn flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full liquid-acrylic-card text-[#14171F] dark:text-[#F2F4F8] text-xs font-bold cursor-pointer min-h-[44px]"
+                  >
+                    <Download className="w-4 h-4 text-sky-500" />
+                    <span>Download</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="liquid-btn flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full liquid-acrylic-card text-[#14171F] dark:text-[#F2F4F8] text-xs font-bold cursor-pointer min-h-[44px]"
+                  >
+                    <Upload className="w-4 h-4 text-emerald-500" />
+                    <span>Import</span>
+                  </button>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleImportBackup}
+                    accept=".json"
+                    className="hidden"
                   />
-                  {searchKey && (
+                </div>
+              </div>
+
+              <div className="p-4 rounded-[20px] liquid-acrylic-tile flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                    Reload Starter Library
+                  </h3>
+                  <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1 leading-relaxed">
+                    Reset folders back to the default setup across all subjects.
+                  </p>
+                </div>
+                {!confirmResetLibrary ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetLibrary(true)}
+                    disabled={isResettingLibrary}
+                    className="liquid-btn w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-bold cursor-pointer min-h-[44px]"
+                  >
+                    <Database className="w-4 h-4" />
+                    <span>{isResettingLibrary ? 'Reloading...' : 'Reload Folders'}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setSearchKey('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                      onClick={handleResetToDefaultLibrary}
+                      className="liquid-btn flex-1 py-2.5 rounded-full bg-amber-500 text-white text-xs font-bold cursor-pointer min-h-[44px]"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      Confirm Reload
                     </button>
-                  )}
-                </div>
-
-                <select
-                  value={filterStatus}
-                  onChange={(e) => {
-                    setFilterStatus(e.target.value as any);
-                    setCurrentPage(1);
-                  }}
-                  className="rounded-xl border border-white/10 bg-[#0f172a] px-3 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none font-bold"
-                >
-                  <option value="ALL">All Keys (20,003)</option>
-                  <option value="UNUSED">Unused Only</option>
-                  <option value="USED">Active / Bound</option>
-                  <option value="EXPIRED">Expired</option>
-                  <option value="SPECIAL">Special 1-Hr (3)</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Keys Table Container (Virtual/Paginated rendering so browser doesn't lag) */}
-            <div className="overflow-x-auto rounded-2xl border border-white/10 bg-slate-950/70 shadow-inner relative z-10">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-white/10 bg-slate-900/90 text-slate-400 font-mono uppercase text-[11px]">
-                    <th className="p-3.5">Key Code</th>
-                    <th className="p-3.5">Validity Type</th>
-                    <th className="p-3.5">Status</th>
-                    <th className="p-3.5">Bound Device Name</th>
-                    <th className="p-3.5">Expires At</th>
-                    <th className="p-3.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5 font-sans">
-                  {displayedEntries.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-8 text-center text-slate-400">
-                        {totalKeysCount === 0 ? (
-                          <div className="space-y-2">
-                            <Key className="w-8 h-8 text-slate-600 mx-auto" />
-                            <p>No keys in Firebase Realtime Database yet.</p>
-                            <p className="text-[11px] text-slate-500">
-                              Click &quot;Generate 20,000 SA-PRO Keys&quot; above to initialize the database.
-                            </p>
-                          </div>
-                        ) : (
-                          'No matching keys found.'
-                        )}
-                      </td>
-                    </tr>
-                  ) : (
-                    displayedEntries.map(([keyCode, info]) => {
-                      let status: 'UNUSED' | 'USED' | 'EXPIRED' = 'UNUSED';
-                      if (info.isUsed) {
-                        status = now >= info.expiresAt ? 'EXPIRED' : 'USED';
-                      }
-
-                      const badgeStyles =
-                        status === 'UNUSED'
-                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
-                          : status === 'USED'
-                          ? 'bg-blue-500/20 text-blue-400 border-blue-500/40'
-                          : 'bg-rose-500/20 text-rose-400 border-rose-500/40';
-
-                      const isSpecial = SPECIAL_1HR_KEYS.includes(keyCode);
-
-                      return (
-                        <tr key={keyCode} className="hover:bg-white/[0.03] transition-colors">
-                          <td className="p-3.5 font-mono font-bold text-white flex items-center gap-2">
-                            <span className={isSpecial ? 'text-amber-400' : 'text-slate-100'}>
-                              {keyCode}
-                            </span>
-                            {isSpecial && (
-                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                                1-Hr Special
-                              </span>
-                            )}
-                          </td>
-                          <td className="p-3.5">
-                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-300">
-                              {info.type === '1_HOUR' ? '⏱️ 1 Hour' : '📅 28 Days'}
-                            </span>
-                          </td>
-                          <td className="p-3.5">
-                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${badgeStyles}`}>
-                              {status}
-                            </span>
-                          </td>
-                          <td className="p-3.5 font-mono text-slate-300 max-w-[200px] truncate" title={info.boundDevice || 'None'}>
-                            {info.boundDevice || <span className="text-slate-600">— Not Bound</span>}
-                          </td>
-                          <td className="p-3.5 font-mono text-[11px] text-slate-400">
-                            {info.expiresAt && info.expiresAt > 0
-                              ? new Date(info.expiresAt).toLocaleString()
-                              : 'Not Activated'}
-                          </td>
-                          <td className="p-3.5 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleCopyKey(keyCode)}
-                                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition cursor-pointer"
-                                title="Copy Key Code"
-                              >
-                                {copiedKey === keyCode ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                              {info.isUsed && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleResetKey(keyCode)}
-                                  className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[10px] font-black transition cursor-pointer"
-                                  title="Reset key to unused state"
-                                >
-                                  Reset
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination Controls */}
-            {filteredKeyEntries.length > 0 && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4 text-xs font-mono text-slate-400 relative z-10">
-                <div>
-                  Showing {Math.min((safePage - 1) * pageSize + 1, filteredKeyEntries.length)} -{' '}
-                  {Math.min(safePage * pageSize, filteredKeyEntries.length)} of {filteredKeyEntries.length.toLocaleString()} matching keys
-                </div>
-
-                <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage(1)}
-                    disabled={safePage <= 1}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-white disabled:opacity-30 transition cursor-pointer text-[11px]"
-                    title="First Page"
-                  >
-                    « First
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={safePage <= 1}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-white disabled:opacity-40 transition cursor-pointer text-[11px]"
-                  >
-                    Prev
-                  </button>
-
-                  <div className="flex items-center gap-1 px-2 font-mono text-white text-[11px]">
-                    <span>Page</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={totalPages}
-                      value={safePage}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value, 10);
-                        if (!isNaN(val) && val >= 1 && val <= totalPages) {
-                          setCurrentPage(val);
-                        }
-                      }}
-                      className="w-14 px-1.5 py-1 text-center bg-slate-950 border border-amber-400/40 rounded-lg text-amber-300 font-bold focus:outline-none"
-                    />
-                    <span>/ {totalPages}</span>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetLibrary(false)}
+                      className="liquid-btn px-4 py-2.5 rounded-full liquid-acrylic-card text-[#5A6275] dark:text-[#9AA3B8] text-xs font-bold cursor-pointer min-h-[44px]"
+                    >
+                      Cancel
+                    </button>
                   </div>
+                )}
+              </div>
+              <div className="p-4 rounded-[20px] liquid-acrylic-tile flex flex-col justify-between gap-4 md:col-span-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                    Firebase Management · Delete Today&apos;s UI &amp; Sign-In Data
+                  </h3>
+                  <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1 leading-relaxed">
+                    Removes only today&apos;s signed-in user accounts and UI selection records (Old UI / Varom UI) from Firebase so the web app starts completely new for everyone. Study files remain untouched.
+                  </p>
+                  {todaySummary && (
+                    <p className="text-xs font-mono font-semibold text-sky-600 dark:text-sky-400 mt-2">
+                      Today in Firebase: {todaySummary.users} sign-ins · {todaySummary.decisions} UI choices
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCheckTodayRecords}
+                    disabled={isCheckingToday || isClearingToday}
+                    className="liquid-btn px-4 py-2.5 rounded-full liquid-acrylic-card text-[#14171F] dark:text-[#F2F4F8] text-xs font-bold cursor-pointer min-h-[44px]"
+                  >
+                    {isCheckingToday ? 'Checking Firebase...' : "Check Today's Records"}
+                  </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={safePage >= totalPages}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-white disabled:opacity-40 transition cursor-pointer text-[11px]"
-                  >
-                    Next
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage(totalPages)}
-                    disabled={safePage >= totalPages}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-white disabled:opacity-30 transition cursor-pointer text-[11px]"
-                    title="Last Page"
-                  >
-                    Last »
-                  </button>
+                  {!confirmClearToday ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearToday(true)}
+                      disabled={isClearingToday}
+                      className="liquid-btn flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer min-h-[44px]"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Delete Today&apos;s Sign-Ins &amp; UI Choices</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDeleteTodayRecords}
+                        disabled={isClearingToday}
+                        className="liquid-btn px-4 py-2.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer min-h-[44px]"
+                      >
+                        {isClearingToday ? 'Deleting...' : "Confirm Delete Today's Data"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearToday(false)}
+                        disabled={isClearingToday}
+                        className="liquid-btn px-4 py-2.5 rounded-full liquid-acrylic-card text-[#5A6275] dark:text-[#9AA3B8] text-xs font-bold cursor-pointer min-h-[44px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
-            )}
+            </div>
           </div>
         </div>
       )}

@@ -1,151 +1,153 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { triggerHaptic } from '../utils/soundAndHaptics';
+import { useStudy } from '../context/StudyContext';
 
 interface AppLoadingScreenProps {
   onComplete: () => void;
   onSkip: () => void;
+  isReady?: boolean;
 }
 
-export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({ onComplete, onSkip }) => {
-  const [progress, setProgress] = useState(0);
+const ORBIT_MINI_CIRCLES = [
+  { color: '#38BDF8', glow: 'rgba(56, 189, 248, 0.55)', angleDeg: 0, delay: '0s' },
+  { color: '#34D399', glow: 'rgba(52, 211, 153, 0.55)', angleDeg: 60, delay: '0.25s' },
+  { color: '#FBBF24', glow: 'rgba(251, 191, 36, 0.55)', angleDeg: 120, delay: '0.5s' },
+  { color: '#FB7185', glow: 'rgba(251, 113, 133, 0.55)', angleDeg: 180, delay: '0.75s' },
+  { color: '#A78BFA', glow: 'rgba(167, 139, 250, 0.55)', angleDeg: 240, delay: '1s' },
+  { color: '#22D3EE', glow: 'rgba(34, 211, 238, 0.55)', angleDeg: 300, delay: '1.25s' }
+];
+
+export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
+  onComplete,
+  onSkip,
+  isReady = true
+}) => {
+  const { theme, uiMode } = useStudy();
+  const [isVisible, setIsVisible] = useState(false);
+  const [minDelayDone, setMinDelayDone] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
-  const [rotation, setRotation] = useState(0);
-  const animRef = useRef<number | null>(null);
+  const completedRef = useRef(false);
+
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const onSkipRef = useRef(onSkip);
+  onSkipRef.current = onSkip;
 
   useEffect(() => {
-    // Lock body overflow & force scroll to top on splash screen open
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-
-    const savedBodyOverflow = document.body.style.overflow;
-    const savedBodyHeight = document.body.style.height;
-    const savedDocOverflow = document.documentElement.style.overflow;
-    const savedDocHeight = document.documentElement.style.height;
-
-    document.body.style.overflow = 'hidden';
-    document.body.style.height = '100dvh';
-    document.documentElement.style.overflow = 'hidden';
-    document.documentElement.style.height = '100dvh';
-
-    const startTime = performance.now();
-    const duration = 400; // Fast 400ms loading for zero-lag instant entry
-
-    const update = (now: number) => {
-      const elapsed = now - startTime;
-      const current = Math.min(100, Math.round((elapsed / duration) * 100));
-      setProgress(current);
-      setRotation((r) => (r + 8) % 360);
-
-      if (current >= 100) {
-        setIsDismissing(true);
-        const timer = setTimeout(() => {
-          onComplete();
-          onSkip();
-        }, 150);
-        return () => clearTimeout(timer);
-      } else {
-        animRef.current = requestAnimationFrame(update);
-      }
-    };
-
-    animRef.current = requestAnimationFrame(update);
+    const enterTimer = window.setTimeout(() => setIsVisible(true), 16);
+    const minTimer = window.setTimeout(() => setMinDelayDone(true), 580);
 
     return () => {
-      if (animRef.current) cancelAnimationFrame(animRef.current);
-      document.body.style.overflow = savedBodyOverflow;
-      document.body.style.height = savedBodyHeight;
-      document.documentElement.style.overflow = savedDocOverflow;
-      document.documentElement.style.height = savedDocHeight;
+      window.clearTimeout(enterTimer);
+      window.clearTimeout(minTimer);
     };
-  }, [onComplete, onSkip]);
+  }, []);
+
+  useEffect(() => {
+    if (!minDelayDone || !isReady || completedRef.current) return;
+    setIsDismissing(true);
+    const doneTimer = window.setTimeout(() => {
+      if (completedRef.current) return;
+      completedRef.current = true;
+      onCompleteRef.current();
+      onSkipRef.current();
+    }, 380);
+
+    return () => window.clearTimeout(doneTimer);
+  }, [minDelayDone, isReady]);
 
   const handleInstantEnter = () => {
+    if (!isReady || completedRef.current) return;
     try {
       triggerHaptic('light', true);
     } catch {}
     setIsDismissing(true);
-    onComplete();
-    onSkip();
+    window.setTimeout(() => {
+      if (completedRef.current) return;
+      completedRef.current = true;
+      onCompleteRef.current();
+      onSkipRef.current();
+    }, 200);
   };
+
+  const isDark = uiMode === 'old' || theme === 'dark' || theme === 'amoled';
 
   const outerContainerStyle: React.CSSProperties = {
     position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    inset: 0,
     width: '100vw',
     height: '100dvh',
-    minHeight: '-webkit-fill-available',
     zIndex: 2147483647,
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    margin: 0,
     padding: '24px',
     boxSizing: 'border-box',
     overflow: 'hidden',
-    backgroundColor: '#040814',
-    backgroundImage: 'radial-gradient(circle at 50% 50%, rgba(0, 242, 254, 0.18) 0%, rgba(4, 8, 20, 0.98) 70%)',
-    opacity: isDismissing ? 0 : 1,
-    transition: 'opacity 0.2s ease-out',
-    pointerEvents: isDismissing ? 'none' : 'auto',
-  };
-
-  const innerWrapperStyle: React.CSSProperties = {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    textAlign: 'center',
-    width: '100%',
-    maxWidth: '340px',
-    margin: 'auto',
-    transform: 'translate3d(0, 0, 0)',
+    backgroundColor: uiMode === 'old' ? '#050811' : isDark ? '#0D1017' : '#F6F7FA',
+    color: isDark ? '#F2F4F8' : '#14171F',
+    opacity: isDismissing ? 0 : isVisible ? 1 : 0,
+    filter: isDismissing ? 'blur(14px)' : isVisible ? 'blur(0px)' : 'blur(10px)',
+    transform: isDismissing ? 'scale(1.03)' : isVisible ? 'scale(1)' : 'scale(0.97)',
+    transition:
+      'opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1), filter 0.38s cubic-bezier(0.22, 1, 0.36, 1), transform 0.38s cubic-bezier(0.22, 1, 0.36, 1)',
+    pointerEvents: isDismissing ? 'none' : 'auto'
   };
 
   const splashContent = (
     <div
       onClick={handleInstantEnter}
       style={outerContainerStyle}
-      className="select-none font-bold cursor-pointer"
+      className="select-none cursor-pointer"
     >
-      <div style={innerWrapperStyle} className="space-y-5">
-        {/* Rotating Spinner */}
-        <div className="relative flex items-center justify-center">
-          <div
-            className="w-20 h-20 rounded-full border-3 border-transparent border-t-cyan-400 border-r-blue-500 shadow-sm"
-            style={{ transform: `rotate(${rotation}deg)` }}
-          />
-          <div className="absolute w-14 h-14 rounded-full overflow-hidden bg-black p-0.5 border border-white/20">
+      <div className="flex flex-col items-center justify-center text-center space-y-6">
+        {/* Unique & Simple Multi-Colored Rotating Mini Circles Orbit */}
+        <div className="relative flex items-center justify-center w-28 h-28">
+          <div className="absolute inset-0 animate-varom-orbit">
+            {ORBIT_MINI_CIRCLES.map((dot) => (
+              <div
+                key={dot.angleDeg}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  transform: `rotate(${dot.angleDeg}deg)`
+                }}
+              >
+                <span
+                  className="block mx-auto w-2.5 h-2.5 rounded-full animate-varom-dot"
+                  style={{
+                    backgroundColor: dot.color,
+                    boxShadow: `0 0 12px ${dot.glow}`,
+                    animationDelay: dot.delay
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="relative z-10 w-14 h-14 rounded-2xl overflow-hidden liquid-acrylic-card p-1 shadow-lg">
             <img
               src="/a_polished_high_contrast_futuristic_neon_gaming.png"
-              alt="Study Alpha Pro"
+              alt="Study Alpha pro"
               loading="eager"
-              decoding="async"
-              className="w-full h-full object-cover rounded-full"
+              decoding="sync"
+              className="w-full h-full object-cover rounded-xl"
             />
           </div>
         </div>
 
-        {/* Title */}
-        <div className="space-y-1">
-          <h1 className="text-lg font-black tracking-wider text-white uppercase font-sans">
-            STUDY ALPHA <span className="text-cyan-400">PRO</span>
-          </h1>
-          <p className="text-xs font-mono font-bold text-cyan-400 tracking-wider">
-            {progress}%
-          </p>
-        </div>
-
-        {/* Progress Bar */}
-        <div className="w-40 h-1 bg-slate-900 rounded-full overflow-hidden border border-white/10">
-          <div
-            className="h-full bg-cyan-400 rounded-full transition-all duration-75"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
+        <h1
+          className={`text-lg font-bold tracking-tight ${
+            isDark ? 'text-[#F2F4F8]' : 'text-[#14171F]'
+          }`}
+        >
+          Study{' '}
+          <span className={isDark ? 'text-sky-400' : 'text-sky-600'}>Alpha</span>{' '}
+          <span className={isDark ? 'text-amber-400' : 'text-amber-600'}>pro</span>
+        </h1>
       </div>
     </div>
   );

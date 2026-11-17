@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import {
   Bell,
   BellRing,
@@ -20,7 +21,7 @@ import { LiveNotificationPayload } from '../types';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
 interface LiveNotificationPermissionPromptProps {
-  onJoinLiveClass?: (meetUrl: string) => void;
+  onJoinLiveClass?: (url: string) => void;
 }
 
 export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissionPromptProps> = ({
@@ -49,7 +50,6 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
     const initialStatus = getNotificationPermissionStatus();
     setPermission(initialStatus);
 
-    // If permission is default on initial website entry, show modal automatically after a brief delay
     if (initialStatus === 'default') {
       const timer = setTimeout(() => {
         setShowModal(true);
@@ -59,14 +59,12 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
   }, []);
 
   useEffect(() => {
-    // Listen for custom trigger event to open notification prompt from Header or LiveClassroomHub
     const handleCustomOpen = () => {
       checkAndShowPermission();
     };
 
     window.addEventListener('open-notification-prompt', handleCustomOpen);
 
-    // Subscribe to incoming live class alerts across devices
     const unsubscribe = subscribeToLiveClasses(
       () => {},
       (payload) => {
@@ -99,193 +97,198 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
 
   return (
     <>
-      {/* 1. Real-time In-App Live Class Alert Banner (When a teacher goes live across devices) */}
+      {/* 1. Real-time In-App Live Class Alert Banner */}
       {activeLiveAlert && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[2147483645] w-[95%] max-w-lg animate-bounce-subtle">
-          <div className="relative p-4 rounded-2xl bg-slate-950/95 backdrop-blur-2xl border border-red-500/60 shadow-[0_0_40px_rgba(239,68,68,0.5)] overflow-hidden">
-            {/* Animated glowing top border */}
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-red-500 via-amber-400 to-red-500 animate-pulse" />
-
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[2147483645] w-[95%] max-w-lg">
+          <motion.div
+            initial={{ opacity: 0, y: -18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            className="relative p-4 rounded-[24px] liquid-acrylic-card border-rose-500/40 shadow-2xl overflow-hidden text-[#14171F] dark:text-[#F2F4F8]"
+          >
             <div className="flex items-start gap-3">
               {activeLiveAlert.customImageUrl ? (
                 <img
                   src={activeLiveAlert.customImageUrl}
                   alt={activeLiveAlert.subjectName}
-                  className="w-12 h-12 rounded-xl object-cover border border-red-400/40 shrink-0 shadow-md"
+                  className="w-12 h-12 rounded-[14px] object-cover border border-black/10 dark:border-white/15 shrink-0"
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = '/thunder-logo.svg';
                   }}
                 />
               ) : (
-                <div className="w-12 h-12 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center justify-center shrink-0 text-red-400">
-                  <Radio className="w-6 h-6 animate-pulse" />
+                <div className="w-12 h-12 rounded-[14px] bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 text-rose-500">
+                  <Radio className="w-6 h-6" />
                 </div>
               )}
 
               <div className="flex-1 min-w-0 pr-6">
                 <div className="flex items-center gap-2 mb-0.5">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-red-500 text-white animate-pulse">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white" /> Live Now
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500 text-white">
+                    Live Now
                   </span>
-                  <span className="text-xs font-bold text-amber-400 truncate">
+                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400 truncate">
                     {activeLiveAlert.subjectName}
                   </span>
                 </div>
-                <h4 className="text-sm font-black text-white leading-tight line-clamp-1">
+                <h4 className="text-sm font-bold leading-tight line-clamp-1">
                   {activeLiveAlert.title}
                 </h4>
-                <p className="text-xs text-slate-300 mt-1 line-clamp-2">
+                <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1 line-clamp-2">
                   {activeLiveAlert.body}
                 </p>
 
                 <div className="mt-3 flex items-center gap-2">
-                  {activeLiveAlert.meetUrl && (
+                  {(activeLiveAlert.classroomUrl || activeLiveAlert.meetUrl) && (
                     <a
-                      href={activeLiveAlert.meetUrl}
+                      href={activeLiveAlert.classroomUrl || activeLiveAlert.meetUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => {
-                        if (onJoinLiveClass && activeLiveAlert.meetUrl) {
-                          onJoinLiveClass(activeLiveAlert.meetUrl);
+                        const targetUrl = activeLiveAlert.classroomUrl || activeLiveAlert.meetUrl;
+                        if (onJoinLiveClass && targetUrl) {
+                          onJoinLiveClass(targetUrl);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black text-xs shadow-[0_0_20px_rgba(6,182,212,0.6)] transition-all cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-semibold text-xs shadow-sm cursor-pointer"
                     >
                       <Video className="w-3.5 h-3.5" />
-                      Join Live Lecture Now
-                      <ExternalLink className="w-3 h-3 ml-0.5" />
+                      <span>Join Google Classroom</span>
+                      <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
                   <button
                     type="button"
                     onClick={() => setActiveLiveAlert(null)}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] text-xs font-semibold cursor-pointer"
                   >
                     Dismiss
                   </button>
                 </div>
               </div>
 
-              {/* Close Button */}
               <button
                 type="button"
                 onClick={() => setActiveLiveAlert(null)}
-                className="absolute top-3 right-3 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Dismiss"
+                className="no-liquid absolute top-3 right-3 text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white p-1.5 rounded-full cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-          </div>
+          </motion.div>
         </div>
       )}
 
       {/* 2. Prominent Initial Website Entry Notification Access Modal */}
       {showModal && permission === 'default' && (
-        <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xl animate-fadeIn">
-          <div className="relative w-full max-w-md p-6 rounded-3xl bg-slate-900 border-2 border-cyan-400/60 shadow-[0_0_50px_rgba(6,182,212,0.4)] text-white overflow-hidden animate-os-morph">
-            {/* Top Glowing Beam */}
-            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-400 via-yellow-400 to-cyan-400 animate-pulse" />
-
-            {/* Header Icon */}
+        <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 bg-black/50 backdrop-blur-md animate-fadeIn">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.85 }}
+            className="relative w-full max-w-md p-6 rounded-[28px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8] overflow-hidden"
+          >
             <div className="flex items-center justify-between mb-4">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-400 to-blue-600 p-0.5 shadow-[0_0_25px_rgba(6,182,212,0.5)] flex items-center justify-center text-slate-950">
-                <BellRing className="w-7 h-7 animate-bounce-subtle" />
+              <div className="w-12 h-12 rounded-[18px] bg-gradient-to-br from-sky-500 to-cyan-500 shadow-md shadow-sky-500/20 flex items-center justify-center text-white">
+                <BellRing className="w-6 h-6" />
               </div>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="liquid-btn w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer"
                 title="Dismiss"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Content */}
-            <div className="space-y-3">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">
-                <Sparkles className="w-3.5 h-3.5 text-yellow-400" />
-                <span>Live Class Notifications</span>
-              </div>
-
-              <h3 className="text-xl font-black text-white leading-tight">
-                Get Real-Time Live Class Alerts Across All Devices
-              </h3>
-
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Allow device notification access so you never miss a Class 10th live lecture, doubt session, or marathon scheduled by your teachers.
-              </p>
-
-              <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/10 space-y-2 text-xs text-slate-300">
-                <div className="flex items-center gap-2 text-emerald-400 font-bold">
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Instant real-time alerts when teachers go live</span>
-                </div>
-                <div className="flex items-center gap-2 text-cyan-300 font-bold">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Direct Google Meet lecture join links</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="mt-6 flex flex-col sm:flex-row items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleEnableNotifications}
-                className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black text-sm shadow-[0_0_25px_rgba(6,182,212,0.6)] transition-all active:scale-98 cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Bell className="w-4 h-4" />
-                Allow Notifications Access
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="w-full sm:w-auto py-2.5 px-4 rounded-2xl bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-bold transition-colors cursor-pointer text-center"
-              >
-                Later
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Notification Blocked / Denied Guidance Modal */}
-      {showDeniedModal && (
-        <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xl animate-fadeIn">
-          <div className="relative w-full max-w-md p-6 rounded-3xl bg-slate-900 border-2 border-rose-500/60 shadow-[0_0_50px_rgba(244,63,94,0.4)] text-white overflow-hidden">
-            <div className="flex items-start justify-between mb-3">
-              <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400">
-                <AlertTriangle className="w-6 h-6" />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowDeniedModal(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <h3 className="text-lg font-black text-white">Notifications Blocked in Browser</h3>
-            <p className="text-xs text-slate-300 mt-2 leading-relaxed">
-              Browser notification access is currently blocked for this app. To enable real-time live class alerts:
+            <div className="space-y-3">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                <span>Live Class Notifications</span>
+              </div>
+
+              <h3 className="text-xl font-extrabold leading-tight">
+                Real-Time Class Alerts Across Devices
+              </h3>
+
+              <p className="text-xs sm:text-sm text-[#5A6275] dark:text-[#9AA3B8] leading-relaxed">
+                Allow notification access so you never miss a Class 10th live lecture, doubt session, or marathon scheduled by teachers.
+              </p>
+
+              <div className="p-3.5 rounded-[18px] liquid-acrylic-tile space-y-2 text-xs">
+                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-semibold">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Instant alerts when teachers go live</span>
+                </div>
+                <div className="flex items-center gap-2 text-sky-700 dark:text-sky-300 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>Direct Google Classroom lecture links</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-col sm:flex-row items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleEnableNotifications}
+                className="liquid-btn w-full py-3 px-4 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-sm shadow-lg shadow-sky-500/20 cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Bell className="w-4 h-4" />
+                <span>Allow Notifications</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="liquid-btn w-full sm:w-auto py-3 px-5 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] text-xs font-semibold cursor-pointer text-center"
+              >
+                Later
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      {/* 3. Notification Blocked / Denied Guidance Modal */}
+      {showDeniedModal && (
+        <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 bg-black/50 backdrop-blur-md animate-fadeIn">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="relative w-full max-w-md p-6 rounded-[28px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8] overflow-hidden"
+          >
+            <div className="flex items-start justify-between mb-3">
+              <div className="w-11 h-11 rounded-[16px] bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-500">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeniedModal(false)}
+                className="liquid-btn w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <h3 className="text-lg font-extrabold">Notifications Blocked in Browser</h3>
+            <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-2 leading-relaxed">
+              Browser notification access is currently blocked for this app. To enable live class alerts:
             </p>
 
-            <ol className="mt-3 space-y-2 text-xs text-slate-300 list-decimal list-inside p-3 rounded-2xl bg-slate-950/90 border border-white/10 font-medium">
-              <li>Click the <strong>Lock / Tune icon</strong> in your browser address bar (top left).</li>
+            <ol className="mt-3 space-y-2 text-xs text-[#14171F] dark:text-[#F2F4F8] list-decimal list-inside p-3.5 rounded-[18px] liquid-acrylic-tile font-medium">
+              <li>Click the <strong>Lock / Tune icon</strong> in your browser address bar.</li>
               <li>Toggle <strong>Notifications</strong> to <strong>Allow</strong>.</li>
-              <li>Refresh the page to activate real-time class alerts!</li>
+              <li>Refresh the page to activate real-time alerts.</li>
             </ol>
 
             <button
               type="button"
               onClick={() => setShowDeniedModal(false)}
-              className="mt-5 w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition-colors cursor-pointer"
+              className="liquid-btn mt-5 w-full py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-xs cursor-pointer"
             >
               Got It
             </button>
-          </div>
+          </motion.div>
         </div>
       )}
     </>

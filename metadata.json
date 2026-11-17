@@ -1,4 +1,7 @@
 {
   "name": "StudyPulse Alpha Pro",
-  "description": "Premium real-time study notes, video lectures, and live study materials app with admin portal for instant live reordering."
+  "description": "Premium real-time study notes, video lectures, and live study materials app with admin portal for instant live reordering.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

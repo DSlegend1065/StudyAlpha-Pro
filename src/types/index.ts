@@ -59,8 +59,9 @@ export interface LiveClass {
   teacherName: string;
   teacherAvatar?: string;
   customImageUrl?: string;
-  meetUrl: string;
-  chatUrl?: string;
+  classroomUrl: string;
+  classroomId?: string;
+  meetUrl?: string; // backwards compatibility
   status: 'live' | 'upcoming' | 'ended';
   scheduledTime: string;
   description?: string;
@@ -74,6 +75,7 @@ export interface LiveNotificationPayload {
   body: string;
   subjectName: string;
   customImageUrl?: string;
+  classroomUrl?: string;
   meetUrl?: string;
   timestamp: number;
 }
