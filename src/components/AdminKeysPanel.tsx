@@ -14,21 +14,20 @@ import {
   Lock,
   Plus
 } from 'lucide-react';
-import { ref, onValue } from 'firebase/database';
-import { rtdb } from '../firebase/config';
 import {
-  AccessKeyRecord,
-  SPECIAL_1HR_KEYS
+  KeyRecordData,
+  SPECIAL_1HR_KEYS,
+  seedAllKeysToFirebase,
+  resetSingleKeyInFirebase
 } from '../utils/deviceKeyVerification';
 import {
-  get20000Keys,
+  generate20000KeyCollection,
+  subscribeToCloudKeyUpdates,
+  regenerateNew20000KeyBatch,
   downloadKeysAsTxt,
   downloadKeysAsCsv,
   downloadKeysAsJson,
-  copyUnusedKeysToClipboard,
-  uploadAll20000KeysToRTDB,
-  generate20000KeyCollection,
-  resetSingleKey
+  copyUnusedKeysToClipboard
 } from '../utils/twentyThousandKeys';
 import {
   DEFAULT_3HR_EXCLUSIVE_KEYS,
@@ -44,13 +43,22 @@ interface AdminKeysPanelProps {
   showToast: (msg: string, type?: 'info' | 'success' | 'error' | 'theme') => void;
 }
 
+function buildCanonicalKeysMap(): Record<string, KeyRecordData> {
+  const { list } = generate20000KeyCollection();
+  const out: Record<string, KeyRecordData> = {};
+  for (const item of list) {
+    out[item.key] = item;
+  }
+  return out;
+}
+
 export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
   soundEnabled,
   hapticsEnabled,
   showToast
 }) => {
-  const [allAdminKeysCache, setAllAdminKeysCache] = useState<Record<string, AccessKeyRecord>>(
-    () => get20000Keys().keysMap
+  const [allAdminKeysCache, setAllAdminKeysCache] = useState<Record<string, KeyRecordData>>(
+    () => buildCanonicalKeysMap()
   );
   const [isGeneratingKeys, setIsGeneratingKeys] = useState(false);
   const [genProgress, setGenProgress] = useState('');
@@ -66,48 +74,30 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
   const [confirmNewBatch, setConfirmNewBatch] = useState(false);
 
   useEffect(() => {
-    const { keysMap } = get20000Keys();
-    setAllAdminKeysCache(keysMap);
-
-    if (!rtdb) return;
-
-    try {
-      const keysRef = ref(rtdb, 'access_keys');
-      const unsub = onValue(
-        keysRef,
-        (snapshot) => {
-          const data = snapshot.val();
-          if (data && typeof data === 'object' && Object.keys(data).length > 0) {
-            setAllAdminKeysCache((prev) => ({
-              ...keysMap,
-              ...prev,
-              ...data
-            }));
-          }
-        },
-        (error) => {
-          console.warn('Database key listener fallback:', error.message);
-        }
-      );
-      return () => unsub();
-    } catch (e) {
-      console.warn('Database listener setup note:', e);
-    }
+    setAllAdminKeysCache(buildCanonicalKeysMap());
+    const unsub = subscribeToCloudKeyUpdates(() => {
+      setAllAdminKeysCache(buildCanonicalKeysMap());
+    });
+    return () => unsub();
   }, []);
 
   const handleBulkGenerate = async () => {
     setConfirmUploadAll(false);
     setIsGeneratingKeys(true);
-    setGenProgress('Saving 20,003 access codes online...');
+    setGenProgress('Syncing active device key locks to Cloud Firestore...');
     playSound('click', soundEnabled);
     try {
-      const result = await uploadAll20000KeysToRTDB((text) => setGenProgress(text));
+      const result = await seedAllKeysToFirebase();
       if (result.success) {
-        showToast(result.message, 'success');
+        setAllAdminKeysCache(buildCanonicalKeysMap());
+        showToast(
+          `Synced ${result.totalCount.toLocaleString()} access codes & device locks to Cloud Firestore.`,
+          'success'
+        );
         playSound('success', soundEnabled);
         triggerHaptic('success', hapticsEnabled);
       } else {
-        showToast(result.message, 'error');
+        showToast(result.error || 'Could not sync keys', 'error');
       }
     } catch (e: any) {
       showToast('Could not save codes online: ' + (e?.message || 'Unknown error'), 'error');
@@ -120,8 +110,8 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
   const handleRegenerateNewBatch = () => {
     setConfirmNewBatch(false);
     playSound('click', soundEnabled);
-    const { keysMap } = generate20000KeyCollection(Date.now());
-    setAllAdminKeysCache(keysMap);
+    regenerateNew20000KeyBatch();
+    setAllAdminKeysCache(buildCanonicalKeysMap());
     showToast('Created 20,000 fresh access codes.', 'success');
     playSound('success', soundEnabled);
     triggerHaptic('success', hapticsEnabled);
@@ -139,18 +129,9 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
 
   const handleResetKey = async (keyCode: string) => {
     try {
-      await resetSingleKey(keyCode);
-      setAllAdminKeysCache((prev) => ({
-        ...prev,
-        [keyCode]: {
-          ...(prev[keyCode] || { type: '28_DAYS', durationMs: 2419200000 }),
-          isUsed: false,
-          boundDevice: '',
-          activatedAt: 0,
-          expiresAt: 0
-        }
-      }));
-      showToast(`Code "${keyCode}" is ready to use again.`, 'success');
+      await resetSingleKeyInFirebase(keyCode);
+      setAllAdminKeysCache(buildCanonicalKeysMap());
+      showToast(`Code "${keyCode}" unlocked & ready for 1 new device.`, 'success');
       playSound('pop', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
     } catch {
@@ -173,7 +154,7 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
     let expired = 0;
     const q = searchKey.trim().toLowerCase();
 
-    const filtered: [string, AccessKeyRecord][] = [];
+    const filtered: [string, KeyRecordData][] = [];
     for (let i = 0; i < entries.length; i++) {
       const [code, info] = entries[i];
       let status: 'UNUSED' | 'USED' | 'EXPIRED' = 'UNUSED';
@@ -255,7 +236,7 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
                 Temporary 3-Hour Folder Codes
               </h2>
               <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
-                These codes unlock the private folder for 3 hours per device.
+                These codes unlock the private folder for 3 hours on 1 device only (anti-proxy locked).
               </p>
             </div>
           </div>
@@ -282,7 +263,7 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               saveCustomExclusiveKey(newExclusiveKeyInput);
               setCustomExclusiveKeysList(getCustomExclusiveKeys());
               setNewExclusiveKeyInput('');
-              showToast('New 3-hour code added.', 'success');
+              showToast('New 3-hour code added & synced to cloud.', 'success');
               playSound('success', soundEnabled);
               triggerHaptic('success', hapticsEnabled);
             }}
@@ -294,33 +275,63 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {[...DEFAULT_3HR_EXCLUSIVE_KEYS, ...customExclusiveKeysList].map((code) => (
-            <div
-              key={code}
-              className="p-3 rounded-[16px] liquid-acrylic-tile flex items-center justify-between gap-2"
-            >
-              <div className="min-w-0">
-                <p className="font-mono font-bold text-rose-700 dark:text-rose-300 text-xs sm:text-sm truncate">
-                  {code}
-                </p>
-                <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                  3-Hour Pass
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleCopyKey(code)}
-                className="liquid-btn px-3 py-1.5 rounded-full liquid-acrylic-card text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer flex items-center gap-1.5 shrink-0 min-h-[36px]"
+          {[...DEFAULT_3HR_EXCLUSIVE_KEYS, ...customExclusiveKeysList].map((code) => {
+            const info = allAdminKeysCache[code] || allAdminKeysCache[code.toUpperCase()];
+            const isUsed = Boolean(info?.isUsed);
+            const isExpired = isUsed && nowSnapshot >= (info?.expiresAt || 0);
+            const statusText = !isUsed
+              ? '3-Hour Pass • Unused'
+              : isExpired
+              ? 'Expired'
+              : `Locked: ${info?.boundDevice || '1 Device'}`;
+
+            return (
+              <div
+                key={code}
+                className="p-3 rounded-[16px] liquid-acrylic-tile flex items-center justify-between gap-2"
               >
-                {copiedKey === code ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>{copiedKey === code ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-          ))}
+                <div className="min-w-0">
+                  <p className="font-mono font-bold text-rose-700 dark:text-rose-300 text-xs sm:text-sm truncate">
+                    {code}
+                  </p>
+                  <p
+                    className={`text-[11px] font-medium mt-0.5 truncate ${
+                      !isUsed
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : isExpired
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-sky-600 dark:text-sky-400'
+                    }`}
+                  >
+                    {statusText}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyKey(code)}
+                    className="liquid-btn px-3 py-1.5 rounded-full liquid-acrylic-card text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer flex items-center gap-1.5 shrink-0 min-h-[36px]"
+                  >
+                    {copiedKey === code ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedKey === code ? 'Copied' : 'Copy'}</span>
+                  </button>
+                  {isUsed && (
+                    <button
+                      type="button"
+                      onClick={() => handleResetKey(code)}
+                      className="liquid-btn px-2.5 py-1.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer min-h-[36px]"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         <div className="pt-4 border-t border-black/[0.06] dark:border-white/[0.08] space-y-2.5">

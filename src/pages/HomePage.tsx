@@ -516,7 +516,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             src={dpImage}
                             fallbackSrc={s.id === 'marathon' ? '/marathon-cover.jpg' : '/mps-poster.jpg'}
                             alt={s.title}
-                            priority={idx < 4 ? 'high' : 'auto'}
+                            priority="high"
                             className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
                           />
                         )}

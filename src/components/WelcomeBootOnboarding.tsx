@@ -26,7 +26,7 @@ const SLOW_BLUR_EASE = [0.22, 1, 0.36, 1] as const;
 
 export const WelcomeBootOnboarding: React.FC = () => {
   const { authUser, recognizedDeviceName, completeOnboardingChoice } = useStudy();
-  const [step, setStep] = useState<'booting' | 'welcome' | 'select'>('booting');
+  const [step, setStep] = useState<'booting' | 'welcome' | 'select' | 'mode_welcome'>('booting');
   const [bootCaptionIndex, setBootCaptionIndex] = useState<number>(0);
   const [selectedChoice, setSelectedChoice] = useState<UiExperienceMode | null>(null);
   const [isLocking, setIsLocking] = useState<boolean>(false);
@@ -53,9 +53,12 @@ export const WelcomeBootOnboarding: React.FC = () => {
     if (!selectedChoice || isLocking) return;
     setIsLocking(true);
     setErrorMsg(null);
+    setStep('mode_welcome');
     try {
+      await new Promise((resolve) => window.setTimeout(resolve, 1850));
       await completeOnboardingChoice(selectedChoice);
     } catch (err: any) {
+      setStep('select');
       setErrorMsg(err?.message || 'Could not save your device selection. Please try again.');
       setIsLocking(false);
     }
@@ -272,7 +275,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
               </motion.div>
             </div>
           </motion.div>
-        ) : (
+        ) : step === 'select' ? (
           /* STAGE 2: One-Time Permanent UI Selector — Old UI (dark) vs Varom UI (beta) */
           <motion.div
             key="ui-selector-stage"
@@ -451,7 +454,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   {isLocking ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Saving Permanent Choice...</span>
+                      <span>Launching Workspace...</span>
                     </>
                   ) : selectedChoice === 'old' ? (
                     <>
@@ -469,6 +472,98 @@ export const WelcomeBootOnboarding: React.FC = () => {
                 </button>
               </div>
             </div>
+          </motion.div>
+        ) : (
+          /* STAGE 3: Distinct Mode-Switch "Booting / Welcome" Liquid Glass Transition (Varom UI vs. Old UI) */
+          <motion.div
+            key={`mode-welcome-${selectedChoice || 'varom'}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute inset-0 flex items-center justify-center px-6 bg-[#050811] text-white overflow-hidden"
+            style={{
+              backdropFilter: 'blur(24px) saturate(180%)',
+              WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+              willChange: 'transform, opacity'
+            }}
+          >
+            {selectedChoice === 'varom' ? (
+              /* VAROM UI: Sleek liquid-glass capsule/card with glowing accent sweep & fluid spring entrance */
+              <>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[420px] h-[420px] rounded-full opacity-55"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(14,165,233,0.34) 0%, rgba(34,211,238,0.16) 45%, transparent 72%)'
+                  }}
+                />
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.88, y: 18 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 1.04, y: -10 }}
+                  transition={{ type: 'spring', stiffness: 280, damping: 24, mass: 0.85 }}
+                  style={{
+                    backdropFilter: 'blur(24px) saturate(180%)',
+                    WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+                    willChange: 'transform, opacity'
+                  }}
+                  className="relative max-w-md w-full rounded-[34px] border border-white/20 bg-white/[0.06] px-8 py-9 text-center shadow-[0_24px_64px_-12px_rgba(14,165,233,0.42),inset_0_1px_1px_rgba(255,255,255,0.38)] overflow-hidden"
+                >
+                  {/* Specular light refraction & glowing accent sweep */}
+                  <motion.div
+                    initial={{ x: '-120%', opacity: 0.2 }}
+                    animate={{ x: '120%', opacity: 0.75 }}
+                    transition={{ duration: 1.45, ease: 'easeInOut' }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-cyan-300/25 to-transparent"
+                  />
+                  <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-cyan-400 to-teal-400 text-slate-950 shadow-[0_10px_28px_rgba(14,165,233,0.5)]">
+                    <Sparkles className="w-7 h-7" />
+                  </div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.26em] text-cyan-300/90 mb-2">
+                    Liquid Glass Workspace Ready
+                  </p>
+                  <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                    Welcome to{' '}
+                    <span className="bg-gradient-to-r from-sky-300 via-cyan-200 to-teal-300 bg-clip-text text-transparent">
+                      Varom UI
+                    </span>
+                  </h2>
+                  <p className="mt-2.5 text-xs sm:text-sm text-slate-300/85">
+                    Initializing Living Flow optics &amp; responsive layout...
+                  </p>
+                </motion.div>
+              </>
+            ) : (
+              /* OLD UI: Distinct, cleaner classic frosted-glass transition with steady fade/scale curve (no neon glow) */
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.99 }}
+                transition={{ duration: 0.48, ease: [0.25, 0.8, 0.25, 1] }}
+                style={{
+                  backdropFilter: 'blur(24px) saturate(180%)',
+                  WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+                  willChange: 'transform, opacity'
+                }}
+                className="relative max-w-md w-full rounded-[28px] border border-white/14 bg-slate-900/75 px-8 py-9 text-center shadow-[0_20px_50px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.16)]"
+              >
+                <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/15 bg-white/[0.06] text-slate-200">
+                  <Moon className="w-6 h-6" />
+                </div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-400 mb-2">
+                  Classic Dark Workspace
+                </p>
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                  Welcome to Old UI
+                </h2>
+                <p className="mt-2.5 text-xs sm:text-sm text-slate-400">
+                  Loading classic AMOLED study interface...
+                </p>
+              </motion.div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

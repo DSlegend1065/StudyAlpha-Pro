@@ -76,12 +76,14 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     soundEnabled,
     hapticsEnabled,
     showToast,
-    openFolderWithLoading
+    openFolderWithLoading,
+    isCatalogSyncing
   } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
 
   const [localSearch, setLocalSearch] = useState('');
   const [selectedChapter, setSelectedChapter] = useState<string>('all');
+  const [visibleCount, setVisibleCount] = useState<number>(24);
   const [isDeviceKeyModalOpen, setIsDeviceKeyModalOpen] = useState<boolean>(false);
   const [isExclusiveUploadModalOpen, setIsExclusiveUploadModalOpen] = useState<boolean>(false);
   const [pendingMaterial, setPendingMaterial] = useState<StudyMaterial | null>(null);
@@ -95,8 +97,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     if (selectedSubjectId?.startsWith('exclusive_')) {
       setIsExclusiveLocked(!isExclusiveContentUnlocked());
     }
+    setVisibleCount(24);
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [selectedSubFolderId, selectedSubjectId]);
+
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [selectedChapter, localSearch, exclusiveCategory]);
 
   const subject = useMemo(() => {
     return subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
@@ -182,6 +189,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       });
   }, [subjectMaterials, selectedSubFolderId, selectedChapter, localSearch, isExclusiveSubject, exclusiveCategory]);
 
+  const visibleMaterials = useMemo(() => {
+    return activeMaterials.slice(0, visibleCount);
+  }, [activeMaterials, visibleCount]);
+
   const handleSelectSubFolder = (sfId: string) => {
     if (sfId === selectedSubFolderId) return;
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -192,8 +203,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     });
   };
 
+  const isExclusiveMaterial = (mat: StudyMaterial) =>
+    isExclusiveSubject || (mat.subjectId || '').startsWith('exclusive_');
+
   const handleOpenMaterial = (mat: StudyMaterial) => {
-    if (!isDeviceVerified()) {
+    if (!isExclusiveMaterial(mat) && !isDeviceVerified()) {
       setPendingMaterial(mat);
       setIsDeviceKeyModalOpen(true);
       return;
@@ -206,7 +220,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   const handleDownloadMaterial = (e: React.MouseEvent, mat: StudyMaterial) => {
     e.stopPropagation();
-    if (!isDeviceVerified()) {
+    if (!isExclusiveMaterial(mat) && !isDeviceVerified()) {
       setPendingMaterial(mat);
       setIsDeviceKeyModalOpen(true);
       return;
@@ -338,7 +352,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               <ChevronRight className="w-3.5 h-3.5 text-[#5A6275]/60 dark:text-[#9AA3B8]/60 shrink-0" />
               <span className="text-sky-600 dark:text-sky-400 font-semibold shrink-0">
                 {selectedSubFolderId === 'lecture' && isExclusiveSubject
-                  ? 'Videos'
+                  ? 'Corn'
                   : selectedSubFolderId === 'photos'
                   ? 'Photos'
                   : subFolders.find((s) => s.id === selectedSubFolderId)?.title || selectedSubFolderId}
@@ -408,7 +422,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   Corn
                 </span>
                 <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-0.5">
-                  Videos &amp; Photos
+                  Corn &amp; Photos
                 </span>
               </motion.div>
 
@@ -428,7 +442,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   Leaks
                 </span>
                 <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-0.5">
-                  Videos &amp; Photos
+                  Corn &amp; Photos
                 </span>
               </motion.div>
             </div>
@@ -458,7 +472,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
             <div className={`grid ${isMpsSubject ? 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'} gap-3.5 sm:gap-4`}>
               {currentSubFolders.map((sf, index) => {
-                const displayTitle = isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title;
+                const displayTitle = isExclusiveSubject && sf.id === 'lecture' ? 'Corn' : sf.title;
 
                 // STRICT RULE: Only for MPS Works area, use the 4 custom Liquid UI glass images
                 const customMpsGlassDp = isMpsSubject ? MPS_GLASS_DPS[sf.id] : undefined;
@@ -479,7 +493,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         <ProgressiveFolderImage
                           src={standardDpImage}
                           alt={displayTitle}
-                          priority={index < 4 ? 'high' : 'auto'}
+                          priority="high"
                           className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                         />
                       ) : (
@@ -545,7 +559,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           }`}
                         />
                       )}
-                      {isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title}
+                      {isExclusiveSubject && sf.id === 'lecture' ? 'Corn' : sf.title}
                     </button>
                   );
                 })}
@@ -561,7 +575,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     type="text"
                     value={localSearch}
                     onChange={(e) => setLocalSearch(e.target.value)}
-                    placeholder={`Search ${isExclusiveSubject && selectedSubFolderId === 'lecture' ? 'videos' : selectedSubFolderId} materials...`}
+                    placeholder={`Search ${isExclusiveSubject && selectedSubFolderId === 'lecture' ? 'corn' : selectedSubFolderId} materials...`}
                     className="w-full rounded-full liquid-acrylic-input pl-11 pr-9 py-2.5 text-sm font-medium text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 transition"
                   />
                   {localSearch && (
@@ -586,7 +600,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white px-4 py-2 text-xs font-semibold shadow-md cursor-pointer"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>Upload Lecture</span>
+                      <span>Upload Corn</span>
                     </button>
                   </div>
                 )}
@@ -641,11 +655,25 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </div>
 
             {/* Materials Grid */}
-            {activeMaterials.length === 0 ? (
+            {isCatalogSyncing && activeMaterials.length === 0 ? (
+              <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-[26px] liquid-acrylic-card overflow-hidden p-4 space-y-3 animate-pulse"
+                  >
+                    <div className="aspect-video w-full rounded-[18px] bg-slate-800/60" />
+                    <div className="h-4 w-3/4 rounded-full bg-slate-700/50" />
+                    <div className="h-3 w-1/2 rounded-full bg-slate-700/40" />
+                    <div className="h-8 w-full rounded-full bg-slate-700/35 mt-2" />
+                  </div>
+                ))}
+              </div>
+            ) : activeMaterials.length === 0 ? (
               <div className="rounded-[28px] liquid-acrylic-card p-12 text-center space-y-2.5">
                 <Layers className="w-9 h-9 mx-auto text-[#5A6275] dark:text-[#9AA3B8]" />
                 <h3 className="text-base font-bold text-[#14171F] dark:text-[#F2F4F8]">
-                  {isLectureFolder ? 'No Lectures Found' : 'No Files Found'}
+                  {isLectureFolder ? (isExclusiveSubject ? 'No Corn Found' : 'No Lectures Found') : 'No Files Found'}
                 </h3>
                 <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
                   {localSearch
@@ -655,7 +683,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               </div>
             ) : isLectureFolder ? (
               <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
-                {activeMaterials.map((mat, idx) => (
+                {visibleMaterials.map((mat, idx) => (
                   <motion.div
                     key={mat.id}
                     initial={{ opacity: 0, y: isLowEndDevice ? 2 : 16, scale: isLowEndDevice ? 1 : 0.95 }}
@@ -706,7 +734,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           className="flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-2 px-4 text-xs font-semibold shadow-sm cursor-pointer"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
-                          <span>Watch Lecture</span>
+                          <span>{isExclusiveSubject ? 'Watch Corn' : 'Watch Lecture'}</span>
                         </button>
 
                         {isAdmin && (
@@ -730,7 +758,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               </div>
             ) : isPhotosFolder ? (
               <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
-                {activeMaterials.map((mat, idx) => (
+                {visibleMaterials.map((mat, idx) => (
                   <motion.div
                     key={mat.id}
                     initial={{ opacity: 0, y: 16, scale: 0.95 }}
@@ -778,7 +806,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             ) : (
               /* PDF / Notes / Q&A / Sample Papers / DPP Cards */
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                {activeMaterials.map((mat, idx) => {
+                {visibleMaterials.map((mat, idx) => {
                   const subTag =
                     mat.subFolderId === 'dpp'
                       ? 'DPP Practice'
@@ -881,25 +909,43 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 })}
               </div>
             )}
+
+            {/* Pagination Load More Button */}
+            {activeMaterials.length > visibleCount && (
+              <div className="flex justify-center pt-4">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + 24)}
+                  className="inline-flex items-center gap-2 rounded-full liquid-acrylic-bar px-6 py-2.5 text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] hover:text-sky-600 dark:hover:text-sky-400 transition cursor-pointer"
+                >
+                  <span>
+                    Show More ({activeMaterials.length - visibleCount} remaining)
+                  </span>
+                </button>
+              </div>
+            )}
           </motion.div>
         )}
       </div>
 
-      <DeviceAccessKeyModal
-        isOpen={isDeviceKeyModalOpen}
-        onClose={() => {
-          setIsDeviceKeyModalOpen(false);
-          setPendingMaterial(null);
-        }}
-        onSuccess={handleDeviceKeySuccess}
-        targetTitle={pendingMaterial?.title}
-      />
+      {!isExclusiveSubject && (
+        <DeviceAccessKeyModal
+          isOpen={isDeviceKeyModalOpen}
+          onClose={() => {
+            setIsDeviceKeyModalOpen(false);
+            setPendingMaterial(null);
+          }}
+          onSuccess={handleDeviceKeySuccess}
+          targetTitle={pendingMaterial?.title}
+        />
+      )}
 
       {isExclusiveSubject && (
         <ExclusiveVideoUploadModal
           isOpen={isExclusiveUploadModalOpen}
           onClose={() => setIsExclusiveUploadModalOpen(false)}
           currentSubFolderId={selectedSubFolderId}
+          categoryFolderId={exclusiveCategory}
         />
       )}
     </div>

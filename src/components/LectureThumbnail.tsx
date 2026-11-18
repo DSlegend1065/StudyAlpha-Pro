@@ -1,5 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { extractYouTubeId } from '../utils/driveUtils';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  extractYouTubeId,
+  extractGoogleDriveId,
+  getGoogleDriveThumbnail,
+  getGoogleDriveAltThumbnail
+} from '../utils/driveUtils';
 import { getRuntimeOptimizationState } from '../services/backgroundOptimizerService';
 
 interface LectureThumbnailProps {
@@ -10,6 +15,8 @@ interface LectureThumbnailProps {
   className?: string;
 }
 
+const EXTRACTED_FRAME_CACHE = new Map<string, string>();
+
 export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
   url,
   thumbnailUrl,
@@ -18,35 +25,103 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
   className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-500'
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const ytId = extractYouTubeId(url);
-  const hq = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : null;
-  const maxres = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : null;
-  const [src, setSrc] = useState<string | null>(thumbnailUrl || hq || maxres);
+
+  const candidates = useMemo(() => {
+    const list: string[] = [];
+    if (thumbnailUrl && thumbnailUrl.trim()) {
+      list.push(thumbnailUrl.trim());
+    }
+    const ytId = extractYouTubeId(url);
+    if (ytId) {
+      list.push(`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`);
+      list.push(`https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`);
+      list.push(`https://img.youtube.com/vi/${ytId}/mqdefault.jpg`);
+    }
+    const driveId = extractGoogleDriveId(url);
+    if (driveId) {
+      const primaryDriveThumb = getGoogleDriveThumbnail(url, 'w800');
+      const altDriveThumb = getGoogleDriveAltThumbnail(url);
+      const compactDriveThumb = getGoogleDriveThumbnail(url, 'w480');
+      if (primaryDriveThumb) list.push(primaryDriveThumb);
+      if (altDriveThumb) list.push(altDriveThumb);
+      if (compactDriveThumb) list.push(compactDriveThumb);
+    }
+    if (url && EXTRACTED_FRAME_CACHE.has(url)) {
+      list.push(EXTRACTED_FRAME_CACHE.get(url)!);
+    }
+    return Array.from(new Set(list));
+  }, [url, thumbnailUrl]);
+
+  const [candidateIdx, setCandidateIdx] = useState(0);
+  const [extractedFrame, setExtractedFrame] = useState<string | null>(
+    () => (url && EXTRACTED_FRAME_CACHE.get(url)) || null
+  );
   const [hasError, setHasError] = useState(false);
-  const [shouldLoad, setShouldLoad] = useState(false);
+  const [shouldLoad, setShouldLoad] = useState(true);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    setSrc(thumbnailUrl || hq || maxres);
+    setCandidateIdx(0);
     setHasError(false);
     setLoaded(false);
-  }, [thumbnailUrl, hq, maxres]);
+    setExtractedFrame((url && EXTRACTED_FRAME_CACHE.get(url)) || null);
+  }, [url, thumbnailUrl]);
+
+  // If URL is a direct video stream (.mp4/.webm) and no thumbnail exists yet, extract a real video frame
+  useEffect(() => {
+    if (!url || candidates.length > 0 || extractedFrame) return;
+    if (!/\.(mp4|webm|m4v)(\?.*)?$/i.test(url) && !url.startsWith('blob:') && !url.startsWith('data:video/')) {
+      return;
+    }
+
+    let cancelled = false;
+    const video = document.createElement('video');
+    video.crossOrigin = 'anonymous';
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.src = url;
+
+    video.onloadedmetadata = () => {
+      if (cancelled) return;
+      video.currentTime = Math.min(1.5, (video.duration || 6) * 0.15);
+    };
+
+    video.onseeked = () => {
+      if (cancelled) return;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 480;
+        canvas.height = 270;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          if (dataUrl && dataUrl.length > 100) {
+            EXTRACTED_FRAME_CACHE.set(url, dataUrl);
+            setExtractedFrame(dataUrl);
+            setLoaded(true);
+          }
+        }
+      } catch {}
+    };
+
+    return () => {
+      cancelled = true;
+      video.src = '';
+    };
+  }, [url, candidates.length, extractedFrame]);
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || typeof window === 'undefined') {
+    if (!el || typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
       setShouldLoad(true);
       return;
     }
 
     const rect = el.getBoundingClientRect();
     const vh = window.innerHeight || 800;
-    if (rect.top < vh * 1.15 && rect.bottom > -80) {
-      setShouldLoad(true);
-      return;
-    }
-
-    if (typeof IntersectionObserver === 'undefined') {
+    if (rect.top < vh * 1.4 && rect.bottom > -120) {
       setShouldLoad(true);
       return;
     }
@@ -62,13 +137,15 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
           }
         }
       },
-      { rootMargin: viewportRootMargin || '160px 0px', threshold: 0.01 }
+      { rootMargin: viewportRootMargin || '240px 0px', threshold: 0.01 }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [src]);
+  }, [url]);
 
-  if (src && !hasError) {
+  const activeSrc = extractedFrame || (candidateIdx < candidates.length ? candidates[candidateIdx] : null);
+
+  if (activeSrc && !hasError) {
     return (
       <div ref={containerRef} className="relative w-full h-full">
         {!loaded && (
@@ -79,17 +156,20 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
         )}
         {shouldLoad && (
           <img
-            src={src}
+            src={activeSrc}
             alt={title}
-            loading="lazy"
+            loading="eager"
             decoding="async"
             referrerPolicy="no-referrer"
             onLoad={() => setLoaded(true)}
             onError={() => {
-              if (src === maxres && hq) setSrc(hq);
-              else setHasError(true);
+              if (!extractedFrame && candidateIdx + 1 < candidates.length) {
+                setCandidateIdx((idx) => idx + 1);
+              } else {
+                setHasError(true);
+              }
             }}
-            className={`${className} transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+            className={`${className} transition-opacity duration-150 ${loaded ? 'opacity-100' : 'opacity-0'}`}
           />
         )}
       </div>

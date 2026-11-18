@@ -171,21 +171,31 @@
   box-shadow: inset 0 1px 0 0 var(--cos-rim-top);
 }
 
-/* Interactive Card & Luminous Edge Glow */
-.coloros-folder-card {
+/* =====================================================================
+   INTERACTIVE CARD & LUMINOUS EDGE GLOW
+   STRICTLY SCOPED TO VAROM UI ONLY (.varom-ui-active)
+   Old UI ([data-ui-mode="old"]) stays completely isolated & untouched.
+   ===================================================================== */
+.varom-ui-active .coloros-folder-card {
   --lx: 50%;
   --ly: 22%;
   position: relative;
-  transition: transform 0.22s cubic-bezier(0.22, 1.35, 0.36, 1), box-shadow 0.2s ease;
+  will-change: transform, box-shadow;
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.28s ease,
+    backdrop-filter 0.28s ease,
+    -webkit-backdrop-filter 0.28s ease,
+    border-color 0.24s ease;
 }
 
-.coloros-folder-card:active {
+.varom-ui-active .coloros-folder-card:active {
   transform: scale3d(0.965, 0.965, 1) !important;
   transition-duration: 0.08s;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .coloros-folder-card::after {
+  .varom-ui-active .coloros-folder-card::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -193,60 +203,73 @@
     pointer-events: none;
     z-index: 1;
     background: radial-gradient(
-      200px circle at var(--lx, 50%) var(--ly, 22%),
+      220px circle at var(--lx, 50%) var(--ly, 22%),
       var(--cos-edge-glow) 0%,
-      rgba(16, 185, 129, 0.05) 45%,
-      transparent 72%
+      rgba(16, 185, 129, 0.06) 46%,
+      transparent 74%
     );
     opacity: 0;
-    transition: opacity 0.2s ease;
+    transition: opacity 0.22s ease;
   }
 
-  .coloros-folder-card:hover {
-    transform: translate3d(0, -3px, 0) scale3d(1.012, 1.012, 1);
+  .varom-ui-active .coloros-folder-card:hover {
+    transform: translateY(-6px);
+    backdrop-filter: blur(20px) saturate(165%);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    border-color: rgba(56, 189, 248, 0.38);
     box-shadow:
       inset 0 1px 0 0 var(--cos-rim-top),
       inset 1px 0 0 0 var(--cos-rim-left),
-      var(--cos-shadow-hover);
+      0 20px 44px -10px rgba(14, 165, 233, 0.28),
+      0 0 24px -4px var(--cos-edge-glow);
   }
 
-  .coloros-folder-card:hover::after {
+  .dark.varom-ui-active .coloros-folder-card:hover,
+  .amoled.varom-ui-active .coloros-folder-card:hover {
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+      inset 1px 0 0 0 rgba(255, 255, 255, 0.12),
+      0 22px 48px -10px rgba(0, 0, 0, 0.72),
+      0 0 28px -4px rgba(56, 189, 248, 0.34);
+  }
+
+  .varom-ui-active .coloros-folder-card:hover::after {
     opacity: 1;
   }
 }
 
 /* =====================================================================
-   VAROM UI TACTILE BUTTONS (Instant 120Hz Press -> Spring Rebound)
+   VAROM UI TACTILE BUTTONS (Scoped strictly to .varom-ui-active)
    ===================================================================== */
 @layer components {
-  button:not(.no-liquid):not(.nav-segment-btn),
-  .liquid-btn {
+  .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn),
+  .varom-ui-active .liquid-btn {
     transition:
-      transform 0.22s cubic-bezier(0.22, 1.38, 0.36, 1),
-      box-shadow 0.18s ease,
+      transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.2s ease,
       background-color 0.15s ease,
       border-color 0.15s ease,
       opacity 0.14s ease;
   }
 
-  button:not(.no-liquid):not(.nav-segment-btn):active,
-  .liquid-btn:active {
+  .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn):active,
+  .varom-ui-active .liquid-btn:active {
     transform: scale3d(0.955, 0.955, 1) !important;
     transition-duration: 0.06s;
   }
 
   @media (hover: hover) and (pointer: fine) {
-    button:not(.no-liquid):not(.nav-segment-btn):hover,
-    .liquid-btn:hover {
-      transform: translate3d(0, -1px, 0) scale3d(1.015, 1.015, 1);
+    .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn):hover,
+    .varom-ui-active .liquid-btn:hover {
+      transform: translate3d(0, -2px, 0) scale3d(1.015, 1.015, 1);
     }
   }
 
-  .nav-segment-btn {
+  .varom-ui-active .nav-segment-btn {
     transition: transform 0.18s cubic-bezier(0.22, 1.35, 0.36, 1), color 0.14s ease;
   }
 
-  .nav-segment-btn:active {
+  .varom-ui-active .nav-segment-btn:active {
     transform: scale3d(0.96, 0.96, 1) !important;
     transition-duration: 0.06s;
   }
@@ -477,7 +500,7 @@ body.modal-open {
 .study-modal-box[data-fullscreen="true"] [data-video-wrapper="true"] {
   position: relative !important;
   width: 100% !important;
-  height: calc(100dvh - 98px) !important;
+  height: 100dvh !important;
   max-height: none !important;
   aspect-ratio: auto !important;
   flex: 1 1 auto !important;
@@ -492,23 +515,18 @@ body.modal-open {
 .study-modal-box[data-fullscreen="true"] [data-pdf-wrapper="true"] {
   position: relative !important;
   width: 100vw !important;
-  height: calc(100dvh - 98px) !important;
-  min-height: calc(100dvh - 98px) !important;
+  height: 100dvh !important;
+  min-height: 100dvh !important;
   max-height: none !important;
   flex: 1 1 auto !important;
   background-color: #141824 !important;
-  overflow: hidden !important;
+  overflow: auto !important;
 }
 
 .study-video-wrapper iframe,
 .study-video-wrapper video,
 .study-pdf-wrapper iframe,
 [data-pdf-wrapper="true"] iframe {
-  position: absolute !important;
-  top: 0 !important;
-  left: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
   border: none !important;
 }
 

@@ -2,6 +2,11 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { StudyMaterial } from '../types';
+import { getAutoLectureThumbnail } from '../utils/driveUtils';
+import {
+  uploadFileToCloudFirestore,
+  formatFileBytes
+} from '../utils/cloudFileStorage';
 import {
   UploadCloud,
   Download,
@@ -26,10 +31,12 @@ import {
   LogOut,
   Upload,
   FolderOpen,
-  SlidersHorizontal
+  SlidersHorizontal,
+  MonitorSmartphone
 } from 'lucide-react';
 import { AdminLiveClassesManager } from '../components/AdminLiveClassesManager';
 import { AdminKeysPanel } from '../components/AdminKeysPanel';
+import { AdminLiveSessionsPanel } from '../components/AdminLiveSessionsPanel';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import {
   AdminCustomAvatar,
@@ -71,7 +78,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   } = useStudy();
 
   const [activeAdminTab, setActiveAdminTab] = useState<
-    'materials' | 'live_classes' | 'reorder' | 'keys' | 'backup'
+    'materials' | 'live_classes' | 'live_sessions' | 'reorder' | 'keys' | 'backup'
   >('materials');
 
   const [avatarVariant, setAvatarVariant] = useState<AdminAvatarVariant>(() => {
@@ -144,15 +151,21 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [newTitle, setNewTitle] = useState('');
   const [newSubjectId, setNewSubjectId] = useState('physics');
   const [newSubFolderId, setNewSubFolderId] = useState('lecture');
+  const [newCategoryFolderId, setNewCategoryFolderId] = useState<'corn' | 'leaks'>('corn');
   const [newUrl, setNewUrl] = useState('');
   const [newThumbnailUrl, setNewThumbnailUrl] = useState('');
   const [newChapter, setNewChapter] = useState('');
   const [newSize, setNewSize] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingDeviceFile, setIsUploadingDeviceFile] = useState(false);
+  const [deviceUploadStatus, setDeviceUploadStatus] = useState('');
+  const [deviceUploadPct, setDeviceUploadPct] = useState(0);
+  const [uploadedDeviceFileName, setUploadedDeviceFileName] = useState('');
   const [materialsSearch, setMaterialsSearch] = useState('');
   const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const directFileUploadInputRef = useRef<HTMLInputElement>(null);
   const lectureDpInputRef = useRef<HTMLInputElement>(null);
   const editDpInputRef = useRef<HTMLInputElement>(null);
   const exclusiveVideoInputRef = useRef<HTMLInputElement>(null);
@@ -229,7 +242,107 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       .slice(0, 40);
   }, [studyMaterials, materialsSearch]);
 
-  const handleExclusiveVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDirectDeviceFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingDeviceFile(true);
+    setDeviceUploadPct(5);
+    setDeviceUploadStatus('Preparing file for live cloud upload...');
+    setUploadedDeviceFileName(file.name);
+
+    if (!newTitle.trim()) {
+      const cleanName = file.name
+        .replace(/\.[^/.]+$/, '')
+        .replace(/[-_]/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+      setNewTitle(cleanName);
+    }
+    if (!newSize.trim()) {
+      setNewSize(formatFileBytes(file.size));
+    }
+
+    // If it's a video file, capture a clean cover frame:
+    // - Standard lectures: capture from start (0.5s)
+    // - Exclusive Content: capture strictly random middle frame (25%–75% of duration)
+    if (file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name)) {
+      const isExclusiveTarget = newSubjectId === 'exclusive_content';
+      const tempObjUrl = URL.createObjectURL(file);
+      const tempVideo = document.createElement('video');
+      tempVideo.src = tempObjUrl;
+      tempVideo.muted = true;
+      tempVideo.playsInline = true;
+      const cleanupTemp = () => {
+        try {
+          URL.revokeObjectURL(tempObjUrl);
+        } catch {}
+      };
+      const safetyRevokeTimer = window.setTimeout(cleanupTemp, 12000);
+      tempVideo.onloadedmetadata = () => {
+        const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
+        const seekTime = isExclusiveTarget
+          ? dur * (0.25 + Math.random() * 0.5)
+          : dur > 1
+          ? 0.5
+          : 0;
+        tempVideo.currentTime = seekTime;
+      };
+      tempVideo.onseeked = () => {
+        window.clearTimeout(safetyRevokeTimer);
+        const canvas = document.createElement('canvas');
+        const width = tempVideo.videoWidth || 640;
+        const height = tempVideo.videoHeight || 360;
+        const maxDim = 480;
+        let targetW = width;
+        let targetH = height;
+        if (targetW > maxDim || targetH > maxDim) {
+          if (targetW > targetH) {
+            targetH = Math.round((height * maxDim) / width);
+            targetW = maxDim;
+          } else {
+            targetW = Math.round((width * maxDim) / height);
+            targetH = maxDim;
+          }
+        }
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(tempVideo, 0, 0, targetW, targetH);
+          setNewThumbnailUrl(canvas.toDataURL('image/jpeg', 0.72));
+        }
+        cleanupTemp();
+      };
+      tempVideo.onerror = () => {
+        window.clearTimeout(safetyRevokeTimer);
+        cleanupTemp();
+      };
+    }
+
+    try {
+      const uploaded = await uploadFileToCloudFirestore(file, (pct, msg) => {
+        setDeviceUploadPct(pct);
+        setDeviceUploadStatus(msg);
+      });
+      setNewUrl(uploaded.cloudUrl);
+      if (uploaded.fileType === 'photo' && !newThumbnailUrl) {
+        setNewThumbnailUrl(uploaded.cloudUrl);
+      }
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+      showToast(`"${file.name}" uploaded to Cloud! Click Save Lesson to publish live.`, 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not upload file to cloud', 'error');
+      setUploadedDeviceFileName('');
+    } finally {
+      setIsUploadingDeviceFile(false);
+      setDeviceUploadStatus('');
+      setDeviceUploadPct(0);
+      e.target.value = '';
+    }
+  };
+
+  const handleExclusiveVideoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -240,7 +353,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
     setIsExtractingFrame(true);
     setExtractedVideoName(file.name);
-    showToast('Getting cover photo from your video...', 'info');
+    showToast('Capturing middle-frame cover photo (25%–75%) & preparing video...', 'info');
 
     const videoUrl = URL.createObjectURL(file);
     const tempVideo = document.createElement('video');
@@ -249,15 +362,16 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     tempVideo.playsInline = true;
 
     tempVideo.onloadedmetadata = () => {
-      const seekTime = Math.min(2.0, (tempVideo.duration || 10) * 0.2);
+      const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
+      const seekTime = dur * (0.25 + Math.random() * 0.5);
       tempVideo.currentTime = seekTime;
     };
 
-    tempVideo.onseeked = () => {
+    tempVideo.onseeked = async () => {
       const canvas = document.createElement('canvas');
       const width = tempVideo.videoWidth || 640;
       const height = tempVideo.videoHeight || 360;
-      const maxDim = 854;
+      const maxDim = 480;
       let targetW = width;
       let targetH = height;
       if (targetW > maxDim || targetH > maxDim) {
@@ -274,17 +388,38 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.drawImage(tempVideo, 0, 0, targetW, targetH);
-        const thumb = canvas.toDataURL('image/jpeg', 0.85);
+        const thumb = canvas.toDataURL('image/jpeg', 0.72);
         setNewThumbnailUrl(thumb);
         if (!newTitle.trim()) {
           setNewTitle(file.name.replace(/\.[^/.]+$/, ''));
         }
-        showToast('Cover photo saved from video.', 'success');
-        playSound('success', soundEnabled);
-        triggerHaptic('success', hapticsEnabled);
       }
       URL.revokeObjectURL(videoUrl);
+
+      // If no video link was entered yet, also upload the video file to Cloud Firestore so it goes live!
+      if (!newUrl.trim()) {
+        try {
+          setIsUploadingDeviceFile(true);
+          const uploaded = await uploadFileToCloudFirestore(file, (pct, msg) => {
+            setDeviceUploadPct(pct);
+            setDeviceUploadStatus(msg);
+          });
+          setNewUrl(uploaded.cloudUrl);
+          if (!newSize.trim()) setNewSize(uploaded.sizeFormatted);
+          setUploadedDeviceFileName(file.name);
+        } catch (err: any) {
+          console.warn('Video cloud upload note:', err?.message || err);
+        } finally {
+          setIsUploadingDeviceFile(false);
+          setDeviceUploadStatus('');
+          setDeviceUploadPct(0);
+        }
+      }
+
       setIsExtractingFrame(false);
+      showToast('Cover photo & video ready for live cloud sync!', 'success');
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
     };
 
     tempVideo.onerror = () => {
@@ -311,7 +446,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         const img = new window.Image();
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          const maxDim = 800;
+          const maxDim = isEditMode ? 480 : newSubFolderId === 'photos' ? 960 : 480;
           let width = img.width;
           let height = img.height;
           if (width > maxDim || height > maxDim) {
@@ -328,7 +463,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           const ctx = canvas.getContext('2d');
           if (ctx) {
             ctx.drawImage(img, 0, 0, width, height);
-            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.85);
+            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.75);
 
             if (isEditMode && editingMaterialForDp) {
               updateStudyMaterial(editingMaterialForDp.id, { thumbnailUrl: compressedBase64 });
@@ -336,7 +471,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               setEditingMaterialForDp(null);
             } else {
               setNewThumbnailUrl(compressedBase64);
-              showToast('Photo ready.', 'success');
+              // If the user is adding to the Photos subfolder and hasn't entered a link, use the photo as the primary URL too
+              if (newSubFolderId === 'photos' && !newUrl.trim()) {
+                setNewUrl(compressedBase64);
+              }
+              showToast('Photo ready for live cloud sync.', 'success');
             }
             playSound('pop', soundEnabled);
             triggerHaptic('medium', hapticsEnabled);
@@ -351,8 +490,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const handleAddMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || !newUrl.trim()) {
-      showToast('Please enter both a name and a link', 'error');
+    const effectiveUrl = newUrl.trim() || (newSubFolderId === 'photos' ? newThumbnailUrl.trim() : '');
+    if (!newTitle.trim() || !effectiveUrl) {
+      showToast('Please enter a title and either paste a link or upload a file from your device', 'error');
       return;
     }
 
@@ -361,21 +501,25 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     triggerHaptic('medium', hapticsEnabled);
 
     try {
+      const isPhoto = newSubFolderId === 'photos';
       const isVideo =
-        newSubFolderId === 'lecture' ||
-        newUrl.includes('youtube.com') ||
-        newUrl.includes('youtu.be') ||
-        /\.(mp4|m3u8|webm)/i.test(newUrl);
+        !isPhoto &&
+        (newSubFolderId === 'lecture' ||
+          effectiveUrl.includes('youtube.com') ||
+          effectiveUrl.includes('youtu.be') ||
+          effectiveUrl.includes('type=video') ||
+          /\.(mp4|m3u8|webm)/i.test(effectiveUrl));
 
       await createStudyMaterial({
         title: newTitle.trim(),
         subjectId: newSubjectId,
         subFolderId: newSubFolderId,
-        driveUrl: newUrl.trim(),
+        categoryFolderId: newSubjectId === 'exclusive_content' ? newCategoryFolderId : undefined,
+        driveUrl: effectiveUrl,
         thumbnailUrl: newThumbnailUrl.trim() || undefined,
-        type: isVideo ? 'video' : 'pdf',
+        type: isPhoto ? 'photo' : isVideo ? 'video' : 'pdf',
         chapter: newChapter.trim() || 'General',
-        size: newSize.trim() || (isVideo ? 'Video' : 'PDF')
+        size: newSize.trim() || (isPhoto ? 'Photo' : isVideo ? 'Video' : 'PDF')
       });
 
       setNewTitle('');
@@ -384,9 +528,10 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setNewChapter('');
       setNewSize('');
       setExtractedVideoName('');
+      setUploadedDeviceFileName('');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
-      showToast('Lesson saved.', 'success');
+      showToast('Lesson saved & broadcasted live to all devices.', 'success');
     } catch {
       showToast('Could not save lesson', 'error');
     } finally {
@@ -533,12 +678,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   }, [newSubjectId]);
 
   const adminTabs: {
-    id: 'materials' | 'live_classes' | 'reorder' | 'keys' | 'backup';
+    id: 'materials' | 'live_classes' | 'live_sessions' | 'reorder' | 'keys' | 'backup';
     label: string;
     icon: React.ReactNode;
   }[] = [
     { id: 'materials', label: 'Add Material', icon: <Plus className="w-4 h-4" /> },
     { id: 'live_classes', label: 'Live Classes', icon: <Radio className="w-4 h-4" /> },
+    { id: 'live_sessions', label: 'Live Devices', icon: <MonitorSmartphone className="w-4 h-4" /> },
     { id: 'reorder', label: 'Manage & Sort', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'keys', label: 'Access Codes', icon: <Key className="w-4 h-4" /> },
     { id: 'backup', label: 'Backup & Sync', icon: <Database className="w-4 h-4" /> }
@@ -779,7 +925,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           ) : (
                             <FileText className="w-4 h-4 text-rose-500 shrink-0" />
                           )}
-                          <span className="text-xs font-bold truncate">{sf.title}</span>
+                          <span className="text-xs font-bold truncate">
+                            {newSubjectId === 'exclusive_content' && sf.id === 'lecture' ? 'Corn' : sf.title}
+                          </span>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
                       </button>
@@ -788,18 +936,102 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                  File or Video Link <span className="text-rose-500">*</span>
-                </label>
+              {newSubjectId === 'exclusive_content' && (
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                    Exclusive Category Folder *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(['corn', 'leaks'] as const).map((cat) => {
+                      const isSelected = newCategoryFolderId === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => {
+                            setNewCategoryFolderId(cat);
+                            playSound('pop', soundEnabled);
+                          }}
+                          className={`flex items-center justify-between gap-2 px-4 py-3 rounded-[16px] border text-left transition cursor-pointer min-h-[44px] ${
+                            isSelected
+                              ? 'bg-pink-500/14 border-pink-500/45 text-pink-700 dark:text-pink-300'
+                              : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
+                          }`}
+                        >
+                          <span className="text-xs font-bold uppercase tracking-wider">
+                            {cat === 'corn' ? 'Corn' : 'Leaks'}
+                          </span>
+                          {isSelected && <Check className="w-4 h-4 text-pink-500 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                    File or Video Link (or Upload File from Device) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="file"
+                    ref={directFileUploadInputRef}
+                    accept="video/*,image/*,application/pdf,.pdf,.mp4,.webm,.jpg,.jpeg,.png"
+                    onChange={handleDirectDeviceFileSelect}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => directFileUploadInputRef.current?.click()}
+                    disabled={isUploadingDeviceFile}
+                    className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {isUploadingDeviceFile
+                        ? `Uploading (${deviceUploadPct}%)...`
+                        : 'Upload File from Device'}
+                    </span>
+                  </button>
+                </div>
+
                 <input
-                  type="url"
-                  required
+                  type="text"
+                  required={!newThumbnailUrl || newSubFolderId !== 'photos'}
                   value={newUrl}
-                  onChange={(e) => setNewUrl(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/... or YouTube link"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewUrl(val);
+                    const autoThumb = getAutoLectureThumbnail(val);
+                    if (autoThumb && (!newThumbnailUrl || newThumbnailUrl.includes('drive.google.com/thumbnail') || newThumbnailUrl.includes('img.youtube.com'))) {
+                      setNewThumbnailUrl(autoThumb);
+                    }
+                  }}
+                  placeholder="Paste Google Drive / YouTube link OR click 'Upload File from Device'"
                   className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                 />
+
+                {isUploadingDeviceFile && deviceUploadStatus && (
+                  <div className="p-3 rounded-[16px] bg-sky-500/12 border border-sky-500/30 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-mono font-bold text-sky-700 dark:text-sky-300">
+                      <span>{deviceUploadStatus}</span>
+                      <span>{deviceUploadPct}%</span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-200"
+                        style={{ width: `${Math.max(5, deviceUploadPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {uploadedDeviceFileName && !isUploadingDeviceFile && (
+                  <p className="text-xs font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                    ✓ Cloud file ready: {uploadedDeviceFileName}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2.5 pt-1">
@@ -1078,6 +1310,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           showToast={showToast}
         />
       )}
+
+      {/* TAB 2B: LIVE USER SESSIONS & DEVICES MONITOR */}
+      {activeAdminTab === 'live_sessions' && <AdminLiveSessionsPanel />}
 
       {/* TAB 3: MANAGE & SORT */}
       {activeAdminTab === 'reorder' && (

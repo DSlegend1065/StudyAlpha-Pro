@@ -49,7 +49,7 @@ service cloud.firestore {
           'uiChoice', 'uiLocked', 'createdAt', 'updatedAt', 'lastLoginAt'
         ]) &&
         data.keys().hasOnly([
-          'uid', 'email', 'displayName', 'photoURL', 'role', 'deviceId',
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'deviceId', 'uniqueDeviceKey',
           'deviceName', 'uiChoice', 'uiLocked', 'createdAt', 'updatedAt', 'lastLoginAt', 'setupEpoch'
         ]) &&
         isValidId(data.uid) &&
@@ -58,6 +58,7 @@ service cloud.firestore {
         (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 512)) &&
         data.role in ['student', 'admin'] &&
         isValidId(data.deviceId) &&
+        (!('uniqueDeviceKey' in data) || data.uniqueDeviceKey == null || isValidId(data.uniqueDeviceKey)) &&
         data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 160 &&
         data.uiChoice in ['pending', 'old', 'varom'] &&
         data.uiLocked is bool &&
@@ -92,8 +93,8 @@ service cloud.firestore {
         data.type in ['notes', 'video', 'questions', 'pdf', 'photo', 'link', 'dpp', 'module', 'acp', 'test'] &&
         (!('subFolderId' in data) || (data.subFolderId is string && data.subFolderId.size() <= 100)) &&
         (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 300)) &&
-        (!('driveUrl' in data) || (data.driveUrl is string && data.driveUrl.size() <= 2048)) &&
-        (!('pdfUrl' in data) || (data.pdfUrl is string && data.pdfUrl.size() <= 2048)) &&
+        (!('driveUrl' in data) || (data.driveUrl is string && data.driveUrl.size() <= 800000)) &&
+        (!('pdfUrl' in data) || (data.pdfUrl is string && data.pdfUrl.size() <= 800000)) &&
         (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 900000));
     }
 
@@ -102,6 +103,31 @@ service cloud.firestore {
         isValidId(data.id) &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 240 &&
         data.status in ['live', 'upcoming', 'ended'];
+    }
+
+    function isValidLiveClientSession(data) {
+      return data.keys().hasAll([
+          'sessionId', 'deviceId', 'identityLabel', 'deviceName',
+          'uiMode', 'isActive', 'lastSeenAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sessionId', 'deviceId', 'uniqueDeviceKey', 'uid', 'identityLabel', 'email',
+          'deviceName', 'uiMode', 'isActive', 'lastSeenAt',
+          'resetRequestedAt', 'resetBy', 'updatedAt'
+        ]) &&
+        isValidId(data.sessionId) &&
+        isValidId(data.deviceId) &&
+        (!('uniqueDeviceKey' in data) || data.uniqueDeviceKey == null || isValidId(data.uniqueDeviceKey)) &&
+        (!('uid' in data) || data.uid == null || (data.uid is string && data.uid.size() <= 128)) &&
+        data.identityLabel is string && data.identityLabel.size() > 0 && data.identityLabel.size() <= 180 &&
+        (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 254)) &&
+        data.deviceName is string && data.deviceName.size() > 0 && data.deviceName.size() <= 180 &&
+        data.uiMode in ['varom', 'old', 'pending'] &&
+        data.isActive is bool &&
+        data.lastSeenAt is number &&
+        (!('resetRequestedAt' in data) || data.resetRequestedAt is number) &&
+        (!('resetBy' in data) || (data.resetBy is string && data.resetBy.size() <= 120)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
     // Connection validation document for startup check
@@ -140,13 +166,18 @@ service cloud.firestore {
           (
             isOwner(userId) &&
             (
+              !('uniqueDeviceKey' in existing()) ||
+              existing().uniqueDeviceKey == null ||
+              ('uniqueDeviceKey' in incoming() && incoming().uniqueDeviceKey == existing().uniqueDeviceKey)
+            ) &&
+            (
               existing().uiLocked == false ||
               (!('setupEpoch' in existing()) && 'setupEpoch' in incoming() && incoming().setupEpoch >= 2) ||
               ('setupEpoch' in existing() && 'setupEpoch' in incoming() && incoming().setupEpoch > existing().setupEpoch) ||
               (incoming().uiChoice == existing().uiChoice && incoming().uiLocked == existing().uiLocked)
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'photoURL', 'deviceId', 'deviceName',
+              'displayName', 'photoURL', 'deviceId', 'uniqueDeviceKey', 'deviceName',
               'uiChoice', 'uiLocked', 'lastLoginAt', 'updatedAt', 'setupEpoch'
             ])
           )
@@ -177,54 +208,102 @@ service cloud.firestore {
       allow delete: if isValidId(deviceId) && isAdmin();
     }
 
-    // Shared Study Catalog & Live Classroom Collections (Real-Time Sync Across All Devices including deferred Sign-In & Admin PIN sessions)
+    // Shared Study Catalog & Live Classroom Collections (Real-Time Sync Across All Devices & Both UI Modes)
     match /studyMaterials/{materialId} {
       allow get: if isValidId(materialId);
-      allow list: if resource.data.title is string && resource.data.title.size() <= 300;
+      allow list: if request.time != null;
       allow create, update: if isValidId(materialId) && isValidStudyMaterial(incoming()) && incoming().id == materialId;
       allow delete: if isValidId(materialId);
     }
 
     match /permanentCloudVault/{materialId} {
       allow get: if isValidId(materialId);
-      allow list: if resource.data.title is string && resource.data.title.size() <= 300;
+      allow list: if request.time != null;
       allow create, update: if isValidId(materialId) && isValidStudyMaterial(incoming()) && incoming().id == materialId;
       allow delete: if isValidId(materialId);
     }
 
     match /deletedMaterials/{materialId} {
       allow get: if isValidId(materialId);
-      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow list: if request.time != null;
       allow create, update: if isValidId(materialId) && incoming().id == materialId && incoming().id is string && incoming().id.size() <= 128;
       allow delete: if isValidId(materialId);
     }
 
     match /manuallyDeletedMaterials/{materialId} {
       allow get: if isValidId(materialId);
-      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow list: if request.time != null;
       allow create, update: if isValidId(materialId) && incoming().id == materialId && incoming().id is string && incoming().id.size() <= 128;
       allow delete: if isValidId(materialId);
     }
 
     match /liveMaterialsConfig/{docId} {
       allow get: if isValidId(docId);
-      allow list: if resource.data.keys().size() <= 15;
-      allow create, update: if isValidId(docId) && incoming().keys().size() <= 15;
+      allow list: if request.time != null;
+      allow create, update: if isValidId(docId) && incoming().keys().size() <= 20;
       allow delete: if isValidId(docId);
     }
 
     match /live_classes/{classId} {
       allow get: if isValidId(classId);
-      allow list: if resource.data.title is string && resource.data.title.size() <= 240;
+      allow list: if request.time != null;
       allow create, update: if isValidId(classId) && isValidLiveSession(incoming()) && incoming().id == classId;
       allow delete: if isValidId(classId);
     }
 
     match /live_notifications/{notifId} {
       allow get: if isValidId(notifId);
-      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow list: if request.time != null;
       allow create, update: if isValidId(notifId) && incoming().id is string && incoming().id.size() <= 128;
       allow delete: if isValidId(notifId);
+    }
+
+    // One-Time Keycode Anti-Proxy Registry (Strict 1 Key = 1 Device enforcement across all devices)
+    match /accessKeys/{keyId} {
+      allow get: if isValidId(keyId);
+      allow list: if request.time != null;
+      allow create, update: if isValidId(keyId) &&
+        incoming().key is string &&
+        incoming().key.size() > 0 &&
+        incoming().key.size() <= 128 &&
+        incoming().isUsed is bool;
+      allow delete: if isValidId(keyId);
+    }
+
+    // Custom 3-Hour Exclusive Codes created by Admin
+    match /exclusiveCustomKeys/{keyId} {
+      allow get: if isValidId(keyId);
+      allow list: if request.time != null;
+      allow create, update: if isValidId(keyId) &&
+        incoming().code is string &&
+        incoming().code.size() > 0 &&
+        incoming().code.size() <= 128;
+      allow delete: if isValidId(keyId);
+    }
+
+    // Live Cloud File Chunks (Videos, PDFs, Photos uploaded directly from any device)
+    match /cloudFiles/{chunkId} {
+      allow get: if isValidId(chunkId);
+      allow list: if request.time != null;
+      allow create, update: if isValidId(chunkId) &&
+        incoming().fileId is string &&
+        incoming().fileId.size() > 0 &&
+        incoming().fileId.size() <= 128 &&
+        (!('data' in incoming()) || (incoming().data is string && incoming().data.size() <= 800000));
+      allow delete: if isValidId(chunkId);
+    }
+
+    // Real-Time Active Client Sessions & Admin Reset-to-Start Remote Control
+    match /liveSessions/{sessionId} {
+      allow get: if isValidId(sessionId);
+      allow list: if request.time != null;
+      allow create: if isValidId(sessionId) &&
+        isValidLiveClientSession(incoming()) &&
+        incoming().sessionId == sessionId;
+      allow update: if isValidId(sessionId) &&
+        isValidLiveClientSession(incoming()) &&
+        incoming().sessionId == sessionId;
+      allow delete: if isValidId(sessionId);
     }
   }
 }

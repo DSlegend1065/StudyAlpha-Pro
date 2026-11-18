@@ -1,394 +1,541 @@
-// High-Speed 20,000 Key Generator, Anti-Proxy Verification & Distribution System
-// Generates and manages 20,000 standard 28-day keys (SA-PRO-XXXXXX) + 3 Special 1-Hour Keys
-import { ref, update } from 'firebase/database';
-import { rtdb } from '../firebase/config';
-import { AccessKeyRecord, ONE_HOUR_MS, TWENTY_EIGHT_DAYS_MS, SPECIAL_1HR_KEYS } from './deviceKeyVerification';
+import { db } from '../firebase/config';
+import {
+  collection,
+  doc,
+  onSnapshot,
+  setDoc,
+  deleteDoc
+} from 'firebase/firestore';
 
-const STORAGE_ACTIVATIONS_KEY = 'sapro_key_activations_v1';
-const STORAGE_SEED_KEY = 'sapro_keys_generation_seed';
+export interface KeyRecordData {
+  key: string;
+  type: '1_HOUR' | '28_DAYS' | '3_HOURS';
+  durationHours: number;
+  durationDays: number;
+  isUsed: boolean;
+  boundDevice: string;
+  boundDeviceId?: string;
+  activatedAt: number;
+  expiresAt: number;
+}
 
-// Mulberry32 fast deterministic seeded PRNG
-function createPrng(seed: number) {
-  let s = seed >>> 0;
+const KEY_COUNT = 20000;
+const CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const LOCAL_ACTIVATIONS_STORAGE_KEY = 'sapro_key_activations_v1';
+const KEY_BATCH_SALT_STORAGE_KEY = 'sapro_key_batch_salt_v1';
+
+// Deterministic PRNG (Mulberry32) so all 20,000 keys are identical across every session/device
+function mulberry32(seed: number) {
   return function () {
-    let t = (s += 0x6d2b79f5);
+    let t = (seed += 0x6d2b79f5);
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-const CHAR_SET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 unambiguous chars (no 0/O, 1/I)
+let cachedKeysList: KeyRecordData[] | null = null;
+let cachedKeysMap: Record<string, KeyRecordData> | null = null;
+let firestoreUnsubscribe: (() => void) | null = null;
+const keyUpdateListeners = new Set<(map: Record<string, KeyRecordData>) => void>();
 
-export function generateSingleRandomKey(prng?: () => number): string {
-  const rand = prng || Math.random;
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    const idx = Math.floor(rand() * CHAR_SET.length);
-    code += CHAR_SET.charAt(idx);
-  }
-  return `SA-PRO-${code}`;
+export function toFirestoreKeyDocId(rawKey: string): string {
+  return rawKey
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '_')
+    .slice(0, 120);
 }
 
-export function getSavedActivations(): Record<string, AccessKeyRecord> {
+export function getKeyBatchSalt(): number {
   try {
-    const raw = localStorage.getItem(STORAGE_ACTIVATIONS_KEY);
+    const raw = localStorage.getItem(KEY_BATCH_SALT_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed;
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed)) return parsed;
     }
-  } catch {}
+  } catch {
+    // ignore
+  }
+  return 0;
+}
+
+function getLocalActivations(): Record<string, Partial<KeyRecordData>> {
+  try {
+    const raw = localStorage.getItem(LOCAL_ACTIVATIONS_STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) || {};
+    }
+  } catch {
+    // ignore
+  }
   return {};
 }
 
-export function saveActivation(keyCode: string, record: AccessKeyRecord): void {
+function saveLocalActivation(key: string, data: Partial<KeyRecordData>) {
   try {
-    const current = getSavedActivations();
-    current[keyCode] = record;
-    localStorage.setItem(STORAGE_ACTIVATIONS_KEY, JSON.stringify(current));
-  } catch (e) {
-    console.warn('saveActivation local storage error:', e);
+    const current = getLocalActivations();
+    current[key] = { ...(current[key] || {}), ...data };
+    localStorage.setItem(LOCAL_ACTIVATIONS_STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    // ignore
   }
 }
 
-export function removeActivation(keyCode: string): void {
-  try {
-    const current = getSavedActivations();
-    delete current[keyCode];
-    localStorage.setItem(STORAGE_ACTIVATIONS_KEY, JSON.stringify(current));
-  } catch {}
-}
-
-let inMemoryKeyList: string[] = [];
-let inMemoryKeyMap: Record<string, AccessKeyRecord> = {};
-let isInitialized = false;
-
-// Generate exactly 20,000 unique standard keys + 3 special 1-hour keys
-export function generate20000KeyCollection(customSeed?: number): {
-  keysList: string[];
-  keysMap: Record<string, AccessKeyRecord>;
+/**
+ * Generates and returns the deterministic 20,000 SA-PRO-* keys + 3 special 1-hour keys,
+ * hydrated with local and Cloud Firestore activation status.
+ */
+export function generate20000KeyCollection(): {
+  list: KeyRecordData[];
+  map: Record<string, KeyRecordData>;
 } {
-  const seed = customSeed ?? 8249953796; // Default seed based on the contact number
-  const prng = createPrng(seed);
+  const activations = getLocalActivations();
 
-  const keysSet = new Set<string>();
-  const keysList: string[] = [];
-  const keysMap: Record<string, AccessKeyRecord> = {};
+  if (cachedKeysList && cachedKeysMap) {
+    // Refresh activation states in place
+    for (const item of cachedKeysList) {
+      const act = activations[item.key];
+      if (act) {
+        item.isUsed = Boolean(act.isUsed);
+        item.boundDevice = act.boundDevice ?? item.boundDevice;
+        item.boundDeviceId = act.boundDeviceId ?? item.boundDeviceId;
+        item.activatedAt = act.activatedAt ?? item.activatedAt;
+        item.expiresAt = act.expiresAt ?? item.expiresAt;
+      }
+    }
+    return { list: cachedKeysList, map: cachedKeysMap };
+  }
 
-  // 1. Add 3 Special 1-Hour Keys
-  for (const specialCode of SPECIAL_1HR_KEYS) {
-    keysList.push(specialCode);
-    keysMap[specialCode] = {
+  const salt = getKeyBatchSalt();
+  const rand = mulberry32(20251065 + salt);
+  const list: KeyRecordData[] = [];
+  const map: Record<string, KeyRecordData> = {};
+
+  // 1. Add the 3 Special 1-Hour Keys first
+  const special1HrKeys = ['DSlegend1065', 'ADMIN1065', '6370830738'];
+  for (const k of special1HrKeys) {
+    const act = activations[k] || activations[k.toUpperCase()];
+    const record: KeyRecordData = {
+      key: k,
       type: '1_HOUR',
-      durationMs: ONE_HOUR_MS,
-      isUsed: false,
-      boundDevice: '',
-      activatedAt: 0,
-      expiresAt: 0
+      durationHours: 1,
+      durationDays: 0.04,
+      isUsed: Boolean(act?.isUsed),
+      boundDevice: act?.boundDevice || '',
+      boundDeviceId: act?.boundDeviceId || '',
+      activatedAt: act?.activatedAt || 0,
+      expiresAt: act?.expiresAt || 0
     };
+    list.push(record);
+    map[k] = record;
+    map[k.toUpperCase()] = record;
   }
 
-  // 2. Add 20,000 unique standard 28-day keys
-  while (keysSet.size < 20000) {
-    let code = '';
-    for (let i = 0; i < 6; i++) {
-      const idx = Math.floor(prng() * CHAR_SET.length);
-      code += CHAR_SET.charAt(idx);
+  // 2. Generate 20,000 Unique 28-Day Keys
+  const usedSet = new Set<string>(special1HrKeys.map((k) => k.toUpperCase()));
+  let generatedCount = 0;
+
+  while (generatedCount < KEY_COUNT) {
+    let seg1 = '';
+    let seg2 = '';
+    for (let j = 0; j < 4; j++) {
+      seg1 += CHARSET[Math.floor(rand() * CHARSET.length)];
+      seg2 += CHARSET[Math.floor(rand() * CHARSET.length)];
     }
-    const fullKey = `SA-PRO-${code}`;
-    if (!keysSet.has(fullKey)) {
-      keysSet.add(fullKey);
-      keysList.push(fullKey);
-      keysMap[fullKey] = {
-        type: '28_DAYS',
-        durationMs: TWENTY_EIGHT_DAYS_MS,
-        isUsed: false,
-        boundDevice: '',
-        activatedAt: 0,
-        expiresAt: 0
-      };
-    }
+    const keyCode = `SA-PRO-${seg1}-${seg2}`;
+    if (usedSet.has(keyCode)) continue;
+    usedSet.add(keyCode);
+
+    const act = activations[keyCode];
+    const record: KeyRecordData = {
+      key: keyCode,
+      type: '28_DAYS',
+      durationHours: 672,
+      durationDays: 28,
+      isUsed: Boolean(act?.isUsed),
+      boundDevice: act?.boundDevice || '',
+      boundDeviceId: act?.boundDeviceId || '',
+      activatedAt: act?.activatedAt || 0,
+      expiresAt: act?.expiresAt || 0
+    };
+
+    list.push(record);
+    map[keyCode] = record;
+    generatedCount++;
   }
 
-  // 3. Merge with any local activations
-  const activations = getSavedActivations();
-  for (const [k, v] of Object.entries(activations)) {
-    if (keysMap[k]) {
-      keysMap[k] = { ...keysMap[k], ...v };
-    } else {
-      keysList.unshift(k);
-      keysMap[k] = v;
-    }
-  }
+  cachedKeysList = list;
+  cachedKeysMap = map;
 
-  inMemoryKeyList = keysList;
-  inMemoryKeyMap = keysMap;
-  isInitialized = true;
+  // Ensure real-time Firestore listener is running so any activation on any device updates cachedKeysMap
+  ensureFirestoreKeySyncStarted();
 
-  try {
-    localStorage.setItem(STORAGE_SEED_KEY, String(seed));
-  } catch {}
-
-  return { keysList, keysMap };
+  return { list, map };
 }
 
-// Get or initialize the 20,003 keys
-export function get20000Keys(): {
-  keysList: string[];
-  keysMap: Record<string, AccessKeyRecord>;
-} {
-  if (isInitialized && inMemoryKeyList.length >= 20000) {
-    return { keysList: inMemoryKeyList, keysMap: inMemoryKeyMap };
-  }
+/**
+ * Starts a real-time Firestore listener on `accessKeys` so every device and the Admin Panel
+ * immediately sees when any keycode is locked to a device or reset by Admin.
+ */
+export function ensureFirestoreKeySyncStarted(): void {
+  if (firestoreUnsubscribe || typeof window === 'undefined') return;
 
-  let savedSeed: number | undefined;
   try {
-    const rawSeed = localStorage.getItem(STORAGE_SEED_KEY);
-    if (rawSeed) savedSeed = parseInt(rawSeed, 10);
-  } catch {}
+    firestoreUnsubscribe = onSnapshot(
+      collection(db, 'accessKeys'),
+      (snap) => {
+        if (!cachedKeysMap || !cachedKeysList) {
+          // Initialize base map without recursion loop
+          const salt = getKeyBatchSalt();
+          const rand = mulberry32(20251065 + salt);
+          const list: KeyRecordData[] = [];
+          const map: Record<string, KeyRecordData> = {};
+          const special1HrKeys = ['DSlegend1065', 'ADMIN1065', '6370830738'];
+          for (const k of special1HrKeys) {
+            const rec: KeyRecordData = {
+              key: k,
+              type: '1_HOUR',
+              durationHours: 1,
+              durationDays: 0.04,
+              isUsed: false,
+              boundDevice: '',
+              boundDeviceId: '',
+              activatedAt: 0,
+              expiresAt: 0
+            };
+            list.push(rec);
+            map[k] = rec;
+            map[k.toUpperCase()] = rec;
+          }
+          const usedSet = new Set<string>(special1HrKeys.map((k) => k.toUpperCase()));
+          let generatedCount = 0;
+          while (generatedCount < KEY_COUNT) {
+            let seg1 = '';
+            let seg2 = '';
+            for (let j = 0; j < 4; j++) {
+              seg1 += CHARSET[Math.floor(rand() * CHARSET.length)];
+              seg2 += CHARSET[Math.floor(rand() * CHARSET.length)];
+            }
+            const keyCode = `SA-PRO-${seg1}-${seg2}`;
+            if (usedSet.has(keyCode)) continue;
+            usedSet.add(keyCode);
+            const rec: KeyRecordData = {
+              key: keyCode,
+              type: '28_DAYS',
+              durationHours: 672,
+              durationDays: 28,
+              isUsed: false,
+              boundDevice: '',
+              boundDeviceId: '',
+              activatedAt: 0,
+              expiresAt: 0
+            };
+            list.push(rec);
+            map[keyCode] = rec;
+            generatedCount++;
+          }
+          cachedKeysList = list;
+          cachedKeysMap = map;
+        }
 
-  return generate20000KeyCollection(savedSeed);
+        const currentActivations = getLocalActivations();
+        let changed = false;
+
+        snap.docChanges().forEach((change) => {
+          const data = change.doc.data() as Partial<KeyRecordData> & { key?: string };
+          const rawKey = data?.key || change.doc.id;
+          const upperKey = rawKey.toUpperCase();
+          const targetRec = cachedKeysMap?.[rawKey] || cachedKeysMap?.[upperKey];
+
+          if (change.type === 'removed') {
+            if (targetRec) {
+              targetRec.isUsed = false;
+              targetRec.boundDevice = '';
+              targetRec.boundDeviceId = '';
+              targetRec.activatedAt = 0;
+              targetRec.expiresAt = 0;
+            }
+            delete currentActivations[rawKey];
+            delete currentActivations[upperKey];
+            changed = true;
+          } else {
+            const isUsed = Boolean(data.isUsed);
+            const boundDevice = data.boundDevice || '';
+            const boundDeviceId = data.boundDeviceId || '';
+            const activatedAt = Number(data.activatedAt || 0);
+            const expiresAt = Number(data.expiresAt || 0);
+
+            if (targetRec) {
+              targetRec.isUsed = isUsed;
+              targetRec.boundDevice = boundDevice;
+              targetRec.boundDeviceId = boundDeviceId;
+              targetRec.activatedAt = activatedAt;
+              targetRec.expiresAt = expiresAt;
+            } else if (cachedKeysMap && rawKey) {
+              const dynamicRec: KeyRecordData = {
+                key: rawKey,
+                type: data.type || '28_DAYS',
+                durationHours: Number(data.durationHours || 672),
+                durationDays: Number(data.durationDays || 28),
+                isUsed,
+                boundDevice,
+                boundDeviceId,
+                activatedAt,
+                expiresAt
+              };
+              cachedKeysMap[rawKey] = dynamicRec;
+              cachedKeysMap[upperKey] = dynamicRec;
+              cachedKeysList?.push(dynamicRec);
+            }
+
+            currentActivations[rawKey] = {
+              isUsed,
+              boundDevice,
+              boundDeviceId,
+              activatedAt,
+              expiresAt
+            };
+            if (targetRec) {
+              currentActivations[targetRec.key] = currentActivations[rawKey];
+            }
+            changed = true;
+          }
+        });
+
+        if (changed) {
+          try {
+            localStorage.setItem(LOCAL_ACTIVATIONS_STORAGE_KEY, JSON.stringify(currentActivations));
+          } catch {}
+        }
+
+        if (cachedKeysMap) {
+          keyUpdateListeners.forEach((cb) => {
+            try {
+              cb({ ...cachedKeysMap! });
+            } catch {}
+          });
+        }
+      },
+      (err) => {
+        console.debug('Firestore accessKeys listener note:', err?.message || err);
+      }
+    );
+  } catch (err) {
+    console.debug('Could not start Firestore accessKeys listener:', err);
+  }
 }
 
-// Check key record in O(1)
-export function lookupKeyRecord(keyCode: string): AccessKeyRecord | null {
-  const cleanKey = (keyCode || '').trim();
-  if (!cleanKey) return null;
+export function subscribeToCloudKeyUpdates(
+  listener: (map: Record<string, KeyRecordData>) => void
+): () => void {
+  ensureFirestoreKeySyncStarted();
+  keyUpdateListeners.add(listener);
+  const { map } = generate20000KeyCollection();
+  listener({ ...map });
+  return () => {
+    keyUpdateListeners.delete(listener);
+  };
+}
 
-  const { keysMap } = get20000Keys();
-  if (keysMap[cleanKey]) {
-    return keysMap[cleanKey];
-  }
-
-  // Check saved activations in case it was a dynamically generated key
-  const activations = getSavedActivations();
-  if (activations[cleanKey]) {
-    return activations[cleanKey];
-  }
-
+/**
+ * Looks up a key in the 20,000-key collection (case-insensitive for SA-PRO-* keys)
+ */
+export function lookupKeyRecord(rawKey: string): KeyRecordData | null {
+  const { map } = generate20000KeyCollection();
+  const clean = rawKey.trim();
+  if (map[clean]) return map[clean];
+  const upper = clean.toUpperCase();
+  if (map[upper]) return map[upper];
   return null;
 }
 
-// Activate key locally & optionally in RTDB
-export async function activateAndLockKey(
-  keyCode: string,
-  deviceName: string
-): Promise<{ success: boolean; message?: string }> {
-  const cleanKey = (keyCode || '').trim();
-  const existing = lookupKeyRecord(cleanKey);
-
-  if (!existing) {
-    return { success: false, message: 'incorrect key code' };
-  }
-
+/**
+ * Marks a key as activated locally and in memory cache, including unique hardware boundDeviceId.
+ */
+export function activateLocalKeyRecord(
+  rawKey: string,
+  deviceName: string,
+  durationMs: number,
+  boundDeviceId?: string
+): KeyRecordData | null {
+  const record = lookupKeyRecord(rawKey);
   const now = Date.now();
+  const expiresAt = now + durationMs;
 
-  // If already used
-  if (existing.isUsed) {
-    if (existing.boundDevice !== deviceName || now >= existing.expiresAt) {
-      return { success: false, message: 'code expired' };
+  if (record) {
+    record.isUsed = true;
+    record.boundDevice = deviceName;
+    if (boundDeviceId) {
+      record.boundDeviceId = boundDeviceId;
     }
-    // Same device within duration -> Success
-    return { success: true };
+    record.activatedAt = now;
+    record.expiresAt = expiresAt;
+    saveLocalActivation(record.key, {
+      isUsed: true,
+      boundDevice: deviceName,
+      boundDeviceId: boundDeviceId || record.boundDeviceId || '',
+      activatedAt: now,
+      expiresAt
+    });
+    return record;
   }
-
-  // Unused -> Bind to device
-  const duration = existing.durationMs || (existing.type === '1_HOUR' ? ONE_HOUR_MS : TWENTY_EIGHT_DAYS_MS);
-  const updated: AccessKeyRecord = {
-    ...existing,
-    isUsed: true,
-    boundDevice: deviceName,
-    activatedAt: now,
-    expiresAt: now + duration
-  };
-
-  // Update in memory & storage
-  inMemoryKeyMap[cleanKey] = updated;
-  saveActivation(cleanKey, updated);
-
-  // Sync to RTDB if connected
-  if (rtdb) {
-    try {
-      const keyRef = ref(rtdb, `access_keys/${cleanKey}`);
-      await update(keyRef, updated);
-    } catch (e) {
-      console.warn('RTDB activation write note (saved locally):', e);
-    }
-  }
-
-  return { success: true };
+  return null;
 }
 
-// Reset an activated key back to unused
-export async function resetSingleKey(keyCode: string): Promise<void> {
-  const cleanKey = (keyCode || '').trim();
-  const existing = lookupKeyRecord(cleanKey);
-  if (!existing) return;
+/**
+ * Resets a key locally and in Cloud Firestore so it becomes UNUSED again.
+ */
+export function resetLocalKeyRecord(rawKey: string): KeyRecordData | null {
+  const record = lookupKeyRecord(rawKey);
+  const docId = toFirestoreKeyDocId(rawKey);
 
-  const resetRecord: AccessKeyRecord = {
-    ...existing,
-    isUsed: false,
-    boundDevice: '',
-    activatedAt: 0,
-    expiresAt: 0
-  };
+  // Also remove/reset in Cloud Firestore so all devices see it as unused
+  deleteDoc(doc(db, 'accessKeys', docId)).catch(() => {
+    setDoc(
+      doc(db, 'accessKeys', docId),
+      {
+        key: record?.key || rawKey.trim().toUpperCase(),
+        isUsed: false,
+        boundDevice: '',
+        boundDeviceId: '',
+        activatedAt: 0,
+        expiresAt: 0
+      },
+      { merge: true }
+    ).catch(() => {});
+  });
 
-  inMemoryKeyMap[cleanKey] = resetRecord;
-  removeActivation(cleanKey);
-
-  if (rtdb) {
-    try {
-      const keyRef = ref(rtdb, `access_keys/${cleanKey}`);
-      await update(keyRef, resetRecord);
-    } catch (e) {
-      console.warn('RTDB reset write note:', e);
-    }
-  }
-}
-
-// Download helpers for the Admin Portal
-export function downloadKeysAsTxt(filename = 'StudyPulse_20000_Brand_New_Keys.txt'): void {
-  const { keysList } = get20000Keys();
-  const header = [
-    '=========================================================================',
-    '  STUDYPULSE / SA-PRO 20,000 BRAND NEW ACCESS KEYS',
-    '  Total Keys: ' + keysList.length,
-    '  Standard Keys: 20,000 Keys (Valid 28 Days from activation)',
-    '  Special Keys: 3 Keys (Valid 1 Hour from activation)',
-    '  Rule: Strictly 1 Device Per Key (Anti-Proxy Locked)',
-    '  WhatsApp Support: 8249953796',
-    '=========================================================================\n\n'
-  ].join('\n');
-
-  const content = header + keysList.join('\n');
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-  triggerBrowserDownload(blob, filename);
-}
-
-export function downloadKeysAsCsv(filename = 'StudyPulse_20000_Access_Keys.csv'): void {
-  const { keysList, keysMap } = get20000Keys();
-  const now = Date.now();
-  const rows: string[] = [
-    'Index,Key Code,Type,Validity,Status,Bound Device,Activated Date,Expires Date'
-  ];
-
-  keysList.forEach((key, idx) => {
-    const item = keysMap[key] || {
-      type: '28_DAYS',
-      durationMs: TWENTY_EIGHT_DAYS_MS,
+  if (record) {
+    record.isUsed = false;
+    record.boundDevice = '';
+    record.boundDeviceId = '';
+    record.activatedAt = 0;
+    record.expiresAt = 0;
+    saveLocalActivation(record.key, {
       isUsed: false,
       boundDevice: '',
+      boundDeviceId: '',
       activatedAt: 0,
       expiresAt: 0
-    };
+    });
+    return record;
+  }
+  return null;
+}
 
-    let status = 'UNUSED';
-    if (item.isUsed) {
-      status = now >= item.expiresAt ? 'EXPIRED' : 'ACTIVE_USED';
-    }
+/**
+ * Regenerates a brand new batch of 20,000 keys and clears previous activations.
+ */
+export function regenerateNew20000KeyBatch(): {
+  list: KeyRecordData[];
+  map: Record<string, KeyRecordData>;
+} {
+  try {
+    const nextSalt = getKeyBatchSalt() + 1;
+    localStorage.setItem(KEY_BATCH_SALT_STORAGE_KEY, String(nextSalt));
+    localStorage.removeItem(LOCAL_ACTIVATIONS_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  cachedKeysList = null;
+  cachedKeysMap = null;
+  return generate20000KeyCollection();
+}
 
-    const validity = item.type === '1_HOUR' ? '1 Hour' : '28 Days';
-    const boundDevice = `"${(item.boundDevice || '').replace(/"/g, '""')}"`;
-    const activatedStr = item.activatedAt ? new Date(item.activatedAt).toLocaleString() : 'N/A';
-    const expiresStr = item.expiresAt ? new Date(item.expiresAt).toLocaleString() : 'N/A';
+/**
+ * Triggers a browser download of all 20,000+ keys in clean .TXT format
+ */
+export function downloadKeysAsTxt(): void {
+  const { list } = generate20000KeyCollection();
+  const lines: string[] = [
+    '====================================================================',
+    '        STUDY ALPHA PRO — MASTER 20,000 ACCESS KEYS LIST            ',
+    '====================================================================',
+    'Policy: 1 Key = 1 Device Only (Cloud Firestore Anti-Proxy Locked)   ',
+    'Validity: 28 Days (672 Hours) from first activation on a device     ',
+    'Special 1-Hour Keys: DSlegend1065 | ADMIN1065 | 6370830738          ',
+    '====================================================================',
+    ''
+  ];
 
-    rows.push(`${idx + 1},${key},${item.type},${validity},${status},${boundDevice},"${activatedStr}","${expiresStr}"`);
+  list.forEach((item, index) => {
+    const status = item.isUsed
+      ? `[USED by ${item.boundDevice || 'Device'}]`
+      : '[UNUSED - READY]';
+    const typeLabel = item.type === '1_HOUR' ? '1-HOUR' : '28-DAYS';
+    lines.push(
+      `${String(index + 1).padStart(5, '0')}. ${item.key.padEnd(20, ' ')} | ${typeLabel} | ${status}`
+    );
   });
 
-  const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
-  triggerBrowserDownload(blob, filename);
-}
-
-export function downloadKeysAsJson(filename = 'StudyPulse_20000_Keys.json'): void {
-  const { keysMap } = get20000Keys();
-  const blob = new Blob([JSON.stringify(keysMap, null, 2)], {
-    type: 'application/json;charset=utf-8'
-  });
-  triggerBrowserDownload(blob, filename);
-}
-
-export async function copyUnusedKeysToClipboard(count = 50): Promise<{ copied: number; text: string }> {
-  const { keysList, keysMap } = get20000Keys();
-  const unusedList: string[] = [];
-
-  for (const key of keysList) {
-    if (!keysMap[key]?.isUsed) {
-      unusedList.push(key);
-      if (unusedList.length >= count) break;
-    }
-  }
-
-  const text = unusedList.join('\n');
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    await navigator.clipboard.writeText(text);
-  }
-  return { copied: unusedList.length, text };
-}
-
-function triggerBrowserDownload(blob: Blob, filename: string) {
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = `StudyAlphaPro_20000_Keys_${new Date().toISOString().slice(0, 10)}.txt`;
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => {
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, 300);
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
-// Background Batch Uploader to Firebase Realtime Database
-export async function uploadAll20000KeysToRTDB(
-  onProgress?: (progressText: string, percentage: number) => void
-): Promise<{ success: boolean; message: string }> {
-  if (!rtdb) {
-    return { success: false, message: 'Firebase Realtime Database is not connected.' };
-  }
+/**
+ * Triggers a browser download of all 20,000+ keys in .CSV format (for Excel / Google Sheets)
+ */
+export function downloadKeysAsCsv(): void {
+  const { list } = generate20000KeyCollection();
+  const header = 'Index,KeyCode,ValidityType,DurationHours,Status,BoundDevice,ActivatedAt,ExpiresAt\n';
+  const rows = list.map((item, idx) => {
+    const status = item.isUsed ? 'USED' : 'UNUSED';
+    const actDate = item.activatedAt ? new Date(item.activatedAt).toISOString() : '';
+    const expDate = item.expiresAt ? new Date(item.expiresAt).toISOString() : '';
+    const safeDevice = (item.boundDevice || '').replace(/,/g, ' ');
+    return `${idx + 1},${item.key},${item.type},${item.durationHours},${status},"${safeDevice}",${actDate},${expDate}`;
+  });
 
-  const { keysList, keysMap } = get20000Keys();
-  const total = keysList.length;
-  const CHUNK_SIZE = 500; // Safe chunk size for web sockets/HTTP push
-  const totalChunks = Math.ceil(total / CHUNK_SIZE);
+  const blob = new Blob([header + rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `StudyAlphaPro_20000_Keys_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
-  if (onProgress) {
-    onProgress(`Starting upload of ${total.toLocaleString()} keys to Firebase RTDB...`, 0);
-  }
+/**
+ * Triggers a browser download of all 20,000+ keys in .JSON format
+ */
+export function downloadKeysAsJson(): void {
+  const { list } = generate20000KeyCollection();
+  const blob = new Blob([JSON.stringify(list, null, 2)], {
+    type: 'application/json;charset=utf-8'
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `StudyAlphaPro_20000_Keys_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
-  try {
-    for (let c = 0; c < totalChunks; c++) {
-      const start = c * CHUNK_SIZE;
-      const end = Math.min(start + CHUNK_SIZE, total);
-      const chunkKeys = keysList.slice(start, end);
+/**
+ * Copies a batch of N unused keys to the clipboard for quick sharing on WhatsApp/Telegram
+ */
+export async function copyUnusedKeysToClipboard(count: number = 100): Promise<{
+  copied: number;
+  sample: string[];
+}> {
+  const { list } = generate20000KeyCollection();
+  const unused = list
+    .filter((k) => k.type === '28_DAYS' && !k.isUsed)
+    .slice(0, count)
+    .map((k) => k.key);
 
-      const batchPayload: Record<string, AccessKeyRecord> = {};
-      for (const k of chunkKeys) {
-        batchPayload[`access_keys/${k}`] = keysMap[k];
-      }
-
-      await update(ref(rtdb), batchPayload);
-
-      const pct = Math.round((end / total) * 100);
-      if (onProgress) {
-        onProgress(
-          `Uploaded ${end.toLocaleString()} / ${total.toLocaleString()} keys (${pct}%)...`,
-          pct
-        );
-      }
-
-      // Small 20ms pause between chunks to keep browser responsive
-      await new Promise((r) => setTimeout(r, 20));
-    }
-
-    return {
-      success: true,
-      message: `Successfully synced all ${total.toLocaleString()} keys to Firebase Realtime Database!`
-    };
-  } catch (err: any) {
-    console.error('RTDB bulk upload error:', err);
-    return {
-      success: false,
-      message: `Error syncing keys to Firebase: ${err?.message || 'Network error'}`
-    };
-  }
+  await navigator.clipboard.writeText(unused.join('\n'));
+  return { copied: unused.length, sample: unused.slice(0, 5) };
 }

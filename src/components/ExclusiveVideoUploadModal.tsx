@@ -2,20 +2,21 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   UploadCloud,
   Video,
-  Image as ImageIcon,
   Sparkles,
   X,
-  Play,
   CheckCircle2,
   Sliders,
   Camera,
   Film,
-  Clock,
-  Layers,
   FileCheck
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
-import { getYouTubeThumbnail } from '../utils/driveUtils';
+import { getYouTubeThumbnail, getGoogleDriveThumbnail } from '../utils/driveUtils';
+import {
+  uploadFileToCloudFirestore,
+  compressImageFileToDataUrl,
+  formatFileBytes
+} from '../utils/cloudFileStorage';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
 interface ExclusiveVideoUploadModalProps {
@@ -33,10 +34,10 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 }) => {
   const { createStudyMaterial, showToast, soundEnabled, hapticsEnabled } = useStudy();
 
-  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [videoObjectUrl, setVideoObjectUrl] = useState<string>('');
   const [videoUrlInput, setVideoUrlInput] = useState<string>('');
-  const [uploadMode, setUploadMode] = useState<'file' | 'link'>('file');
+  const [uploadMode, setUploadMode] = useState<'file' | 'link'>('link');
 
   const [title, setTitle] = useState<string>('');
   const [chapter, setChapter] = useState<string>('Exclusive Masterclass');
@@ -56,15 +57,19 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   const [videoDuration, setVideoDuration] = useState<number>(0);
   const [currentTimeSec, setCurrentTimeSec] = useState<number>(1);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [uploadProgressPct, setUploadProgressPct] = useState<number>(0);
+  const [uploadStatusText, setUploadStatusText] = useState<string>('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const hiddenVideoRef = useRef<HTMLVideoElement>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
 
-  // Sync subfolder from prop
+  // Sync subfolder and category from prop
   useEffect(() => {
     if (isOpen) {
       setSubFolderId(currentSubFolderId === 'photos' ? 'photos' : 'lecture');
+      if (initialCategoryFolderId) {
+        setTargetCategoryFolderId(initialCategoryFolderId);
+      }
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape' && !isSubmitting) {
           onClose();
@@ -73,13 +78,14 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       window.addEventListener('keydown', handleKeyDown);
       return () => window.removeEventListener('keydown', handleKeyDown);
     }
-  }, [isOpen, currentSubFolderId, isSubmitting, onClose]);
+  }, [isOpen, currentSubFolderId, initialCategoryFolderId, isSubmitting, onClose]);
 
-  // Clean up object URLs on unmount or reset
   useEffect(() => {
     return () => {
       if (videoObjectUrl) {
-        URL.revokeObjectURL(videoObjectUrl);
+        try {
+          URL.revokeObjectURL(videoObjectUrl);
+        } catch {}
       }
     };
   }, [videoObjectUrl]);
@@ -99,23 +105,13 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     return `${m}m ${sec < 10 ? '0' : ''}${sec}s`;
   };
 
-  // Format file size
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  };
-
-  // Frame capture helper from an HTMLVideoElement onto a canvas
+  // Compact frame capture helper (< 20 KB JPEG so Firestore studyMaterials document syncs in < 100ms)
   const captureFrameFromVideo = (videoEl: HTMLVideoElement): string => {
     const canvas = document.createElement('canvas');
     const width = videoEl.videoWidth || 640;
     const height = videoEl.videoHeight || 360;
 
-    // Scale canvas to reasonable max dimension for fast loading
-    const maxDim = 854;
+    const maxDim = 480;
     let targetW = width;
     let targetH = height;
     if (targetW > maxDim || targetH > maxDim) {
@@ -133,32 +129,49 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.drawImage(videoEl, 0, 0, targetW, targetH);
-      return canvas.toDataURL('image/jpeg', 0.88);
+      return canvas.toDataURL('image/jpeg', 0.72);
     }
     return '';
   };
 
-  // Recognize thumbnails across multiple timestamps
+  // Recognize thumbnails strictly within the middle 25%–75% section for Exclusive Content (never start or end)
   const extractThumbnailCandidates = async (videoEl: HTMLVideoElement, duration: number) => {
     setIsRecognizing(true);
-    setRecognitionStatus('Extracting video frames for thumbnail...');
+    setRecognitionStatus('Capturing random middle-frame thumbnail (25%–75%)...');
 
-    const timestamps = [
-      Math.min(1.5, duration * 0.1),
-      duration * 0.25,
-      duration * 0.5,
-      duration * 0.75
-    ].filter((t, idx, arr) => t >= 0 && arr.indexOf(t) === idx);
+    const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 10;
+    const minMid = safeDur * 0.25;
+    const maxMid = safeDur * 0.75;
+    const randomMid = minMid + Math.random() * Math.max(0.05, maxMid - minMid);
+
+    const rawTimestamps = [
+      randomMid,
+      safeDur * 0.35,
+      safeDur * 0.5,
+      safeDur * 0.65
+    ];
+
+    const timestamps = rawTimestamps
+      .map((t) => Math.max(minMid, Math.min(maxMid, Number(t.toFixed(2)))))
+      .filter((t, idx, arr) => t >= 0 && arr.indexOf(t) === idx);
 
     const frames: string[] = [];
 
     for (const time of timestamps) {
       await new Promise<void>((resolve) => {
-        const onSeeked = () => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
           videoEl.removeEventListener('seeked', onSeeked);
+          resolve();
+        };
+        const timeoutId = window.setTimeout(finish, 2200);
+        const onSeeked = () => {
+          window.clearTimeout(timeoutId);
           const frameData = captureFrameFromVideo(videoEl);
           if (frameData) frames.push(frameData);
-          resolve();
+          finish();
         };
         videoEl.addEventListener('seeked', onSeeked);
         videoEl.currentTime = time;
@@ -168,18 +181,22 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     setThumbnailCandidates(frames);
     if (frames.length > 0) {
       setRecognizedThumbnail(frames[0]);
-      setRecognitionStatus('Thumbnail auto-recognized from video!');
+      setRecognitionStatus('Middle-frame thumbnail captured cleanly!');
     }
     setIsRecognizing(false);
   };
 
-  // Handle local video file upload
-  const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle local video or photo file selection
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('video/')) {
-      showToast('Please select a valid video file (.mp4, .webm, .mkv)', 'error');
+    const isImage = file.type.startsWith('image/');
+    const isVideo =
+      file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name);
+
+    if (!isVideo && !isImage) {
+      showToast('Please select a valid video (.mp4, .webm) or photo (.jpg, .png) file', 'error');
       return;
     }
 
@@ -187,12 +204,9 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       URL.revokeObjectURL(videoObjectUrl);
     }
 
-    const objUrl = URL.createObjectURL(file);
-    setVideoFile(file);
-    setVideoObjectUrl(objUrl);
-    setCustomSize(formatBytes(file.size));
+    setSelectedFile(file);
+    setCustomSize(formatFileBytes(file.size));
 
-    // Auto-fill title from clean file name if title is empty
     if (!title.trim()) {
       const cleanName = file.name
         .replace(/\.[^/.]+$/, '')
@@ -201,6 +215,25 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       setTitle(cleanName);
     }
 
+    if (isImage) {
+      setSubFolderId('photos');
+      setIsRecognizing(true);
+      setRecognitionStatus('Optimizing photo preview...');
+      try {
+        const thumbDataUrl = await compressImageFileToDataUrl(file, 480, 0.75);
+        setRecognizedThumbnail(thumbDataUrl);
+        setThumbnailCandidates([thumbDataUrl]);
+        setRecognitionStatus('Photo ready for live cloud sync!');
+      } catch {
+        setRecognitionStatus('Photo selected.');
+      } finally {
+        setIsRecognizing(false);
+      }
+      return;
+    }
+
+    const objUrl = URL.createObjectURL(file);
+    setVideoObjectUrl(objUrl);
     setIsRecognizing(true);
     setRecognitionStatus('Analyzing video stream & dimensions...');
 
@@ -211,9 +244,9 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     tempVideo.src = objUrl;
 
     tempVideo.onloadedmetadata = async () => {
-      const dur = tempVideo.duration || 10;
+      const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
       setVideoDuration(dur);
-      setCurrentTimeSec(Math.min(1.5, dur * 0.1));
+      setCurrentTimeSec(Number((dur * (0.25 + Math.random() * 0.5)).toFixed(1)));
       await extractThumbnailCandidates(tempVideo, dur);
     };
 
@@ -233,12 +266,26 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     if (ytThumb) {
       setRecognizedThumbnail(ytThumb);
       setThumbnailCandidates([ytThumb]);
-      setRecognitionStatus('YouTube thumbnail automatically extracted!');
+      setRecognitionStatus('YouTube video thumbnail automatically extracted!');
       playSound('pop', soundEnabled);
       return;
     }
 
-    // 2. Direct MP4/Video Stream Auto-Detection
+    // 2. Google Drive Video Auto-Detection (reads actual video preview from Google Drive)
+    const driveThumb = getGoogleDriveThumbnail(trimmed, 'w800');
+    if (driveThumb) {
+      const driveCandidates = [
+        driveThumb,
+        getGoogleDriveThumbnail(trimmed, 'w640') || driveThumb
+      ];
+      setRecognizedThumbnail(driveThumb);
+      setThumbnailCandidates(Array.from(new Set(driveCandidates)));
+      setRecognitionStatus('Google Drive video preview DP automatically extracted!');
+      playSound('pop', soundEnabled);
+      return;
+    }
+
+    // 3. Direct MP4/Video Stream Auto-Detection
     if (/\.(mp4|webm|m3u8)/i.test(trimmed)) {
       setIsRecognizing(true);
       setRecognitionStatus('Loading stream for thumbnail recognition...');
@@ -281,49 +328,74 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     }
   };
 
-  // Form submission: save directly to Exclusive Content
+  // Form submission: upload file to Cloud Firestore (if device file) and broadcast live to all devices
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      showToast('Please enter a title for the exclusive lecture', 'error');
+      showToast('Please enter a title for the exclusive item', 'error');
       return;
     }
 
-    const driveUrl = uploadMode === 'file' ? videoObjectUrl : videoUrlInput.trim();
-    if (!driveUrl) {
-      showToast('Please upload a video file or provide a video URL', 'error');
+    if (uploadMode === 'file' && !selectedFile) {
+      showToast('Please select a video or photo file from your device', 'error');
+      return;
+    }
+
+    if (uploadMode === 'link' && !videoUrlInput.trim()) {
+      showToast('Please enter a valid video or photo URL', 'error');
       return;
     }
 
     setIsSubmitting(true);
+    setUploadProgressPct(5);
+    setUploadStatusText('Preparing live cloud broadcast...');
     playSound('click', soundEnabled);
 
     try {
-      const calculatedDuration = videoDuration > 0 ? formatTime(videoDuration) : 'Full HD';
-      const sizeString = customSize.trim() || `${calculatedDuration} Stream`;
+      let finalDriveUrl = videoUrlInput.trim();
+      let finalSubFolder = subFolderId;
+      let finalSize = customSize.trim();
 
+      if (uploadMode === 'file' && selectedFile) {
+        const uploaded = await uploadFileToCloudFirestore(selectedFile, (pct, msg) => {
+          setUploadProgressPct(pct);
+          setUploadStatusText(msg);
+        });
+        finalDriveUrl = uploaded.cloudUrl;
+        if (!finalSize) finalSize = uploaded.sizeFormatted;
+        if (uploaded.fileType === 'photo') {
+          finalSubFolder = 'photos';
+        }
+      }
+
+      const calculatedDuration = videoDuration > 0 ? formatTime(videoDuration) : 'Full HD';
+      const sizeString = finalSize || `${calculatedDuration} Stream`;
+
+      setUploadStatusText('Syncing live to all devices...');
       await createStudyMaterial({
         title: title.trim(),
-        subjectId: 'exclusive_content', // Strictly inside exclusive content folder!
-        subFolderId: subFolderId,
+        subjectId: 'exclusive_content',
+        subFolderId: finalSubFolder,
         categoryFolderId: targetCategoryFolderId,
-        driveUrl: driveUrl,
+        driveUrl: finalDriveUrl,
         thumbnailUrl: recognizedThumbnail || undefined,
-        type: subFolderId === 'photos' ? 'photo' : 'video',
+        type: finalSubFolder === 'photos' ? 'photo' : 'video',
         chapter: chapter.trim() || 'Exclusive Series',
         size: sizeString,
-        description: `Exclusive content lecture in ${targetCategoryFolderId === 'leaks' ? 'Leaks' : 'Corn'}.`
+        description: `Exclusive content in ${targetCategoryFolderId === 'leaks' ? 'Leaks' : 'Corn'}.`
       });
 
-      showToast(`Uploaded "${title}" to Exclusive Content!`, 'success');
+      showToast(`Uploaded "${title}" live to all devices!`, 'success');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
       onClose();
-    } catch (err) {
-      console.error('Error saving exclusive video:', err);
-      showToast('Failed to save exclusive video. Please retry.', 'error');
+    } catch (err: any) {
+      console.error('Error saving exclusive upload:', err);
+      showToast(err?.message || 'Failed to upload. Please retry.', 'error');
     } finally {
       setIsSubmitting(false);
+      setUploadProgressPct(0);
+      setUploadStatusText('');
     }
   };
 
@@ -359,10 +431,10 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
             </div>
             <div>
               <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-pink-950/70 border border-pink-500/40 text-[10px] font-black text-pink-300 uppercase tracking-wider">
-                <span>Exclusive Content Only</span>
+                <span>Live Cloud Sync • All Devices</span>
               </div>
               <h2 className="text-lg sm:text-xl font-black text-white tracking-tight flex items-center gap-1.5 mt-0.5">
-                <span>Upload Lecture &amp; Auto-Recognize Thumbnail</span>
+                <span>Upload Corn &amp; Auto-Recognize Thumbnail</span>
               </h2>
             </div>
           </div>
@@ -370,6 +442,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
             className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-400 hover:text-white transition cursor-pointer"
             title="Close"
           >
@@ -379,7 +452,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto relative z-10">
-          {/* Source Toggle: Device Video File vs. Video URL */}
+          {/* Source Toggle: Device File vs. Cloud Link */}
           <div className="flex rounded-xl bg-slate-950/70 p-1 border border-pink-500/30">
             <button
               type="button"
@@ -391,7 +464,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               }`}
             >
               <Film className="w-4 h-4" />
-              <span>Upload Video from Device</span>
+              <span>Upload File from Device</span>
             </button>
             <button
               type="button"
@@ -403,37 +476,37 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               }`}
             >
               <Video className="w-4 h-4" />
-              <span>Video Link (YouTube / Drive)</span>
+              <span>Video Link (Drive / YouTube)</span>
             </button>
           </div>
 
-          {/* Video Selection Area */}
+          {/* Video / Photo Selection Area */}
           {uploadMode === 'file' ? (
             <div className="space-y-3">
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="video/*"
-                onChange={handleVideoFileChange}
+                accept="video/*,image/*"
+                onChange={handleFileChange}
                 className="hidden"
               />
               <div
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => !isSubmitting && fileInputRef.current?.click()}
                 className="border-2 border-dashed border-pink-500/40 hover:border-pink-400 rounded-2xl p-5 sm:p-6 text-center cursor-pointer bg-slate-950/50 hover:bg-pink-950/20 transition group"
               >
                 <div className="mx-auto w-12 h-12 rounded-2xl bg-pink-500/15 border border-pink-500/30 flex items-center justify-center text-pink-400 group-hover:scale-105 transition-transform mb-3">
                   <UploadCloud className="w-6 h-6" />
                 </div>
                 <div className="text-sm font-bold text-white">
-                  {videoFile ? videoFile.name : 'Click to select Video / Lecture file'}
+                  {selectedFile ? selectedFile.name : 'Click to select Video or Photo from Device'}
                 </div>
                 <p className="text-xs text-pink-200/60 mt-1">
-                  MP4, WebM, MKV, MOV • System will auto-recognize the video thumbnail!
+                  MP4, WebM, MOV, JPG, PNG • Uploads to Firebase Cloud &amp; goes live to every device!
                 </p>
-                {videoFile && (
+                {selectedFile && (
                   <div className="mt-2 inline-flex items-center gap-2 text-xs font-mono text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-3 py-1 rounded-full">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Loaded: {formatBytes(videoFile.size)}</span>
+                    <span>Ready: {formatFileBytes(selectedFile.size)}</span>
                   </div>
                 )}
               </div>
@@ -441,18 +514,18 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
           ) : (
             <div className="space-y-2">
               <label className="text-xs font-black text-slate-300 uppercase tracking-wider">
-                Video / Lecture URL (YouTube, Drive, or MP4)
+                Corn / Video URL (Google Drive, YouTube, or MP4)
               </label>
               <input
                 type="url"
                 required
                 value={videoUrlInput}
                 onChange={(e) => handleUrlInputChange(e.target.value)}
-                placeholder="https://www.youtube.com/watch?v=... or .mp4 link"
+                placeholder="https://drive.google.com/file/d/... or YouTube link"
                 className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-3 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-pink-400 focus:outline-none font-mono"
               />
               <p className="text-[11px] text-pink-200/60">
-                YouTube &amp; direct MP4 links will auto-extract thumbnails instantly!
+                Google Drive, YouTube &amp; direct MP4 links auto-extract preview DP instantly!
               </p>
             </div>
           )}
@@ -464,7 +537,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-pink-400" />
                   <span className="text-xs font-black uppercase text-pink-300 tracking-wider">
-                    Auto-Recognized Video Thumbnail
+                    Auto-Recognized Preview DP
                   </span>
                 </div>
                 {recognitionStatus && (
@@ -489,7 +562,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                   </div>
                 )}
                 <div className="absolute top-2 left-2 px-2.5 py-1 rounded-lg bg-pink-950/80 border border-pink-500/50 text-[10px] font-mono font-black text-pink-300 backdrop-blur-md">
-                  ✨ Active Thumbnail
+                  Active DP
                 </div>
               </div>
 
@@ -547,7 +620,6 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                     className="w-full accent-pink-500 cursor-pointer"
                   />
 
-                  {/* Hidden preview video used for scrubbing */}
                   <video
                     ref={previewVideoRef}
                     src={videoObjectUrl}
@@ -563,7 +635,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold transition cursor-pointer"
                     >
                       <Camera className="w-3.5 h-3.5" />
-                      <span>📸 Capture Current Frame</span>
+                      <span>Capture Current Frame</span>
                     </button>
                   </div>
                 </div>
@@ -575,16 +647,30 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-300 uppercase tracking-wide">
-                Lecture / Video Title
+                Corn / Item Title
               </label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Masterclass Lecture 01"
+                placeholder="e.g. Exclusive Corn 01"
                 className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-pink-400 focus:outline-none"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-300 uppercase tracking-wide">
+                Main Category Folder
+              </label>
+              <select
+                value={targetCategoryFolderId}
+                onChange={(e) => setTargetCategoryFolderId(e.target.value as 'corn' | 'leaks')}
+                className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:border-pink-400 focus:outline-none"
+              >
+                <option value="corn">Corn</option>
+                <option value="leaks">Leaks</option>
+              </select>
             </div>
 
             <div className="space-y-1.5">
@@ -596,7 +682,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 onChange={(e) => setSubFolderId(e.target.value)}
                 className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:border-pink-400 focus:outline-none"
               >
-                <option value="lecture">Videos (Lecture)</option>
+                <option value="lecture">Corn</option>
                 <option value="photos">Photos</option>
               </select>
             </div>
@@ -613,29 +699,35 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-pink-400 focus:outline-none"
               />
             </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wide">
-                Size / Duration
-              </label>
-              <input
-                type="text"
-                value={customSize}
-                onChange={(e) => setCustomSize(e.target.value)}
-                placeholder="e.g. 45 mins • 1080p Full HD"
-                className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-pink-400 focus:outline-none"
-              />
-            </div>
           </div>
+
+          {isSubmitting && uploadStatusText && (
+            <div className="rounded-xl bg-pink-950/70 border border-pink-500/40 p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono text-pink-200">
+                <span>{uploadStatusText}</span>
+                <span>{uploadProgressPct}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-900 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-pink-500 to-rose-400 transition-all duration-200"
+                  style={{ width: `${Math.max(5, uploadProgressPct)}%` }}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Submit Button */}
           <div className="pt-2">
             <button
               type="submit"
-              disabled={isSubmitting || (!videoFile && !videoUrlInput)}
+              disabled={isSubmitting || (uploadMode === 'file' ? !selectedFile : !videoUrlInput)}
               className="w-full py-3.5 rounded-xl bg-gradient-to-r from-pink-600 via-rose-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white font-black text-sm uppercase tracking-wider shadow-lg shadow-pink-600/30 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
             >
-              <span>{isSubmitting ? 'Saving to Exclusive Content...' : 'Save to Exclusive Content'}</span>
+              <span>
+                {isSubmitting
+                  ? uploadStatusText || 'Broadcasting Live to All Devices...'
+                  : 'Upload & Broadcast Live to All Devices'}
+              </span>
               <FileCheck className="w-4 h-4" />
             </button>
           </div>

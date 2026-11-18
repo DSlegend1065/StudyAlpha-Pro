@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { StudyMaterial } from '../types';
 import { resolveMediaUrl, toEmbeddableDriveUrl } from '../utils/driveUtils';
+import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
 import { useStudy } from '../context/StudyContext';
 import { useMotionBlur } from '../context/MotionBlurContext';
 import { reportSilentGlitch } from '../services/backgroundOptimizerService';
@@ -9,7 +10,12 @@ import {
   X,
   AlertCircle,
   ExternalLink,
-  FolderOpen
+  FolderOpen,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Monitor,
+  Play
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -19,55 +25,192 @@ interface LecturePlayerModalProps {
   initialFullscreen?: boolean;
 }
 
+const TARGET_PC_TABLET_WIDTH = 960;
+
 export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   material,
   onClose,
   initialFullscreen = false
 }) => {
-  const { soundEnabled, hapticsEnabled, showToast } = useStudy();
+  const { soundEnabled, hapticsEnabled, showToast, uiMode } = useStudy();
   const { videoPreloadStrategy } = useMotionBlur();
+  const isVaromUi = uiMode === 'varom';
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(initialFullscreen);
   const [showRotationNotice, setShowRotationNotice] = useState(false);
-  const [isMountedAnimationDone, setIsMountedAnimationDone] = useState(false);
   const [embedRetryCount, setEmbedRetryCount] = useState(0);
+  const [isPausedOnMinimize, setIsPausedOnMinimize] = useState(false);
+
+  // PC / Tablet Big-Screen Player UI mode (strictly Varom UI only; always starts in responsive Standard Fit on mobile)
+  const [pcTabletDriveMode, setPcTabletDriveMode] = useState<boolean>(false);
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    h: typeof window !== 'undefined' ? window.innerHeight : 768
+  }));
+
+  // Document / PDF / Photo Reader Zoom State (50% to 300%)
+  const [pdfZoom, setPdfZoom] = useState<number>(1);
+
+  // Cloud File Resolution State (for files uploaded directly from a device via Firestore chunks)
+  const rawMaterialUrl = material.driveUrl || material.pdfUrl || '';
+  const [resolvedCloudObjectUrl, setResolvedCloudObjectUrl] = useState<string>('');
+  const [cloudLoadPct, setCloudLoadPct] = useState<number>(0);
+  const [cloudLoadError, setCloudLoadError] = useState<string>('');
+
   const videoRef = useRef<HTMLVideoElement>(null);
+  const videoIframeRef = useRef<HTMLIFrameElement>(null);
   const modalBoxRef = useRef<HTMLDivElement>(null);
   const savedScrollYRef = useRef<number>(0);
 
-  const media = resolveMediaUrl(material.driveUrl || material.pdfUrl);
-  const embeddableUrl = toEmbeddableDriveUrl(material.driveUrl || material.pdfUrl);
-
-  // Mount animation completion effect & video initialization strategy
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsMountedAnimationDone(true);
-    }, 250);
-
-    return () => clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    if (isMountedAnimationDone && videoRef.current && media.type === 'direct_video') {
-      try {
-        videoRef.current.load();
-        const playPromise = videoRef.current.play();
-        if (playPromise !== undefined) {
-          playPromise.catch((e) => console.debug('Post-mount video playback note:', e));
-        }
-      } catch (err) {
-        console.debug('Video init error:', err);
-      }
+    let active = true;
+    if (!isCloudFileUrl(rawMaterialUrl)) {
+      setResolvedCloudObjectUrl('');
+      setCloudLoadError('');
+      return;
     }
-  }, [isMountedAnimationDone, media.type, media.streamUrl]);
+
+    setIframeLoaded(false);
+    setCloudLoadPct(5);
+    setCloudLoadError('');
+
+    resolveCloudFileToObjectUrl(rawMaterialUrl, (pct) => {
+      if (active) setCloudLoadPct(pct);
+    })
+      .then((res) => {
+        if (!active) return;
+        setResolvedCloudObjectUrl(res.objectUrl);
+        setIframeLoaded(true);
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        setCloudLoadError(err?.message || 'Could not load cloud file');
+        setIframeLoaded(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [rawMaterialUrl]);
+
+  const effectiveSourceUrl = isCloudFileUrl(rawMaterialUrl)
+    ? resolvedCloudObjectUrl
+    : rawMaterialUrl;
+
+  const media = resolveMediaUrl(rawMaterialUrl);
+  const embeddableUrl = isCloudFileUrl(rawMaterialUrl)
+    ? resolvedCloudObjectUrl
+    : toEmbeddableDriveUrl(rawMaterialUrl);
+
+  const isExclusiveMaterial = Boolean((material.subjectId || '').startsWith('exclusive_'));
+  const isPhotoMaterial =
+    material.type === 'photo' ||
+    material.subFolderId === 'photos' ||
+    rawMaterialUrl.startsWith('data:image/') ||
+    /[?&]type=photo/i.test(rawMaterialUrl);
 
   const isVideo =
-    material.subjectId === 'marathon' ||
-    material.subjectId === 'mps' ||
-    (material.subFolderId === 'lecture' && !/\b(acp)\b/i.test(material.title)) ||
-    (material.type === 'video' && !['notes', 'acp', 'dpp', 'module', 'test'].includes(material.subFolderId || '') && !/\b(acp)\b/i.test(material.title)) ||
-    media.type === 'youtube' ||
-    media.type === 'direct_video';
+    !isPhotoMaterial &&
+    (material.subjectId === 'marathon' ||
+      material.subjectId === 'mps' ||
+      (material.subFolderId === 'lecture' && !/\b(acp)\b/i.test(material.title)) ||
+      (material.type === 'video' &&
+        !['notes', 'acp', 'dpp', 'module', 'test', 'photos'].includes(material.subFolderId || '') &&
+        !/\b(acp)\b/i.test(material.title)) ||
+      media.type === 'youtube' ||
+      media.type === 'direct_video');
+
+  // Track viewport size for responsive PC/Tablet Drive stage scaling on smartphones
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const updateSize = () => {
+      setViewportSize({
+        w: window.innerWidth || 1024,
+        h: window.innerHeight || 768
+      });
+    };
+    window.addEventListener('resize', updateSize);
+    window.addEventListener('orientationchange', updateSize);
+    return () => {
+      window.removeEventListener('resize', updateSize);
+      window.removeEventListener('orientationchange', updateSize);
+    };
+  }, []);
+
+  // Stop playback immediately when the app/tab is minimized, hidden, or closed
+  const stopAllPlayback = useCallback((fromMinimize = false) => {
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+      } catch {}
+    }
+    if (videoIframeRef.current) {
+      try {
+        videoIframeRef.current.contentWindow?.postMessage(
+          JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }),
+          '*'
+        );
+      } catch {}
+    }
+    if (fromMinimize && isVideo) {
+      setIsPausedOnMinimize(true);
+    }
+  }, [isVideo]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' || document.hidden) {
+        stopAllPlayback(true);
+      }
+    };
+
+    const handlePageHide = () => {
+      stopAllPlayback(true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      // Guarantee audio/video stops when modal unmounts
+      if (videoRef.current) {
+        try {
+          videoRef.current.pause();
+          videoRef.current.removeAttribute('src');
+          videoRef.current.load();
+        } catch {}
+      }
+      if (videoIframeRef.current) {
+        try {
+          videoIframeRef.current.src = 'about:blank';
+        } catch {}
+      }
+    };
+  }, [stopAllPlayback]);
+
+  // Immediate user-gesture-safe video initialization (eliminates mobile 200ms post-mount .load() race condition)
+  const triggerVideoPlay = useCallback(() => {
+    const el = videoRef.current;
+    if (!el || isPausedOnMinimize || media.type !== 'direct_video') return;
+    try {
+      if (el.paused) {
+        const playPromise = el.play();
+        if (playPromise !== undefined) {
+          playPromise.catch(() => {
+            // Mobile browsers may require muted initial autoplay if sound policy blocks direct play
+            try {
+              el.muted = true;
+              el.play().catch(() => {});
+            } catch {}
+          });
+        }
+      }
+    } catch {}
+  }, [isPausedOnMinimize, media.type]);
 
   // LOCK SCROLL POSITION & FORCE (0,0) ON MODAL OPEN, RESTORE ON CLOSE
   useEffect(() => {
@@ -130,11 +273,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setIframeLoaded(false);
     const timer = setTimeout(() => {
       setIframeLoaded(true);
-    }, 2000);
+    }, 1800);
     return () => clearTimeout(timer);
-  }, [material.id, embeddableUrl]);
+  }, [material.id, embeddableUrl, isPausedOnMinimize, pcTabletDriveMode]);
 
   const handleClose = () => {
+    stopAllPlayback(false);
+    if (videoIframeRef.current) {
+      try {
+        videoIframeRef.current.src = 'about:blank';
+      } catch {}
+    }
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
     if (document.fullscreenElement) {
@@ -156,11 +305,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         } else if ((target as any).webkitRequestFullscreen) {
           await (target as any).webkitRequestFullscreen();
         }
+        if ((window.screen as any)?.orientation?.lock) {
+          (window.screen as any).orientation.lock('landscape').catch(() => {});
+        }
       } catch (e) {
         console.debug('Native fullscreen note:', e);
       }
     } else {
       try {
+        if ((window.screen as any)?.orientation?.unlock) {
+          (window.screen as any).orientation.unlock();
+        }
         if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
           if (document.exitFullscreen) {
             await document.exitFullscreen();
@@ -191,20 +346,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     playSound('pop', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
 
-    // If currently in fullscreen, exit fullscreen
     if (isFullscreen) {
       setShowRotationNotice(false);
       executeFullscreen(false);
       return;
     }
 
-    // Video lecture: Pop up appears. It will not be removed or anything happen in background until user clicks
     if (isVideo) {
       setShowRotationNotice(true);
       return;
     }
 
-    // Non-video (e.g. PDF reader), proceed directly
     executeFullscreen(true);
   };
 
@@ -235,6 +387,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         if (isVideo) {
           handleToggleFullscreen();
         }
+      } else if (!isVideo && (e.key === '+' || e.key === '=')) {
+        setPdfZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100));
+      } else if (!isVideo && e.key === '-') {
+        setPdfZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100));
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -251,6 +407,44 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     }
   };
 
+  const handleZoomIn = () => {
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    setPdfZoom((prev) => Math.min(3, Math.round((prev + 0.25) * 100) / 100));
+  };
+
+  const handleZoomOut = () => {
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    setPdfZoom((prev) => Math.max(0.5, Math.round((prev - 0.25) * 100) / 100));
+  };
+
+  const handleZoomReset = () => {
+    playSound('click', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    setPdfZoom(1);
+  };
+
+  const handleResumeFromMinimize = () => {
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    setIsPausedOnMinimize(false);
+    if (videoRef.current && media.type === 'direct_video') {
+      videoRef.current.play().catch(() => {});
+    }
+  };
+
+  // Compute PC/Tablet Big-Screen layout parameters (Strictly Varom UI only; mobile initializes cleanly in Standard Fit 16:9)
+  const isGDriveVideo = isVideo && media.type === 'gdrive';
+  const isCompactScreen = viewportSize.w < TARGET_PC_TABLET_WIDTH;
+  const usePcTabletStage = isVaromUi && isGDriveVideo && pcTabletDriveMode && isCompactScreen;
+  const stageZoomFactor = usePcTabletStage
+    ? Math.max(0.32, Math.min(1, viewportSize.w / TARGET_PC_TABLET_WIDTH))
+    : 1;
+  const stageVirtualHeight = usePcTabletStage
+    ? Math.min(Math.round(viewportSize.h / stageZoomFactor), 680)
+    : viewportSize.h;
+
   // FULL-VIEWPORT BACKDROP OVERLAY
   const backdropOverlayStyle: React.CSSProperties = {
     position: 'fixed',
@@ -265,10 +459,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     padding: 0,
     boxSizing: 'border-box',
     backgroundColor: '#000000',
-    overflow: 'hidden',
+    overflow: 'hidden'
   };
 
-  // CLEAN IMMERSIVE FULLSCREEN CONTAINER (NO BARS, ONLY STUDY MATERIAL)
+  // CLEAN IMMERSIVE FULLSCREEN CONTAINER
   const modalBoxStyle: React.CSSProperties = {
     position: 'relative',
     width: '100vw',
@@ -283,7 +477,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     backgroundColor: '#000000',
     border: 'none',
     boxShadow: 'none',
-    color: '#ffffff',
+    color: '#ffffff'
   };
 
   // 100% FULLSCREEN VIDEO FRAME WRAPPER
@@ -316,6 +510,23 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         data-mode={isVideo ? 'video' : 'pdf'}
         style={modalBoxStyle}
       >
+        {/* Top-Left PC / Tablet Big-Screen Player UI Switcher (Strictly Varom UI Only) */}
+        {isVaromUi && isGDriveVideo && isCompactScreen && (
+          <button
+            type="button"
+            onClick={() => {
+              playSound('pop', soundEnabled);
+              triggerHaptic('light', hapticsEnabled);
+              setPcTabletDriveMode((v) => !v);
+            }}
+            className="fixed top-3 left-3 sm:top-4 sm:left-4 z-50 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/70 hover:bg-black/90 text-white border border-cyan-400/35 backdrop-blur-md shadow-xl text-[11px] font-bold transition cursor-pointer active:scale-95"
+            title="Switch between PC/Tablet wide timeline UI and standard fit"
+          >
+            <Monitor className="w-3.5 h-3.5 text-cyan-400" />
+            <span>{pcTabletDriveMode ? 'PC/Tablet UI: ON' : 'Standard Fit'}</span>
+          </button>
+        )}
+
         {/* Floating Minimalist Close Button */}
         <button
           type="button"
@@ -327,7 +538,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           <X className="w-5 h-5" />
         </button>
 
-        {/* FROSTED GLASS AUTO-ROTATE NOTIFICATION POPUP MODAL (ONLY ON LECTURE PREVIEW) */}
+        {/* FROSTED GLASS AUTO-ROTATE NOTIFICATION POPUP MODAL */}
         {isVideo && showRotationNotice && (
           <div
             style={{
@@ -350,7 +561,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 backdropFilter: 'blur(30px)',
                 WebkitBackdropFilter: 'blur(30px)',
                 border: '1.5px solid rgba(0, 242, 254, 0.55)',
-                boxShadow: '0 25px 60px rgba(0, 0, 0, 0.85), 0 0 35px rgba(0, 242, 254, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25)',
+                boxShadow:
+                  '0 25px 60px rgba(0, 0, 0, 0.85), 0 0 35px rgba(0, 242, 254, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25)',
                 borderRadius: '24px',
                 padding: '24px',
                 maxWidth: '460px',
@@ -361,7 +573,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 position: 'relative'
               }}
             >
-              {/* Header with Title and Cross Button */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <span
@@ -393,7 +604,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   </div>
                 </div>
 
-                {/* Cross Button to remove popup and proceed into fullscreen */}
                 <button
                   type="button"
                   onClick={handleConfirmFullscreen}
@@ -404,14 +614,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 </button>
               </div>
 
-              {/* Message */}
               <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-white/10">
                 <p className="text-xs sm:text-sm font-bold text-slate-100 leading-relaxed">
-                  Please turn on auto rotate on your device to see the lecture on landscape without any worries
+                  Please turn on auto rotate on your device to see the {isExclusiveMaterial ? 'corn' : 'lecture'} on landscape without any worries
                 </p>
               </div>
 
-              {/* Action Buttons */}
               <div className="flex items-center gap-2.5 pt-1">
                 <button
                   type="button"
@@ -432,79 +640,187 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           </div>
         )}
 
-        {/* MIDDLE CONTENT AREA: ONLY THE STUDY MATERIAL */}
+        {/* MIDDLE CONTENT AREA */}
         {isVideo ? (
           <div
             className="study-video-wrapper"
             data-video-wrapper="true"
             style={videoMiddleContainerStyle}
           >
-            {!iframeLoaded && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black text-cyan-400 space-y-3 pointer-events-none">
-                <div className="w-8 h-8 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
-                <p className="text-xs font-mono font-bold text-slate-300">Loading Video Lecture...</p>
+            {isPausedOnMinimize ? (
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/95 p-6 text-center space-y-4">
+                <div className="w-16 h-16 rounded-full bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center text-cyan-400 shadow-lg">
+                  <Play className="w-7 h-7 fill-current ml-0.5" />
+                </div>
+                <div className="space-y-1 max-w-sm">
+                  <h3 className="text-base font-bold text-white">
+                    {isExclusiveMaterial ? 'Corn Paused When Minimized' : 'Lecture Paused When Minimized'}
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Background playback was automatically stopped when you minimized or switched away from the app.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResumeFromMinimize}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-bold shadow-lg cursor-pointer active:scale-95 transition"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Resume {isExclusiveMaterial ? 'Corn' : 'Lecture'}</span>
+                </button>
               </div>
-            )}
-
-            {media.type === 'direct_video' ? (
-              <video
-                ref={videoRef}
-                src={media.streamUrl}
-                controls
-                autoPlay
-                playsInline
-                preload={videoPreloadStrategy}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: '100%',
-                  border: 'none',
-                  objectFit: 'contain'
-                }}
-                onLoadedMetadata={() => setIframeLoaded(true)}
-                onLoadedData={() => setIframeLoaded(true)}
-                onError={() => {
-                  setIframeLoaded(true);
-                  reportSilentGlitch('media', 'Direct video playback error', {
-                    materialId: material.id,
-                    mediaType: media.type
-                  }).catch(() => {});
-                }}
-              />
-            ) : media.streamUrl ? (
-              <iframe
-                key={`${material.id}-${embedRetryCount}`}
-                src={media.streamUrl}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: '100%',
-                  border: 'none'
-                }}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                allowFullScreen={true}
-                referrerPolicy="strict-origin-when-cross-origin"
-                title={material.title}
-                onLoad={() => setIframeLoaded(true)}
-                onError={() => {
-                  reportSilentGlitch('media', 'Lecture iframe load issue', {
-                    materialId: material.id
-                  }).then((diag) => {
-                    if (diag?.recoveryAction === 'retry_embed' && embedRetryCount < 1) {
-                      setEmbedRetryCount((c) => c + 1);
-                    }
-                  }).catch(() => {});
-                }}
-              />
             ) : (
-              <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">
-                <AlertCircle className="w-8 h-8 text-rose-400" />
-                <h3 className="text-sm font-black text-white">No Video Link Configured</h3>
-              </div>
+              <>
+                {!iframeLoaded && (
+                  <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black text-cyan-400 space-y-3 pointer-events-none">
+                    <div className="w-8 h-8 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
+                    <p className="text-xs font-mono font-bold text-slate-300">
+                      {isCloudFileUrl(rawMaterialUrl)
+                        ? `Streaming from Cloud (${cloudLoadPct}%)...`
+                        : isExclusiveMaterial
+                        ? 'Loading Corn...'
+                        : 'Loading Video Lecture...'}
+                    </p>
+                  </div>
+                )}
+
+                {cloudLoadError ? (
+                  <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">
+                    <AlertCircle className="w-8 h-8 text-rose-400" />
+                    <h3 className="text-sm font-black text-white">{cloudLoadError}</h3>
+                  </div>
+                ) : media.type === 'direct_video' ? (
+                  effectiveSourceUrl ? (
+                    <div
+                      className="relative w-full h-full flex items-center justify-center bg-black"
+                      style={{
+                        aspectRatio: isCompactScreen ? '16 / 9' : undefined,
+                        maxWidth: '100%',
+                        maxHeight: '100%'
+                      }}
+                    >
+                      <video
+                        ref={videoRef}
+                        src={effectiveSourceUrl}
+                        controls
+                        autoPlay
+                        playsInline
+                        preload={videoPreloadStrategy}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          border: 'none',
+                          objectFit: 'contain'
+                        }}
+                        onLoadedMetadata={() => {
+                          setIframeLoaded(true);
+                          triggerVideoPlay();
+                        }}
+                        onCanPlay={() => {
+                          setIframeLoaded(true);
+                          triggerVideoPlay();
+                        }}
+                        onError={() => {
+                          setIframeLoaded(true);
+                          reportSilentGlitch('media', 'Direct video playback error', {
+                            materialId: material.id,
+                            mediaType: media.type
+                          }).catch(() => {});
+                        }}
+                      />
+                    </div>
+                  ) : null
+                ) : media.streamUrl ? (
+                  usePcTabletStage ? (
+                    <div
+                      style={{
+                        width: `${TARGET_PC_TABLET_WIDTH}px`,
+                        height: `${stageVirtualHeight}px`,
+                        zoom: stageZoomFactor,
+                        position: 'relative',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: '#000000'
+                      }}
+                    >
+                      <iframe
+                        ref={videoIframeRef}
+                        key={`${material.id}-${embedRetryCount}-pctablet`}
+                        src={media.streamUrl}
+                        width={TARGET_PC_TABLET_WIDTH}
+                        height={stageVirtualHeight}
+                        style={{
+                          width: `${TARGET_PC_TABLET_WIDTH}px`,
+                          height: `${stageVirtualHeight}px`,
+                          border: 'none',
+                          display: 'block'
+                        }}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                        allowFullScreen={true}
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        title={material.title}
+                        onLoad={() => setIframeLoaded(true)}
+                        onError={() => {
+                          reportSilentGlitch('media', 'Lecture iframe load issue', {
+                            materialId: material.id
+                          })
+                            .then((diag) => {
+                              if (diag?.recoveryAction === 'retry_embed' && embedRetryCount < 1) {
+                                setEmbedRetryCount((c) => c + 1);
+                              }
+                            })
+                            .catch(() => {});
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className="relative w-full h-full flex items-center justify-center bg-black"
+                      style={{
+                        maxWidth: '100%',
+                        maxHeight: '100%'
+                      }}
+                    >
+                      <iframe
+                        ref={videoIframeRef}
+                        key={`${material.id}-${embedRetryCount}-standard`}
+                        src={media.streamUrl}
+                        style={{
+                          position: 'relative',
+                          width: '100%',
+                          height: isCompactScreen && viewportSize.h > viewportSize.w ? 'auto' : '100%',
+                          aspectRatio: isCompactScreen && viewportSize.h > viewportSize.w ? '16 / 9' : undefined,
+                          maxHeight: '100%',
+                          border: 'none',
+                          display: 'block'
+                        }}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                        allowFullScreen={true}
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        title={material.title}
+                        onLoad={() => setIframeLoaded(true)}
+                        onError={() => {
+                          reportSilentGlitch('media', 'Lecture iframe load issue', {
+                            materialId: material.id
+                          })
+                            .then((diag) => {
+                              if (diag?.recoveryAction === 'retry_embed' && embedRetryCount < 1) {
+                                setEmbedRetryCount((c) => c + 1);
+                              }
+                            })
+                            .catch(() => {});
+                        }}
+                      />
+                    </div>
+                  )
+                ) : (
+                  <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">
+                    <AlertCircle className="w-8 h-8 text-rose-400" />
+                    <h3 className="text-sm font-black text-white">No Video Link Configured</h3>
+                  </div>
+                )}
+              </>
             )}
           </div>
         ) : media.isFolder ? (
@@ -537,7 +853,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </a>
           </div>
         ) : (
-          /* PDF / DOCUMENT READER VIEWPORT: 100% ONLY THE STUDY MATERIAL */
+          /* PDF / DOCUMENT READER VIEWPORT WITH FLOATING BOTTOM-MIDDLE ZOOM CONTROLS */
           <div
             className="study-pdf-wrapper"
             data-pdf-wrapper="true"
@@ -546,38 +862,61 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               width: '100%',
               height: '100%',
               backgroundColor: '#000000',
-              overflow: 'hidden',
-              flex: '1 1 auto',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
+              overflow: 'auto',
+              WebkitOverflowScrolling: 'touch',
+              flex: '1 1 auto'
             }}
           >
             {!iframeLoaded && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#000000] text-cyan-400 space-y-3 pointer-events-none">
+              <div className="fixed inset-0 z-10 flex flex-col items-center justify-center bg-[#000000] text-cyan-400 space-y-3 pointer-events-none">
                 <div className="w-8 h-8 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
-                <p className="text-xs font-mono font-bold text-slate-300">Loading Document Reader...</p>
+                <p className="text-xs font-mono font-bold text-slate-300">
+                  {isCloudFileUrl(rawMaterialUrl)
+                    ? `Loading Cloud File (${cloudLoadPct}%)...`
+                    : isPhotoMaterial
+                    ? 'Loading Photo...'
+                    : 'Loading Document Reader...'}
+                </p>
               </div>
             )}
 
             <div
               style={{
-                width: '100%',
-                height: '100%',
+                width: `${Math.round(pdfZoom * 100)}%`,
+                height: `${Math.round(pdfZoom * 100)}%`,
+                minWidth: '100%',
+                minHeight: '100%',
                 position: 'relative',
-                overflow: 'hidden'
+                margin: '0 auto',
+                transition: 'width 0.16s ease-out, height 0.16s ease-out'
               }}
             >
-              {embeddableUrl ? (
+              {isPhotoMaterial ? (
+                <div className="w-full h-full min-h-[80dvh] flex items-center justify-center p-4">
+                  <img
+                    src={effectiveSourceUrl || material.thumbnailUrl || ''}
+                    alt={material.title}
+                    onLoad={() => setIframeLoaded(true)}
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      transform: `scale(${pdfZoom})`,
+                      transformOrigin: 'center center',
+                      transition: 'transform 0.16s ease-out'
+                    }}
+                  />
+                </div>
+              ) : embeddableUrl ? (
                 <iframe
                   src={embeddableUrl}
                   style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
                     width: '100%',
                     height: '100%',
-                    border: 'none'
+                    minHeight: `${Math.round(viewportSize.h * pdfZoom)}px`,
+                    border: 'none',
+                    display: 'block',
+                    zoom: pdfZoom
                   }}
                   title={material.title}
                   onLoad={() => setIframeLoaded(true)}
@@ -599,6 +938,45 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   </button>
                 </div>
               )}
+            </div>
+
+            {/* Floating Zoom In / Zoom Out Controls at the Bottom Middle of the Screen */}
+            <div
+              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-slate-950/90 border border-cyan-400/35 text-white shadow-[0_12px_32px_rgba(0,0,0,0.85),0_0_20px_rgba(14,165,233,0.28)] backdrop-blur-xl select-none"
+              role="toolbar"
+              aria-label="Document Zoom Controls"
+            >
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={pdfZoom <= 0.5}
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-cyan-500/25 disabled:opacity-40 flex items-center justify-center text-white transition cursor-pointer active:scale-90"
+                title="Zoom Out"
+                aria-label="Zoom Out"
+              >
+                <ZoomOut className="w-4 h-4 text-cyan-300" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleZoomReset}
+                className="px-3 h-9 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center gap-1 text-xs font-mono font-bold text-cyan-300 transition cursor-pointer active:scale-95 min-w-[68px]"
+                title="Reset Zoom to 100%"
+              >
+                <span>{Math.round(pdfZoom * 100)}%</span>
+                {pdfZoom !== 1 && <RotateCcw className="w-3 h-3 ml-0.5 text-slate-300" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={pdfZoom >= 3}
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-cyan-500/25 disabled:opacity-40 flex items-center justify-center text-white transition cursor-pointer active:scale-90"
+                title="Zoom In"
+                aria-label="Zoom In"
+              >
+                <ZoomIn className="w-4 h-4 text-cyan-300" />
+              </button>
             </div>
           </div>
         )}

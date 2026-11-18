@@ -12,6 +12,9 @@ import {
   setDoc,
   deleteDoc,
   collection,
+  query,
+  limit,
+  onSnapshot,
   serverTimestamp,
   Timestamp
 } from 'firebase/firestore';
@@ -39,13 +42,24 @@ export interface DeviceDecisionRecord {
   setupEpoch?: number;
 }
 
+export interface DeviceKeyMismatchDetails {
+  uid: string;
+  email: string;
+  authorizedDeviceName: string;
+  authorizedKeyPreview: string;
+  incomingDeviceName: string;
+  incomingKeyPreview: string;
+}
+
 export interface UserOnboardingResolution {
-  status: 'locked' | 'needs_onboarding';
+  status: 'locked' | 'needs_onboarding' | 'device_key_mismatch';
   uiMode: UiExperienceMode;
   deviceId: string;
+  uniqueDeviceKey: string;
   deviceName: string;
   hardwareSignature: string;
   recognizedBy?: 'backend_device' | 'backend_user' | 'local_lock';
+  mismatchDetails?: DeviceKeyMismatchDetails;
 }
 
 export const CURRENT_SETUP_EPOCH = 2;
@@ -60,6 +74,8 @@ const LEGACY_STORAGE_KEYS = [
 
 const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v2_done';
 const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v2';
+const UNIQUE_DEVICE_KEY_STORAGE_KEY = 'sapro_unique_device_key_v1';
+const UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_';
 const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v2';
 const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v2';
 const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v2';
@@ -221,6 +237,63 @@ export function getOrCreateRecognizedDeviceId(): string {
   return generated;
 }
 
+/**
+ * Generates a unique, cryptographically random string ID for the user's device upon their
+ * first login and persists it locally so subsequent logins from this authorized device match
+ * the `uniqueDeviceKey` stored under `users/{uid}` in Firestore.
+ */
+export function getOrCreateUniqueDeviceKey(uid?: string | null): string {
+  const cleanUid = uid ? sanitizeFirestoreId(uid) : '';
+  const uidScopedKey = cleanUid ? `${UNIQUE_DEVICE_KEY_UID_PREFIX}${cleanUid}` : '';
+
+  try {
+    if (uidScopedKey) {
+      const existingForUid = localStorage.getItem(uidScopedKey);
+      if (existingForUid && /^[a-zA-Z0-9_-]{12,120}$/.test(existingForUid)) {
+        return existingForUid;
+      }
+    }
+    const existingDeviceKey = localStorage.getItem(UNIQUE_DEVICE_KEY_STORAGE_KEY);
+    if (existingDeviceKey && /^[a-zA-Z0-9_-]{12,120}$/.test(existingDeviceKey)) {
+      if (uidScopedKey) {
+        localStorage.setItem(uidScopedKey, existingDeviceKey);
+      }
+      return existingDeviceKey;
+    }
+  } catch {}
+
+  let randomPart = '';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    for (let i = 0; i < bytes.length; i++) {
+      randomPart += alphabet[bytes[i] % alphabet.length];
+    }
+  } else if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    randomPart = crypto.randomUUID().replace(/-/g, '');
+  } else {
+    randomPart = `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+  }
+
+  const generatedKey = sanitizeFirestoreId(`udk_${randomPart}`);
+
+  try {
+    localStorage.setItem(UNIQUE_DEVICE_KEY_STORAGE_KEY, generatedKey);
+    if (uidScopedKey) {
+      localStorage.setItem(uidScopedKey, generatedKey);
+    }
+  } catch {}
+
+  return generatedKey;
+}
+
+export function maskUniqueDeviceKey(key?: string | null): string {
+  if (!key) return 'Unbound';
+  if (key.length <= 10) return key;
+  return `${key.slice(0, 4)}••••••${key.slice(-6).toUpperCase()}`;
+}
+
 export function getCachedLockedUiMode(): UiExperienceMode | null {
   try {
     const mode = localStorage.getItem(LOCKED_UI_STORAGE_KEY);
@@ -257,12 +330,14 @@ export function lockLocalUiDecisionDeferred(
   deviceName = 'Recognized Device'
 ): UserOnboardingResolution {
   const deviceId = getOrCreateRecognizedDeviceId();
+  const uniqueDeviceKey = getOrCreateUniqueDeviceKey();
   const hardwareSignature = buildHardwareSignature();
   saveLocalUiLock(uiChoice, 'deferred_guest');
   return {
     status: 'locked',
     uiMode: uiChoice,
     deviceId,
+    uniqueDeviceKey,
     deviceName: (deviceName || 'Recognized Device').slice(0, 155),
     hardwareSignature,
     recognizedBy: 'local_lock'
@@ -338,14 +413,17 @@ function isTransientFirestoreError(err: unknown): boolean {
 }
 
 /**
- * Backend Device Intelligence & Recognition Resolver:
- * Checks Firebase Firestore `deviceDecisions/{deviceId}` and `users/{uid}` (plus local lock)
- * in parallel to recognize returning devices/users cleanly before entering the workspace.
+ * Backend Device Intelligence, Unique Device Key Verification & Recognition Resolver:
+ * 1. Generates a unique random string ID (`uniqueDeviceKey`) for the user's device upon first login.
+ * 2. Stores it in Firestore under `users/{uid}`.
+ * 3. Blocks concurrent logins if the incoming `uniqueDeviceKey` does not match the authorized key
+ *    stored in `users/{uid}`.
  */
 export async function resolveDeviceAndUserUiDecision(
   user: User
 ): Promise<UserOnboardingResolution> {
   const deviceId = getOrCreateRecognizedDeviceId();
+  const uniqueDeviceKey = getOrCreateUniqueDeviceKey(user.uid);
   const hardwareSignature = buildHardwareSignature();
   const email = (user.email || 'student@studyalphapro.app').slice(0, 250);
   const displayName = (user.displayName || email.split('@')[0] || 'Student').slice(0, 115);
@@ -372,6 +450,8 @@ export async function resolveDeviceAndUserUiDecision(
   let deviceChoice: UiExperienceMode | null = null;
   let userChoice: UiExperienceMode | null = null;
   let userDocExists = false;
+  let storedUniqueDeviceKey: string | null = null;
+  let storedDeviceName: string | null = null;
 
   if (devResult.ok) {
     if (devResult.snap.exists()) {
@@ -399,7 +479,38 @@ export async function resolveDeviceAndUserUiDecision(
         uiLocked?: boolean;
         uiChoice?: string;
         setupEpoch?: number;
+        uniqueDeviceKey?: string | null;
+        deviceId?: string;
+        deviceName?: string;
       };
+      storedUniqueDeviceKey =
+        typeof uData.uniqueDeviceKey === 'string' && uData.uniqueDeviceKey.trim().length > 0
+          ? uData.uniqueDeviceKey.trim()
+          : null;
+      storedDeviceName = uData.deviceName || null;
+
+      // UNIQUE DEVICE KEY VERIFICATION GUARD:
+      // Block concurrent login if the user's document in Firestore already has an authorized
+      // uniqueDeviceKey that does not match this incoming device's key.
+      if (storedUniqueDeviceKey && storedUniqueDeviceKey !== uniqueDeviceKey) {
+        return {
+          status: 'device_key_mismatch',
+          uiMode: 'varom',
+          deviceId,
+          uniqueDeviceKey,
+          deviceName,
+          hardwareSignature,
+          mismatchDetails: {
+            uid: user.uid,
+            email,
+            authorizedDeviceName: storedDeviceName || 'Authorized Primary Device',
+            authorizedKeyPreview: maskUniqueDeviceKey(storedUniqueDeviceKey),
+            incomingDeviceName: deviceName,
+            incomingKeyPreview: maskUniqueDeviceKey(uniqueDeviceKey)
+          }
+        };
+      }
+
       const recordEpoch = typeof uData.setupEpoch === 'number' ? uData.setupEpoch : 1;
       if (
         recordEpoch >= CURRENT_SETUP_EPOCH &&
@@ -419,7 +530,7 @@ export async function resolveDeviceAndUserUiDecision(
   const localChoice = getCachedLockedUiMode();
   const resolvedChoice = deviceChoice || userChoice || localChoice;
 
-  // Sync user/device telemetry in background so UI navigation never stalls or times out waiting on writes
+  // Sync user/device telemetry & bind uniqueDeviceKey on first login in background
   const syncProfileInBackground = async () => {
     try {
       if (!userDocExists) {
@@ -430,6 +541,7 @@ export async function resolveDeviceAndUserUiDecision(
           photoURL,
           role: 'student',
           deviceId,
+          uniqueDeviceKey,
           deviceName,
           uiChoice: resolvedChoice || 'pending',
           uiLocked: Boolean(resolvedChoice),
@@ -445,6 +557,7 @@ export async function resolveDeviceAndUserUiDecision(
             displayName,
             photoURL,
             deviceId,
+            uniqueDeviceKey: storedUniqueDeviceKey || uniqueDeviceKey,
             deviceName,
             uiChoice: resolvedChoice || 'pending',
             uiLocked: Boolean(resolvedChoice),
@@ -488,6 +601,7 @@ export async function resolveDeviceAndUserUiDecision(
       status: 'locked',
       uiMode: resolvedChoice,
       deviceId,
+      uniqueDeviceKey,
       deviceName,
       hardwareSignature,
       recognizedBy: deviceChoice
@@ -502,20 +616,22 @@ export async function resolveDeviceAndUserUiDecision(
     status: 'needs_onboarding',
     uiMode: 'varom',
     deviceId,
+    uniqueDeviceKey,
     deviceName,
     hardwareSignature
   };
 }
 
 /**
- * Permanently locks the user's one-time UI choice ('old' | 'varom') for both device & user in Firestore.
- * Once written, Firestore security rules forbid modification or deletion.
+ * Permanently locks the user's one-time UI choice ('old' | 'varom') for both device & user in Firestore
+ * and ensures the user's authorized `uniqueDeviceKey` is persisted under `users/{uid}`.
  */
 export async function lockPermanentUiDecision(
   user: User,
   uiChoice: UiExperienceMode
 ): Promise<UserOnboardingResolution> {
   const deviceId = getOrCreateRecognizedDeviceId();
+  const uniqueDeviceKey = getOrCreateUniqueDeviceKey(user.uid);
   const hardwareSignature = buildHardwareSignature();
   const detectedName = await detectUserDeviceName().catch(() => 'Recognized Device');
   const deviceName = (detectedName || 'Recognized Device').slice(0, 155);
@@ -563,6 +679,7 @@ export async function lockPermanentUiDecision(
           photoURL,
           role: 'student',
           deviceId,
+          uniqueDeviceKey,
           deviceName,
           uiChoice,
           uiLocked: true,
@@ -572,12 +689,18 @@ export async function lockPermanentUiDecision(
           lastLoginAt: serverTimestamp()
         });
       } else {
+        const uData = existingUser.data() as { uniqueDeviceKey?: string | null };
+        const existingKey =
+          typeof uData?.uniqueDeviceKey === 'string' && uData.uniqueDeviceKey.trim().length > 0
+            ? uData.uniqueDeviceKey.trim()
+            : null;
         await setDoc(
           doc(db, 'users', user.uid),
           {
             displayName,
             photoURL,
             deviceId,
+            uniqueDeviceKey: existingKey || uniqueDeviceKey,
             deviceName,
             uiChoice,
             uiLocked: true,
@@ -603,10 +726,82 @@ export async function lockPermanentUiDecision(
     status: 'locked',
     uiMode: uiChoice,
     deviceId,
+    uniqueDeviceKey,
     deviceName,
     hardwareSignature,
     recognizedBy: 'backend_device'
   };
+}
+
+/**
+ * Real-time Firestore listener on `users/{uid}` that monitors the user's authorized
+ * `uniqueDeviceKey` and immediately blocks concurrent sessions if the incoming device key
+ * does not match the authorized key stored in the database.
+ */
+export function subscribeToUserDeviceKeyGuard(
+  user: User,
+  currentDeviceName: string,
+  onMismatch: (details: DeviceKeyMismatchDetails) => void
+): () => void {
+  const incomingKey = getOrCreateUniqueDeviceKey(user.uid);
+  const userRef = doc(db, 'users', user.uid);
+
+  return onSnapshot(
+    userRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as {
+        uniqueDeviceKey?: string | null;
+        deviceName?: string;
+        email?: string;
+      };
+      const authorizedKey =
+        typeof data?.uniqueDeviceKey === 'string' && data.uniqueDeviceKey.trim().length > 0
+          ? data.uniqueDeviceKey.trim()
+          : null;
+
+      if (authorizedKey && authorizedKey !== incomingKey) {
+        onMismatch({
+          uid: user.uid,
+          email: data?.email || user.email || 'student@studyalphapro.app',
+          authorizedDeviceName: data?.deviceName || 'Authorized Primary Device',
+          authorizedKeyPreview: maskUniqueDeviceKey(authorizedKey),
+          incomingDeviceName: currentDeviceName || 'Current Device',
+          incomingKeyPreview: maskUniqueDeviceKey(incomingKey)
+        });
+      }
+    },
+    (error) => {
+      if (!isTransientFirestoreError(error)) {
+        console.debug('User device key guard listener notice:', error);
+      }
+    }
+  );
+}
+
+/**
+ * Admin helper to clear/reset a user's bound `uniqueDeviceKey` in `users/{uid}` so they can
+ * authorize a new device on their next login.
+ */
+export async function resetUserAuthorizedDeviceKey(uid: string): Promise<void> {
+  const safeUid = sanitizeFirestoreId(uid);
+  const path = `users/${safeUid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', safeUid));
+    if (!snap.exists()) return;
+    await setDoc(
+      doc(db, 'users', safeUid),
+      {
+        uniqueDeviceKey: null,
+        uiLocked: false,
+        uiChoice: 'pending',
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
 }
 
 function toJsDate(ts: unknown): Date | null {
@@ -718,4 +913,253 @@ export async function deleteTodayAuthAndUiRecords(): Promise<{
   }
 
   return { deletedUsers, deletedDecisions };
+}
+
+// =========================================================================
+// LIVE REAL-TIME USER SESSIONS, DEVICE MONITOR & ADMIN RESET-TO-START
+// =========================================================================
+export interface LiveClientSessionRecord {
+  sessionId: string;
+  deviceId: string;
+  uniqueDeviceKey?: string | null;
+  uid: string | null;
+  identityLabel: string;
+  email: string | null;
+  deviceName: string;
+  uiMode: 'varom' | 'old' | 'pending';
+  isActive: boolean;
+  lastSeenAt: number;
+  resetRequestedAt?: number;
+  resetBy?: string;
+  updatedAt?: string;
+}
+
+const REMOTE_RESET_ACK_KEY = 'sapro_last_remote_reset_ts_v1';
+const CLIENT_BOOT_TIMESTAMP_MS = Date.now();
+
+export function getLastAcknowledgedRemoteResetTs(): number {
+  try {
+    const raw = localStorage.getItem(REMOTE_RESET_ACK_KEY);
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isFinite(parsed) ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setLastAcknowledgedRemoteResetTs(ts: number): void {
+  try {
+    localStorage.setItem(REMOTE_RESET_ACK_KEY, String(ts));
+  } catch {}
+}
+
+/**
+ * Clears local UI selection lock and temporary session UI caches when Admin triggers
+ * a remote "Reset to Start" command, while preserving hardware device recognition.
+ */
+export function clearLocalUiAndTempStateOnRemoteReset(resetTs: number): void {
+  setLastAcknowledgedRemoteResetTs(resetTs);
+  try {
+    localStorage.removeItem(LOCKED_UI_STORAGE_KEY);
+    localStorage.removeItem(LOCKED_UID_STORAGE_KEY);
+    localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+    localStorage.removeItem('study_alpha_telegram_welcomed');
+  } catch {}
+
+  try {
+    sessionStorage.removeItem('sapro_meta_cache_v1');
+    sessionStorage.removeItem('sapro_detected_device_name_v1');
+  } catch {}
+}
+
+/**
+ * Publishes or refreshes the active client session heartbeat into Firestore `liveSessions/{deviceId}`.
+ */
+export async function upsertLiveSessionHeartbeat(params: {
+  uid?: string | null;
+  email?: string | null;
+  displayName?: string | null;
+  deviceName: string;
+  uiMode: 'varom' | 'old' | 'pending';
+  isActive: boolean;
+}): Promise<void> {
+  const deviceId = getOrCreateRecognizedDeviceId();
+  const uniqueDeviceKey = getOrCreateUniqueDeviceKey(params.uid);
+  const safeId = sanitizeFirestoreId(deviceId);
+  const rawIdentity =
+    params.displayName?.trim() ||
+    params.email?.trim() ||
+    `Guest (${safeId.slice(-6).toUpperCase()})`;
+  const payload: LiveClientSessionRecord = {
+    sessionId: safeId,
+    deviceId: safeId,
+    uniqueDeviceKey,
+    uid: params.uid ? String(params.uid).slice(0, 120) : null,
+    identityLabel: rawIdentity.slice(0, 175) || 'Student',
+    email: params.email ? String(params.email).slice(0, 250) : null,
+    deviceName: (params.deviceName || 'Smart Device').slice(0, 175),
+    uiMode: params.uiMode,
+    isActive: Boolean(params.isActive),
+    lastSeenAt: Date.now(),
+    updatedAt: new Date().toISOString()
+  };
+
+  try {
+    await setDoc(doc(db, 'liveSessions', safeId), payload, { merge: true });
+  } catch (err) {
+    if (!isTransientFirestoreError(err)) {
+      console.debug('Live session heartbeat notice:', err);
+    }
+  }
+}
+
+/**
+ * Listens in real time to this device's own `liveSessions/{deviceId}` document for
+ * Admin-initiated "Reset to Start" commands.
+ */
+export function subscribeToOwnLiveSessionReset(
+  onResetTriggered: (resetRequestedAt: number, resetBy?: string) => void
+): () => void {
+  const deviceId = sanitizeFirestoreId(getOrCreateRecognizedDeviceId());
+  const sessionRef = doc(db, 'liveSessions', deviceId);
+
+  return onSnapshot(
+    sessionRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as Partial<LiveClientSessionRecord> | undefined;
+      const resetTs = typeof data?.resetRequestedAt === 'number' ? data.resetRequestedAt : 0;
+      if (!resetTs) return;
+
+      const lastAck = getLastAcknowledgedRemoteResetTs();
+      // Ignore very stale resets (> 10 mins before this page boot) on wiped storage
+      const isFreshUnseen =
+        lastAck > 0 ? resetTs > lastAck : resetTs > CLIENT_BOOT_TIMESTAMP_MS - 15000;
+
+      if (isFreshUnseen && resetTs > lastAck) {
+        onResetTriggered(resetTs, data?.resetBy);
+      }
+    },
+    () => {}
+  );
+}
+
+/**
+ * Admin Portal real-time listener for all active and recent client sessions.
+ */
+export function subscribeToAllLiveSessions(
+  onUpdate: (sessions: LiveClientSessionRecord[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const sessionsQuery = query(collection(db, 'liveSessions'), limit(150));
+
+  return onSnapshot(
+    sessionsQuery,
+    (snap) => {
+      const list: LiveClientSessionRecord[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data() as Partial<LiveClientSessionRecord>;
+        if (!d || !d.deviceName) return;
+        list.push({
+          sessionId: d.sessionId || docSnap.id,
+          deviceId: d.deviceId || docSnap.id,
+          uniqueDeviceKey: d.uniqueDeviceKey ?? null,
+          uid: d.uid ?? null,
+          identityLabel: d.identityLabel || d.email || docSnap.id,
+          email: d.email ?? null,
+          deviceName: d.deviceName || 'Smart Device',
+          uiMode: d.uiMode === 'old' || d.uiMode === 'pending' ? d.uiMode : 'varom',
+          isActive: Boolean(d.isActive),
+          lastSeenAt: typeof d.lastSeenAt === 'number' ? d.lastSeenAt : 0,
+          resetRequestedAt: typeof d.resetRequestedAt === 'number' ? d.resetRequestedAt : undefined,
+          resetBy: d.resetBy,
+          updatedAt: d.updatedAt
+        });
+      });
+
+      const now = Date.now();
+      list.sort((a, b) => {
+        const aOnline = a.isActive && now - a.lastSeenAt < 120000;
+        const bOnline = b.isActive && now - b.lastSeenAt < 120000;
+        if (aOnline !== bOnline) return aOnline ? -1 : 1;
+        return b.lastSeenAt - a.lastSeenAt;
+      });
+
+      onUpdate(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+/**
+ * Pushes an immediate remote "Reset to Start" command to a target client session
+ * and optionally clears the user's bound `uniqueDeviceKey` if an Admin is resetting their device lock.
+ */
+export async function sendRemoteResetToSession(
+  sessionId: string,
+  adminLabel = 'Admin Portal',
+  uid?: string | null
+): Promise<void> {
+  const safeId = sanitizeFirestoreId(sessionId);
+  const path = `liveSessions/${safeId}`;
+  try {
+    await setDoc(
+      doc(db, 'liveSessions', safeId),
+      {
+        sessionId: safeId,
+        resetRequestedAt: Date.now(),
+        resetBy: adminLabel.slice(0, 110),
+        uiMode: 'pending',
+        updatedAt: new Date().toISOString()
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+
+  if (uid) {
+    await resetUserAuthorizedDeviceKey(uid).catch(() => {});
+  }
+}
+
+/**
+ * Pushes remote "Reset to Start" command to all listed sessions in bulk.
+ */
+export async function sendRemoteResetToAllSessions(
+  sessions: LiveClientSessionRecord[],
+  adminLabel = 'Admin Portal'
+): Promise<number> {
+  const now = Date.now();
+  const iso = new Date().toISOString();
+  let count = 0;
+
+  await Promise.all(
+    sessions.map(async (sess) => {
+      const safeId = sanitizeFirestoreId(sess.sessionId);
+      try {
+        await setDoc(
+          doc(db, 'liveSessions', safeId),
+          {
+            sessionId: safeId,
+            resetRequestedAt: now,
+            resetBy: adminLabel.slice(0, 110),
+            uiMode: 'pending',
+            updatedAt: iso
+          },
+          { merge: true }
+        );
+        if (sess.uid) {
+          await resetUserAuthorizedDeviceKey(sess.uid).catch(() => {});
+        }
+        count++;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `liveSessions/${safeId}`);
+      }
+    })
+  );
+
+  return count;
 }

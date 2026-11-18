@@ -8,7 +8,7 @@ interface VideoDpProps {
 
 export const VideoDp: React.FC<VideoDpProps> = ({
   src = '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4',
-  poster = '/mps-poster.jpg',
+  poster = '/mps-poster.webp',
   className = 'w-full h-full object-cover object-center'
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -81,19 +81,17 @@ export const VideoDp: React.FC<VideoDpProps> = ({
   return (
     <video
       ref={videoRef}
-      src={primarySrc}
       poster={poster}
       autoPlay
       loop
       muted
       playsInline
-      preload="metadata"
+      preload="auto"
       className={className}
       style={{ pointerEvents: 'none' }}
     >
       <source src={primarySrc} type="video/mp4" />
       {primarySrc !== fallbackSrc && <source src={fallbackSrc} type="video/mp4" />}
-      <source src="/mps-video-h264.mp4" type="video/mp4" />
       <source src="/mps-video.webm" type="video/webm" />
     </video>
   );

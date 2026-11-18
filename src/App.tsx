@@ -48,6 +48,7 @@ const MainAppContent: React.FC = () => {
     isSignInDeferred,
     deviceDecisionLoading,
     onboardingRequired,
+    deviceKeyMismatch,
     uiMode
   } = useStudy();
 
@@ -73,8 +74,22 @@ const MainAppContent: React.FC = () => {
     window.addEventListener('touchstart', handleFirstUserInteraction, { once: true });
 
     return () => {
+      window.removeEventListener('click', handleFirstUserInteraction);
+      window.removeEventListener('touchstart', handleFirstUserInteraction);
       stopBgOptimizer();
     };
+  }, []);
+
+  useEffect(() => {
+    const handleRemoteReset = () => {
+      setActiveNavTab('explore');
+      setIsAdminPortalOpen(false);
+      setIsAdminPinModalOpen(false);
+      setIsTelegramModalOpen(false);
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    };
+    window.addEventListener('study-alpha-remote-reset', handleRemoteReset);
+    return () => window.removeEventListener('study-alpha-remote-reset', handleRemoteReset);
   }, []);
 
   useEffect(() => {
@@ -137,7 +152,11 @@ const MainAppContent: React.FC = () => {
     );
   }
 
-  if ((!authUser && !isSignInDeferred) || (Boolean(authUser) && deviceDecisionLoading)) {
+  if (
+    (!authUser && !isSignInDeferred) ||
+    (Boolean(authUser) && deviceDecisionLoading) ||
+    Boolean(deviceKeyMismatch)
+  ) {
     return <GoogleSignInGate />;
   }
 
@@ -152,8 +171,8 @@ const MainAppContent: React.FC = () => {
       data-ui-mode={uiMode}
       className={`min-h-screen w-full font-sans antialiased flex flex-col selection:bg-sky-500 selection:text-white relative transition-colors duration-300 ${
         isOldUi
-          ? 'bg-[#050811] text-slate-100'
-          : 'bg-[#F6F7FA] dark:bg-[#0D1017] text-[#14171F] dark:text-[#F2F4F8]'
+          ? 'old-ui-active bg-[#050811] text-slate-100'
+          : 'varom-ui-active bg-[#F6F7FA] dark:bg-[#0D1017] text-[#14171F] dark:text-[#F2F4F8]'
       }`}
     >
       {/* Ambient Luminous Orbs / Classic Dark Backdrop */}

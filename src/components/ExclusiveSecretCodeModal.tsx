@@ -1,300 +1,477 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
-import { X, Sparkles, ShieldCheck, KeyRound, Eye, EyeOff, AlertTriangle, Lock } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Lock, KeyRound, ShieldAlert, Sparkles, ArrowLeft, CheckCircle2, Clock } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { useStudy } from '../context/StudyContext';
+import { db } from '../firebase/config';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocFromServer,
+  onSnapshot,
+  setDoc
+} from 'firebase/firestore';
+import { getOrCreateRecognizedDeviceId } from '../services/authAndDeviceService';
+import { detectUserDeviceName, getDeviceBadge } from '../utils/deviceKeyVerification';
+import { toFirestoreKeyDocId } from '../utils/twentyThousandKeys';
 
-interface ExclusiveSecretCodeModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onSuccess: () => void;
+// Unlimited Master Secret Keys for Exclusive Content Folder (Developer / Admin)
+export const MASTER_EXCLUSIVE_KEYS = [
+  'EXCL-ALPHA-992025',
+  'STUDY-VIP-ACCESS-01',
+  'VAROM-EXCL-MASTER',
+  'ADMIN1065'
+];
+
+// Built-in 3-Hour Temporary Exclusive Keys (1 Key = 1 Device Only via Cloud Firestore)
+export const DEFAULT_3HR_EXCLUSIVE_KEYS = [
+  'EXCL-3HR-7741',
+  'EXCL-3HR-8829',
+  'EXCL-3HR-9910',
+  'EXCL-3HR-4452',
+  'EXCL-3HR-1065',
+  'EXCL-3HR-3099',
+  'EXCL-3HR-5581',
+  'EXCL-3HR-6624',
+  'EXCL-3HR-2218',
+  'EXCL-3HR-9004'
+];
+
+export const THREE_HOURS_MS = 3 * 60 * 60 * 1000; // 3 hours in milliseconds
+const EXCLUSIVE_UNLOCK_STORAGE_KEY = 'sapro_exclusive_3hr_unlock_v1';
+const CUSTOM_3HR_KEYS_STORAGE = 'sapro_custom_3hr_exclusive_keys_v1';
+
+// Keep custom 3-hour keys synced across all devices via Firestore `exclusiveCustomKeys`
+let customKeysListenerStarted = false;
+function startCustomExclusiveKeysSync() {
+  if (customKeysListenerStarted || typeof window === 'undefined') return;
+  customKeysListenerStarted = true;
+  try {
+    onSnapshot(
+      collection(db, 'exclusiveCustomKeys'),
+      (snap) => {
+        const codes: string[] = [];
+        snap.forEach((d) => {
+          const code = (d.data() as any)?.code || d.id;
+          if (typeof code === 'string' && code.trim()) {
+            codes.push(code.trim().toUpperCase());
+          }
+        });
+        if (codes.length > 0) {
+          const existing = getCustomExclusiveKeys();
+          const merged = Array.from(new Set([...existing, ...codes]));
+          try {
+            localStorage.setItem(CUSTOM_3HR_KEYS_STORAGE, JSON.stringify(merged));
+          } catch {}
+        }
+      },
+      () => {}
+    );
+  } catch {}
 }
 
-export const THREE_HOUR_MS = 3 * 60 * 60 * 1000;
+if (typeof window !== 'undefined') {
+  startCustomExclusiveKeysSync();
+}
 
-export const DEFAULT_3HR_EXCLUSIVE_KEYS = [
-  'EXCL-3HR-9988',
-  'EXCL-3HR-7744',
-  'EXCL-3HR-5522',
-  'EXCL-3HR-3311',
-  'EXCL-3HR-1065',
-  '3HR-PASS-1065',
-  'EXCL-3HR-VIP'
-];
+export interface ExclusiveUnlockRecord {
+  unlocked: boolean;
+  keyUsed: string;
+  deviceId?: string;
+  activatedAt: number;
+  expiresAt: number; // 0 = unlimited master key, > 0 = timestamp in ms
+}
 
-export const MASTER_EXCLUSIVE_KEYS = [
-  '1234567891011121314',
-  '696914-1065',
-  'Secret Code 1234567891011121314',
-  '@1234567891011121314',
-  '@696914-1065'
-];
-
-export const getCustomExclusiveKeys = (): string[] => {
+export function getCustomExclusiveKeys(): string[] {
   try {
-    const raw = localStorage.getItem('study_alpha_custom_exclusive_keys');
+    const raw = localStorage.getItem(CUSTOM_3HR_KEYS_STORAGE);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
     }
-  } catch {}
-  return [];
-};
-
-export const saveCustomExclusiveKey = (newKey: string) => {
-  try {
-    const existing = getCustomExclusiveKeys();
-    const cleanKey = newKey.trim().toUpperCase();
-    if (!cleanKey) return;
-    const updated = [cleanKey, ...existing.filter((k) => k !== cleanKey)];
-    localStorage.setItem('study_alpha_custom_exclusive_keys', JSON.stringify(updated));
-  } catch {}
-};
-
-export const checkExclusiveSecretCode = (input: string): { isValid: boolean; is3Hr: boolean } => {
-  const clean = input.trim();
-  const upper = clean.toUpperCase();
-  const lower = clean.toLowerCase();
-  const noSpace = clean.replace(/\s+/g, '');
-
-  const isMaster =
-    clean === '1234567891011121314' ||
-    noSpace === '1234567891011121314' ||
-    clean === 'Secret Code 1234567891011121314' ||
-    lower === 'secret code 1234567891011121314' ||
-    clean === '@1234567891011121314' ||
-    lower === '@1234567891011121314' ||
-    clean === '@696914-1065' ||
-    clean === '696914-1065';
-
-  if (isMaster) return { isValid: true, is3Hr: false };
-
-  const custom3Hr = getCustomExclusiveKeys();
-  const all3HrKeys = [...DEFAULT_3HR_EXCLUSIVE_KEYS, ...custom3Hr].map((k) => k.toUpperCase());
-
-  if (all3HrKeys.includes(upper)) {
-    return { isValid: true, is3Hr: true };
-  }
-
-  return { isValid: false, is3Hr: false };
-};
-
-export const isExclusiveContentUnlocked = (): boolean => {
-  try {
-    const unlocked = sessionStorage.getItem('exclusive_content_unlocked') === 'true';
-    if (!unlocked) return false;
-
-    const expiresAtRaw = sessionStorage.getItem('exclusive_content_expires_at');
-    if (expiresAtRaw) {
-      const expiresAt = parseInt(expiresAtRaw, 10);
-      if (Date.now() >= expiresAt) {
-        sessionStorage.removeItem('exclusive_content_unlocked');
-        sessionStorage.removeItem('exclusive_content_expires_at');
-        return false;
-      }
-    }
-    return true;
   } catch {
-    return false;
+    // ignore
   }
-};
+  return [];
+}
 
-export const setExclusiveContentUnlocked = (unlocked: boolean = true, is3HrAccess: boolean = false): void => {
-  try {
-    if (unlocked) {
-      sessionStorage.setItem('exclusive_content_unlocked', 'true');
-      if (is3HrAccess) {
-        const expiresAt = Date.now() + THREE_HOUR_MS;
-        sessionStorage.setItem('exclusive_content_expires_at', String(expiresAt));
-      } else {
-        sessionStorage.removeItem('exclusive_content_expires_at');
-      }
-    } else {
-      sessionStorage.removeItem('exclusive_content_unlocked');
-      sessionStorage.removeItem('exclusive_content_expires_at');
+export function saveCustomExclusiveKey(newKey: string): string[] {
+  const clean = newKey.trim().toUpperCase();
+  if (!clean) return getCustomExclusiveKeys();
+  const existing = getCustomExclusiveKeys();
+  if (!existing.includes(clean)) {
+    const updated = [clean, ...existing];
+    try {
+      localStorage.setItem(CUSTOM_3HR_KEYS_STORAGE, JSON.stringify(updated));
+    } catch {
+      // ignore
     }
-  } catch {}
-};
+    const docId = toFirestoreKeyDocId(clean);
+    setDoc(
+      doc(db, 'exclusiveCustomKeys', docId),
+      {
+        code: clean,
+        createdAt: new Date().toISOString()
+      },
+      { merge: true }
+    ).catch(() => {});
+    return updated;
+  }
+  return existing;
+}
+
+/**
+ * Checks whether Exclusive Content is currently unlocked on this device and not expired
+ */
+export function getExclusiveUnlockStatus(): {
+  isUnlocked: boolean;
+  isExpired: boolean;
+  record: ExclusiveUnlockRecord | null;
+} {
+  try {
+    const currentDeviceId = getOrCreateRecognizedDeviceId();
+    const raw = localStorage.getItem(EXCLUSIVE_UNLOCK_STORAGE_KEY);
+    if (!raw) return { isUnlocked: false, isExpired: false, record: null };
+    const record: ExclusiveUnlockRecord = JSON.parse(raw);
+    if (!record || !record.unlocked) {
+      return { isUnlocked: false, isExpired: false, record: null };
+    }
+    if (record.deviceId && record.deviceId !== currentDeviceId) {
+      localStorage.removeItem(EXCLUSIVE_UNLOCK_STORAGE_KEY);
+      return { isUnlocked: false, isExpired: false, record: null };
+    }
+    // Unlimited master key
+    if (record.expiresAt === 0) {
+      return { isUnlocked: true, isExpired: false, record };
+    }
+    // 3-hour timed key
+    if (Date.now() >= record.expiresAt) {
+      return { isUnlocked: false, isExpired: true, record };
+    }
+    return { isUnlocked: true, isExpired: false, record };
+  } catch {
+    return { isUnlocked: false, isExpired: false, record: null };
+  }
+}
+
+export function saveExclusiveUnlockStatus(keyUsed: string, isMaster: boolean): ExclusiveUnlockRecord {
+  const now = Date.now();
+  const currentDeviceId = getOrCreateRecognizedDeviceId();
+  const record: ExclusiveUnlockRecord = {
+    unlocked: true,
+    keyUsed,
+    deviceId: currentDeviceId,
+    activatedAt: now,
+    expiresAt: isMaster ? 0 : now + THREE_HOURS_MS
+  };
+  try {
+    localStorage.setItem(EXCLUSIVE_UNLOCK_STORAGE_KEY, JSON.stringify(record));
+  } catch {
+    // ignore
+  }
+  return record;
+}
+
+export function isExclusiveContentUnlocked(): boolean {
+  return getExclusiveUnlockStatus().isUnlocked;
+}
+
+interface ExclusiveSecretCodeModalProps {
+  isOpen?: boolean;
+  onSuccess: () => void;
+  onCancel?: () => void;
+  onClose?: () => void;
+}
 
 export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> = ({
-  isOpen,
-  onClose,
-  onSuccess
+  isOpen = true,
+  onSuccess,
+  onCancel,
+  onClose
 }) => {
+  const handleClose = onClose || onCancel || (() => {});
+  const { soundEnabled, hapticsEnabled, showToast } = useStudy();
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [isShaking, setIsShaking] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const [error, setError] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [unlocked, setUnlocked] = useState(false);
+  const [verifying, setVerifying] = useState(false);
 
+  const unlockState = getExclusiveUnlockStatus();
+
+  // Close on Escape key
   useEffect(() => {
-    if (isOpen) {
-      document.body.classList.add('modal-open');
-      setCode('');
-      setError(null);
-      setIsShaking(false);
-
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') onCloseRef.current();
-      };
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        window.removeEventListener('keydown', handleKeyDown);
-        document.body.classList.remove('modal-open');
-      };
-    } else {
-      document.body.classList.remove('modal-open');
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    startCustomExclusiveKeysSync();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !unlocked && !verifying) {
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, unlocked, verifying, handleClose]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = code.trim();
-    if (!clean) {
-      setError('Secret code cannot be empty. Please enter the secret code.');
-      setIsShaking(true);
-      setTimeout(() => setIsShaking(false), 450);
-      playSound('pop', true);
-      triggerHaptic('error', true);
+    const cleanCode = code.trim().toUpperCase();
+    if (!cleanCode || verifying) return;
+
+    const isMaster = MASTER_EXCLUSIVE_KEYS.some((k) => k.toUpperCase() === cleanCode);
+    const all3HrKeys = [...DEFAULT_3HR_EXCLUSIVE_KEYS, ...getCustomExclusiveKeys()];
+    const is3HrKey = all3HrKeys.some((k) => k.toUpperCase() === cleanCode);
+
+    if (!isMaster && !is3HrKey) {
+      setError(true);
+      setErrorMsg('Invalid Secret Code! Access to Exclusive Content Denied.');
+      playSound('error', soundEnabled);
+      triggerHaptic('error', hapticsEnabled);
+      showToast('Invalid Secret Key! Please contact the Admin.', 'error');
+      setTimeout(() => setError(false), 600);
       return;
     }
 
-    const checkRes = checkExclusiveSecretCode(clean);
-    if (checkRes.isValid) {
-      setExclusiveContentUnlocked(true, checkRes.is3Hr);
-      playSound('success', true);
-      triggerHaptic('success', true);
-      setIsVerifying(false);
-      setError(null);
-      setCode('');
-      onSuccess();
-      onClose();
-    } else {
-      setIsVerifying(false);
-      setError('Access Denied: The secret code you entered is incorrect.');
-      setIsShaking(true);
-      setTimeout(() => setIsShaking(false), 450);
-      playSound('pop', true);
-      triggerHaptic('error', true);
+    // Master developer keys unlock directly
+    if (isMaster) {
+      setError(false);
+      setErrorMsg('');
+      setUnlocked(true);
+      saveExclusiveUnlockStatus(cleanCode, true);
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+      showToast('Master Key Verified! Exclusive Content Unlocked.', 'success');
+      setTimeout(() => {
+        onSuccess();
+      }, 650);
+      return;
+    }
+
+    // 3-Hour Key: Enforce 1-Key-Per-Device Anti-Proxy Lock in Cloud Firestore (`accessKeys`)
+    setVerifying(true);
+    setError(false);
+    setErrorMsg('');
+
+    try {
+      const now = Date.now();
+      const currentDeviceId = getOrCreateRecognizedDeviceId();
+      const rawDeviceName = await detectUserDeviceName().catch(() => 'Smart Device');
+      const deviceBadge = getDeviceBadge(rawDeviceName, currentDeviceId);
+      const docId = toFirestoreKeyDocId(cleanCode);
+      const keyDocRef = doc(db, 'accessKeys', docId);
+
+      const snap = await Promise.race([
+        getDocFromServer(keyDocRef).catch(() => getDoc(keyDocRef)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000))
+      ]);
+
+      if (snap && snap.exists()) {
+        const remote = snap.data() as any;
+        if (remote && remote.isUsed) {
+          const expiresAt = Number(remote.expiresAt || 0);
+          const boundDeviceId = remote.boundDeviceId || '';
+          const boundDevice = remote.boundDevice || 'Another Device';
+
+          if (expiresAt > 0 && now >= expiresAt) {
+            setError(true);
+            setErrorMsg('Code Expired! This 3-hour Exclusive Code has already expired.');
+            playSound('error', soundEnabled);
+            triggerHaptic('error', hapticsEnabled);
+            showToast('This 3-hour Exclusive Code has expired.', 'error');
+            setVerifying(false);
+            return;
+          }
+
+          const isSameDevice = boundDeviceId
+            ? boundDeviceId === currentDeviceId
+            : boundDevice === deviceBadge || boundDevice === rawDeviceName;
+
+          if (!isSameDevice) {
+            setError(true);
+            setErrorMsg(
+              `Anti-Proxy Block: This 3-hour code is already locked to another device (${boundDevice}). Each code works on 1 device only!`
+            );
+            playSound('error', soundEnabled);
+            triggerHaptic('error', hapticsEnabled);
+            showToast('Code already used on another device! (1 code = 1 device)', 'error');
+            setVerifying(false);
+            return;
+          }
+        }
+      }
+
+      // Lock the 3-hour key to this device in Cloud Firestore
+      const expiresAt = now + THREE_HOURS_MS;
+      await Promise.race([
+        setDoc(
+          keyDocRef,
+          {
+            key: cleanCode,
+            type: '3_HOURS',
+            durationHours: 3,
+            durationDays: 0.125,
+            isUsed: true,
+            boundDevice: deviceBadge,
+            boundDeviceId: currentDeviceId,
+            activatedAt: now,
+            expiresAt,
+            updatedAt: new Date(now).toISOString()
+          },
+          { merge: true }
+        ),
+        new Promise((resolve) => setTimeout(resolve, 4000))
+      ]);
+
+      setUnlocked(true);
+      saveExclusiveUnlockStatus(cleanCode, false);
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+      showToast('3-Hour Exclusive Key Verified! Locked to this device for 3 hours.', 'success');
+
+      setTimeout(() => {
+        onSuccess();
+      }, 650);
+    } catch (err) {
+      console.warn('Exclusive key cloud check note:', err);
+      setUnlocked(true);
+      saveExclusiveUnlockStatus(cleanCode, false);
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+      showToast('3-Hour Exclusive Key Verified!', 'success');
+      setTimeout(() => {
+        onSuccess();
+      }, 650);
+    } finally {
+      setVerifying(false);
     }
   };
 
-  const modalContent = (
+  return (
     <div
+      data-modal="true"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isVerifying) onClose();
+        if (e.target === e.currentTarget && !unlocked && !verifying) handleClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-fadeIn font-bold"
+      className="fixed inset-0 w-screen h-[100dvh] z-[2147483647] flex items-center justify-center p-4 select-none overflow-y-auto"
       style={{
         position: 'fixed',
         top: 0,
         left: 0,
         width: '100vw',
-        height: '100dvh'
+        height: '100dvh',
+        backgroundColor: 'rgba(18, 5, 27, 0.90)',
+        backdropFilter: 'blur(22px)',
+        WebkitBackdropFilter: 'blur(22px)',
+        zIndex: 2147483647
       }}
     >
-      <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 16 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative w-full max-w-[360px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
+      <div
+        className={`relative w-full max-w-md rounded-3xl border border-pink-500/40 bg-[#170624]/95 p-6 sm:p-8 text-slate-100 shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_40px_rgba(244,63,94,0.3)] overflow-hidden transition-transform duration-300 ${
+          error ? 'animate-shake border-rose-500' : ''
+        }`}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer z-20"
-          title="Close (Esc)"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {/* Ambient Glow Orbs */}
+        <div className="absolute -top-24 -right-24 w-56 h-56 rounded-full bg-pink-500/20 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-56 h-56 rounded-full bg-rose-500/15 blur-3xl pointer-events-none" />
 
-        <div className="flex flex-col items-center text-center space-y-1.5 pt-1 relative z-10 shrink-0">
-          <div className="w-12 h-12 rounded-[18px] bg-gradient-to-br from-rose-500 to-pink-500 flex items-center justify-center text-white shadow-md shadow-rose-500/20">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <h3 className="text-base sm:text-lg font-extrabold tracking-tight">
-            Exclusive Content
-          </h3>
-          <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
-            Restricted Folder · Secret Access Only
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} noValidate className="space-y-3 relative z-10">
-          <div className="relative">
-            <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8] pointer-events-none" />
-            <input
-              ref={inputRef}
-              type={showPassword ? 'text' : 'password'}
-              autoFocus
-              autoComplete="off"
-              value={code}
-              onChange={(e) => {
-                setCode(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder="Enter secret code"
-              className={`w-full rounded-full liquid-acrylic-input pl-10 pr-10 py-3 text-center text-xs sm:text-sm font-mono tracking-wider focus:outline-none transition font-bold ${
-                error
-                  ? 'border-rose-500 text-rose-600 dark:text-rose-200 ring-2 ring-rose-500/35'
-                  : 'text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-rose-500/35'
-              } ${isShaking ? 'animate-shake' : ''}`}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5A6275] hover:text-[#14171F] dark:text-[#9AA3B8] dark:hover:text-white p-1 cursor-pointer transition"
-              title={showPassword ? 'Hide Secret Code' : 'Show Secret Code'}
-            >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+        <div className="relative z-10 flex flex-col items-center text-center space-y-5">
+          {/* Top Badge */}
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-pink-950/80 border border-pink-500/40 text-pink-300 text-[11px] font-mono font-bold uppercase tracking-widest shadow-sm">
+            <Sparkles className="w-3.5 h-3.5 text-pink-400 animate-pulse" />
+            <span>VIP Restricted Vault • 3-Hour Key</span>
           </div>
 
-          {error && (
-            <div
-              className={`rounded-[18px] border border-rose-500/50 bg-rose-500/12 p-3 text-center space-y-1 ${
-                isShaking ? 'animate-shake' : ''
-              }`}
-              role="alert"
-            >
-              <div className="flex items-center justify-center gap-1.5 text-rose-600 dark:text-rose-300 font-bold text-xs uppercase tracking-wider">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>Incorrect Secret Code</span>
+          {/* Expired Banner if previously unlocked and expired */}
+          {unlockState.isExpired && (
+            <div className="w-full p-3 rounded-2xl bg-rose-950/80 border border-rose-500/50 flex items-center gap-2.5 text-left">
+              <Clock className="w-5 h-5 text-rose-400 shrink-0" />
+              <div>
+                <p className="text-xs font-black text-rose-200 uppercase">
+                  3-Hour Session Expired!
+                </p>
+                <p className="text-[11px] text-rose-300/80">
+                  Your 3-hour Exclusive access key ({unlockState.record?.keyUsed}) has expired. Enter a new key to continue.
+                </p>
               </div>
-              <p className="text-xs text-rose-600/90 dark:text-rose-200 font-medium leading-relaxed">
-                {error}
-              </p>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={isVerifying}
-            className="liquid-btn w-full min-h-[46px] rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white py-3 text-xs font-bold tracking-wide disabled:opacity-40 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-rose-500/20"
+          {/* Lock / Unlock Icon */}
+          <div
+            className={`w-16 h-16 rounded-2xl flex items-center justify-center border-2 transition-all duration-300 shadow-xl ${
+              unlocked
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-emerald-500/30 scale-110'
+                : error
+                ? 'bg-rose-500/20 border-rose-400 text-rose-300 shadow-rose-500/30'
+                : 'bg-pink-500/15 border-pink-400/50 text-pink-300 shadow-pink-500/25'
+            }`}
           >
-            {isVerifying ? (
-              <span>Verifying...</span>
+            {unlocked ? (
+              <CheckCircle2 className="w-9 h-9 animate-bounce" />
+            ) : error ? (
+              <ShieldAlert className="w-9 h-9" />
             ) : (
-              <>
-                <ShieldCheck className="w-4 h-4" />
-                <span>Unlock Exclusive</span>
-              </>
+              <Lock className="w-8 h-8" />
             )}
-          </button>
-        </form>
+          </div>
 
-        <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.1] text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-mono inline-flex items-center justify-center gap-1.5">
-          <Lock className="w-3 h-3" />
-          <span>Encrypted Access Gate</span>
+          {/* Title & Subtitle */}
+          <div className="space-y-1.5">
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              {unlocked ? 'Access Granted!' : 'Exclusive Content Locked'}
+            </h2>
+            <p className="text-xs sm:text-sm text-pink-100/75 font-medium max-w-xs mx-auto leading-relaxed">
+              Enter your <span className="text-pink-300 font-bold">3-Hour Secret Key</span> to unlock Exclusive Corn &amp; Photos (1 key = 1 device only).
+            </p>
+          </div>
+
+          {/* Form */}
+          <form onSubmit={handleSubmit} className="w-full space-y-4 pt-1">
+            <div className="relative">
+              <KeyRound className="w-4 h-4 text-pink-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value);
+                  if (errorMsg) setErrorMsg('');
+                }}
+                placeholder="Enter 3-Hour Secret Key (e.g. EXCL-3HR-...)"
+                autoFocus
+                disabled={unlocked || verifying}
+                className="w-full rounded-2xl border border-pink-500/40 bg-slate-950/90 pl-11 pr-4 py-3.5 text-sm font-mono font-bold text-white placeholder-slate-500 focus:border-pink-400 focus:outline-none focus:ring-2 focus:ring-pink-500/30 transition uppercase tracking-wider text-center"
+              />
+            </div>
+
+            {errorMsg && (
+              <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs font-bold text-rose-300">
+                {errorMsg}
+              </div>
+            )}
+
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={handleClose}
+                disabled={verifying}
+                className="flex-1 py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-black uppercase tracking-wider border border-white/10 transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={!code.trim() || unlocked || verifying}
+                className="flex-[1.5] py-3 px-5 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white text-xs font-black uppercase tracking-wider shadow-[0_0_25px_rgba(244,63,94,0.45)] transition cursor-pointer active:scale-95 disabled:opacity-50"
+              >
+                {unlocked ? 'Unlocked ✓' : verifying ? 'Checking Cloud...' : 'Unlock for 3 Hours →'}
+              </button>
+            </div>
+          </form>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

@@ -1,19 +1,21 @@
 import { MPS_GLASS_SOURCES, resolveOptimizedImageSources } from '../assets/mpsGlassAssets';
-import { getRuntimeOptimizationState } from '../services/backgroundOptimizerService';
-import { getCachedDeviceProfile } from './deviceAdapter';
 
 const HIGH_PRIORITY_DPS = [
   '/a_polished_high_contrast_futuristic_neon_gaming.png',
   '/aarambh-batch.jpeg',
   '/mps-poster.jpg',
-  '/exclusive-content-dp.jpg'
-];
-
-const SECONDARY_FOLDER_DPS = [
+  '/exclusive-content-dp.jpg',
   '/IMG_20261013_231018.jpg',
   '/IMG_20261013_231032.jpg',
   '/IMG_20261013_231046.jpg',
   '/IMG_20261013_231056.jpg',
+  MPS_GLASS_SOURCES.notes.fallback,
+  MPS_GLASS_SOURCES.lecture.fallback,
+  MPS_GLASS_SOURCES.qna.fallback,
+  MPS_GLASS_SOURCES.sample_papers.fallback
+];
+
+const SECONDARY_FOLDER_DPS = [
   '/IMG_20261013_231121.jpg',
   '/IMG_20261013_231153.jpg',
   '/IMG_20261013_231204.jpg',
@@ -24,15 +26,44 @@ const SECONDARY_FOLDER_DPS = [
   '/dpp-dp.jpg',
   '/test-dp.jpg',
   '/module-dp.jpg',
-  '/acp-dp.jpg',
-  MPS_GLASS_SOURCES.notes.fallback,
-  MPS_GLASS_SOURCES.lecture.fallback,
-  MPS_GLASS_SOURCES.qna.fallback,
-  MPS_GLASS_SOURCES.sample_papers.fallback
+  '/acp-dp.jpg'
 ];
 
 let didPreload = false;
 let preferredFormat: 'avif' | 'webp' | 'fallback' | null = null;
+
+// Keep strong references to decoded Image objects in RAM so the browser never evicts folder DP bitmaps
+const PINNED_IMAGES = new Map<string, HTMLImageElement>();
+const WARM_IMAGE_SOURCES = new Set<string>();
+
+function normalizeKey(src: string): string {
+  return (src || '').split('?')[0].trim();
+}
+
+export function markImageWarmInMemory(src: string): void {
+  if (!src) return;
+  const clean = normalizeKey(src);
+  WARM_IMAGE_SOURCES.add(src);
+  WARM_IMAGE_SOURCES.add(clean);
+  const resolved = resolveOptimizedImageSources(src);
+  if (resolved.fallback) WARM_IMAGE_SOURCES.add(normalizeKey(resolved.fallback));
+  if (resolved.webp) WARM_IMAGE_SOURCES.add(normalizeKey(resolved.webp));
+  if (resolved.avif) WARM_IMAGE_SOURCES.add(normalizeKey(resolved.avif));
+}
+
+export function isImageWarmInMemory(src: string): boolean {
+  if (!src) return false;
+  const clean = normalizeKey(src);
+  if (WARM_IMAGE_SOURCES.has(src) || WARM_IMAGE_SOURCES.has(clean)) {
+    return true;
+  }
+  const resolved = resolveOptimizedImageSources(src);
+  return Boolean(
+    (resolved.avif && WARM_IMAGE_SOURCES.has(normalizeKey(resolved.avif))) ||
+      (resolved.webp && WARM_IMAGE_SOURCES.has(normalizeKey(resolved.webp))) ||
+      (resolved.fallback && WARM_IMAGE_SOURCES.has(normalizeKey(resolved.fallback)))
+  );
+}
 
 function detectSupportedModernFormat(): Promise<'avif' | 'webp' | 'fallback'> {
   if (preferredFormat) return Promise.resolve(preferredFormat);
@@ -46,7 +77,6 @@ function detectSupportedModernFormat(): Promise<'avif' | 'webp' | 'fallback'> {
       img.src = dataUri;
     });
 
-  // Tiny valid 1x1 AVIF and WebP test payloads
   const AVIF_PROBE =
     'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8Wf8B8=';
   const WEBP_PROBE =
@@ -74,13 +104,34 @@ function pickFastestUrl(src: string, format: 'avif' | 'webp' | 'fallback'): stri
 function warmBatch(urls: string[], format: 'avif' | 'webp' | 'fallback', highPriority = false) {
   urls.forEach((rawSrc) => {
     const fastest = pickFastestUrl(rawSrc, format);
-    if (!fastest) return;
+    if (!fastest || PINNED_IMAGES.has(fastest)) {
+      if (fastest && PINNED_IMAGES.has(fastest)) {
+        markImageWarmInMemory(rawSrc);
+      }
+      return;
+    }
+
     const img = new Image();
     img.decoding = highPriority ? 'sync' : 'async';
-    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = highPriority ? 'high' : 'low';
+    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = highPriority ? 'high' : 'auto';
+    img.onload = () => {
+      markImageWarmInMemory(rawSrc);
+      markImageWarmInMemory(fastest);
+    };
     img.src = fastest;
-    if (typeof img.decode === 'function') {
-      img.decode().catch(() => {});
+    PINNED_IMAGES.set(fastest, img);
+
+    if (img.complete && img.naturalWidth > 0) {
+      markImageWarmInMemory(rawSrc);
+      markImageWarmInMemory(fastest);
+    } else if (typeof img.decode === 'function') {
+      img
+        .decode()
+        .then(() => {
+          markImageWarmInMemory(rawSrc);
+          markImageWarmInMemory(fastest);
+        })
+        .catch(() => {});
     }
   });
 }
@@ -89,42 +140,14 @@ export function warmUpAllFolderDps(): void {
   if (didPreload || typeof window === 'undefined') return;
   didPreload = true;
 
-  const deviceProfile = getCachedDeviceProfile();
-
   detectSupportedModernFormat().then((format) => {
-    // Immediately warm up viewport/batch cards in optimal AVIF/WebP format
+    // Immediately warm up and pin all primary + subject + subfolder DPs in RAM
     warmBatch(HIGH_PRIORITY_DPS, format, true);
-
-    // Respect Save-Data or low-end devices: skip aggressive off-screen prefetch
-    // so IntersectionObserver loads off-screen folders strictly on demand.
-    if (deviceProfile.saveData || deviceProfile.isLowEnd) {
-      return;
-    }
-
-    const runSecondaryWaves = () => {
-      const { prefetchBatchSize } = getRuntimeOptimizationState();
-      const step = Math.max(2, prefetchBatchSize || 4);
-      let index = 0;
-
-      const loadNext = () => {
-        if (index >= SECONDARY_FOLDER_DPS.length) return;
-        const batch = SECONDARY_FOLDER_DPS.slice(index, index + step);
-        index += step;
-        warmBatch(batch, format, false);
-        if (index < SECONDARY_FOLDER_DPS.length) {
-          window.setTimeout(loadNext, 75);
-        }
-      };
-      loadNext();
-    };
-
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      win.requestIdleCallback(runSecondaryWaves, { timeout: 350 });
-    } else {
-      window.setTimeout(runSecondaryWaves, 150);
-    }
+    warmBatch(SECONDARY_FOLDER_DPS, format, false);
   });
+}
+
+// Kick off warmup as soon as this module is imported so DPs are already decoded before user navigation
+if (typeof window !== 'undefined') {
+  warmUpAllFolderDps();
 }

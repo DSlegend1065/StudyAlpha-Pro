@@ -1,11 +1,14 @@
 import React, { useEffect } from 'react';
+import { useStudy } from '../context/StudyContext';
 
 /**
- * Lightweight Desktop Luminous Edge Glow Tracker
- * - Vertical swipe-up/swipe-down rubber-band bounce has been removed for calm, pure native scrolling.
- * - Tracks fine-pointer desktop cursor coordinates cleanly at 60fps on `.coloros-folder-card`.
+ * Lightweight Desktop Luminous Edge Glow Tracker (Varom UI ONLY)
+ * - Tracks fine-pointer cursor coordinates at 60fps on `.varom-ui-active .coloros-folder-card`.
+ * - Completely disabled when Old UI is active.
  */
 export const LivingBottomBubble: React.FC = () => {
+  const { uiMode } = useStudy();
+
   useEffect(() => {
     const el =
       document.getElementById('coloros-spring-viewport') ||
@@ -15,6 +18,8 @@ export const LivingBottomBubble: React.FC = () => {
       el.style.transformOrigin = '';
     }
 
+    if (uiMode !== 'varom') return;
+
     const isFinePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
     if (!isFinePointer) return;
 
@@ -22,7 +27,7 @@ export const LivingBottomBubble: React.FC = () => {
     const updateCausticCoordinates = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
       if (!(e.target instanceof Element)) return;
-      const card = e.target.closest('.coloros-folder-card');
+      const card = e.target.closest('.varom-ui-active .coloros-folder-card');
       if (!(card instanceof HTMLElement)) return;
       if (pendingCausticRaf !== null) return;
 
@@ -46,7 +51,7 @@ export const LivingBottomBubble: React.FC = () => {
       window.removeEventListener('pointermove', updateCausticCoordinates);
       if (pendingCausticRaf !== null) cancelAnimationFrame(pendingCausticRaf);
     };
-  }, []);
+  }, [uiMode]);
 
   return null;
 };
