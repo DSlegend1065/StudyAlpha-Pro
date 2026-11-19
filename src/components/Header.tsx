@@ -4,8 +4,6 @@ import { useStudy } from '../context/StudyContext';
 import {
   Volume2,
   VolumeX,
-  Moon,
-  Sun,
   Shield,
   Send,
   ArrowLeft,
@@ -13,9 +11,7 @@ import {
   Headphones,
   Radio,
   Bell,
-  BellRing,
-  LogOut,
-  LogIn
+  BellRing
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { getNotificationPermissionStatus } from '../utils/liveClassroomService';
@@ -69,26 +65,11 @@ export const Header: React.FC<HeaderProps> = ({
     soundEnabled,
     setSoundEnabled,
     hapticsEnabled,
-    theme,
-    setTheme,
     showToast,
-    uiMode,
-    authUser,
-    signOutUser,
-    openSignInGate
+    uiMode
   } = useStudy();
 
   const isOldUi = uiMode === 'old';
-  const isDark = isOldUi || theme === 'dark' || theme === 'amoled';
-
-  const toggleTheme = () => {
-    if (isOldUi) return;
-    const next = isDark ? 'light' : 'dark';
-    setTheme(next);
-    playSound('click', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-    showToast(next === 'dark' ? 'Obsidian Dark Mode' : 'Porcelain Light Mode', 'theme');
-  };
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -105,11 +86,6 @@ export const Header: React.FC<HeaderProps> = ({
     triggerHaptic('light', hapticsEnabled);
   };
 
-  const handleSignOut = () => {
-    triggerHaptic('light', hapticsEnabled);
-    signOutUser();
-  };
-
   const renderIcon = (id: 'explore' | 'live' | 'support', isActive: boolean, defaultColor: string) => {
     const cls = `w-3.5 h-3.5 shrink-0 transition-colors ${
       isActive ? (isOldUi && id === 'explore' ? 'text-slate-950' : 'text-white') : defaultColor
@@ -121,10 +97,10 @@ export const Header: React.FC<HeaderProps> = ({
 
   const NavDropletPill = ({ layoutGroup, compact = false }: { layoutGroup: string; compact?: boolean }) => (
     <nav
-      className={`relative grid grid-cols-3 p-1 rounded-full select-none ${
+      className={`liquid-acrylic-bar relative grid grid-cols-3 p-1 rounded-full select-none ${
         isOldUi
           ? 'bg-[#0b1222] border border-amber-500/35'
-          : 'bg-black/[0.045] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08]'
+          : 'bg-white/75 border border-white/85 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.95),0_4px_14px_-4px_rgba(14,165,233,0.18)]'
       } ${compact ? 'w-full max-w-[380px] mx-auto' : 'w-[285px] lg:w-[320px]'}`}
     >
       {NAV_ITEMS.map((item) => {
@@ -148,13 +124,13 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'text-white font-semibold'
                 : isOldUi
                 ? 'text-slate-300 hover:text-white font-medium'
-                : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white font-medium'
+                : 'text-[#5F6368] hover:text-[#1F1F1F] font-semibold'
             }`}
           >
             {isActive && (
               <motion.span
                 layoutId={layoutGroup}
-                transition={{ type: 'spring', stiffness: 460, damping: 30, mass: 0.85 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
                 className={`absolute inset-0 rounded-full bg-gradient-to-r ${grad} -z-10`}
               />
             )}
@@ -167,25 +143,22 @@ export const Header: React.FC<HeaderProps> = ({
   );
 
   const notifGranted = getNotificationPermissionStatus() === 'granted';
-  const userFirstName =
-    authUser?.displayName?.split(' ')[0] || authUser?.email?.split('@')[0] || 'Student';
-  const userInitial = userFirstName.charAt(0).toUpperCase();
 
   return (
     <header
       className={
         isOldUi
-          ? 'sticky top-0 z-50 w-full bg-[#060a14]/95 backdrop-blur-md border-b border-white/10 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none'
+          ? 'sticky top-0 z-50 w-full bg-[#060a14] border-b border-white/10 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none'
           : 'sticky top-0 z-50 w-full pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none pointer-events-none'
       }
     >
       <div className={isOldUi ? 'mx-auto max-w-7xl' : 'mx-auto max-w-7xl pointer-events-auto'}>
-        {/* Navigation Shell: Classic Sticky Bar (Old UI dark) vs Global Floating Island Dock (Varom UI beta) */}
+        {/* Navigation Shell: Classic Sticky Bar (Old UI dark) vs Google Material 3 Bar (Varom UI) */}
         <div
           className={
             isOldUi
               ? 'px-1 py-1'
-              : 'liquid-acrylic-dock rounded-[26px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-300'
+              : 'liquid-acrylic-dock rounded-[26px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-200'
           }
         >
           {/* Desktop Single-Row */}
@@ -196,14 +169,14 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={handleBackToBatches}
-                  className={`flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
+                  className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
                     isOldUi
                       ? 'bg-slate-900 border-white/15 text-slate-100'
-                      : 'bg-black/[0.05] dark:bg-white/[0.08] border-black/[0.08] dark:border-white/[0.12] text-[#14171F] dark:text-[#F2F4F8]'
+                      : 'bg-[#F8FAFC] border-black/10 text-[#1F1F1F]'
                   }`}
                   title="All Subjects"
                 >
-                  <ArrowLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <ArrowLeft className="w-4 h-4 text-[#1A73E8]" />
                 </button>
               )}
 
@@ -213,12 +186,12 @@ export const Header: React.FC<HeaderProps> = ({
                   handleBackToBatches();
                   setActiveNavTab('explore');
                 }}
-                className={`nav-segment-btn text-base lg:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 cursor-pointer ${
-                  isOldUi ? 'text-white' : 'text-[#14171F] dark:text-[#F2F4F8]'
+                className={`nav-segment-btn text-base lg:text-lg font-extrabold tracking-tight whitespace-nowrap shrink-0 cursor-pointer ${
+                  isOldUi ? 'text-white' : 'text-[#1F1F1F]'
                 }`}
               >
                 <span className={isOldUi ? 'text-sky-400' : ''}>Study Alpha</span>{' '}
-                <span className={isOldUi ? 'text-amber-400' : 'text-sky-600 dark:text-sky-400'}>
+                <span className={isOldUi ? 'text-amber-400' : 'text-[#1A73E8]'}>
                   pro
                 </span>
               </button>
@@ -227,37 +200,22 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Zone 2: Nav Tabs */}
             <NavDropletPill layoutGroup="desktop-island-droplet" />
 
-            {/* Zone 3: Quick Actions & Google Account */}
+            {/* Zone 3: Quick Actions */}
             <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
-              {!isOldUi && (
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="flex items-center justify-center h-8 w-8 rounded-full bg-black/[0.045] dark:bg-white/[0.08] border border-black/[0.08] dark:border-white/[0.12] text-[#14171F] dark:text-[#F2F4F8] cursor-pointer"
-                  title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                >
-                  {isDark ? (
-                    <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  ) : (
-                    <Moon className="w-3.5 h-3.5 text-slate-700" />
-                  )}
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={toggleSound}
-                className={`flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
+                className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
                   isOldUi
                     ? 'bg-slate-900 border-white/15 text-slate-200'
-                    : 'bg-black/[0.045] dark:bg-white/[0.08] border-black/[0.08] dark:border-white/[0.12] text-[#14171F] dark:text-[#F2F4F8]'
+                    : 'bg-white/55 border-white/80 text-[#0F172A]'
                 }`}
-                title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
+                title={soundEnabled ? 'Mute Water Drop Sounds' : 'Enable Water Drop Sounds'}
               >
                 {soundEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                  <Volume2 className="w-3.5 h-3.5 text-sky-600" />
                 ) : (
-                  <VolumeX className="w-3.5 h-3.5 text-[#5A6275] dark:text-[#9AA3B8]" />
+                  <VolumeX className="w-3.5 h-3.5 text-[#5F6368]" />
                 )}
               </button>
 
@@ -267,10 +225,10 @@ export const Header: React.FC<HeaderProps> = ({
                   triggerHaptic('light', hapticsEnabled);
                   window.dispatchEvent(new CustomEvent('open-notification-prompt'));
                 }}
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`liquid-btn flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   notifGranted
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                    : 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800'
+                    : 'border-sky-400/40 bg-sky-500/12 text-sky-700'
                 }`}
                 title="Live Class Alerts"
               >
@@ -286,7 +244,7 @@ export const Header: React.FC<HeaderProps> = ({
                 href="https://t.me/Studyalphapro"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="liquid-btn flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 whitespace-nowrap shrink-0"
+                className="liquid-btn flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/12 px-2.5 py-1.5 text-xs font-bold text-sky-700 whitespace-nowrap shrink-0"
                 title="Telegram"
               >
                 <Send className="w-3.5 h-3.5" />
@@ -299,66 +257,17 @@ export const Header: React.FC<HeaderProps> = ({
                   triggerHaptic('light', hapticsEnabled);
                   onOpenAdminPinModal();
                 }}
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`liquid-btn flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   isAdmin
-                    ? 'border-amber-500/45 bg-amber-500/18 text-amber-700 dark:text-amber-300'
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-800'
                     : isOldUi
                     ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                    : 'border-black/[0.1] dark:border-white/[0.15] bg-white/80 dark:bg-white/[0.08] text-[#14171F] dark:text-[#F2F4F8]'
+                    : 'border-white/80 bg-white/55 text-[#0F172A]'
                 }`}
               >
-                <Shield className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <Shield className="w-3.5 h-3.5 text-amber-600" />
                 <span>Admin</span>
               </button>
-
-              {authUser ? (
-                <div
-                  className={`flex items-center gap-1.5 rounded-full border pl-1 pr-2 py-1 text-xs shrink-0 ${
-                    isOldUi
-                      ? 'border-white/15 bg-slate-900 text-slate-100'
-                      : 'border-black/[0.08] dark:border-white/[0.12] bg-black/[0.04] dark:bg-white/[0.07] text-[#14171F] dark:text-[#F2F4F8]'
-                  }`}
-                >
-                  {authUser.photoURL ? (
-                    <img
-                      src={authUser.photoURL}
-                      alt={userFirstName}
-                      className="h-6 w-6 rounded-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-500 text-white text-[11px] font-bold">
-                      {userInitial}
-                    </span>
-                  )}
-                  <span className="hidden xl:inline max-w-[84px] truncate font-semibold text-[11px]">
-                    {userFirstName}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className="flex items-center justify-center h-6 w-6 rounded-full text-[#5A6275] dark:text-slate-300 hover:text-rose-500 cursor-pointer"
-                    title="Sign out"
-                    aria-label="Sign out"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={openSignInGate}
-                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                    isOldUi
-                      ? 'border-sky-500/45 bg-sky-500/15 text-sky-300'
-                      : 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
-                  }`}
-                  title="Sign in with Google"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>Sign In</span>
-                </button>
-              )}
             </div>
           </div>
 
@@ -370,14 +279,14 @@ export const Header: React.FC<HeaderProps> = ({
                   <button
                     type="button"
                     onClick={handleBackToBatches}
-                    className={`flex items-center justify-center h-8 w-8 rounded-full border shrink-0 cursor-pointer ${
+                    className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border shrink-0 cursor-pointer ${
                       isOldUi
                         ? 'bg-slate-900 border-white/15'
-                        : 'bg-black/[0.05] dark:bg-white/[0.08] border-black/[0.08] dark:border-white/[0.12]'
+                        : 'bg-[#F8FAFC] border-black/10'
                     }`}
                     title="All Subjects"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                    <ArrowLeft className="w-3.5 h-3.5 text-[#1A73E8]" />
                   </button>
                 )}
                 <button
@@ -386,38 +295,23 @@ export const Header: React.FC<HeaderProps> = ({
                     handleBackToBatches();
                     setActiveNavTab('explore');
                   }}
-                  className={`nav-segment-btn text-sm font-bold tracking-tight whitespace-nowrap cursor-pointer ${
-                    isOldUi ? 'text-white' : 'text-[#14171F] dark:text-[#F2F4F8]'
+                  className={`nav-segment-btn text-sm font-extrabold tracking-tight whitespace-nowrap cursor-pointer ${
+                    isOldUi ? 'text-white' : 'text-[#1F1F1F]'
                   }`}
                 >
                   <span className={isOldUi ? 'text-sky-400' : ''}>Study Alpha</span>{' '}
-                  <span className={isOldUi ? 'text-amber-400' : 'text-sky-600 dark:text-sky-400'}>
+                  <span className={isOldUi ? 'text-amber-400' : 'text-[#1A73E8]'}>
                     pro
                   </span>
                 </button>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {!isOldUi && (
-                  <button
-                    type="button"
-                    onClick={toggleTheme}
-                    className="flex items-center justify-center h-8 w-8 rounded-full bg-black/[0.05] dark:bg-white/[0.08] border border-black/[0.08] dark:border-white/[0.12] cursor-pointer"
-                    title={isDark ? 'Light Mode' : 'Dark Mode'}
-                  >
-                    {isDark ? (
-                      <Sun className="w-3.5 h-3.5 text-amber-400" />
-                    ) : (
-                      <Moon className="w-3.5 h-3.5 text-slate-700" />
-                    )}
-                  </button>
-                )}
-
                 <a
                   href="https://t.me/Studyalphapro"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                  className="liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-[#1A73E8]/25 bg-[#E8F0FE] text-[#1A73E8]"
                   title="Telegram"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -429,10 +323,10 @@ export const Header: React.FC<HeaderProps> = ({
                     triggerHaptic('light', hapticsEnabled);
                     window.dispatchEvent(new CustomEvent('open-notification-prompt'));
                   }}
-                  className={`flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
+                  className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
                     notifGranted
-                      ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                      : 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                      ? 'border-emerald-500/30 bg-emerald-50 text-emerald-700'
+                      : 'border-[#1A73E8]/25 bg-[#E8F0FE] text-[#1A73E8]'
                   }`}
                   title="Live Class Alerts"
                 >
@@ -445,45 +339,15 @@ export const Header: React.FC<HeaderProps> = ({
                     triggerHaptic('light', hapticsEnabled);
                     onOpenAdminPinModal();
                   }}
-                  className={`flex items-center gap-1 h-8 px-2.5 rounded-full border text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                  className={`liquid-btn flex items-center gap-1 h-8 px-2.5 rounded-full border text-xs font-bold whitespace-nowrap cursor-pointer ${
                     isOldUi
                       ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                      : 'border-black/[0.1] dark:border-white/[0.15] bg-white/80 dark:bg-white/[0.08] text-[#14171F] dark:text-[#F2F4F8]'
+                      : 'border-black/10 bg-[#F8FAFC] text-[#1F1F1F]'
                   }`}
                 >
-                  <Shield className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <Shield className="w-3.5 h-3.5 text-amber-600" />
                   <span>Admin</span>
                 </button>
-
-                {authUser ? (
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className={`flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
-                      isOldUi
-                        ? 'border-white/15 bg-slate-900 text-slate-300 hover:text-rose-400'
-                        : 'border-black/[0.08] dark:border-white/[0.12] bg-black/[0.05] dark:bg-white/[0.08] text-[#5A6275] dark:text-slate-300 hover:text-rose-500'
-                    }`}
-                    title={`Sign out (${userFirstName})`}
-                    aria-label="Sign out"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={openSignInGate}
-                    className={`flex items-center gap-1 h-8 px-2.5 rounded-full border text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                      isOldUi
-                        ? 'border-sky-500/45 bg-sky-500/15 text-sky-300'
-                        : 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
-                    }`}
-                    title="Sign in with Google"
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    <span>Sign In</span>
-                  </button>
-                )}
               </div>
             </div>
 

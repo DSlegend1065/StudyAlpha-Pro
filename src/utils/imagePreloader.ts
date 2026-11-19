@@ -1,4 +1,4 @@
-import { MPS_GLASS_SOURCES, resolveOptimizedImageSources } from '../assets/mpsGlassAssets';
+import { EXCLUSIVE_VAULT_DPS, MPS_GLASS_SOURCES, resolveOptimizedImageSources } from '../assets/mpsGlassAssets';
 
 const HIGH_PRIORITY_DPS = [
   '/a_polished_high_contrast_futuristic_neon_gaming.png',
@@ -26,7 +26,9 @@ const SECONDARY_FOLDER_DPS = [
   '/dpp-dp.jpg',
   '/test-dp.jpg',
   '/module-dp.jpg',
-  '/acp-dp.jpg'
+  '/acp-dp.jpg',
+  EXCLUSIVE_VAULT_DPS.corn,
+  EXCLUSIVE_VAULT_DPS.leaks
 ];
 
 let didPreload = false;

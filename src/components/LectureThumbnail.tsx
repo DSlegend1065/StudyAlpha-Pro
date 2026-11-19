@@ -6,30 +6,53 @@ import {
   getGoogleDriveAltThumbnail
 } from '../utils/driveUtils';
 import { getRuntimeOptimizationState } from '../services/backgroundOptimizerService';
+import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
 
 interface LectureThumbnailProps {
   url?: string;
   thumbnailUrl?: string;
   title: string;
   chapter?: string;
+  isExclusive?: boolean;
   className?: string;
 }
 
 const EXTRACTED_FRAME_CACHE = new Map<string, string>();
+
+/**
+ * Rejects any AI-generated or placeholder stock graphics so Aarambh Batch lectures
+ * render ONLY authentic user-provided thumbnails or genuine video frames.
+ */
+function isAuthenticUserThumbnail(src: string | undefined | null): boolean {
+  if (!src || !src.trim()) return false;
+  const clean = src.trim().toLowerCase();
+  if (
+    clean.includes('liquid-glass-videos-dp') ||
+    clean.includes('liquid-glass-photos-dp') ||
+    clean.includes('unsplash.com') ||
+    clean.includes('picsum.photos') ||
+    clean.includes('placeholder')
+  ) {
+    return false;
+  }
+  return true;
+}
 
 export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
   url,
   thumbnailUrl,
   title,
   chapter,
+  isExclusive = false,
   className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-500'
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const cacheKey = `${isExclusive ? 'excl' : 'std'}:${url || ''}`;
 
   const candidates = useMemo(() => {
     const list: string[] = [];
-    if (thumbnailUrl && thumbnailUrl.trim()) {
-      list.push(thumbnailUrl.trim());
+    if (isAuthenticUserThumbnail(thumbnailUrl)) {
+      list.push(thumbnailUrl!.trim());
     }
     const ytId = extractYouTubeId(url);
     if (ytId) {
@@ -46,15 +69,15 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
       if (altDriveThumb) list.push(altDriveThumb);
       if (compactDriveThumb) list.push(compactDriveThumb);
     }
-    if (url && EXTRACTED_FRAME_CACHE.has(url)) {
-      list.push(EXTRACTED_FRAME_CACHE.get(url)!);
+    if (url && EXTRACTED_FRAME_CACHE.has(cacheKey)) {
+      list.push(EXTRACTED_FRAME_CACHE.get(cacheKey)!);
     }
     return Array.from(new Set(list));
-  }, [url, thumbnailUrl]);
+  }, [url, thumbnailUrl, cacheKey]);
 
   const [candidateIdx, setCandidateIdx] = useState(0);
   const [extractedFrame, setExtractedFrame] = useState<string | null>(
-    () => (url && EXTRACTED_FRAME_CACHE.get(url)) || null
+    () => (url && EXTRACTED_FRAME_CACHE.get(cacheKey)) || null
   );
   const [hasError, setHasError] = useState(false);
   const [shouldLoad, setShouldLoad] = useState(true);
@@ -64,13 +87,20 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
     setCandidateIdx(0);
     setHasError(false);
     setLoaded(false);
-    setExtractedFrame((url && EXTRACTED_FRAME_CACHE.get(url)) || null);
-  }, [url, thumbnailUrl]);
+    setExtractedFrame((url && EXTRACTED_FRAME_CACHE.get(cacheKey)) || null);
+  }, [url, thumbnailUrl, cacheKey]);
 
-  // If URL is a direct video stream (.mp4/.webm) and no thumbnail exists yet, extract a real video frame
+  // Video Frame Thumbnail Extraction:
+  // - Standard Lectures (without custom uploaded image): Capture from the start (currentTime = 0.5s or 0s)
+  // - Exclusive Content & Exclusive Folders: Capture from a random timestamp strictly within the middle section (25% to 75% of video.duration)
   useEffect(() => {
     if (!url || candidates.length > 0 || extractedFrame) return;
-    if (!/\.(mp4|webm|m4v)(\?.*)?$/i.test(url) && !url.startsWith('blob:') && !url.startsWith('data:video/')) {
+    const isDirectVideo =
+      /\.(mp4|webm|m4v|mov)(\?.*)?$/i.test(url) ||
+      url.startsWith('blob:') ||
+      url.startsWith('data:video/');
+    const isCloudStream = isCloudFileUrl(url);
+    if (!isDirectVideo && !isCloudStream) {
       return;
     }
 
@@ -78,17 +108,54 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
     const video = document.createElement('video');
     video.crossOrigin = 'anonymous';
     video.muted = true;
+    video.defaultMuted = true;
     video.playsInline = true;
     video.preload = 'metadata';
-    video.src = url;
+
+    const releaseVideoDecoder = () => {
+      try {
+        video.onloadedmetadata = null;
+        video.onseeked = null;
+        video.onerror = null;
+        video.pause();
+        video.removeAttribute('src');
+        video.srcObject = null;
+        video.load();
+      } catch {}
+    };
+
+    const decoderSafetyTimeout = window.setTimeout(() => {
+      cancelled = true;
+      releaseVideoDecoder();
+    }, 7500);
+
+    video.onerror = () => {
+      cancelled = true;
+      window.clearTimeout(decoderSafetyTimeout);
+      releaseVideoDecoder();
+    };
 
     video.onloadedmetadata = () => {
-      if (cancelled) return;
-      video.currentTime = Math.min(1.5, (video.duration || 6) * 0.15);
+      if (cancelled) {
+        releaseVideoDecoder();
+        return;
+      }
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 10;
+      if (isExclusive) {
+        // Exclusive Content: random timestamp strictly within 25% to 75% of duration (never 0%-10% or 90%-100%)
+        const randomMidTime = dur * (0.25 + Math.random() * 0.5);
+        video.currentTime = Math.max(0.25 * dur, Math.min(0.75 * dur, Number(randomMidTime.toFixed(2))));
+      } else {
+        // Standard Lecture: capture from the start of the video (0s or 0.5s)
+        video.currentTime = dur >= 1 ? 0.5 : 0;
+      }
     };
 
     video.onseeked = () => {
-      if (cancelled) return;
+      if (cancelled) {
+        releaseVideoDecoder();
+        return;
+      }
       try {
         const canvas = document.createElement('canvas');
         canvas.width = 480;
@@ -98,19 +165,43 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
           const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
           if (dataUrl && dataUrl.length > 100) {
-            EXTRACTED_FRAME_CACHE.set(url, dataUrl);
+            EXTRACTED_FRAME_CACHE.set(cacheKey, dataUrl);
             setExtractedFrame(dataUrl);
             setLoaded(true);
           }
         }
-      } catch {}
+      } catch {} finally {
+        window.clearTimeout(decoderSafetyTimeout);
+        releaseVideoDecoder();
+      }
     };
+
+    if (isCloudStream) {
+      resolveCloudFileToObjectUrl(url)
+        .then((resolved) => {
+          if (cancelled || !resolved) {
+            releaseVideoDecoder();
+            return;
+          }
+          if (resolved.mimeType.startsWith('video/') || resolved.fileType === 'video') {
+            video.src = resolved.objectUrl;
+          } else {
+            releaseVideoDecoder();
+          }
+        })
+        .catch(() => {
+          releaseVideoDecoder();
+        });
+    } else {
+      video.src = url;
+    }
 
     return () => {
       cancelled = true;
-      video.src = '';
+      window.clearTimeout(decoderSafetyTimeout);
+      releaseVideoDecoder();
     };
-  }, [url, candidates.length, extractedFrame]);
+  }, [url, candidates.length, extractedFrame, isExclusive, cacheKey]);
 
   useEffect(() => {
     const el = containerRef.current;

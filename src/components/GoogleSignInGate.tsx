@@ -26,7 +26,6 @@ export const GoogleSignInGate: React.FC = () => {
     authLoading,
     deviceDecisionLoading,
     authError,
-    recognizedDeviceName,
     uniqueDeviceKey,
     deviceKeyMismatch
   } = useStudy();
@@ -42,23 +41,6 @@ export const GoogleSignInGate: React.FC = () => {
 
   return (
     <div className="min-h-screen w-full relative flex items-center justify-center px-4 py-10 overflow-hidden bg-[#F6F7FA] dark:bg-[#0D1017] text-[#14171F] dark:text-[#F2F4F8] select-none">
-      {/* Calm Luminous Orbs */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -top-24 -left-20 h-[420px] w-[420px] rounded-full animate-smoke-1"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(14,165,233,0.22) 0%, rgba(16,185,129,0.08) 50%, transparent 72%)'
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -bottom-24 -right-20 h-[420px] w-[420px] rounded-full animate-smoke-2"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(245,158,11,0.18) 0%, rgba(14,165,233,0.06) 50%, transparent 72%)'
-        }}
-      />
 
       <motion.div
         initial={{ opacity: 0, y: 18, scale: 0.97 }}
@@ -114,9 +96,9 @@ export const GoogleSignInGate: React.FC = () => {
 
               <div className="rounded-xl bg-black/[0.04] dark:bg-black/30 p-3 space-y-2 text-xs border border-rose-500/20">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#5A6275] dark:text-[#9AA3B8]">Authorized Device:</span>
+                  <span className="text-[#5A6275] dark:text-[#9AA3B8]">Authorized Status:</span>
                   <span className="font-semibold text-[#14171F] dark:text-white truncate max-w-[180px]">
-                    {deviceKeyMismatch.authorizedDeviceName}
+                    Primary Authorized Device
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
@@ -158,10 +140,10 @@ export const GoogleSignInGate: React.FC = () => {
                   <Laptop className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                   <div className="min-w-0">
                     <span className="block text-[11px] text-[#5A6275] dark:text-[#9AA3B8]">
-                      Detected Device
+                      Device Protection
                     </span>
                     <span className="block font-semibold text-[#14171F] dark:text-[#F2F4F8] truncate">
-                      {recognizedDeviceName}
+                      1-Device Cloud Lock Active
                     </span>
                   </div>
                 </div>

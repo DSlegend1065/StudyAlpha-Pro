@@ -645,14 +645,9 @@ export async function lockPermanentUiDecision(
   const syncToFirestore = async () => {
     const devicePath = `deviceDecisions/${deviceId}`;
     try {
-      const existingDevice = await getDoc(doc(db, 'deviceDecisions', deviceId));
-      const existingEpoch =
-        existingDevice.exists() && typeof existingDevice.data()?.setupEpoch === 'number'
-          ? (existingDevice.data()?.setupEpoch as number)
-          : 1;
-
-      if (!existingDevice.exists() || existingEpoch < CURRENT_SETUP_EPOCH) {
-        await setDoc(doc(db, 'deviceDecisions', deviceId), {
+      await setDoc(
+        doc(db, 'deviceDecisions', deviceId),
+        {
           deviceId,
           deviceName,
           hardwareSignature,
@@ -662,8 +657,9 @@ export async function lockPermanentUiDecision(
           locked: true,
           setupEpoch: CURRENT_SETUP_EPOCH,
           selectedAt: serverTimestamp()
-        });
-      }
+        },
+        { merge: true }
+      );
     } catch (error) {
       console.warn('Firestore device decision write note:', devicePath, error);
     }
@@ -974,6 +970,7 @@ export function clearLocalUiAndTempStateOnRemoteReset(resetTs: number): void {
 
 /**
  * Publishes or refreshes the active client session heartbeat into Firestore `liveSessions/{deviceId}`.
+ * Silently records the user's real device name for the Admin Portal without displaying it on the user's screen.
  */
 export async function upsertLiveSessionHeartbeat(params: {
   uid?: string | null;
@@ -983,21 +980,31 @@ export async function upsertLiveSessionHeartbeat(params: {
   uiMode: 'varom' | 'old' | 'pending';
   isActive: boolean;
 }): Promise<void> {
+  const cleanDeviceName = (params.deviceName || '').trim();
+  if (
+    !cleanDeviceName ||
+    cleanDeviceName === 'Recognizing Device...' ||
+    cleanDeviceName.toLowerCase().includes('headless')
+  ) {
+    return;
+  }
+
   const deviceId = getOrCreateRecognizedDeviceId();
   const uniqueDeviceKey = getOrCreateUniqueDeviceKey(params.uid);
   const safeId = sanitizeFirestoreId(deviceId);
   const rawIdentity =
     params.displayName?.trim() ||
     params.email?.trim() ||
-    `Guest (${safeId.slice(-6).toUpperCase()})`;
+    'Active Student';
+
   const payload: LiveClientSessionRecord = {
     sessionId: safeId,
     deviceId: safeId,
     uniqueDeviceKey,
     uid: params.uid ? String(params.uid).slice(0, 120) : null,
-    identityLabel: rawIdentity.slice(0, 175) || 'Student',
+    identityLabel: rawIdentity.slice(0, 175) || 'Active Student',
     email: params.email ? String(params.email).slice(0, 250) : null,
-    deviceName: (params.deviceName || 'Smart Device').slice(0, 175),
+    deviceName: cleanDeviceName.slice(0, 175),
     uiMode: params.uiMode,
     isActive: Boolean(params.isActive),
     lastSeenAt: Date.now(),
@@ -1046,6 +1053,7 @@ export function subscribeToOwnLiveSessionReset(
 
 /**
  * Admin Portal real-time listener for all active and recent client sessions.
+ * Automatically purges any headless/bot device documents from Firestore.
  */
 export function subscribeToAllLiveSessions(
   onUpdate: (sessions: LiveClientSessionRecord[]) => void,
@@ -1060,12 +1068,21 @@ export function subscribeToAllLiveSessions(
       snap.forEach((docSnap) => {
         const d = docSnap.data() as Partial<LiveClientSessionRecord>;
         if (!d || !d.deviceName) return;
+        const isHeadlessOrPlaceholder =
+          d.deviceName === 'Recognizing Device...' ||
+          d.deviceName.toLowerCase().includes('headless');
+
+        if (isHeadlessOrPlaceholder) {
+          deleteDoc(doc(db, 'liveSessions', docSnap.id)).catch(() => {});
+          return;
+        }
+
         list.push({
           sessionId: d.sessionId || docSnap.id,
           deviceId: d.deviceId || docSnap.id,
           uniqueDeviceKey: d.uniqueDeviceKey ?? null,
           uid: d.uid ?? null,
-          identityLabel: d.identityLabel || d.email || docSnap.id,
+          identityLabel: d.identityLabel || d.email || 'Active Student',
           email: d.email ?? null,
           deviceName: d.deviceName || 'Smart Device',
           uiMode: d.uiMode === 'old' || d.uiMode === 'pending' ? d.uiMode : 'varom',
@@ -1091,6 +1108,46 @@ export function subscribeToAllLiveSessions(
       if (onError) onError(err);
     }
   );
+}
+
+/**
+ * Deletes all documents from `liveSessions` (and attempts to clear `users` / `deviceDecisions`
+ * if signed in as Admin) so the Admin Portal device list is completely empty and clean.
+ */
+export async function clearAllLiveSessionsAndFalseDevices(): Promise<number> {
+  let deletedCount = 0;
+  try {
+    const snap = await getDocs(collection(db, 'liveSessions'));
+    const deletions: Promise<void>[] = [];
+    snap.forEach((docSnap) => {
+      deletions.push(
+        deleteDoc(doc(db, 'liveSessions', docSnap.id))
+          .then(() => {
+            deletedCount++;
+          })
+          .catch(() => {})
+      );
+    });
+    await Promise.all(deletions);
+  } catch (err) {
+    console.debug('Clear liveSessions note:', err);
+  }
+
+  try {
+    const uSnap = await getDocs(collection(db, 'users'));
+    await Promise.all(
+      uSnap.docs.map((d) => deleteDoc(doc(db, 'users', d.id)).catch(() => {}))
+    );
+  } catch {}
+
+  try {
+    const dSnap = await getDocs(collection(db, 'deviceDecisions'));
+    await Promise.all(
+      dSnap.docs.map((d) => deleteDoc(doc(db, 'deviceDecisions', d.id)).catch(() => {}))
+    );
+  } catch {}
+
+  return deletedCount;
 }
 
 /**

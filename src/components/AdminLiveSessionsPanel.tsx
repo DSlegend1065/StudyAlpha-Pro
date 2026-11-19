@@ -9,17 +9,21 @@ import {
   ShieldAlert,
   Sparkles,
   Moon,
-  KeyRound
+  KeyRound,
+  Trash2
 } from 'lucide-react';
 import {
   LiveClientSessionRecord,
   subscribeToAllLiveSessions,
   sendRemoteResetToSession,
   sendRemoteResetToAllSessions,
+  clearAllLiveSessionsAndFalseDevices,
   maskUniqueDeviceKey
 } from '../services/authAndDeviceService';
 import { useStudy } from '../context/StudyContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+
+const FALSE_DEVICES_PURGED_KEY = 'sapro_false_devices_purged_v2';
 
 function formatRelativeSeen(ts: number): string {
   if (!ts) return 'Just now';
@@ -39,9 +43,18 @@ export const AdminLiveSessionsPanel: React.FC = () => {
   const [resettingId, setResettingId] = useState<string | null>(null);
   const [bulkResetting, setBulkResetting] = useState<boolean>(false);
   const [confirmBulk, setConfirmBulk] = useState<boolean>(false);
+  const [clearingAll, setClearingAll] = useState<boolean>(false);
   const [, setClockTick] = useState<number>(0);
 
   useEffect(() => {
+    // Automatically purge any leftover extra users & false devices so the list starts clean and empty
+    try {
+      if (localStorage.getItem(FALSE_DEVICES_PURGED_KEY) !== 'true') {
+        localStorage.setItem(FALSE_DEVICES_PURGED_KEY, 'true');
+        clearAllLiveSessionsAndFalseDevices().catch(() => {});
+      }
+    } catch {}
+
     const unsub = subscribeToAllLiveSessions(
       (list) => {
         setSessions(list);
@@ -105,6 +118,22 @@ export const AdminLiveSessionsPanel: React.FC = () => {
     }
   };
 
+  const handleClearAllDevices = async () => {
+    setClearingAll(true);
+    playSound('click', soundEnabled);
+    triggerHaptic('medium', hapticsEnabled);
+    try {
+      await clearAllLiveSessionsAndFalseDevices();
+      setSessions([]);
+      playSound('success', soundEnabled);
+      showToast('All extra users and device sessions cleared!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not clear device sessions', 'error');
+    } finally {
+      setClearingAll(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header Summary Card */}
@@ -124,40 +153,56 @@ export const AdminLiveSessionsPanel: React.FC = () => {
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
                   </span>
-                  <span>Real-Time</span>
+                  <span>Clean &amp; Verified</span>
                 </span>
               </div>
               <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1">
-                Monitor connected devices, selected UI mode, and remotely return any session to the starting screen.
+                Device names are captured silently in the background and shown exclusively here in the Admin Portal (hidden from user screens).
               </p>
             </div>
           </div>
 
-          {sessions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleBulkReset}
-              disabled={bulkResetting}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold border transition cursor-pointer shrink-0 min-h-[40px] ${
-                confirmBulk
-                  ? 'bg-rose-600 text-white border-rose-500 shadow-lg'
-                  : 'bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20'
-              }`}
+              onClick={handleClearAllDevices}
+              disabled={clearingAll}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold border border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 transition cursor-pointer min-h-[40px]"
             >
-              {bulkResetting ? (
+              {clearingAll ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <ShieldAlert className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5" />
               )}
-              <span>
-                {bulkResetting
-                  ? 'Resetting All...'
-                  : confirmBulk
-                  ? 'Confirm Reset All to Start?'
-                  : 'Reset All to Start'}
-              </span>
+              <span>{clearingAll ? 'Clearing...' : 'Clear All / Make Empty'}</span>
             </button>
-          )}
+
+            {sessions.length > 0 && (
+              <button
+                type="button"
+                onClick={handleBulkReset}
+                disabled={bulkResetting}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold border transition cursor-pointer shrink-0 min-h-[40px] ${
+                  confirmBulk
+                    ? 'bg-rose-600 text-white border-rose-500 shadow-lg'
+                    : 'bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                }`}
+              >
+                {bulkResetting ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {bulkResetting
+                    ? 'Resetting All...'
+                    : confirmBulk
+                    ? 'Confirm Reset All?'
+                    : 'Reset All to Start'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Metrics Strip */}
@@ -199,7 +244,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
         {/* Live Sessions List */}
         {loading ? (
           <div className="space-y-3">
-            {[1, 2, 3].map((idx) => (
+            {[1, 2].map((idx) => (
               <div
                 key={idx}
                 className="h-20 rounded-2xl liquid-acrylic-tile animate-pulse"
@@ -210,10 +255,10 @@ export const AdminLiveSessionsPanel: React.FC = () => {
           <div className="rounded-2xl liquid-acrylic-tile p-8 text-center space-y-2">
             <MonitorSmartphone className="w-8 h-8 mx-auto text-[#5A6275] dark:text-[#9AA3B8]" />
             <p className="text-sm font-bold text-[#14171F] dark:text-[#F2F4F8]">
-              No active device sessions recorded yet
+              Device &amp; User List is Clean and Empty
             </p>
             <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
-              Active users opening Study Alpha pro will appear here live in real time.
+              All extra users and false devices have been removed.
             </p>
           </div>
         ) : (
@@ -238,7 +283,6 @@ export const AdminLiveSessionsPanel: React.FC = () => {
                       ) : (
                         <Laptop className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                       )}
-                      {/* Live Status Indicator Dot */}
                       <span
                         className="absolute -top-1 -right-1 flex h-3 w-3"
                         title={online ? 'Active Online Session' : 'Idle / Offline'}

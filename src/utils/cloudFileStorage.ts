@@ -6,6 +6,7 @@ const IDB_NAME = 'sapro_cloud_files_idb_v1';
 const IDB_STORE = 'files';
 
 const memoryObjectUrlCache = new Map<string, string>();
+const memoryBlobCache = new Map<string, Blob>();
 
 function openCloudFilesIdb(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
@@ -198,6 +199,7 @@ export async function uploadFileToCloudFirestore(
 
   // Cache local Blob in IndexedDB + memory immediately for the uploader
   await saveBlobToIdb(fileId, file).catch(() => {});
+  memoryBlobCache.set(fileId, file);
   const localObjUrl = URL.createObjectURL(file);
   memoryObjectUrlCache.set(fileId, localObjUrl);
 
@@ -253,7 +255,8 @@ export async function uploadFileToCloudFirestore(
  */
 export async function resolveCloudFileToObjectUrl(
   cloudUrl: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  forceNewObjectUrl: boolean = false
 ): Promise<{ objectUrl: string; mimeType: string; fileType: 'video' | 'photo' | 'pdf' }> {
   const clean = cloudUrl.trim();
   const withoutScheme = clean.replace(/^cloudfile:\/\//i, '');
@@ -270,17 +273,34 @@ export async function resolveCloudFileToObjectUrl(
     return 'pdf';
   };
 
+  if (forceNewObjectUrl) {
+    memoryObjectUrlCache.delete(fileId);
+  }
+
   // 1. Check in-memory ObjectURL cache
-  const memUrl = memoryObjectUrlCache.get(fileId);
-  if (memUrl) {
+  if (!forceNewObjectUrl) {
+    const memUrl = memoryObjectUrlCache.get(fileId);
+    if (memUrl) {
+      onProgress?.(100);
+      return { objectUrl: memUrl, mimeType, fileType: inferType(mimeType) };
+    }
+  }
+
+  // 1b. Check in-memory Blob cache (can mint a fresh ObjectURL synchronously)
+  const memBlob = memoryBlobCache.get(fileId);
+  if (memBlob) {
+    const finalMime = memBlob.type || mimeType;
+    const objUrl = URL.createObjectURL(memBlob);
+    memoryObjectUrlCache.set(fileId, objUrl);
     onProgress?.(100);
-    return { objectUrl: memUrl, mimeType, fileType: inferType(mimeType) };
+    return { objectUrl: objUrl, mimeType: finalMime, fileType: inferType(finalMime) };
   }
 
   // 2. Check device IndexedDB cache
   const cachedBlob = await getBlobFromIdb(fileId);
   if (cachedBlob) {
     const finalMime = cachedBlob.type || mimeType;
+    memoryBlobCache.set(fileId, cachedBlob);
     const objUrl = URL.createObjectURL(cachedBlob);
     memoryObjectUrlCache.set(fileId, objUrl);
     onProgress?.(100);
@@ -321,6 +341,7 @@ export async function resolveCloudFileToObjectUrl(
 
   const fullBase64 = chunkParts.join('');
   const blob = base64ToBlob(fullBase64, mimeType);
+  memoryBlobCache.set(fileId, blob);
   await saveBlobToIdb(fileId, blob).catch(() => {});
   const objectUrl = URL.createObjectURL(blob);
   memoryObjectUrlCache.set(fileId, objectUrl);

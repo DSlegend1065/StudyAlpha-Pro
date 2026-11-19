@@ -14,11 +14,19 @@ import mpsGlassSamplePapersJpg from './images/mps_glass_sample_papers_1794909236
 import mpsGlassSamplePapersWebp from './images/mps_glass_sample_papers_1794909236452.webp';
 import mpsGlassSamplePapersAvif from './images/mps_glass_sample_papers_1794909236452.avif';
 
+import vaultCornDpJpg from './images/vault_corn_dp_1795066546755.jpg';
+import vaultLeaksDpJpg from './images/vault_leaks_dp_1795066547303.jpg';
+
 export interface OptimizedImageSource {
   avif?: string;
   webp?: string;
   fallback: string;
 }
+
+export const EXCLUSIVE_VAULT_DPS = {
+  corn: vaultCornDpJpg,
+  leaks: vaultLeaksDpJpg
+} as const;
 
 export const MPS_GLASS_SOURCES: Record<string, OptimizedImageSource> = {
   notes: {
@@ -47,13 +55,17 @@ const BUNDLED_MAP = new Map<string, OptimizedImageSource>([
   [mpsGlassNotesJpg, MPS_GLASS_SOURCES.notes],
   [mpsGlassLectureJpg, MPS_GLASS_SOURCES.lecture],
   [mpsGlassQnaJpg, MPS_GLASS_SOURCES.qna],
-  [mpsGlassSamplePapersJpg, MPS_GLASS_SOURCES.sample_papers]
+  [mpsGlassSamplePapersJpg, MPS_GLASS_SOURCES.sample_papers],
+  [vaultCornDpJpg, { fallback: vaultCornDpJpg }],
+  [vaultLeaksDpJpg, { fallback: vaultLeaksDpJpg }]
 ]);
 
 const SKIP_PUBLIC_OPTIMIZATION = new Set([
   '/favicon.png',
   '/pwa-192x192.png',
-  '/pwa-512x512.png'
+  '/pwa-512x512.png',
+  '/liquid-glass-videos-dp.jpg',
+  '/liquid-glass-photos-dp.jpg'
 ]);
 
 export function resolveOptimizedImageSources(src: string): OptimizedImageSource {

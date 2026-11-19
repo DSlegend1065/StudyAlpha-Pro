@@ -2,24 +2,35 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* =====================================================================
-   VAROM UI LIVING FLOW DESIGN — SEMANTIC LIGHT & DARK TOKENS
-   High-Speed 120Hz GPU Composited Edition
+   VAROM UI — iOS LIQUID GLASS ("WATER-LIKE" TRANSPARENCY & REFRACTION)
+   60/120FPS GPU-COMPOSITED ARCHITECTURE:
+   - Static backdrop-filter ONLY on primary floating surfaces (no nested blur)
+   - Never animate backdrop-filter or box-shadow (only transform & opacity)
+   - Interactive --glass-x / --glass-y specular water caustic light dispersion
    ===================================================================== */
 :root {
   color-scheme: light;
-  --cos-bg: #F6F7FA;
-  --cos-ink: #14171F;
-  --cos-muted: #5A6275;
-  --cos-acrylic: linear-gradient(155deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 248, 252, 0.78) 100%);
-  --cos-acrylic-strong: rgba(255, 255, 255, 0.88);
-  --cos-acrylic-tile: rgba(255, 255, 255, 0.72);
-  --cos-border: rgba(20, 23, 31, 0.08);
-  --cos-border-strong: rgba(20, 23, 31, 0.14);
-  --cos-rim-top: rgba(255, 255, 255, 0.95);
-  --cos-rim-left: rgba(255, 255, 255, 0.75);
-  --cos-shadow: 0 10px 26px -10px rgba(20, 23, 31, 0.08), 0 2px 8px -2px rgba(20, 23, 31, 0.04);
-  --cos-shadow-hover: 0 18px 36px -12px rgba(14, 165, 233, 0.16), 0 6px 16px -4px rgba(20, 23, 31, 0.07);
-  --cos-edge-glow: rgba(14, 165, 233, 0.2);
+  --cos-bg: #EBF5FE;
+  --cos-ink: #0F172A;
+  --cos-muted: #475569;
+  --cos-acrylic: linear-gradient(135deg, rgba(255, 255, 255, 0.80) 0%, rgba(246, 251, 255, 0.72) 50%, rgba(224, 242, 254, 0.76) 100%);
+  --cos-acrylic-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.90) 0%, rgba(252, 254, 255, 0.82) 50%, rgba(232, 245, 254, 0.86) 100%);
+  --cos-acrylic-tile: linear-gradient(135deg, rgba(255, 255, 255, 0.86) 0%, rgba(240, 248, 255, 0.76) 100%);
+  --cos-border: rgba(255, 255, 255, 0.84);
+  --cos-border-strong: rgba(125, 211, 252, 0.86);
+  --cos-rim-top: rgba(255, 255, 255, 0.96);
+  --cos-rim-left: rgba(255, 255, 255, 0.82);
+  --cos-water-refraction: rgba(56, 189, 248, 0.24);
+  --cos-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 2px rgba(56, 189, 248, 0.16),
+    0 8px 28px rgba(14, 165, 233, 0.12),
+    0 2px 10px rgba(15, 23, 42, 0.06);
+  --cos-shadow-hover:
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.98),
+    inset 0 -1px 2px rgba(56, 189, 248, 0.26),
+    0 12px 34px rgba(14, 165, 233, 0.18);
+  --cos-edge-glow: rgba(56, 189, 248, 0.28);
 }
 
 .dark {
@@ -27,16 +38,21 @@
   --cos-bg: #0D1017;
   --cos-ink: #F2F4F8;
   --cos-muted: #9AA3B8;
-  --cos-acrylic: linear-gradient(155deg, rgba(25, 32, 48, 0.88) 0%, rgba(17, 22, 34, 0.8) 100%);
-  --cos-acrylic-strong: rgba(20, 26, 40, 0.88);
-  --cos-acrylic-tile: rgba(255, 255, 255, 0.055);
-  --cos-border: rgba(255, 255, 255, 0.1);
-  --cos-border-strong: rgba(255, 255, 255, 0.18);
-  --cos-rim-top: rgba(255, 255, 255, 0.18);
-  --cos-rim-left: rgba(255, 255, 255, 0.09);
-  --cos-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.55), 0 3px 10px -2px rgba(0, 0, 0, 0.3);
-  --cos-shadow-hover: 0 20px 40px -12px rgba(14, 165, 233, 0.22), 0 6px 18px -4px rgba(0, 0, 0, 0.45);
-  --cos-edge-glow: rgba(56, 189, 248, 0.22);
+  --cos-acrylic: linear-gradient(135deg, rgba(18, 24, 38, 0.82) 0%, rgba(14, 19, 31, 0.76) 50%, rgba(22, 30, 48, 0.80) 100%);
+  --cos-acrylic-strong: linear-gradient(135deg, rgba(22, 29, 46, 0.90) 0%, rgba(17, 23, 36, 0.84) 50%, rgba(24, 33, 52, 0.88) 100%);
+  --cos-acrylic-tile: linear-gradient(135deg, rgba(30, 41, 59, 0.86) 0%, rgba(22, 31, 48, 0.78) 100%);
+  --cos-border: rgba(255, 255, 255, 0.22);
+  --cos-border-strong: rgba(125, 211, 252, 0.42);
+  --cos-rim-top: rgba(255, 255, 255, 0.44);
+  --cos-rim-left: rgba(255, 255, 255, 0.24);
+  --cos-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.26),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.35),
+    0 8px 32px rgba(0, 0, 0, 0.34);
+  --cos-shadow-hover:
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    0 12px 36px rgba(0, 0, 0, 0.42);
+  --cos-edge-glow: rgba(56, 189, 248, 0.26);
 }
 
 /* =====================================================================
@@ -87,7 +103,7 @@
   }
 
   body {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Plus Jakarta Sans', 'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: var(--cos-bg);
     color: var(--cos-ink);
     overflow-x: hidden;
@@ -120,40 +136,69 @@
 }
 
 /* =====================================================================
-   LIQUID ACRYLIC MATERIAL SYSTEM (Zero Scroll-Jank Architecture)
-   - True backdrop-filter reserved for fixed/floating chrome & modals
-   - Scrolling grid cards use multi-layered translucent acrylic fills + specular rim
+   iOS LIQUID GLASS SURFACES (STRICTLY SCOPED TO VAROM UI PRIMARY LAYERS)
+   - Static backdrop-filter: blur(18px) saturate(185%) ONLY on primary containers
+   - Zero nested backdrop-filter inside cards/bars to prevent GPU overdraw
+   - Static box-shadow (never animated) so GPU compositing stays locked at 60/120fps
    ===================================================================== */
 .liquid-acrylic-dock,
 .premium-glass-header {
+  position: relative;
   background: var(--cos-acrylic-strong);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
   border: 1px solid var(--cos-border);
-  box-shadow:
-    inset 0 1px 0 0 var(--cos-rim-top),
-    inset 1px 0 0 0 var(--cos-rim-left),
-    var(--cos-shadow);
+  box-shadow: var(--cos-shadow);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  contain: layout style;
 }
 
 .liquid-acrylic-bar,
 .premium-glass-bar {
+  position: relative;
   background: var(--cos-acrylic);
   border: 1px solid var(--cos-border);
-  box-shadow:
-    inset 0 1px 0 0 var(--cos-rim-top),
-    inset 1px 0 0 0 var(--cos-rim-left),
-    var(--cos-shadow);
+  box-shadow: var(--cos-shadow);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  contain: layout style;
 }
 
 .liquid-acrylic-card,
 .premium-glass-card {
+  position: relative;
   background: var(--cos-acrylic);
   border: 1px solid var(--cos-border);
-  box-shadow:
-    inset 0 1px 0 0 var(--cos-rim-top),
-    inset 1px 0 0 0 var(--cos-rim-left),
-    var(--cos-shadow);
+  box-shadow: var(--cos-shadow);
+  border-radius: 24px;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  contain: layout style;
+}
+
+/* Apply static real-time blur ONLY to primary Varom UI floating surfaces */
+.varom-ui-active .liquid-acrylic-dock,
+.varom-ui-active .premium-glass-header,
+.varom-ui-active .liquid-acrylic-bar,
+.varom-ui-active .premium-glass-bar,
+.varom-ui-active .liquid-acrylic-card,
+.varom-ui-active .premium-glass-card,
+.varom-ui-active .varom-water-lens-pill {
+  backdrop-filter: blur(18px) saturate(185%);
+  -webkit-backdrop-filter: blur(18px) saturate(185%);
+}
+
+/* Prevent nested blur-inside-blur (exponential GPU overdraw elimination) */
+.varom-ui-active .liquid-acrylic-card .liquid-acrylic-card,
+.varom-ui-active .liquid-acrylic-card .liquid-acrylic-bar,
+.varom-ui-active .liquid-acrylic-bar .liquid-acrylic-card,
+.varom-ui-active .liquid-acrylic-tile,
+.varom-ui-active .liquid-acrylic-input,
+.varom-ui-active .premium-glass-input,
+.varom-ui-active .liquid-acrylic-card button,
+.varom-ui-active .liquid-acrylic-bar button,
+.varom-ui-active .liquid-acrylic-dock button {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .liquid-acrylic-input,
@@ -161,133 +206,269 @@
   background: var(--cos-acrylic-strong);
   border: 1px solid var(--cos-border);
   box-shadow:
-    inset 0 1px 0 0 var(--cos-rim-top),
-    0 4px 12px -6px rgba(20, 23, 31, 0.08);
+    inset 0 1px 1px rgba(255, 255, 255, 0.85),
+    0 2px 6px rgba(14, 165, 233, 0.05);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
 }
 
 .liquid-acrylic-tile {
   background: var(--cos-acrylic-tile);
   border: 1px solid var(--cos-border);
-  box-shadow: inset 0 1px 0 0 var(--cos-rim-top);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.82),
+    inset 0 -1px 1.5px rgba(56, 189, 248, 0.12);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
 }
 
 /* =====================================================================
-   INTERACTIVE CARD & LUMINOUS EDGE GLOW
+   INTERACTIVE TOUCH & CURSOR LIGHT REFRACTION ("WATER RIPPLE & SPECULAR GLOW")
    STRICTLY SCOPED TO VAROM UI ONLY (.varom-ui-active)
    Old UI ([data-ui-mode="old"]) stays completely isolated & untouched.
    ===================================================================== */
 .varom-ui-active .coloros-folder-card {
-  --lx: 50%;
-  --ly: 22%;
   position: relative;
-  will-change: transform, box-shadow;
+  overflow: hidden;
+  border-radius: 24px;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  /* Strictly animate GPU-composited transform & opacity — never backdrop-filter or box-shadow */
   transition:
-    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 0.28s ease,
-    backdrop-filter 0.28s ease,
-    -webkit-backdrop-filter 0.28s ease,
-    border-color 0.24s ease;
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    border-color 0.2s ease;
 }
 
-.varom-ui-active .coloros-folder-card:active {
-  transform: scale3d(0.965, 0.965, 1) !important;
+/* Hardware-Accelerated Radial Water Caustic Light Dispersion (::before) */
+.varom-ui-active .coloros-folder-card::before,
+.varom-ui-active .liquid-acrylic-bar::before,
+.varom-ui-active .varom-water-lens-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    240px circle at var(--glass-x, 50%) var(--glass-y, 50%),
+    rgba(255, 255, 255, 0.58),
+    rgba(120, 210, 255, 0.22) 40%,
+    transparent 75%
+  );
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Activate specular water light ripple when pointer/touch hits the glass surface */
+.varom-ui-active .coloros-folder-card[data-glass-lit="true"]::before,
+.varom-ui-active .liquid-acrylic-bar[data-glass-lit="true"]::before,
+.varom-ui-active .varom-water-lens-pill[data-glass-lit="true"]::before {
+  opacity: 1;
+}
+
+/* Tactile iOS Liquid Glass Press Compression */
+.varom-ui-active .coloros-folder-card:active,
+.varom-ui-active .coloros-folder-card[data-contact-flash="true"] {
+  transform: scale3d(0.975, 0.975, 1) !important;
   transition-duration: 0.08s;
+  border-color: rgba(125, 211, 252, 0.85) !important;
 }
 
+.varom-ui-active .liquid-acrylic-bar:active,
+.varom-ui-active .liquid-acrylic-bar[data-contact-flash="true"],
+.varom-ui-active .liquid-acrylic-dock:active,
+.varom-ui-active .liquid-acrylic-dock[data-contact-flash="true"] {
+  border-color: rgba(125, 211, 252, 0.78) !important;
+}
+
+/* Desktop Fine-Pointer Hover Elevation & Light Caustic */
 @media (hover: hover) and (pointer: fine) {
-  .varom-ui-active .coloros-folder-card::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    z-index: 1;
-    background: radial-gradient(
-      220px circle at var(--lx, 50%) var(--ly, 22%),
-      var(--cos-edge-glow) 0%,
-      rgba(16, 185, 129, 0.06) 46%,
-      transparent 74%
-    );
-    opacity: 0;
-    transition: opacity 0.22s ease;
-  }
-
   .varom-ui-active .coloros-folder-card:hover {
-    transform: translateY(-6px);
-    backdrop-filter: blur(20px) saturate(165%);
-    -webkit-backdrop-filter: blur(20px) saturate(165%);
-    border-color: rgba(56, 189, 248, 0.38);
-    box-shadow:
-      inset 0 1px 0 0 var(--cos-rim-top),
-      inset 1px 0 0 0 var(--cos-rim-left),
-      0 20px 44px -10px rgba(14, 165, 233, 0.28),
-      0 0 24px -4px var(--cos-edge-glow);
+    transform: translate3d(0, -4px, 0) scale3d(1.01, 1.01, 1);
+    border-color: rgba(255, 255, 255, 0.84);
   }
 
-  .dark.varom-ui-active .coloros-folder-card:hover,
-  .amoled.varom-ui-active .coloros-folder-card:hover {
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
-      inset 1px 0 0 0 rgba(255, 255, 255, 0.12),
-      0 22px 48px -10px rgba(0, 0, 0, 0.72),
-      0 0 28px -4px rgba(56, 189, 248, 0.34);
-  }
-
-  .varom-ui-active .coloros-folder-card:hover::after {
+  .varom-ui-active .coloros-folder-card:hover::before,
+  .varom-ui-active .liquid-acrylic-bar:hover::before,
+  .varom-ui-active .varom-water-lens-pill:hover::before {
     opacity: 1;
+  }
+
+  .varom-ui-active .liquid-acrylic-bar:hover,
+  .varom-ui-active .liquid-acrylic-dock:hover {
+    border-color: rgba(255, 255, 255, 0.8);
+  }
+}
+
+/* Mobile Touchscreen Safeguard: No sticky hover states, crisp press caustic burst */
+@media (hover: none) and (pointer: coarse) {
+  .varom-ui-active .coloros-folder-card::before,
+  .varom-ui-active .liquid-acrylic-bar::before,
+  .varom-ui-active .varom-water-lens-pill::before {
+    transition: opacity 0.16s ease-out;
   }
 }
 
 /* =====================================================================
-   VAROM UI TACTILE BUTTONS (Scoped strictly to .varom-ui-active)
+   OLD UI STRICT ISOLATION — SIMPLE DESIGN, SIMPLE TRANSITION, NO EXTRA BLUR
+   ===================================================================== */
+html[data-ui-mode="old"] *,
+.old-ui-active * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-ui-mode="old"] .liquid-acrylic-card,
+.old-ui-active .liquid-acrylic-card {
+  background: #0b1120 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease !important;
+}
+
+html[data-ui-mode="old"] .liquid-acrylic-tile,
+.old-ui-active .liquid-acrylic-tile,
+html[data-ui-mode="old"] .liquid-acrylic-bar,
+.old-ui-active .liquid-acrylic-bar,
+html[data-ui-mode="old"] .liquid-acrylic-dock,
+.old-ui-active .liquid-acrylic-dock {
+  background: #0f172a !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: none !important;
+  transition: background-color 0.12s ease, border-color 0.12s ease !important;
+}
+
+html[data-ui-mode="old"] button:not(.no-liquid),
+.old-ui-active button:not(.no-liquid) {
+  border-radius: 9999px;
+}
+
+/* =====================================================================
+   iOS LIQUID GLASS PILL BUTTONS — 60/120FPS ZERO-JANK INTERACTION
+   STRICTLY SCOPED TO VAROM UI ONLY (.varom-ui-active)
    ===================================================================== */
 @layer components {
   .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn),
   .varom-ui-active .liquid-btn {
+    position: relative;
+    overflow: hidden;
+    border-radius: 9999px !important;
+    transform: translate3d(0, 0, 0);
+    backface-visibility: hidden;
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.92),
+      inset 0 -1px 2px rgba(56, 189, 248, 0.18),
+      0 4px 14px -2px rgba(14, 165, 233, 0.14);
     transition:
-      transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
-      box-shadow 0.2s ease,
-      background-color 0.15s ease,
-      border-color 0.15s ease,
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.14s ease,
+      border-color 0.14s ease,
       opacity 0.14s ease;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn):active,
-  .varom-ui-active .liquid-btn:active {
-    transform: scale3d(0.955, 0.955, 1) !important;
+  .varom-ui-active button.no-liquid,
+  .varom-ui-active .nav-segment-btn {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn):active:not(:disabled),
+  .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn)[data-contact-flash="true"]:not(:disabled),
+  .varom-ui-active .liquid-btn:active:not(:disabled),
+  .varom-ui-active .liquid-btn[data-contact-flash="true"]:not(:disabled) {
+    transform: scale3d(0.96, 0.96, 1) !important;
     transition-duration: 0.06s;
+    border-color: rgba(125, 211, 252, 0.85) !important;
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn):hover,
-    .varom-ui-active .liquid-btn:hover {
-      transform: translate3d(0, -2px, 0) scale3d(1.015, 1.015, 1);
+    .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn):hover:not(:disabled),
+    .varom-ui-active .liquid-btn:hover:not(:disabled) {
+      transform: translate3d(0, -2px, 0) scale3d(1.01, 1.01, 1);
+    }
+
+    .varom-ui-active button:not(.no-liquid):not(.nav-segment-btn):hover:not(:disabled)::before,
+    .varom-ui-active .liquid-btn:hover:not(:disabled)::before {
+      opacity: 1;
     }
   }
 
-  .varom-ui-active .nav-segment-btn {
-    transition: transform 0.18s cubic-bezier(0.22, 1.35, 0.36, 1), color 0.14s ease;
+  .varom-ui-active .coloros17-liquid-cta,
+  .varom-ui-active .varom-os-liquid-cta {
+    border-radius: 9999px !important;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.85),
+      0 6px 18px -4px rgba(14, 165, 233, 0.35);
   }
 
-  .varom-ui-active .nav-segment-btn:active {
+  .varom-ui-active .coloros17-depth-panel,
+  .varom-ui-active .varom-os-depth-panel {
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.85),
+      0 12px 32px -8px rgba(14, 165, 233, 0.12),
+      0 4px 12px -2px rgba(15, 23, 42, 0.04);
+  }
+
+  .varom-ui-active .coloros17-note-card,
+  .varom-ui-active .varom-os-note-card {
+    position: relative;
+    font-weight: 700;
+    transform: translate3d(0, 0, 0);
+    backface-visibility: hidden;
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.88),
+      0 6px 20px -4px rgba(14, 165, 233, 0.12);
+    transition:
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.18s ease,
+      opacity 0.18s ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .varom-ui-active .coloros17-note-card:hover,
+    .varom-ui-active .varom-os-note-card:hover {
+      transform: translate3d(0, -4px, 0) scale3d(1.01, 1.01, 1);
+      border-color: rgba(255, 255, 255, 0.85);
+    }
+  }
+
+  .varom-ui-active .coloros17-note-card:active,
+  .varom-ui-active .varom-os-note-card:active {
+    transform: scale3d(0.975, 0.975, 1);
+    border-color: rgba(125, 211, 252, 0.82);
+  }
+
+  .varom-ui-active .nav-segment-btn {
+    border-radius: 9999px;
+    transition:
+      transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      color 0.14s ease;
+  }
+
+  .varom-ui-active .nav-segment-btn:active,
+  .varom-ui-active .nav-segment-btn[data-contact-flash="true"] {
     transform: scale3d(0.96, 0.96, 1) !important;
     transition-duration: 0.06s;
   }
 }
 
-.interactive-card {
-  transition: transform 0.22s cubic-bezier(0.22, 1.35, 0.36, 1), box-shadow 0.2s ease;
+.varom-ui-active .interactive-card {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 
-.interactive-card:active {
-  transform: scale3d(0.965, 0.965, 1) !important;
+.varom-ui-active .interactive-card:active {
+  transform: scale3d(0.975, 0.975, 1) !important;
 }
 
-.interactive-btn {
-  transition: transform 0.18s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.14s ease;
+.varom-ui-active .interactive-btn {
+  border-radius: 9999px;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
 }
 
-.interactive-btn:active {
+.varom-ui-active .interactive-btn:active {
   transform: scale3d(0.96, 0.96, 1);
 }
 
@@ -334,39 +515,6 @@
   animation: errorShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
-/* Slowly Breathing Ambient Luminous Orbs (Pure Transform) */
-@keyframes smoke-float-1 {
-  0% { transform: translate3d(-4%, -4%, 0) scale(1); }
-  50% { transform: translate3d(8%, 6%, 0) scale(1.06); }
-  100% { transform: translate3d(-4%, -4%, 0) scale(1); }
-}
-
-@keyframes smoke-float-2 {
-  0% { transform: translate3d(6%, 4%, 0) scale(1.02); }
-  50% { transform: translate3d(-6%, 10%, 0) scale(0.96); }
-  100% { transform: translate3d(6%, 4%, 0) scale(1.02); }
-}
-
-@keyframes smoke-float-3 {
-  0% { transform: translate3d(0%, 8%, 0) scale(0.98); }
-  50% { transform: translate3d(-8%, -6%, 0) scale(1.06); }
-  100% { transform: translate3d(0%, 8%, 0) scale(0.98); }
-}
-
-.animate-smoke-1 {
-  animation: smoke-float-1 26s ease-in-out infinite;
-  will-change: transform;
-}
-
-.animate-smoke-2 {
-  animation: smoke-float-2 30s ease-in-out infinite;
-  will-change: transform;
-}
-
-.animate-smoke-3 {
-  animation: smoke-float-3 28s ease-in-out infinite;
-  will-change: transform;
-}
 
 /* Clean Scrollbar */
 ::-webkit-scrollbar {
@@ -433,26 +581,38 @@ body.modal-open {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  background-color: rgba(13, 16, 23, 0.82) !important;
-  backdrop-filter: blur(16px) saturate(145%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(145%) !important;
+  background-color: rgba(8, 11, 18, 0.94) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   overflow: hidden !important;
   box-sizing: border-box !important;
+}
+
+.study-modal-overlay[data-video-modal="true"],
+[data-modal="true"][data-video-modal="true"] {
+  background-color: #000000 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .study-modal-box:not([data-fullscreen="true"]),
 .study-modal-box[data-fullscreen="false"] {
   position: relative !important;
-  width: 94vw !important;
-  max-width: 760px !important;
+  width: 96vw !important;
+  max-width: 1120px !important;
   margin: auto !important;
   display: flex !important;
   flex-direction: column !important;
-  border-radius: 26px !important;
+  border-radius: 20px !important;
   overflow: hidden !important;
   background-color: #0D1017 !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.65) !important;
+}
+
+.study-modal-box[data-mode="pdf"] {
+  height: 92dvh !important;
+  max-height: 94dvh !important;
 }
 
 .study-modal-box:not([data-fullscreen="true"]) .study-video-wrapper,
@@ -461,7 +621,7 @@ body.modal-open {
   width: 100% !important;
   aspect-ratio: 16 / 9 !important;
   height: auto !important;
-  max-height: 65vh !important;
+  max-height: 75dvh !important;
   background-color: #000 !important;
   overflow: hidden !important;
 }
@@ -470,14 +630,13 @@ body.modal-open {
 .study-modal-box[data-fullscreen="false"] .study-pdf-wrapper {
   position: relative !important;
   width: 100% !important;
-  height: 72vh !important;
-  min-height: 440px !important;
-  max-height: 78vh !important;
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
   background-color: #141824 !important;
   overflow: hidden !important;
 }
 
-.study-modal-box[data-fullscreen="true"] {
+.study-modal-box[data-fullscreen="true"]:not([data-rotated-landscape="true"]) {
   position: fixed !important;
   top: 0 !important;
   left: 0 !important;
@@ -496,11 +655,30 @@ body.modal-open {
   z-index: 2147483647 !important;
 }
 
+.study-modal-box[data-rotated-landscape="true"] {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background-color: #000000 !important;
+  z-index: 2147483647 !important;
+}
+
 .study-modal-box[data-fullscreen="true"] .study-video-wrapper,
-.study-modal-box[data-fullscreen="true"] [data-video-wrapper="true"] {
+.study-modal-box[data-fullscreen="true"] [data-video-wrapper="true"],
+.study-modal-box[data-rotated-landscape="true"] .study-video-wrapper,
+.study-modal-box[data-rotated-landscape="true"] [data-video-wrapper="true"] {
   position: relative !important;
   width: 100% !important;
-  height: 100dvh !important;
+  height: 100% !important;
   max-height: none !important;
   aspect-ratio: auto !important;
   flex: 1 1 auto !important;
@@ -514,20 +692,36 @@ body.modal-open {
 .study-modal-box[data-fullscreen="true"] .study-pdf-wrapper,
 .study-modal-box[data-fullscreen="true"] [data-pdf-wrapper="true"] {
   position: relative !important;
-  width: 100vw !important;
-  height: 100dvh !important;
-  min-height: 100dvh !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
   max-height: none !important;
-  flex: 1 1 auto !important;
+  flex: 1 1 0% !important;
   background-color: #141824 !important;
-  overflow: auto !important;
+  overflow: hidden !important;
 }
 
 .study-video-wrapper iframe,
-.study-video-wrapper video,
 .study-pdf-wrapper iframe,
 [data-pdf-wrapper="true"] iframe {
   border: none !important;
+  touch-action: auto !important;
+  pointer-events: auto !important;
+}
+
+.study-video-wrapper video {
+  border: none !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.study-video-wrapper video::-webkit-media-controls,
+.study-video-wrapper video::-webkit-media-controls-enclosure,
+.study-video-wrapper video::-webkit-media-controls-panel {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 @keyframes floatingHeart {
@@ -549,6 +743,8 @@ body.modal-open {
 /* =====================================================================
    DEVICE-ADAPTIVE LOW-END MODE (Normal Smooth Transitions, Zero GPU Blur Lag)
    ===================================================================== */
+.low-end-device *,
+.no-backdrop-blur *,
 .low-end-device .liquid-acrylic-dock,
 .low-end-device .premium-glass-header,
 .no-backdrop-blur .liquid-acrylic-dock,
@@ -558,12 +754,8 @@ body.modal-open {
 .low-end-device .modal-backdrop {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  background-color: var(--cos-acrylic-strong);
 }
 
-.low-end-device .animate-smoke-1,
-.low-end-device .animate-smoke-2,
-.low-end-device .animate-smoke-3,
 .low-end-device .animate-emoji-glow-pulse {
   animation: none !important;
   will-change: auto !important;
@@ -590,3 +782,4 @@ body.modal-open {
     transition-duration: 0.01ms !important;
   }
 }
+

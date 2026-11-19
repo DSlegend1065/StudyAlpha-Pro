@@ -74,7 +74,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     showToast,
     soundEnabled,
     hapticsEnabled,
-    isFirebaseConnected
+    isFirebaseConnected,
+    uiMode,
+    completeOnboardingChoice
   } = useStudy();
 
   const [activeAdminTab, setActiveAdminTab] = useState<
@@ -181,6 +183,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const getAvailableSubFolders = (subjectId: string) => {
     const sid = (subjectId || '').toLowerCase();
+    if (sid.startsWith('exclusive_')) {
+      return subFolders.filter((sf) => sf.id === 'lecture' || sf.id === 'photos');
+    }
     const targetSubject = subjects.find((s) => s.id.toLowerCase() === sid);
     if (targetSubject && Array.isArray(targetSubject.allowedSubFolders)) {
       return subFolders.filter((sf) => targetSubject.allowedSubFolders.includes(sf.id));
@@ -208,7 +213,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   useEffect(() => {
     if (!availableSubFolders.some((sf) => sf.id === newSubFolderId) && availableSubFolders.length > 0) {
-      setNewSubFolderId(availableSubFolders[0].id);
+      const lectureFolder = availableSubFolders.find((sf) => sf.id === 'lecture');
+      setNewSubFolderId(lectureFolder ? lectureFolder.id : availableSubFolders[0].id);
     }
   }, [availableSubFolders, newSubFolderId]);
 
@@ -262,16 +268,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setNewSize(formatFileBytes(file.size));
     }
 
-    // If it's a video file, capture a clean cover frame:
-    // - Standard lectures: capture from start (0.5s)
-    // - Exclusive Content: capture strictly random middle frame (25%–75% of duration)
+    // Video frame extraction: Standard Lectures capture from start (0.5s); Exclusive Content captures random middle frame (25%–75%)
     if (file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name)) {
-      const isExclusiveTarget = newSubjectId === 'exclusive_content';
       const tempObjUrl = URL.createObjectURL(file);
       const tempVideo = document.createElement('video');
       tempVideo.src = tempObjUrl;
       tempVideo.muted = true;
       tempVideo.playsInline = true;
+      const isExclTarget = (newSubjectId || '').toLowerCase().startsWith('exclusive_');
       const cleanupTemp = () => {
         try {
           URL.revokeObjectURL(tempObjUrl);
@@ -280,12 +284,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       const safetyRevokeTimer = window.setTimeout(cleanupTemp, 12000);
       tempVideo.onloadedmetadata = () => {
         const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
-        const seekTime = isExclusiveTarget
-          ? dur * (0.25 + Math.random() * 0.5)
-          : dur > 1
-          ? 0.5
-          : 0;
-        tempVideo.currentTime = seekTime;
+        if (isExclTarget) {
+          const seekTime = dur * (0.25 + Math.random() * 0.5);
+          tempVideo.currentTime = Math.max(0.25 * dur, Math.min(0.75 * dur, Number(seekTime.toFixed(2))));
+        } else {
+          tempVideo.currentTime = dur >= 1 ? 0.5 : 0;
+        }
       };
       tempVideo.onseeked = () => {
         window.clearTimeout(safetyRevokeTimer);
@@ -508,7 +512,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           effectiveUrl.includes('youtube.com') ||
           effectiveUrl.includes('youtu.be') ||
           effectiveUrl.includes('type=video') ||
-          /\.(mp4|m3u8|webm)/i.test(effectiveUrl));
+          /\.(mp4|m3u8|webm|m4v|mov|mkv)(\?|$)/i.test(effectiveUrl));
 
       await createStudyMaterial({
         title: newTitle.trim(),
@@ -765,7 +769,33 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 self-start sm:self-center shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center shrink-0">
+            {/* Admin UI Mode Power Switcher (Varom UI vs Old UI) */}
+            <div className="inline-flex items-center p-1 rounded-full liquid-acrylic-bar border border-black/10 dark:border-white/15">
+              <button
+                type="button"
+                onClick={() => completeOnboardingChoice('varom')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                  uiMode === 'varom'
+                    ? 'bg-[#1A73E8] text-white shadow-sm'
+                    : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white'
+                }`}
+              >
+                Varom UI
+              </button>
+              <button
+                type="button"
+                onClick={() => completeOnboardingChoice('old')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                  uiMode === 'old'
+                    ? 'bg-amber-500 text-slate-950 shadow-sm'
+                    : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white'
+                }`}
+              >
+                Old UI
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={onSwitchToLiveMode}
@@ -878,7 +908,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           playSound('pop', soundEnabled);
                           triggerHaptic('light', hapticsEnabled);
                         }}
-                        className={`flex items-center justify-between gap-2 px-3.5 py-3 rounded-[16px] border text-left transition cursor-pointer min-h-[44px] ${
+                        className={`flex items-center justify-between gap-2 px-4 py-3 rounded-full border text-left transition cursor-pointer min-h-[44px] ${
                           isSelected
                             ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
                             : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
@@ -913,7 +943,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           playSound('pop', soundEnabled);
                           triggerHaptic('light', hapticsEnabled);
                         }}
-                        className={`flex items-center justify-between gap-2 px-3.5 py-3 rounded-[16px] border text-left transition cursor-pointer min-h-[44px] ${
+                        className={`flex items-center justify-between gap-2 px-4 py-3 rounded-full border text-left transition cursor-pointer min-h-[44px] ${
                           isSelected
                             ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
                             : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
@@ -926,7 +956,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             <FileText className="w-4 h-4 text-rose-500 shrink-0" />
                           )}
                           <span className="text-xs font-bold truncate">
-                            {newSubjectId === 'exclusive_content' && sf.id === 'lecture' ? 'Corn' : sf.title}
+                            {newSubjectId === 'exclusive_content' && sf.id === 'lecture' ? 'Videos' : sf.title}
                           </span>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
@@ -952,14 +982,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             setNewCategoryFolderId(cat);
                             playSound('pop', soundEnabled);
                           }}
-                          className={`flex items-center justify-between gap-2 px-4 py-3 rounded-[16px] border text-left transition cursor-pointer min-h-[44px] ${
+                          className={`flex items-center justify-between gap-2 px-5 py-3 rounded-full border text-left transition cursor-pointer min-h-[44px] ${
                             isSelected
                               ? 'bg-pink-500/14 border-pink-500/45 text-pink-700 dark:text-pink-300'
                               : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                           }`}
                         >
                           <span className="text-xs font-bold uppercase tracking-wider">
-                            {cat === 'corn' ? 'Corn' : 'Leaks'}
+                            {cat === 'corn' ? 'Porn' : 'Leaks'}
                           </span>
                           {isSelected && <Check className="w-4 h-4 text-pink-500 shrink-0" />}
                         </button>
@@ -1092,7 +1122,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   <button
                     type="button"
                     onClick={() => lectureDpInputRef.current?.click()}
-                    className="liquid-btn w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-[18px] border border-dashed border-black/20 dark:border-white/25 hover:border-sky-500 liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer min-h-[48px]"
+                    className="liquid-btn w-full flex items-center justify-center gap-2 py-3.5 px-5 rounded-full border border-dashed border-black/20 dark:border-white/25 hover:border-sky-500 liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer min-h-[48px]"
                   >
                     <UploadCloud className="w-4 h-4 text-sky-500" />
                     <span>Choose Photo from Device</span>
@@ -1342,7 +1372,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         setFilterSubject(sub.id);
                         playSound('pop', soundEnabled);
                       }}
-                      className={`px-3.5 py-2.5 rounded-[16px] border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
+                      className={`px-4 py-2.5 rounded-full border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
                         isSelected
                           ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
                           : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
@@ -1370,7 +1400,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         setFilterSubFolder(sf.id);
                         playSound('pop', soundEnabled);
                       }}
-                      className={`px-3.5 py-2.5 rounded-[16px] border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
+                      className={`px-4 py-2.5 rounded-full border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
                         isSelected
                           ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
                           : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'

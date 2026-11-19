@@ -8,7 +8,23 @@ export interface ResolvedUrlInfo {
   isDirectVideo: boolean;
   canEmbed: boolean;
   fileId?: string;
+  resourceKey?: string;
   isFolder?: boolean;
+}
+
+function sanitizeInputUrl(input: string): string {
+  const cleaned = input
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^["'<(\s]+|["'>)\s]+$/g, '');
+  // If an Android/WhatsApp share sheet pasted descriptive text before an https:// link, extract the URL
+  if (!/^(https?:\/\/|cloudfile:\/\/|blob:|data:|\/|\.\/)/i.test(cleaned)) {
+    const embeddedUrlMatch = cleaned.match(/https?:\/\/[^\s"'<>]+/i);
+    if (embeddedUrlMatch?.[0]) {
+      return embeddedUrlMatch[0].replace(/[),.;]+$/, '');
+    }
+  }
+  return cleaned;
 }
 
 export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo {
@@ -23,19 +39,19 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  const raw = url.trim();
+  const raw = sanitizeInputUrl(url);
 
   // Standalone Google Drive ID match (e.g. 1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr)
   if (/^[a-zA-Z0-9_-]{25,50}$/.test(raw)) {
     return {
       type: 'gdrive',
       fileId: raw,
-      streamUrl: `https://drive.google.com/file/d/${raw}/preview`,
+      streamUrl: `/api/media/gdrive-stream/${raw}?kind=video`,
       viewerUrl: `https://drive.google.com/file/d/${raw}/preview`,
-      directStreamUrl: `https://drive.google.com/uc?export=download&id=${raw}`,
-      openInNativeUrl: `https://drive.google.com/file/d/${raw}/preview`,
+      directStreamUrl: `/api/media/gdrive-stream/${raw}?kind=video`,
+      openInNativeUrl: `https://drive.google.com/file/d/${raw}/view`,
       originalUrl: raw,
-      isDirectVideo: false,
+      isDirectVideo: true,
       canEmbed: true
     };
   }
@@ -73,37 +89,75 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Google Drive & Docs File
+  // Google Drive & Docs File (supports /file/d/{id}, /file/u/0/d/{id}, /drive/mobile/files/{id}, /open?id={id}, /uc?id={id}, drive.usercontent.google.com)
   let driveId: string | null = null;
-  const driveFileMatch = raw.match(/\/(?:file\/d|document\/d|spreadsheets\/d|presentation\/d)\/([a-zA-Z0-9_-]+)/i);
-  if (driveFileMatch && driveFileMatch[1]) {
-    driveId = driveFileMatch[1];
+  let googleDocKind: 'file' | 'document' | 'spreadsheets' | 'presentation' = 'file';
+  const driveFileMatch = raw.match(
+    /\/(file|document|spreadsheets|presentation)\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/i
+  );
+  if (driveFileMatch && driveFileMatch[2]) {
+    const matchedKind = driveFileMatch[1].toLowerCase();
+    if (
+      matchedKind === 'document' ||
+      matchedKind === 'spreadsheets' ||
+      matchedKind === 'presentation'
+    ) {
+      googleDocKind = matchedKind;
+    }
+    driveId = driveFileMatch[2];
   } else {
-    const driveQueryMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]+)/i);
-    if (driveQueryMatch && driveQueryMatch[1] && (raw.toLowerCase().includes('google.com') || raw.toLowerCase().includes('drive'))) {
-      driveId = driveQueryMatch[1];
+    const driveMobileMatch = raw.match(/\/drive\/(?:u\/\d+\/)?mobile\/files\/([a-zA-Z0-9_-]+)/i);
+    if (driveMobileMatch && driveMobileMatch[1]) {
+      driveId = driveMobileMatch[1];
+    } else {
+      const driveQueryMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]+)/i);
+      if (
+        driveQueryMatch &&
+        driveQueryMatch[1] &&
+        (raw.toLowerCase().includes('google.com') ||
+          raw.toLowerCase().includes('googleusercontent.com') ||
+          raw.toLowerCase().includes('drive'))
+      ) {
+        driveId = driveQueryMatch[1];
+      }
     }
   }
 
   if (driveId) {
-    const previewUrl = `https://drive.google.com/file/d/${driveId}/preview`;
+    const rkMatch = raw.match(/[?&]resourcekey=([a-zA-Z0-9_-]+)/i);
+    const resourceKey = rkMatch?.[1] || undefined;
+    const rkQuery = resourceKey ? `&rk=${encodeURIComponent(resourceKey)}` : '';
+    const rkPreviewQuery = resourceKey ? `?resourcekey=${encodeURIComponent(resourceKey)}` : '';
+    const previewUrl =
+      googleDocKind === 'file'
+        ? `https://drive.google.com/file/d/${driveId}/preview${rkPreviewQuery}`
+        : `https://docs.google.com/${googleDocKind}/d/${driveId}/preview${rkPreviewQuery}`;
+    const openNativeUrl =
+      googleDocKind === 'file'
+        ? `https://drive.google.com/file/d/${driveId}/view${rkPreviewQuery}`
+        : `https://docs.google.com/${googleDocKind}/d/${driveId}/view${rkPreviewQuery}`;
+    const proxyStreamUrl = `/api/media/gdrive-stream/${driveId}?kind=video${rkQuery}`;
     return {
       type: 'gdrive',
       fileId: driveId,
-      streamUrl: previewUrl,
+      resourceKey,
+      streamUrl: proxyStreamUrl,
       viewerUrl: previewUrl,
-      directStreamUrl: `https://drive.google.com/uc?export=download&id=${driveId}`,
-      openInNativeUrl: previewUrl,
+      directStreamUrl: proxyStreamUrl,
+      openInNativeUrl: openNativeUrl,
       originalUrl: raw,
-      isDirectVideo: false,
+      isDirectVideo: googleDocKind === 'file',
       canEmbed: true
     };
   }
 
   // Cloud Firestore Chunked File (cloudfile://...)
   if (raw.startsWith('cloudfile://')) {
-    const isCloudVideo =
-      /[?&]type=video/i.test(raw) || /[?&]mime=video/i.test(decodeURIComponent(raw));
+    const isCloudPhoto =
+      /[?&]type=photo/i.test(raw) || /[?&]mime=image/i.test(decodeURIComponent(raw));
+    const isCloudPdf =
+      /[?&]type=pdf/i.test(raw) || /[?&]mime=application\/pdf/i.test(decodeURIComponent(raw));
+    const isCloudVideo = !isCloudPhoto && !isCloudPdf;
     return {
       type: isCloudVideo ? 'direct_video' : 'document',
       streamUrl: raw,
@@ -116,9 +170,9 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Direct Video (including data:video/* or blob: or .mp4/.webm)
+  // Direct Video (including data:video/* or blob: or .mp4/.webm/.mov/.mkv)
   if (
-    /\.(mp4|webm|ogg|m4v|m3u8)(\?.*)?$/i.test(raw) ||
+    /\.(mp4|webm|ogg|m4v|mov|mkv|m3u8)(\?.*)?$/i.test(raw) ||
     raw.startsWith('/videos/') ||
     raw.startsWith('./videos/') ||
     raw.startsWith('data:video/') ||
@@ -135,9 +189,27 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Direct PDF or Web Document Fallback
-  const isPdf = /\.pdf(\?.*)?$/i.test(raw);
-  const pdfViewerUrl = isPdf ? `https://docs.google.com/viewer?url=${encodeURIComponent(raw)}&embedded=true` : raw;
+  // Already a Google Drive native viewer URL
+  if (
+    /^https?:\/\/(?:drive|docs)\.google\.com\/(?:viewerng\/viewer|gview|viewer)/i.test(raw)
+  ) {
+    return {
+      type: 'document',
+      streamUrl: raw,
+      viewerUrl: raw,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      isDirectVideo: false,
+      canEmbed: true
+    };
+  }
+
+  // Direct PDF or Web Document -> Google Drive Native PDF Reader
+  const isPdf = /\.pdf(?:$|[?#&%])/i.test(raw) || /%2f[^?]*\.pdf/i.test(raw);
+  const pdfViewerUrl =
+    isPdf && /^https?:\/\//i.test(raw)
+      ? `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(raw)}`
+      : raw;
 
   return {
     type: 'document',
@@ -207,9 +279,38 @@ export function isGoogleDriveUrl(url: string | undefined | null): boolean {
   return lower.includes('drive.google.com') || lower.includes('docs.google.com');
 }
 
-export function toEmbeddableDriveUrl(url: string | undefined | null): string {
+export function toEmbeddableDriveUrl(
+  url: string | undefined | null,
+  forceGoogleDrivePdfReader = false
+): string {
   if (!url) return '';
-  const resolved = resolveMediaUrl(url);
+  const raw = url.trim();
+  const resolved = resolveMediaUrl(raw);
   if (resolved.isFolder) return '';
-  return resolved.viewerUrl || resolved.streamUrl || url;
+  // Google Drive files & Docs/Sheets/Slides ALWAYS use Google Drive's native /preview reader
+  if (resolved.type === 'gdrive' && resolved.viewerUrl) {
+    return resolved.viewerUrl;
+  }
+  // Any HTTP(S) PDF or document URL forced to Google Drive's native viewerng PDF reader
+  if (
+    forceGoogleDrivePdfReader &&
+    /^https?:\/\//i.test(raw) &&
+    !/^https?:\/\/(?:drive|docs)\.google\.com\//i.test(raw)
+  ) {
+    return `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(raw)}`;
+  }
+  return resolved.viewerUrl || resolved.streamUrl || raw;
+}
+
+export function toNativeGoogleDriveReaderUrl(url: string | undefined | null): string {
+  if (!url) return '';
+  const raw = url.trim();
+  const resolved = resolveMediaUrl(raw);
+  if (resolved.type === 'gdrive' && resolved.openInNativeUrl) {
+    return resolved.openInNativeUrl;
+  }
+  if (/^https?:\/\//i.test(raw) && !/^https?:\/\/(?:drive|docs)\.google\.com\//i.test(raw)) {
+    return `https://drive.google.com/viewerng/viewer?url=${encodeURIComponent(raw)}`;
+  }
+  return resolved.openInNativeUrl || raw;
 }

@@ -382,7 +382,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         type: finalSubFolder === 'photos' ? 'photo' : 'video',
         chapter: chapter.trim() || 'Exclusive Series',
         size: sizeString,
-        description: `Exclusive content in ${targetCategoryFolderId === 'leaks' ? 'Leaks' : 'Corn'}.`
+        description: `Exclusive content in ${targetCategoryFolderId === 'leaks' ? 'Leaks' : 'Porn'}.`
       });
 
       showToast(`Uploaded "${title}" live to all devices!`, 'success');
@@ -434,7 +434,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 <span>Live Cloud Sync • All Devices</span>
               </div>
               <h2 className="text-lg sm:text-xl font-black text-white tracking-tight flex items-center gap-1.5 mt-0.5">
-                <span>Upload Corn &amp; Auto-Recognize Thumbnail</span>
+                <span>Upload Porn &amp; Auto-Recognize Thumbnail</span>
               </h2>
             </div>
           </div>
@@ -514,7 +514,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
           ) : (
             <div className="space-y-2">
               <label className="text-xs font-black text-slate-300 uppercase tracking-wider">
-                Corn / Video URL (Google Drive, YouTube, or MP4)
+                Porn / Video URL (Google Drive, YouTube, or MP4)
               </label>
               <input
                 type="url"
@@ -647,14 +647,14 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-300 uppercase tracking-wide">
-                Corn / Item Title
+                Porn / Item Title
               </label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Exclusive Corn 01"
+                placeholder="e.g. Exclusive Porn 01"
                 className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-pink-400 focus:outline-none"
               />
             </div>
@@ -668,7 +668,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 onChange={(e) => setTargetCategoryFolderId(e.target.value as 'corn' | 'leaks')}
                 className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:border-pink-400 focus:outline-none"
               >
-                <option value="corn">Corn</option>
+                <option value="corn">Porn</option>
                 <option value="leaks">Leaks</option>
               </select>
             </div>
@@ -682,7 +682,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 onChange={(e) => setSubFolderId(e.target.value)}
                 className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:border-pink-400 focus:outline-none"
               >
-                <option value="lecture">Corn</option>
+                <option value="lecture">Porn</option>
                 <option value="photos">Photos</option>
               </select>
             </div>

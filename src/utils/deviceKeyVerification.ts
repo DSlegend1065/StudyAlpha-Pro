@@ -148,7 +148,7 @@ export async function detectUserDeviceName(): Promise<string> {
   else browserName = 'Browser';
 
   const deviceCore = brandModel ? `${brandModel} - ${osName}` : osName;
-  const finalDeviceName = browserName ? `${deviceCore} • ${browserName}` : deviceCore;
+  const finalDeviceName = browserName ? `${deviceCore} - ${browserName}` : deviceCore;
 
   try {
     sessionStorage.setItem(CACHED_DEVICE_NAME_KEY, finalDeviceName);
@@ -217,7 +217,19 @@ export function getExpiredLocalVerification(): LocalDeviceVerification | null {
   }
 }
 
+export function isAdminDeviceClaimed(): boolean {
+  try {
+    const claimed = localStorage.getItem('study_alpha_admin_device_claimed_v1');
+    return Boolean(claimed && claimed.trim().length > 0);
+  } catch {
+    return false;
+  }
+}
+
 export function isDeviceVerified(): boolean {
+  if (isAdminDeviceClaimed()) {
+    return true;
+  }
   return getLocalDeviceVerification() !== null;
 }
 
@@ -361,7 +373,7 @@ export async function verifyAndLockKeyOnline(
     if (!isSameDevice) {
       return {
         success: false,
-        message: `Anti-Proxy Block: This keycode has already been used on another device (${boundDevice}). Each keycode can only be used once!`
+        message: 'Anti-Proxy Block: This keycode has already been used on another device. Each keycode can only be used once!'
       };
     }
 

@@ -510,7 +510,7 @@ export const LiveClassroomHub: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setShowDoubtsDrawer((prev) => !prev)}
-                        className="liquid-btn w-full flex items-center justify-between px-4 py-3 rounded-[16px] liquid-acrylic-tile text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer min-h-[44px]"
+                        className="liquid-btn w-full flex items-center justify-between px-5 py-3 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer min-h-[44px]"
                       >
                         <span className="flex items-center gap-2">
                           <MessageSquare className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />

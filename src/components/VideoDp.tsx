@@ -29,14 +29,23 @@ export const VideoDp: React.FC<VideoDpProps> = ({
     video.setAttribute('playsinline', '');
     video.setAttribute('webkit-playsinline', '');
 
+    const shouldPauseBackgroundVideo = () => {
+      if (typeof document === 'undefined') return false;
+      return (
+        document.visibilityState === 'hidden' ||
+        document.hidden ||
+        document.body.classList.contains('modal-open')
+      );
+    };
+
     const safePlay = () => {
-      if (!video || isDestroyed) return;
+      if (!video || isDestroyed || shouldPauseBackgroundVideo()) return;
       video.muted = true;
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise.catch(() => {
           const unlockGesture = () => {
-            if (video && !isDestroyed) {
+            if (video && !isDestroyed && !shouldPauseBackgroundVideo()) {
               video.muted = true;
               video.play().catch(() => {});
             }
@@ -47,6 +56,13 @@ export const VideoDp: React.FC<VideoDpProps> = ({
       }
     };
 
+    const safePause = () => {
+      if (!video) return;
+      try {
+        if (!video.paused) video.pause();
+      } catch {}
+    };
+
     if (video.readyState >= 2) {
       safePlay();
     } else {
@@ -55,15 +71,17 @@ export const VideoDp: React.FC<VideoDpProps> = ({
       safePlay();
     }
 
+    let isIntersectingViewport = true;
     let observer: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
-            if (entry.isIntersecting && video && video.paused) {
+            isIntersectingViewport = entry.isIntersecting;
+            if (entry.isIntersecting && video && video.paused && !shouldPauseBackgroundVideo()) {
               safePlay();
             } else if (!entry.isIntersecting && video && !video.paused) {
-              video.pause();
+              safePause();
             }
           });
         },
@@ -72,9 +90,30 @@ export const VideoDp: React.FC<VideoDpProps> = ({
       observer.observe(video);
     }
 
+    const syncPlaybackWithVisibility = () => {
+      if (shouldPauseBackgroundVideo()) {
+        safePause();
+      } else if (isIntersectingViewport && video && video.paused) {
+        safePlay();
+      }
+    };
+
+    document.addEventListener('visibilitychange', syncPlaybackWithVisibility);
+    window.addEventListener('pagehide', safePause);
+
+    let bodyAttrObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      bodyAttrObserver = new MutationObserver(syncPlaybackWithVisibility);
+      bodyAttrObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
+
     return () => {
       isDestroyed = true;
       if (observer) observer.disconnect();
+      if (bodyAttrObserver) bodyAttrObserver.disconnect();
+      document.removeEventListener('visibilitychange', syncPlaybackWithVisibility);
+      window.removeEventListener('pagehide', safePause);
+      safePause();
     };
   }, [primarySrc]);
 

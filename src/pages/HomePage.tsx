@@ -37,7 +37,7 @@ const CARD_SPRING = { type: 'spring' as const, stiffness: 540, damping: 32, mass
 export const HomePage: React.FC<HomePageProps> = ({
   onSelectSubject
 }) => {
-  const { subjects, soundEnabled, hapticsEnabled, openFolderWithLoading, uiMode } = useStudy();
+  const { subjects, soundEnabled, hapticsEnabled, openFolderWithLoading, uiMode, isAdmin } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
   const isOldUi = uiMode === 'old';
   const cardTransition = isLowEndDevice
@@ -51,7 +51,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const handleOpenBatch = (batch: 'aarambh' | 'mps' | 'exclusive') => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     if (batch === 'exclusive') {
-      if (!isExclusiveContentUnlocked()) {
+      if (!isAdmin && !isExclusiveContentUnlocked()) {
         playSound('pop', soundEnabled);
         triggerHaptic('light', hapticsEnabled);
         setIsExclusiveSecretModalOpen(true);
@@ -72,7 +72,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const handleSelectSubject = (subjectId: string) => {
-    if (subjectId.startsWith('exclusive_') && !isExclusiveContentUnlocked()) {
+    if (subjectId.startsWith('exclusive_') && !isAdmin && !isExclusiveContentUnlocked()) {
       playSound('pop', soundEnabled);
       triggerHaptic('light', hapticsEnabled);
       setIsExclusiveSecretModalOpen(true);
@@ -122,9 +122,9 @@ export const HomePage: React.FC<HomePageProps> = ({
         {currentView === 'root' ? (
           <motion.div
             key="root-view"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={CARD_SPRING}
+            initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
             className="space-y-7"
           >
             {/* Hero Section: Classic Obsidian Banner (Old UI dark) vs Living Flow Bento Hero (Varom UI beta) */}
@@ -387,9 +387,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           /* VIEW LEVEL 2: SUBJECT DIRECTORY (Inside Aarambh Batch) */
           <motion.div
             key={currentView}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={CARD_SPRING}
+            initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
             className="space-y-5"
           >
             {/* Unified Curved-Edge Liquid Acrylic Navigation Bar */}
@@ -545,6 +545,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         isOpen={isExclusiveSecretModalOpen}
         onClose={() => setIsExclusiveSecretModalOpen(false)}
         onSuccess={() => {
+          setIsExclusiveSecretModalOpen(false);
           openFolderWithLoading(() => {
             onSelectSubject('exclusive_content');
           });

@@ -17,7 +17,7 @@ import { LecturePlayerModal } from './components/LecturePlayerModal';
 import { StudyPhotoPreviewModal } from './components/StudyPhotoPreviewModal';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
 import { GoogleSignInGate } from './components/GoogleSignInGate';
-import { WelcomeBootOnboarding } from './components/WelcomeBootOnboarding';
+import { WelcomeBootOnboarding, ModeSwitchWelcomeOverlay } from './components/WelcomeBootOnboarding';
 import { AdminPinModal } from './components/AdminPinModal';
 import { TelegramModal } from './components/TelegramModal';
 import { Footer } from './components/Footer';
@@ -28,6 +28,7 @@ import { FloatingNotepad } from './components/FloatingNotepad';
 import { OfflineStatusIndicator } from './components/OfflineStatusIndicator';
 import { detectAndApplyDeviceOptimizations } from './utils/deviceAdapter';
 import { warmUpAllFolderDps } from './utils/imagePreloader';
+import { playSound } from './utils/soundAndHaptics';
 import { CheckCircle2, AlertCircle, Info, Palette } from 'lucide-react';
 
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 560, damping: 34, mass: 0.6 };
@@ -45,11 +46,12 @@ const MainAppContent: React.FC = () => {
     removeToast,
     authUser,
     authReady,
-    isSignInDeferred,
     deviceDecisionLoading,
     onboardingRequired,
     deviceKeyMismatch,
-    uiMode
+    uiMode,
+    modeSwitchTransition,
+    soundEnabled
   } = useStudy();
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -80,6 +82,27 @@ const MainAppContent: React.FC = () => {
     };
   }, []);
 
+  // Global soft water drop sound on interactive button / folder clicks
+  useEffect(() => {
+    if (!soundEnabled || typeof window === 'undefined') return;
+    const handleGlobalInteractiveClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // Do not trigger Web Audio oscillator inside active video/media modals
+      if (target.closest('[data-modal="true"]')) return;
+      const interactive = target.closest(
+        'button, a, [role="button"], .coloros-folder-card, .coloros17-note-card, .varom-os-note-card, .liquid-btn'
+      );
+      if (interactive) {
+        playSound('water', true);
+      }
+    };
+    window.addEventListener('click', handleGlobalInteractiveClick, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('click', handleGlobalInteractiveClick, { capture: true });
+    };
+  }, [soundEnabled]);
+
   useEffect(() => {
     const handleRemoteReset = () => {
       setActiveNavTab('explore');
@@ -106,7 +129,6 @@ const MainAppContent: React.FC = () => {
   const handleNavTabChange = (tab: 'explore' | 'live' | 'support') => {
     setActiveNavTab(tab);
     setIsAdminPortalOpen(false);
-    setIsAdmin(false);
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
   };
@@ -128,6 +150,11 @@ const MainAppContent: React.FC = () => {
   };
 
   const handleOpenAdmin = () => {
+    if (isAdmin) {
+      setIsAdminPortalOpen(true);
+      setIsAdminPinModalOpen(false);
+      return;
+    }
     if (!isAdminPortalOpen) {
       setIsAdminPinModalOpen(true);
     }
@@ -152,11 +179,7 @@ const MainAppContent: React.FC = () => {
     );
   }
 
-  if (
-    (!authUser && !isSignInDeferred) ||
-    (Boolean(authUser) && deviceDecisionLoading) ||
-    Boolean(deviceKeyMismatch)
-  ) {
+  if ((Boolean(authUser) && deviceDecisionLoading) || Boolean(deviceKeyMismatch)) {
     return <GoogleSignInGate />;
   }
 
@@ -172,10 +195,10 @@ const MainAppContent: React.FC = () => {
       className={`min-h-screen w-full font-sans antialiased flex flex-col selection:bg-sky-500 selection:text-white relative transition-colors duration-300 ${
         isOldUi
           ? 'old-ui-active bg-[#050811] text-slate-100'
-          : 'varom-ui-active bg-[#F6F7FA] dark:bg-[#0D1017] text-[#14171F] dark:text-[#F2F4F8]'
+          : 'varom-ui-active bg-[#ECF4FC] text-[#14171F]'
       }`}
     >
-      {/* Ambient Luminous Orbs / Classic Dark Backdrop */}
+      {/* Static Backdrop */}
       <AmbientSmokeBackground subjectId={selectedSubjectId} />
 
       <div id="ambient-effects-root" className="fixed inset-0 pointer-events-none z-0 overflow-hidden" />
@@ -210,16 +233,15 @@ const MainAppContent: React.FC = () => {
         >
           <motion.div
             key={viewKey}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={FLUID_SPRING}
+            initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0 }}
+            transition={isOldUi ? { duration: 0.12, ease: 'linear' } : { duration: 0.18, ease: [0.2, 0, 0, 1] }}
             className="w-full"
           >
             {isAdminPortalOpen && isAdmin ? (
               <AdminPortalPage
                 onSwitchToLiveMode={() => {
                   setIsAdminPortalOpen(false);
-                  setIsAdmin(false);
                 }}
               />
             ) : selectedSubjectId ? (
@@ -252,6 +274,7 @@ const MainAppContent: React.FC = () => {
 
       <LivingBottomBubble />
       <FloatingNotepad />
+      <ModeSwitchWelcomeOverlay mode={modeSwitchTransition} />
 
       {activePreviewMaterial && (activePreviewMaterial.type === 'photo' || activePreviewMaterial.subFolderId === 'photos') ? (
         <StudyPhotoPreviewModal

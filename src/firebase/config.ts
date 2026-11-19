@@ -2,8 +2,7 @@ import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   initializeFirestore,
   getFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
   setLogLevel,
   doc,
   getDocFromServer,
@@ -44,14 +43,14 @@ export const firebaseConfig = {
 export const app: FirebaseApp =
   getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
-// Enterprise Firestore using provisioned firestoreDatabaseId
+// Enterprise Firestore using provisioned firestoreDatabaseId.
+// Uses experimentalAutoDetectLongPolling + memoryLocalCache() to prevent both
+// forced-long-polling boot stalls on mobile networks and IndexedDB cross-tab assertion crashes.
 let dbInstance: Firestore;
 try {
   dbInstance = initializeFirestore(app, {
-    experimentalForceLongPolling: true,
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager()
-    })
+    experimentalAutoDetectLongPolling: true,
+    localCache: memoryLocalCache()
   }, firebaseAppletConfig.firestoreDatabaseId);
 } catch {
   dbInstance = getFirestore(app, firebaseAppletConfig.firestoreDatabaseId);
@@ -159,14 +158,34 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Startup Firestore connection validation
+// Startup Firestore connection validation with transient-boot retry
 export async function testFirestoreConnection(): Promise<boolean> {
-  try {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
+  const probe = async () => {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+  };
+  try {
+    return await probe();
+  } catch (firstError) {
+    const isOfflineErr =
+      firstError instanceof Error && firstError.message.includes('the client is offline');
+    if (isOfflineErr && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      // Retry once after brief settle delay in case mobile network or dev server just reconnected
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      try {
+        return await probe();
+      } catch (retryError) {
+        if (
+          retryError instanceof Error &&
+          retryError.message.includes('the client is offline') &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false)
+        ) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
     }
     return false;
   }

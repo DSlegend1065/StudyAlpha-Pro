@@ -83,15 +83,22 @@ function computeRawHardwareProfile(): DeviceProfile {
   const isSlowNetwork =
     saveData || effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g';
 
-  const isLowMemory = deviceMemoryGb !== null && deviceMemoryGb <= 3;
-  const isLowCpuMobile = isTouchDevice && cores <= 4 && (deviceMemoryGb === null || deviceMemoryGb <= 4);
+  const isLowMemory = deviceMemoryGb !== null && deviceMemoryGb <= 2;
+  const isLowConcurrency = cores <= 2;
 
-  const isLowEnd = hasReducedMotion || isLowMemory || isLowCpuMobile || saveData || effectiveType === '2g' || effectiveType === 'slow-2g';
+  const isLowEnd =
+    hasReducedMotion ||
+    isLowMemory ||
+    isLowConcurrency ||
+    saveData ||
+    effectiveType === '2g' ||
+    effectiveType === 'slow-2g';
+
   const isHighEnd =
     !isLowEnd &&
     !isSlowNetwork &&
-    ((cores >= 8 && (deviceMemoryGb === null || deviceMemoryGb >= 6)) ||
-      (dpr >= 2 && cores >= 6 && (deviceMemoryGb === null || deviceMemoryGb >= 4)));
+    cores >= 6 &&
+    (deviceMemoryGb === null || deviceMemoryGb >= 4);
 
   const animationTier: AnimationTier = isLowEnd ? 'calm' : isHighEnd ? 'full' : 'balanced';
 
@@ -106,10 +113,10 @@ function computeRawHardwareProfile(): DeviceProfile {
     saveData,
     supportsTouch: isTouchDevice,
     hasReducedMotion,
-    targetRefreshRate: isLowEnd ? 60 : isHighEnd ? 120 : 90,
+    targetRefreshRate: isHighEnd ? 120 : 60,
     animationTier,
-    enableBackdropBlur: !isLowEnd,
-    enableAmbientOrbs: !isLowEnd
+    enableBackdropBlur: !hasReducedMotion,
+    enableAmbientOrbs: !hasReducedMotion
   };
 }
 
@@ -121,15 +128,15 @@ export function applyAdaptiveDeviceMode(overrides?: AdaptiveDeviceOverrides): De
       ? overrides.animationTier
       : base.animationTier;
 
-  const effectiveIsLowEnd = base.hasReducedMotion || mergedTier === 'calm';
+  const effectiveIsLowEnd = base.isLowEnd || base.hasReducedMotion;
   const enableBackdropBlur =
     typeof overrides?.enableBackdropBlur === 'boolean'
       ? overrides.enableBackdropBlur && !base.hasReducedMotion
-      : !effectiveIsLowEnd;
+      : !base.hasReducedMotion;
   const enableAmbientOrbs =
     typeof overrides?.enableAmbientOrbs === 'boolean'
       ? overrides.enableAmbientOrbs && !base.hasReducedMotion
-      : !effectiveIsLowEnd;
+      : !base.hasReducedMotion;
 
   const nextProfile: DeviceProfile = {
     ...base,
@@ -137,7 +144,7 @@ export function applyAdaptiveDeviceMode(overrides?: AdaptiveDeviceOverrides): De
     animationTier: mergedTier,
     enableBackdropBlur,
     enableAmbientOrbs,
-    targetRefreshRate: effectiveIsLowEnd ? 60 : mergedTier === 'full' ? 120 : 90
+    targetRefreshRate: mergedTier === 'full' ? 120 : 60
   };
 
   currentProfile = nextProfile;

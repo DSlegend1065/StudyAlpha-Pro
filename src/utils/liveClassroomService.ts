@@ -204,12 +204,18 @@ export function subscribeToLiveClasses(
 
   // 3. Cloud Firestore Realtime listener
   let unsubFirestore: (() => void) | null = null;
+  let didFetchServer = false;
   try {
     const liveColRef = collection(db, 'live_classes');
     unsubFirestore = onSnapshot(
       liveColRef,
+      { includeMetadataChanges: true },
       (snapshot) => {
         if (!isMounted) return;
+        if (snapshot.metadata.fromCache && snapshot.empty && !didFetchServer) {
+          didFetchServer = true;
+          getDocs(liveColRef).catch(() => {});
+        }
         const cloudClasses: LiveClass[] = [];
         snapshot.forEach((d) => {
           cloudClasses.push({ id: d.id, ...(d.data() as Omit<LiveClass, 'id'>) });

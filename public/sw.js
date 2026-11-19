@@ -1,8 +1,6 @@
 // Service Worker for Persistent Live Class Push Notifications & Offline Support
-const CACHE_NAME = 'study-alpha-v1';
+const CACHE_NAME = 'study-alpha-v8';
 const ASSETS_TO_CACHE = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/thunder-logo.svg',
   '/pwa-192x192.png',

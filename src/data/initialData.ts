@@ -1,4 +1,5 @@
 import { Subject, SubFolder, StudyMaterial } from '../types';
+import { EXCLUSIVE_VAULT_DPS } from '../assets/mpsGlassAssets';
 
 export const MASTER_DRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr';
 
@@ -173,8 +174,8 @@ export const INITIAL_SUBJECTS: Subject[] = [
 export const SUB_FOLDERS: SubFolder[] = [
   {
     id: 'corn',
-    title: 'Corn',
-    code: 'EXCL-CORN',
+    title: 'Porn',
+    code: 'EXCL-PORN',
     description: 'Exclusive High-Yield Video Sessions & Special Lectures',
     gradient: 'from-amber-500 via-yellow-500 to-orange-600',
     accentHex: '#f59e0b',
@@ -182,7 +183,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-amber-400',
     iconName: 'Video',
     dpGradient: 'from-amber-600 via-yellow-600 to-orange-700',
-    symbol: 'CORN'
+    symbol: 'PORN',
+    avatarUrl: EXCLUSIVE_VAULT_DPS.corn
   },
   {
     id: 'leaks',
@@ -195,7 +197,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-cyan-400',
     iconName: 'Zap',
     dpGradient: 'from-cyan-600 via-blue-700 to-indigo-800',
-    symbol: 'LEAKS'
+    symbol: 'LEAKS',
+    avatarUrl: EXCLUSIVE_VAULT_DPS.leaks
   },
   {
     id: 'acp',
@@ -318,7 +321,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-pink-400',
     iconName: 'Image',
     dpGradient: 'from-pink-600 via-rose-700 to-fuchsia-800',
-    symbol: 'IMG'
+    symbol: 'IMG',
+    avatarUrl: '/liquid-glass-photos-dp.jpg'
   }
 ];
 

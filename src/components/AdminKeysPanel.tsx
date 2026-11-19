@@ -463,11 +463,13 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               downloadKeysAsTxt();
               showToast('Downloaded TXT file with 20,000 codes.', 'success');
             }}
-            className="liquid-btn p-3 rounded-[18px] liquid-acrylic-tile text-left cursor-pointer flex flex-col gap-1 min-h-[44px]"
+            className="liquid-btn px-4 py-3 rounded-full liquid-acrylic-tile text-left cursor-pointer flex items-center gap-2.5 min-h-[48px]"
           >
-            <Download className="w-4 h-4 text-emerald-500" />
-            <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">Save .TXT</span>
-            <span className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-normal">Plain list</span>
+            <Download className="w-4 h-4 text-emerald-500 shrink-0" />
+            <div className="min-w-0">
+              <span className="block text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">Save .TXT</span>
+              <span className="block text-[10px] text-[#5A6275] dark:text-[#9AA3B8] truncate">Plain list</span>
+            </div>
           </button>
 
           <button
@@ -477,11 +479,13 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               downloadKeysAsCsv();
               showToast('Downloaded CSV spreadsheet.', 'success');
             }}
-            className="liquid-btn p-3 rounded-[18px] liquid-acrylic-tile text-left cursor-pointer flex flex-col gap-1 min-h-[44px]"
+            className="liquid-btn px-4 py-3 rounded-full liquid-acrylic-tile text-left cursor-pointer flex items-center gap-2.5 min-h-[48px]"
           >
-            <FileText className="w-4 h-4 text-sky-500" />
-            <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">Save .CSV</span>
-            <span className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-normal">Spreadsheet</span>
+            <FileText className="w-4 h-4 text-sky-500 shrink-0" />
+            <div className="min-w-0">
+              <span className="block text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">Save .CSV</span>
+              <span className="block text-[10px] text-[#5A6275] dark:text-[#9AA3B8] truncate">Spreadsheet</span>
+            </div>
           </button>
 
           <button
@@ -491,11 +495,13 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               downloadKeysAsJson();
               showToast('Downloaded JSON backup.', 'success');
             }}
-            className="liquid-btn p-3 rounded-[18px] liquid-acrylic-tile text-left cursor-pointer flex flex-col gap-1 min-h-[44px]"
+            className="liquid-btn px-4 py-3 rounded-full liquid-acrylic-tile text-left cursor-pointer flex items-center gap-2.5 min-h-[48px]"
           >
-            <Database className="w-4 h-4 text-indigo-500" />
-            <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">Save .JSON</span>
-            <span className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-normal">Full backup</span>
+            <Database className="w-4 h-4 text-indigo-500 shrink-0" />
+            <div className="min-w-0">
+              <span className="block text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">Save .JSON</span>
+              <span className="block text-[10px] text-[#5A6275] dark:text-[#9AA3B8] truncate">Full backup</span>
+            </div>
           </button>
 
           <button
@@ -505,11 +511,13 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               const res = await copyUnusedKeysToClipboard(50);
               showToast(`Copied ${res.copied} unused codes.`, 'success');
             }}
-            className="liquid-btn p-3 rounded-[18px] liquid-acrylic-tile text-left cursor-pointer flex flex-col gap-1 min-h-[44px]"
+            className="liquid-btn px-4 py-3 rounded-full liquid-acrylic-tile text-left cursor-pointer flex items-center gap-2.5 min-h-[48px]"
           >
-            <Copy className="w-4 h-4 text-amber-500" />
-            <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">Copy 50</span>
-            <span className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-normal">Unused codes</span>
+            <Copy className="w-4 h-4 text-amber-500 shrink-0" />
+            <div className="min-w-0">
+              <span className="block text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">Copy 50</span>
+              <span className="block text-[10px] text-[#5A6275] dark:text-[#9AA3B8] truncate">Unused codes</span>
+            </div>
           </button>
 
           {!confirmUploadAll ? (
@@ -517,25 +525,29 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               type="button"
               onClick={() => setConfirmUploadAll(true)}
               disabled={isGeneratingKeys}
-              className="liquid-btn p-3 rounded-[18px] liquid-acrylic-tile text-left cursor-pointer disabled:opacity-50 flex flex-col gap-1 min-h-[44px]"
+              className="liquid-btn px-4 py-3 rounded-full liquid-acrylic-tile text-left cursor-pointer disabled:opacity-50 flex items-center gap-2.5 min-h-[48px]"
             >
-              <Cloud className={`w-4 h-4 text-sky-500 ${isGeneratingKeys ? 'animate-spin' : ''}`} />
-              <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
-                {isGeneratingKeys ? 'Saving...' : 'Save Online'}
-              </span>
-              <span className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-normal">
-                Sync to cloud
-              </span>
+              <Cloud className={`w-4 h-4 text-sky-500 shrink-0 ${isGeneratingKeys ? 'animate-spin' : ''}`} />
+              <div className="min-w-0">
+                <span className="block text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
+                  {isGeneratingKeys ? 'Saving...' : 'Save Online'}
+                </span>
+                <span className="block text-[10px] text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                  Sync to cloud
+                </span>
+              </div>
             </button>
           ) : (
             <button
               type="button"
               onClick={handleBulkGenerate}
-              className="liquid-btn p-3 rounded-[18px] border border-sky-500 bg-sky-500/18 text-left cursor-pointer flex flex-col gap-1 min-h-[44px]"
+              className="liquid-btn px-4 py-3 rounded-full border border-sky-500 bg-sky-500/18 text-left cursor-pointer flex items-center gap-2.5 min-h-[48px]"
             >
-              <Check className="w-4 h-4 text-sky-600 dark:text-sky-300" />
-              <span className="text-xs font-bold text-sky-700 dark:text-sky-200">Confirm Save?</span>
-              <span className="text-[11px] text-sky-600 dark:text-sky-300 font-normal">Tap to start</span>
+              <Check className="w-4 h-4 text-sky-600 dark:text-sky-300 shrink-0" />
+              <div className="min-w-0">
+                <span className="block text-xs font-bold text-sky-700 dark:text-sky-200 truncate">Confirm Save?</span>
+                <span className="block text-[10px] text-sky-600 dark:text-sky-300 truncate">Tap to start</span>
+              </div>
             </button>
           )}
 
@@ -543,23 +555,27 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
             <button
               type="button"
               onClick={() => setConfirmNewBatch(true)}
-              className="liquid-btn p-3 rounded-[18px] liquid-acrylic-tile text-left cursor-pointer flex flex-col gap-1 min-h-[44px]"
+              className="liquid-btn px-4 py-3 rounded-full liquid-acrylic-tile text-left cursor-pointer flex items-center gap-2.5 min-h-[48px]"
             >
-              <RefreshCw className="w-4 h-4 text-rose-500" />
-              <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">Make New Set</span>
-              <span className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-normal">
-                20,000 fresh
-              </span>
+              <RefreshCw className="w-4 h-4 text-rose-500 shrink-0" />
+              <div className="min-w-0">
+                <span className="block text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">Make New Set</span>
+                <span className="block text-[10px] text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                  20,000 fresh
+                </span>
+              </div>
             </button>
           ) : (
             <button
               type="button"
               onClick={handleRegenerateNewBatch}
-              className="liquid-btn p-3 rounded-[18px] border border-rose-500 bg-rose-500/18 text-left cursor-pointer flex flex-col gap-1 min-h-[44px]"
+              className="liquid-btn px-4 py-3 rounded-full border border-rose-500 bg-rose-500/18 text-left cursor-pointer flex items-center gap-2.5 min-h-[48px]"
             >
-              <Check className="w-4 h-4 text-rose-600 dark:text-rose-300" />
-              <span className="text-xs font-bold text-rose-700 dark:text-rose-200">Confirm New?</span>
-              <span className="text-[11px] text-rose-600 dark:text-rose-300 font-normal">Tap to confirm</span>
+              <Check className="w-4 h-4 text-rose-600 dark:text-rose-300 shrink-0" />
+              <div className="min-w-0">
+                <span className="block text-xs font-bold text-rose-700 dark:text-rose-200 truncate">Confirm New?</span>
+                <span className="block text-[10px] text-rose-600 dark:text-rose-300 truncate">Tap to confirm</span>
+              </div>
             </button>
           )}
         </div>

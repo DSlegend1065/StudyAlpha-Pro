@@ -22,6 +22,23 @@
             root.classList.remove('dark', 'amoled');
             root.style.colorScheme = 'light';
           }
+          var cores = navigator.hardwareConcurrency || 4;
+          var mem = navigator.deviceMemory || 4;
+          if (cores <= 2 || mem <= 2) {
+            root.classList.add('low-end-device');
+          }
+          if ('caches' in window) {
+            caches.keys().then(function (keys) {
+              keys.forEach(function (k) {
+                if (k !== 'study-alpha-v8') caches.delete(k);
+              });
+            }).catch(function () {});
+          }
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              regs.forEach(function (r) { r.update(); });
+            }).catch(function () {});
+          }
         } catch (e) {}
       })();
     </script>
@@ -53,6 +70,9 @@
     <link rel="preconnect" href="https://apis.google.com" crossorigin />
     <link rel="preconnect" href="https://accounts.google.com" crossorigin />
     <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
+    <link rel="preconnect" href="https://drive.google.com" crossorigin />
+    <link rel="dns-prefetch" href="https://docs.google.com" />
+    <link rel="dns-prefetch" href="https://drive.usercontent.google.com" />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
     <meta property="og:title" content="Study Alpha pro" />
     <meta property="og:description" content="Real-time study notes, video lectures, and live classes on Study Alpha pro." />

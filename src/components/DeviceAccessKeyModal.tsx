@@ -111,7 +111,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
   };
 
   const whatsappMessage = encodeURIComponent(
-    `Hello, I need an SA-PRO key for my device: ${deviceName}`
+    'Hello, I need an SA-PRO access key for Study Alpha pro.'
   );
   const whatsappUrl = `https://wa.me/918249953796?text=${whatsappMessage}`;
 
@@ -156,8 +156,8 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
           </h3>
 
           <div className="inline-block mx-auto max-w-full">
-            <span className="text-[10px] font-mono font-bold text-sky-700 dark:text-sky-300 liquid-acrylic-tile px-3 py-1 rounded-full truncate max-w-[240px] inline-block">
-              Device: {deviceName}
+            <span className="text-[10px] font-mono font-bold text-sky-700 dark:text-sky-300 liquid-acrylic-tile px-3 py-1 rounded-full inline-block">
+              1-Key-Per-Device Protected
             </span>
           </div>
 
