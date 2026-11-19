@@ -19,24 +19,18 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
 
   if (!isOpen) return null;
 
-  const handleJoin = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    window.open('https://t.me/Studyalphapro', '_blank', 'noopener,noreferrer');
-    onClose();
-  };
-
   const modalContent = (
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-fadeIn select-none"
+      className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-backdropFade select-none overflow-y-auto"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative w-full max-w-sm rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
+        className="relative my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           onClick={onClose}
@@ -60,13 +54,19 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
         </div>
 
         <div className="space-y-2 pt-1">
-          <button
-            onClick={handleJoin}
+          <a
+            href="https://t.me/Studyalphapro"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
             className="liquid-btn w-full flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide shadow-md shadow-sky-500/20 cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Join Channel</span>
-          </button>
+          </a>
           <button
             onClick={onClose}
             className="liquid-btn w-full py-2.5 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white cursor-pointer"

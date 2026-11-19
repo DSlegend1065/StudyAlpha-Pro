@@ -117,7 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
               playSound('click', soundEnabled);
               triggerHaptic('light', hapticsEnabled);
             }}
-            className={`nav-segment-btn relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            className={`nav-segment-btn relative z-10 flex items-center justify-center gap-1 xs:gap-1.5 py-1.5 px-1.5 xs:px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               isActive
                 ? isOldUi && item.id === 'explore'
                   ? 'text-slate-950 font-bold'
@@ -227,7 +227,11 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 className={`liquid-btn flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   notifGranted
-                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800'
+                    ? isOldUi
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800'
+                    : isOldUi
+                    ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
                     : 'border-sky-400/40 bg-sky-500/12 text-sky-700'
                 }`}
                 title="Live Class Alerts"
@@ -244,7 +248,11 @@ export const Header: React.FC<HeaderProps> = ({
                 href="https://t.me/Studyalphapro"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="liquid-btn flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/12 px-2.5 py-1.5 text-xs font-bold text-sky-700 whitespace-nowrap shrink-0"
+                className={`liquid-btn flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 ${
+                  isOldUi
+                    ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
+                    : 'border-sky-400/40 bg-sky-500/12 text-sky-700'
+                }`}
                 title="Telegram"
               >
                 <Send className="w-3.5 h-3.5" />
@@ -259,7 +267,9 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 className={`liquid-btn flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   isAdmin
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-800'
+                    ? isOldUi
+                      ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                      : 'border-amber-500/45 bg-amber-500/15 text-amber-800'
                     : isOldUi
                     ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
                     : 'border-white/80 bg-white/55 text-[#0F172A]'
@@ -273,12 +283,13 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Mobile Compact Navigation Bar */}
           <div className="flex md:hidden flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            <div className="flex items-center justify-between gap-1.5 xs:gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 {selectedSubjectId && (
                   <button
                     type="button"
                     onClick={handleBackToBatches}
+                    aria-label="Back to All Subjects"
                     className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border shrink-0 cursor-pointer ${
                       isOldUi
                         ? 'bg-slate-900 border-white/15'
@@ -295,7 +306,7 @@ export const Header: React.FC<HeaderProps> = ({
                     handleBackToBatches();
                     setActiveNavTab('explore');
                   }}
-                  className={`nav-segment-btn text-sm font-extrabold tracking-tight whitespace-nowrap cursor-pointer ${
+                  className={`nav-segment-btn text-[13px] xs:text-sm font-extrabold tracking-tight truncate cursor-pointer text-left ${
                     isOldUi ? 'text-white' : 'text-[#1F1F1F]'
                   }`}
                 >
@@ -306,12 +317,17 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 xs:gap-1.5 shrink-0">
                 <a
                   href="https://t.me/Studyalphapro"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-[#1A73E8]/25 bg-[#E8F0FE] text-[#1A73E8]"
+                  aria-label="Telegram"
+                  className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border ${
+                    isOldUi
+                      ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
+                      : 'border-[#1A73E8]/25 bg-[#E8F0FE] text-[#1A73E8]'
+                  }`}
                   title="Telegram"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -323,9 +339,14 @@ export const Header: React.FC<HeaderProps> = ({
                     triggerHaptic('light', hapticsEnabled);
                     window.dispatchEvent(new CustomEvent('open-notification-prompt'));
                   }}
+                  aria-label="Live Class Alerts"
                   className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
                     notifGranted
-                      ? 'border-emerald-500/30 bg-emerald-50 text-emerald-700'
+                      ? isOldUi
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-emerald-500/30 bg-emerald-50 text-emerald-700'
+                      : isOldUi
+                      ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
                       : 'border-[#1A73E8]/25 bg-[#E8F0FE] text-[#1A73E8]'
                   }`}
                   title="Live Class Alerts"
@@ -339,14 +360,15 @@ export const Header: React.FC<HeaderProps> = ({
                     triggerHaptic('light', hapticsEnabled);
                     onOpenAdminPinModal();
                   }}
-                  className={`liquid-btn flex items-center gap-1 h-8 px-2.5 rounded-full border text-xs font-bold whitespace-nowrap cursor-pointer ${
+                  aria-label="Admin Portal"
+                  className={`liquid-btn flex items-center justify-center gap-1 h-8 px-2 xs:px-2.5 rounded-full border text-xs font-bold whitespace-nowrap cursor-pointer ${
                     isOldUi
                       ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
                       : 'border-black/10 bg-[#F8FAFC] text-[#1F1F1F]'
                   }`}
                 >
-                  <Shield className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Admin</span>
+                  <Shield className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span className="hidden min-[340px]:inline">Admin</span>
                 </button>
               </div>
             </div>

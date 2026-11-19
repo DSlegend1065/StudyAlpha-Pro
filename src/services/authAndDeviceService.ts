@@ -63,6 +63,16 @@ export interface UserOnboardingResolution {
 }
 
 export const CURRENT_SETUP_EPOCH = 2;
+export const PRIMARY_ADMIN_EMAIL = 'naikkabita40@gmail.com';
+
+export function isPrimaryAdminAuthenticated(): boolean {
+  const currentUser = auth.currentUser;
+  return Boolean(
+    currentUser &&
+      currentUser.emailVerified &&
+      currentUser.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL
+  );
+}
 
 const LEGACY_STORAGE_KEYS = [
   'sapro_recognized_device_id_v1',
@@ -432,6 +442,32 @@ export async function resolveDeviceAndUserUiDecision(
   const devicePath = `deviceDecisions/${deviceId}`;
   const userPath = `users/${user.uid}`;
 
+  // If Firebase Auth state changed or signed out before resolution ran, skip protected Firestore reads cleanly
+  if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
+    const localChoice = getCachedLockedUiMode();
+    const detected = await detectUserDeviceName().catch(() => 'Recognized Device');
+    const safeName = (detected || 'Recognized Device').slice(0, 155);
+    if (localChoice) {
+      return {
+        status: 'locked',
+        uiMode: localChoice,
+        deviceId,
+        uniqueDeviceKey,
+        deviceName: safeName,
+        hardwareSignature,
+        recognizedBy: 'local_lock'
+      };
+    }
+    return {
+      status: 'needs_onboarding',
+      uiMode: 'varom',
+      deviceId,
+      uniqueDeviceKey,
+      deviceName: safeName,
+      hardwareSignature
+    };
+  }
+
   // Check device name + Firestore device & user records in parallel for minimum latency
   const [detectedName, devResult, userResult] = await Promise.all([
     detectUserDeviceName().catch(() => 'Recognized Device'),
@@ -739,6 +775,9 @@ export function subscribeToUserDeviceKeyGuard(
   currentDeviceName: string,
   onMismatch: (details: DeviceKeyMismatchDetails) => void
 ): () => void {
+  if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
+    return () => {};
+  }
   const incomingKey = getOrCreateUniqueDeviceKey(user.uid);
   const userRef = doc(db, 'users', user.uid);
 
@@ -781,6 +820,13 @@ export function subscribeToUserDeviceKeyGuard(
  */
 export async function resetUserAuthorizedDeviceKey(uid: string): Promise<void> {
   const safeUid = sanitizeFirestoreId(uid);
+  const currentUid = auth.currentUser?.uid;
+  const canModifyUserDoc =
+    isPrimaryAdminAuthenticated() || (Boolean(currentUid) && currentUid === safeUid);
+  if (!canModifyUserDoc) {
+    return;
+  }
+
   const path = `users/${safeUid}`;
   try {
     const snap = await getDoc(doc(db, 'users', safeUid));
@@ -834,7 +880,12 @@ export interface TodayFirebaseManagementRecord {
 export async function fetchTodayAuthAndUiRecords(): Promise<{
   todayUsers: TodayFirebaseManagementRecord[];
   todayDecisions: TodayFirebaseManagementRecord[];
+  requiresAdminGoogleAuth?: boolean;
 }> {
+  if (!isPrimaryAdminAuthenticated()) {
+    return { todayUsers: [], todayDecisions: [], requiresAdminGoogleAuth: true };
+  }
+
   const now = new Date();
   const todayUsers: TodayFirebaseManagementRecord[] = [];
   const todayDecisions: TodayFirebaseManagementRecord[] = [];
@@ -875,7 +926,7 @@ export async function fetchTodayAuthAndUiRecords(): Promise<{
     handleFirestoreError(err, OperationType.LIST, 'deviceDecisions');
   }
 
-  return { todayUsers, todayDecisions };
+  return { todayUsers, todayDecisions, requiresAdminGoogleAuth: false };
 }
 
 /**
@@ -885,7 +936,12 @@ export async function fetchTodayAuthAndUiRecords(): Promise<{
 export async function deleteTodayAuthAndUiRecords(): Promise<{
   deletedUsers: number;
   deletedDecisions: number;
+  requiresAdminGoogleAuth?: boolean;
 }> {
+  if (!isPrimaryAdminAuthenticated()) {
+    return { deletedUsers: 0, deletedDecisions: 0, requiresAdminGoogleAuth: true };
+  }
+
   const { todayUsers, todayDecisions } = await fetchTodayAuthAndUiRecords();
   let deletedUsers = 0;
   let deletedDecisions = 0;
@@ -908,7 +964,7 @@ export async function deleteTodayAuthAndUiRecords(): Promise<{
     }
   }
 
-  return { deletedUsers, deletedDecisions };
+  return { deletedUsers, deletedDecisions, requiresAdminGoogleAuth: false };
 }
 
 // =========================================================================
@@ -1133,19 +1189,21 @@ export async function clearAllLiveSessionsAndFalseDevices(): Promise<number> {
     console.debug('Clear liveSessions note:', err);
   }
 
-  try {
-    const uSnap = await getDocs(collection(db, 'users'));
-    await Promise.all(
-      uSnap.docs.map((d) => deleteDoc(doc(db, 'users', d.id)).catch(() => {}))
-    );
-  } catch {}
+  if (isPrimaryAdminAuthenticated()) {
+    try {
+      const uSnap = await getDocs(collection(db, 'users'));
+      await Promise.all(
+        uSnap.docs.map((d) => deleteDoc(doc(db, 'users', d.id)).catch(() => {}))
+      );
+    } catch {}
 
-  try {
-    const dSnap = await getDocs(collection(db, 'deviceDecisions'));
-    await Promise.all(
-      dSnap.docs.map((d) => deleteDoc(doc(db, 'deviceDecisions', d.id)).catch(() => {}))
-    );
-  } catch {}
+    try {
+      const dSnap = await getDocs(collection(db, 'deviceDecisions'));
+      await Promise.all(
+        dSnap.docs.map((d) => deleteDoc(doc(db, 'deviceDecisions', d.id)).catch(() => {}))
+      );
+    } catch {}
+  }
 
   return deletedCount;
 }

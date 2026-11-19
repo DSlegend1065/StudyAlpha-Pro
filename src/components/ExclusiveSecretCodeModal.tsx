@@ -269,7 +269,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className={`fixed inset-0 z-[2147483647] flex items-center justify-center p-4 ${
+      className={`fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto ${
         isOldUi ? 'bg-black/80' : 'bg-slate-900/50 backdrop-blur-sm'
       }`}
     >
@@ -277,10 +277,10 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
         initial={isOldUi ? { opacity: 0, scale: 0.96 } : { opacity: 0, scale: 0.96, y: 10, filter: 'blur(8px)' }}
         animate={isOldUi ? { opacity: 1, scale: 1 } : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
         transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-        className={`relative w-full max-w-md overflow-hidden ${
+        className={`relative w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto ${
           isOldUi
-            ? 'rounded-2xl bg-[#0B1120] border border-white/15 p-6 text-white shadow-xl'
-            : 'rounded-[28px] bg-white border border-slate-200/90 p-6 sm:p-7 text-[#14171F] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)]'
+            ? 'rounded-2xl bg-[#0B1120] border border-white/15 p-5 sm:p-6 text-white shadow-xl'
+            : 'rounded-[28px] bg-white border border-slate-200/90 p-5 sm:p-7 text-[#14171F] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)]'
         }`}
       >
         {/* Top Row: Simple Icon + Title + Close Button */}
@@ -300,14 +300,14 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
             <div>
               <h2
                 className={`text-lg sm:text-xl font-extrabold tracking-tight ${
-                  isOldUi ? 'text-white' : 'text-[#14171F] dark:text-white'
+                  isOldUi ? 'text-white' : 'text-[#14171F]'
                 }`}
               >
                 {isSuccess ? 'Folder Unlocked' : 'Exclusive Folder Password'}
               </h2>
               <p
                 className={`text-xs sm:text-sm font-semibold mt-0.5 ${
-                  isOldUi ? 'text-slate-400' : 'text-[#5A6275] dark:text-slate-300'
+                  isOldUi ? 'text-slate-400' : 'text-[#5A6275]'
                 }`}
               >
                 Enter your access code below to open this folder.
@@ -323,7 +323,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition cursor-pointer ${
               isOldUi
                 ? 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'
-                : 'liquid-btn liquid-acrylic-tile text-[#5A6275] dark:text-slate-300'
+                : 'liquid-btn liquid-acrylic-tile text-[#5A6275]'
             }`}
           >
             <X className="w-4 h-4" />
@@ -336,7 +336,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
             <label
               htmlFor="exclusive-password-input"
               className={`block text-xs font-extrabold uppercase tracking-wider mb-2 ${
-                isOldUi ? 'text-slate-300' : 'text-[#14171F] dark:text-slate-200'
+                isOldUi ? 'text-slate-300' : 'text-[#14171F]'
               }`}
             >
               Password / Access Code
@@ -358,7 +358,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
                 className={`w-full rounded-full px-5 py-3.5 pr-12 text-base sm:text-lg font-extrabold tracking-wide focus:outline-none transition ${
                   isOldUi
                     ? 'bg-[#050811] border border-white/20 text-white placeholder-slate-500 focus:border-amber-400'
-                    : 'liquid-acrylic-input text-[#14171F] dark:text-white placeholder-[#5A6275]/60 dark:placeholder-slate-500 focus:ring-2 focus:ring-sky-500/45 shadow-inner'
+                    : 'liquid-acrylic-input text-[#14171F] placeholder-[#5A6275]/60 focus:ring-2 focus:ring-sky-500/45 shadow-inner'
                 }`}
               />
               <button
@@ -369,7 +369,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
                 className={`absolute right-3 p-2 rounded-full cursor-pointer ${
                   isOldUi
                     ? 'text-slate-400 hover:text-white'
-                    : 'text-[#5A6275] dark:text-slate-400 hover:text-[#14171F] dark:hover:text-white'
+                    : 'text-[#5A6275] hover:text-[#14171F]'
                 }`}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

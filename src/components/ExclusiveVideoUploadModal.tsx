@@ -11,7 +11,12 @@ import {
   FileCheck
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
-import { getYouTubeThumbnail, getGoogleDriveThumbnail } from '../utils/driveUtils';
+import {
+  getYouTubeThumbnail,
+  getGoogleDriveThumbnail,
+  extractGoogleDriveId,
+  extractGoogleDriveResourceKey
+} from '../utils/driveUtils';
 import {
   uploadFileToCloudFirestore,
   compressImageFileToDataUrl,
@@ -134,21 +139,21 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     return '';
   };
 
-  // Recognize thumbnails strictly within the middle 25%–75% section for Exclusive Content (never start or end)
+  // Permanently lock default video DP to the EXACT 50% middle frame (never start, never end)
   const extractThumbnailCandidates = async (videoEl: HTMLVideoElement, duration: number) => {
     setIsRecognizing(true);
-    setRecognitionStatus('Capturing random middle-frame thumbnail (25%–75%)...');
+    setRecognitionStatus('Capturing exact 50% middle-frame thumbnail...');
 
     const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 10;
+    const exactMid = Number((safeDur * 0.5).toFixed(2));
     const minMid = safeDur * 0.25;
     const maxMid = safeDur * 0.75;
-    const randomMid = minMid + Math.random() * Math.max(0.05, maxMid - minMid);
 
     const rawTimestamps = [
-      randomMid,
-      safeDur * 0.35,
-      safeDur * 0.5,
-      safeDur * 0.65
+      exactMid,
+      safeDur * 0.4,
+      safeDur * 0.6,
+      safeDur * 0.35
     ];
 
     const timestamps = rawTimestamps
@@ -166,7 +171,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
           videoEl.removeEventListener('seeked', onSeeked);
           resolve();
         };
-        const timeoutId = window.setTimeout(finish, 2200);
+        const timeoutId = window.setTimeout(finish, 3200);
         const onSeeked = () => {
           window.clearTimeout(timeoutId);
           const frameData = captureFrameFromVideo(videoEl);
@@ -181,7 +186,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     setThumbnailCandidates(frames);
     if (frames.length > 0) {
       setRecognizedThumbnail(frames[0]);
-      setRecognitionStatus('Middle-frame thumbnail captured cleanly!');
+      setRecognitionStatus('Exact 50% middle-frame thumbnail captured cleanly!');
     }
     setIsRecognizing(false);
   };
@@ -246,7 +251,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     tempVideo.onloadedmetadata = async () => {
       const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
       setVideoDuration(dur);
-      setCurrentTimeSec(Number((dur * (0.25 + Math.random() * 0.5)).toFixed(1)));
+      setCurrentTimeSec(Number((dur * 0.5).toFixed(1)));
       await extractThumbnailCandidates(tempVideo, dur);
     };
 
@@ -271,17 +276,44 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       return;
     }
 
-    // 2. Google Drive Video Auto-Detection (reads actual video preview from Google Drive)
+    // 2. Google Drive Video Auto-Detection (extracts exact 50% middle frame via backend proxy with Drive thumb fallback)
+    const driveId = extractGoogleDriveId(trimmed);
     const driveThumb = getGoogleDriveThumbnail(trimmed, 'w800');
-    if (driveThumb) {
-      const driveCandidates = [
-        driveThumb,
-        getGoogleDriveThumbnail(trimmed, 'w640') || driveThumb
-      ];
-      setRecognizedThumbnail(driveThumb);
-      setThumbnailCandidates(Array.from(new Set(driveCandidates)));
-      setRecognitionStatus('Google Drive video preview DP automatically extracted!');
-      playSound('pop', soundEnabled);
+    if (driveId) {
+      if (driveThumb) {
+        const driveCandidates = [
+          driveThumb,
+          getGoogleDriveThumbnail(trimmed, 'w640') || driveThumb
+        ];
+        setRecognizedThumbnail(driveThumb);
+        setThumbnailCandidates(Array.from(new Set(driveCandidates)));
+      }
+      setIsRecognizing(true);
+      setRecognitionStatus('Extracting exact 50% middle frame from Google Drive video...');
+      const rk = extractGoogleDriveResourceKey(trimmed);
+      const rkParam = rk ? `&rk=${encodeURIComponent(rk)}` : '';
+      const tempVideo = document.createElement('video');
+      tempVideo.crossOrigin = 'anonymous';
+      tempVideo.muted = true;
+      tempVideo.playsInline = true;
+      tempVideo.preload = 'metadata';
+      tempVideo.src = `/api/media/gdrive-stream/${encodeURIComponent(driveId)}?kind=video&mode=transcode&q=360p${rkParam}`;
+      const safetyTimer = window.setTimeout(() => {
+        setIsRecognizing(false);
+        setRecognitionStatus('Google Drive video preview ready!');
+      }, 12000);
+      tempVideo.onloadedmetadata = async () => {
+        window.clearTimeout(safetyTimer);
+        const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
+        setVideoDuration(dur);
+        await extractThumbnailCandidates(tempVideo, dur);
+        playSound('pop', soundEnabled);
+      };
+      tempVideo.onerror = () => {
+        window.clearTimeout(safetyTimer);
+        setIsRecognizing(false);
+        setRecognitionStatus('Google Drive video preview DP ready!');
+      };
       return;
     }
 
@@ -405,13 +437,13 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
-      className="fixed inset-0 w-screen h-[100dvh] z-[2147483647] flex items-center justify-center p-3 sm:p-5 select-none overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-3 sm:p-5 select-none overflow-y-auto animate-backdropFade"
       style={{
         position: 'fixed',
         top: 0,
+        right: 0,
+        bottom: 0,
         left: 0,
-        width: '100vw',
-        height: '100dvh',
         backgroundColor: 'rgba(18, 5, 27, 0.92)',
         backdropFilter: 'blur(24px)',
         WebkitBackdropFilter: 'blur(24px)',

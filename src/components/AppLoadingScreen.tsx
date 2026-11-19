@@ -76,9 +76,10 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
 
   const outerContainerStyle: React.CSSProperties = {
     position: 'fixed',
-    inset: 0,
-    width: '100vw',
-    height: '100dvh',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     zIndex: 2147483647,
     display: 'flex',
     flexDirection: 'column',
@@ -90,11 +91,15 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     backgroundColor: uiMode === 'old' ? '#050811' : isDark ? '#0D1017' : '#F6F7FA',
     color: isDark ? '#F2F4F8' : '#14171F',
     opacity: isDismissing ? 0 : isVisible ? 1 : 0,
-    filter: isDismissing ? 'blur(14px)' : isVisible ? 'blur(0px)' : 'blur(10px)',
+    transition: 'opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1)',
+    pointerEvents: isDismissing ? 'none' : 'auto'
+  };
+
+  const innerAnimStyle: React.CSSProperties = {
+    filter: isDismissing ? 'blur(12px)' : isVisible ? 'blur(0px)' : 'blur(8px)',
     transform: isDismissing ? 'scale(1.03)' : isVisible ? 'scale(1)' : 'scale(0.97)',
     transition:
-      'opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1), filter 0.38s cubic-bezier(0.22, 1, 0.36, 1), transform 0.38s cubic-bezier(0.22, 1, 0.36, 1)',
-    pointerEvents: isDismissing ? 'none' : 'auto'
+      'filter 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)'
   };
 
   const splashContent = (
@@ -103,7 +108,10 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       style={outerContainerStyle}
       className="select-none cursor-pointer"
     >
-      <div className="flex flex-col items-center justify-center text-center space-y-6">
+      <div
+        style={innerAnimStyle}
+        className="flex flex-col items-center justify-center text-center space-y-6"
+      >
         {/* Unique & Simple Multi-Colored Rotating Mini Circles Orbit */}
         <div className="relative flex items-center justify-center w-28 h-28">
           <div className="absolute inset-0 animate-varom-orbit">

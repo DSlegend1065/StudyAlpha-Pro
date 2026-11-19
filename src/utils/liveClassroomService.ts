@@ -159,7 +159,13 @@ export async function triggerNativeNotification(payload: LiveNotificationPayload
     notif.onclick = () => {
       window.focus();
       if (joinUrl) {
-        window.open(joinUrl, '_blank');
+        const link = document.createElement('a');
+        link.href = joinUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
       }
       notif.close();
     };

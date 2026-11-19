@@ -127,13 +127,14 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     );
   }, [subjects, selectedSubjectId]);
 
-  const isExclusiveSubject = subject.id.startsWith('exclusive_');
-  const isMpsSubject = subject.id === 'mps_works' || subject.id === 'mps';
+  const safeSubjectId = subject?.id || '';
+  const isExclusiveSubject = safeSubjectId.startsWith('exclusive_');
+  const isMpsSubject = safeSubjectId === 'mps_works' || safeSubjectId === 'mps';
 
   const currentSubFolders = useMemo(() => {
     return subFolders.filter((sf) => {
       if (!subject) return true;
-      const sid = (subject.id || '').toLowerCase();
+      const sid = safeSubjectId.toLowerCase();
       if (isExclusiveSubject) {
         return sf.id === 'lecture' || sf.id === 'photos';
       }
@@ -142,12 +143,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       if (['english', 'hindi', 'sst', 'social'].includes(sid) && ['acp', 'module'].includes(sf.id)) return false;
       return subject.allowedSubFolders ? subject.allowedSubFolders.includes(sf.id) : true;
     });
-  }, [subFolders, subject, isExclusiveSubject]);
+  }, [subFolders, subject, safeSubjectId, isExclusiveSubject]);
 
   const subjectMaterials = useMemo(() => {
-    const targetNorm = normalizeSubjectId(subject.id);
+    const targetNorm = normalizeSubjectId(safeSubjectId);
     return studyMaterials.filter((m) => normalizeSubjectId(m.subjectId) === targetNorm);
-  }, [studyMaterials, subject.id]);
+  }, [studyMaterials, safeSubjectId]);
 
   const chapters = useMemo(() => {
     const set = new Set<string>();
@@ -312,9 +313,27 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     } catch {}
   };
 
+  const isYouTubeMaterial = (mat: StudyMaterial): boolean => {
+    const rawUrl = mat.driveUrl || mat.pdfUrl || '';
+    if (!rawUrl) return false;
+    if (/(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(rawUrl)) {
+      return true;
+    }
+    try {
+      return resolveMediaUrl(rawUrl).type === 'youtube';
+    } catch {
+      return false;
+    }
+  };
+
   const handleOpenMaterial = (mat: StudyMaterial) => {
     const normalizedMat = prepareMaterialForPreview(mat);
-    if (!isAdmin && !isExclusiveMaterial(normalizedMat) && !isDeviceVerified()) {
+    if (
+      !isAdmin &&
+      !isExclusiveMaterial(normalizedMat) &&
+      !isYouTubeMaterial(normalizedMat) &&
+      !isDeviceVerified()
+    ) {
       setPendingMaterial(normalizedMat);
       setIsDeviceKeyModalOpen(true);
       return;
@@ -328,7 +347,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   const handleDownloadMaterial = (e: React.MouseEvent, mat: StudyMaterial) => {
     e.stopPropagation();
-    if (!isAdmin && !isExclusiveMaterial(mat) && !isDeviceVerified()) {
+    if (
+      !isAdmin &&
+      !isExclusiveMaterial(mat) &&
+      !isYouTubeMaterial(mat) &&
+      !isDeviceVerified()
+    ) {
       setPendingMaterial(prepareMaterialForPreview(mat));
       setIsDeviceKeyModalOpen(true);
       return;
@@ -337,7 +361,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     const resolved = resolveMediaUrl(mat.driveUrl || mat.pdfUrl);
     const targetUrl = resolved.openInNativeUrl || mat.driveUrl || mat.pdfUrl || '';
     if (targetUrl) {
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      const link = document.createElement('a');
+      link.href = targetUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
       showToast(`Opening "${mat.title}"...`, 'info');
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
@@ -378,6 +408,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         onSuccess={() => setIsExclusiveLocked(false)}
       />
     );
+  }
+
+  if (!subject) {
+    return null;
   }
 
   return (
@@ -809,6 +843,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         title={mat.title}
                         chapter={mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
                         isExclusive={isExclusiveSubject || (mat.subjectId || '').startsWith('exclusive_')}
+                        priority={idx < 4}
                       />
 
                       <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">

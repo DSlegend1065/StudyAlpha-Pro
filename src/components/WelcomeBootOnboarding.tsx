@@ -172,7 +172,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
   }, [step, selectedChoice, isLocking]);
 
   return (
-    <div className="fixed inset-0 z-[100] w-screen h-[100dvh] overflow-hidden select-none bg-[#050811]">
+    <div className="fixed inset-0 z-[100] overflow-hidden select-none bg-[#050811]">
       <AnimatePresence mode="wait">
         {step === 'booting' ? (
           /* STAGE 0: Multi-Colored Mini Circles Booting Animation */
@@ -513,7 +513,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
             animate={{ opacity: 1, filter: 'blur(0px)' }}
             exit={{ opacity: 0, filter: 'blur(18px)' }}
             transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute inset-0 flex items-center justify-center px-5 bg-[#050811]/90 text-white overflow-hidden"
+            className="absolute inset-0 flex items-center justify-center px-4 sm:px-5 py-5 bg-[#050811]/90 text-white overflow-y-auto"
             style={{
               backdropFilter: 'blur(28px) saturate(190%)',
               WebkitBackdropFilter: 'blur(28px) saturate(190%)'
@@ -530,7 +530,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                     backdropFilter: 'blur(28px) saturate(190%)',
                     WebkitBackdropFilter: 'blur(28px) saturate(190%)'
                   }}
-                  className="relative max-w-md w-full rounded-[36px] border border-white/25 bg-white/[0.08] px-7 sm:px-9 py-9 text-center shadow-[0_28px_72px_-10px_rgba(14,165,233,0.52),inset_0_1.5px_1px_rgba(255,255,255,0.45)] overflow-hidden"
+                  className="relative my-auto max-w-md w-full rounded-[32px] sm:rounded-[36px] border border-white/25 bg-white/[0.08] px-6 sm:px-9 py-6 sm:py-9 text-center shadow-[0_28px_72px_-10px_rgba(14,165,233,0.52),inset_0_1.5px_1px_rgba(255,255,255,0.45)] overflow-hidden"
                 >
                   {/* Specular light sweep */}
                   <motion.div
@@ -606,7 +606,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   backdropFilter: 'blur(24px) saturate(180%)',
                   WebkitBackdropFilter: 'blur(24px) saturate(180%)'
                 }}
-                className="relative max-w-md w-full rounded-[32px] border border-white/20 bg-[#0B1120]/88 px-7 sm:px-9 py-9 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.16)]"
+                className="relative my-auto max-w-md w-full rounded-[28px] sm:rounded-[32px] border border-white/20 bg-[#0B1120]/88 px-6 sm:px-9 py-6 sm:py-9 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.16)]"
               >
                 <motion.div
                   initial={{ opacity: 0, scale: 0.88 }}
@@ -685,7 +685,7 @@ export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null 
             backdropFilter: 'blur(24px) saturate(180%)',
             WebkitBackdropFilter: 'blur(24px) saturate(180%)'
           }}
-          className="fixed inset-0 z-[2147483646] flex items-center justify-center px-5 bg-[#050811]/88 text-white select-none overflow-hidden"
+          className="fixed inset-0 z-[2147483646] flex items-center justify-center px-4 sm:px-5 py-5 bg-[#050811]/88 text-white select-none overflow-y-auto"
         >
           {mode === 'varom' ? (
             <>
@@ -698,7 +698,7 @@ export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null 
                   backdropFilter: 'blur(24px) saturate(180%)',
                   WebkitBackdropFilter: 'blur(24px) saturate(180%)'
                 }}
-                className="relative max-w-md w-full rounded-[36px] border border-white/25 bg-white/[0.08] px-8 py-9 text-center shadow-[0_28px_72px_-10px_rgba(14,165,233,0.52),inset_0_1.5px_1px_rgba(255,255,255,0.45)] overflow-hidden"
+                className="relative my-auto max-w-md w-full rounded-[32px] sm:rounded-[36px] border border-white/25 bg-white/[0.08] px-6 sm:px-8 py-6 sm:py-9 text-center shadow-[0_28px_72px_-10px_rgba(14,165,233,0.52),inset_0_1.5px_1px_rgba(255,255,255,0.45)] overflow-hidden"
               >
                 <motion.div
                   initial={{ x: '-130%', opacity: 0.3 }}
@@ -734,7 +734,7 @@ export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null 
                 backdropFilter: 'blur(24px) saturate(180%)',
                 WebkitBackdropFilter: 'blur(24px) saturate(180%)'
               }}
-              className="relative max-w-md w-full rounded-[32px] border border-white/20 bg-[#0B1120]/90 px-8 py-9 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.16)]"
+              className="relative my-auto max-w-md w-full rounded-[28px] sm:rounded-[32px] border border-white/20 bg-[#0B1120]/90 px-6 sm:px-8 py-6 sm:py-9 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.16)]"
             >
               <div className="mx-auto mb-5 flex justify-center">
                 <OldUiCustomLogo size="lg" />

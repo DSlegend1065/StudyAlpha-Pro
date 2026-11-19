@@ -490,15 +490,16 @@ export const LiveClassroomHub: React.FC = () => {
                                 </p>
                               </div>
 
-                              <button
-                                type="button"
-                                onClick={() => window.open(liveUrl, '_blank', 'noopener,noreferrer')}
+                              <a
+                                href={liveUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="liquid-btn px-6 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 cursor-pointer flex items-center justify-center gap-2 shrink-0 min-h-[48px] whitespace-nowrap"
                               >
                                 <GraduationCap className="w-5 h-5 shrink-0" />
                                 <span>Join Live Class</span>
                                 <ExternalLink className="w-4 h-4 shrink-0" />
-                              </button>
+                              </a>
                             </div>
                           </div>
                         </div>
@@ -713,9 +714,9 @@ export const LiveClassroomHub: React.FC = () => {
             onClick={(e) => {
               if (e.target === e.currentTarget) setActivePlayerClass(null);
             }}
-            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-fadeIn"
+            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-backdropFade overflow-y-auto"
           >
-            <div className="relative w-full max-w-lg rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-5">
+            <div className="relative my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-acrylic-card p-5 sm:p-6 shadow-2xl space-y-5">
               <button
                 type="button"
                 onClick={() => setActivePlayerClass(null)}
@@ -767,15 +768,16 @@ export const LiveClassroomHub: React.FC = () => {
                   'https://classroom.google.com';
                 return (
                   <div className="space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => window.open(modalJoinUrl, '_blank', 'noopener,noreferrer')}
+                    <a
+                      href={modalJoinUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="liquid-btn w-full py-3.5 px-4 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-sm shadow-lg shadow-sky-500/20 cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
                     >
                       <GraduationCap className="w-5 h-5 shrink-0" />
                       <span>Join Class (Student View)</span>
                       <ExternalLink className="w-4 h-4 shrink-0" />
-                    </button>
+                    </a>
                     <p className="text-[11px] text-center text-[#5A6275] dark:text-[#9AA3B8] font-medium">
                       Teacher hosting controls are available inside Admin Panel.
                     </p>

@@ -46,7 +46,8 @@ import {
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   fetchTodayAuthAndUiRecords,
-  deleteTodayAuthAndUiRecords
+  deleteTodayAuthAndUiRecords,
+  PRIMARY_ADMIN_EMAIL
 } from '../services/authAndDeviceService';
 
 interface AdminPortalPageProps {
@@ -76,8 +77,17 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     hapticsEnabled,
     isFirebaseConnected,
     uiMode,
-    completeOnboardingChoice
+    completeOnboardingChoice,
+    authUser,
+    authLoading,
+    signInWithGoogle
   } = useStudy();
+
+  const isPrimaryAdminGoogleSignedIn = Boolean(
+    authUser &&
+      authUser.emailVerified &&
+      authUser.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL
+  );
 
   const [activeAdminTab, setActiveAdminTab] = useState<
     'materials' | 'live_classes' | 'live_sessions' | 'reorder' | 'keys' | 'backup'
@@ -116,9 +126,23 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [confirmClearToday, setConfirmClearToday] = useState(false);
 
   const handleCheckTodayRecords = async () => {
+    if (!isPrimaryAdminGoogleSignedIn) {
+      showToast(
+        `Sign in with Admin Google account (${PRIMARY_ADMIN_EMAIL}) first to check cloud user records.`,
+        'info'
+      );
+      return;
+    }
     setIsCheckingToday(true);
     try {
       const res = await fetchTodayAuthAndUiRecords();
+      if (res.requiresAdminGoogleAuth) {
+        showToast(
+          `Sign in with Admin Google account (${PRIMARY_ADMIN_EMAIL}) first to check cloud user records.`,
+          'info'
+        );
+        return;
+      }
       setTodaySummary({ users: res.todayUsers.length, decisions: res.todayDecisions.length });
       showToast(
         `Found ${res.todayUsers.length} sign-ins & ${res.todayDecisions.length} UI choices from today`,
@@ -132,9 +156,25 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   };
 
   const handleDeleteTodayRecords = async () => {
+    if (!isPrimaryAdminGoogleSignedIn) {
+      setConfirmClearToday(false);
+      showToast(
+        `Sign in with Admin Google account (${PRIMARY_ADMIN_EMAIL}) first to delete today records.`,
+        'info'
+      );
+      return;
+    }
     setIsClearingToday(true);
     try {
       const res = await deleteTodayAuthAndUiRecords();
+      if (res.requiresAdminGoogleAuth) {
+        setConfirmClearToday(false);
+        showToast(
+          `Sign in with Admin Google account (${PRIMARY_ADMIN_EMAIL}) first to delete today records.`,
+          'info'
+        );
+        return;
+      }
       setTodaySummary({ users: 0, decisions: 0 });
       setConfirmClearToday(false);
       playSound('success', soundEnabled);
@@ -268,14 +308,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setNewSize(formatFileBytes(file.size));
     }
 
-    // Video frame extraction: Standard Lectures capture from start (0.5s); Exclusive Content captures random middle frame (25%–75%)
+    // Video frame extraction: Permanently capture the EXACT 50% middle frame (duration * 0.5) for all videos
     if (file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name)) {
       const tempObjUrl = URL.createObjectURL(file);
       const tempVideo = document.createElement('video');
       tempVideo.src = tempObjUrl;
       tempVideo.muted = true;
       tempVideo.playsInline = true;
-      const isExclTarget = (newSubjectId || '').toLowerCase().startsWith('exclusive_');
       const cleanupTemp = () => {
         try {
           URL.revokeObjectURL(tempObjUrl);
@@ -284,12 +323,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       const safetyRevokeTimer = window.setTimeout(cleanupTemp, 12000);
       tempVideo.onloadedmetadata = () => {
         const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
-        if (isExclTarget) {
-          const seekTime = dur * (0.25 + Math.random() * 0.5);
-          tempVideo.currentTime = Math.max(0.25 * dur, Math.min(0.75 * dur, Number(seekTime.toFixed(2))));
-        } else {
-          tempVideo.currentTime = dur >= 1 ? 0.5 : 0;
-        }
+        tempVideo.currentTime = Number((dur * 0.5).toFixed(2));
       };
       tempVideo.onseeked = () => {
         window.clearTimeout(safetyRevokeTimer);
@@ -357,7 +391,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
     setIsExtractingFrame(true);
     setExtractedVideoName(file.name);
-    showToast('Capturing middle-frame cover photo (25%–75%) & preparing video...', 'info');
+    showToast('Capturing exact 50% middle-frame cover photo & preparing video...', 'info');
 
     const videoUrl = URL.createObjectURL(file);
     const tempVideo = document.createElement('video');
@@ -367,8 +401,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
     tempVideo.onloadedmetadata = () => {
       const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
-      const seekTime = dur * (0.25 + Math.random() * 0.5);
-      tempVideo.currentTime = seekTime;
+      tempVideo.currentTime = Number((dur * 0.5).toFixed(2));
     };
 
     tempVideo.onseeked = async () => {
@@ -733,7 +766,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             </div>
 
             {isAvatarMenuOpen && (
-              <div className="absolute left-0 top-full mt-2 z-30 rounded-[22px] liquid-acrylic-card p-3.5 shadow-2xl w-72">
+              <div className="absolute left-0 top-full mt-2 z-30 rounded-[22px] liquid-acrylic-card p-3.5 shadow-2xl w-72 max-w-[calc(100vw-2.5rem)]">
                 <div className="flex items-center justify-between mb-2.5">
                   <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
                     Choose Profile Picture
@@ -1613,8 +1646,22 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   <button
                     type="button"
                     onClick={() => {
-                      exportBackupJson();
-                      showToast('Downloading backup file...', 'info');
+                      try {
+                        const json = exportBackupJson();
+                        const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const stamp = new Date().toISOString().slice(0, 10);
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = `study-alpha-pro-backup-${stamp}.json`;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        showToast('Backup JSON downloaded!', 'success');
+                      } catch {
+                        showToast('Failed to export backup file.', 'error');
+                      }
                     }}
                     className="liquid-btn flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full liquid-acrylic-card text-[#14171F] dark:text-[#F2F4F8] text-xs font-bold cursor-pointer min-h-[44px]"
                   >
@@ -1686,6 +1733,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1 leading-relaxed">
                     Removes only today&apos;s signed-in user accounts and UI selection records (Old UI / Varom UI) from Firebase so the web app starts completely new for everyone. Study files remain untouched.
                   </p>
+                  {!isPrimaryAdminGoogleSignedIn && (
+                    <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-2">
+                      Requires Admin Google Sign-In ({PRIMARY_ADMIN_EMAIL}) to read or clear cloud user records.
+                    </p>
+                  )}
                   {todaySummary && (
                     <p className="text-xs font-mono font-semibold text-sky-600 dark:text-sky-400 mt-2">
                       Today in Firebase: {todaySummary.users} sign-ins · {todaySummary.decisions} UI choices
@@ -1693,6 +1745,16 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
+                  {!isPrimaryAdminGoogleSignedIn && (
+                    <button
+                      type="button"
+                      onClick={signInWithGoogle}
+                      disabled={authLoading}
+                      className="liquid-btn px-4 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
+                    >
+                      {authLoading ? 'Signing in...' : 'Sign in with Admin Google Account'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleCheckTodayRecords}
@@ -1705,7 +1767,16 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   {!confirmClearToday ? (
                     <button
                       type="button"
-                      onClick={() => setConfirmClearToday(true)}
+                      onClick={() => {
+                        if (!isPrimaryAdminGoogleSignedIn) {
+                          showToast(
+                            `Sign in with Admin Google account (${PRIMARY_ADMIN_EMAIL}) first to delete today records.`,
+                            'info'
+                          );
+                          return;
+                        }
+                        setConfirmClearToday(true);
+                      }}
                       disabled={isClearingToday}
                       className="liquid-btn flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer min-h-[44px]"
                     >

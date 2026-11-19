@@ -13,7 +13,9 @@ import {
   AlertCircle,
   ExternalLink,
   FolderOpen,
-  FileText
+  FileText,
+  PictureInPicture2,
+  Maximize2
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -21,6 +23,37 @@ interface LecturePlayerModalProps {
   material: StudyMaterial;
   onClose: () => void;
   initialFullscreen?: boolean;
+  onPipStateChange?: (isPip: boolean, material: StudyMaterial) => void;
+}
+
+interface WebKitPipVideoElement extends HTMLVideoElement {
+  webkitSupportsPresentationMode?: (mode: 'inline' | 'fullscreen' | 'picture-in-picture') => boolean;
+  webkitSetPresentationMode?: (mode: 'inline' | 'fullscreen' | 'picture-in-picture') => void;
+  webkitPresentationMode?: 'inline' | 'fullscreen' | 'picture-in-picture';
+}
+
+function getActivePipElement(videoEl: HTMLVideoElement | null): Element | null {
+  if (typeof document === 'undefined') return null;
+  if (document.pictureInPictureElement) return document.pictureInPictureElement;
+  const wk = videoEl as WebKitPipVideoElement | null;
+  if (wk && wk.webkitPresentationMode === 'picture-in-picture') return wk;
+  return null;
+}
+
+async function exitActiveNativePip(videoEl: HTMLVideoElement | null): Promise<void> {
+  if (typeof document === 'undefined') return;
+  try {
+    if (document.pictureInPictureElement && document.exitPictureInPicture) {
+      await document.exitPictureInPicture();
+      return;
+    }
+  } catch {}
+  try {
+    const wk = videoEl as WebKitPipVideoElement | null;
+    if (wk?.webkitPresentationMode === 'picture-in-picture' && wk.webkitSetPresentationMode) {
+      wk.webkitSetPresentationMode('inline');
+    }
+  } catch {}
 }
 
 function getActiveFullscreenElement(): Element | null {
@@ -58,13 +91,17 @@ function measureMobileViewport(): { w: number; h: number; isLandscape: boolean }
 export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   material,
   onClose,
-  initialFullscreen = true
+  initialFullscreen = true,
+  onPipStateChange
 }) => {
-  const { soundEnabled, hapticsEnabled } = useStudy();
+  const { soundEnabled, hapticsEnabled, showToast } = useStudy();
   const [iframeLoaded, setIframeLoaded] = useState(false);
 
   const [isFullscreenMode, setIsFullscreenMode] = useState<boolean>(initialFullscreen);
-  const [forceLandscape, setForceLandscape] = useState<boolean>(true);
+  const [forceLandscape, setForceLandscape] = useState<boolean>(() => {
+    const vp = measureMobileViewport();
+    return vp.w < 640 && vp.h > vp.w;
+  });
   const [pdfRenderMode, setPdfRenderMode] = useState<'drive' | 'canvas'>('drive');
   const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(() =>
     Boolean(getActiveFullscreenElement())
@@ -117,10 +154,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [cloudLoadError, setCloudLoadError] = useState<string>('');
   const [pdfOauthSid, setPdfOauthSid] = useState<string>('');
 
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
+  const [isNativePip, setIsNativePip] = useState<boolean>(false);
+  const [isMiniDockFallback, setIsMiniDockFallback] = useState<boolean>(false);
+  const isPipActive = isNativePip || isMiniDockFallback;
+
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
   const videoIframeRef = useRef<HTMLIFrameElement>(null);
   const pdfIframeRef = useRef<HTMLIFrameElement>(null);
   const modalBoxRef = useRef<HTMLDivElement>(null);
+  const isPipActiveRef = useRef<boolean>(false);
+  const isClosingRef = useRef<boolean>(false);
+  const prevPipNotifiedRef = useRef<boolean>(false);
+
+  isPipActiveRef.current = isPipActive;
 
   useEffect(() => {
     let active = true;
@@ -276,7 +323,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     try {
       const allMedia = document.querySelectorAll('video, audio');
       allMedia.forEach((node) => {
-        if (node !== activeVideoRef.current && !modalBoxRef.current?.contains(node)) {
+        if (
+          node !== activeVideoRef.current &&
+          !modalBoxRef.current?.contains(node) &&
+          node !== document.pictureInPictureElement &&
+          !node.closest('[data-pip-active="true"]')
+        ) {
           try {
             (node as HTMLMediaElement).pause();
           } catch {}
@@ -288,6 +340,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const handleVideoRef = useCallback(
     (el: HTMLVideoElement | null) => {
       activeVideoRef.current = el;
+      setVideoElement(el);
       if (el) pauseBackgroundPageMedia();
     },
     [pauseBackgroundPageMedia]
@@ -449,14 +502,33 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     };
   }, [syncViewportSize]);
 
+  // Lock body scroll ONLY while modal is foreground (release immediately in PiP so students can browse & scroll)
   useEffect(() => {
+    if (isPipActive) {
+      document.body.classList.remove('modal-open');
+      document.body.style.overflow = '';
+      return;
+    }
+
     const savedBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     document.body.classList.add('modal-open');
     pauseBackgroundPageMedia();
 
+    return () => {
+      document.body.classList.remove('modal-open');
+      document.body.style.overflow = savedBodyOverflow;
+    };
+  }, [isPipActive, pauseBackgroundPageMedia]);
+
+  // Playback lifecycle: allow background tab playback while PiP is active; clean up on true unmount
+  useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden' || document.hidden) {
+      if (
+        (document.visibilityState === 'hidden' || document.hidden) &&
+        !isPipActiveRef.current &&
+        !getActivePipElement(activeVideoRef.current)
+      ) {
         stopAllPlayback(false);
       }
     };
@@ -466,13 +538,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     window.addEventListener('pagehide', onPageHide);
 
     return () => {
-      document.body.classList.remove('modal-open');
-      document.body.style.overflow = savedBodyOverflow;
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
+      if (getActivePipElement(activeVideoRef.current)) {
+        void exitActiveNativePip(activeVideoRef.current);
+      }
       stopAllPlayback(true);
     };
-  }, [pauseBackgroundPageMedia, stopAllPlayback]);
+  }, [stopAllPlayback]);
 
   useEffect(() => {
     if (isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError) return;
@@ -507,14 +580,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     } catch {}
   }, []);
 
-  // Automatically force landscape mode for MP4/videos ONLY (NEVER for PDFs/notes/documents)
+  // Automatically force landscape mode ONLY for portrait phones watching videos (NEVER on PC/desktop or for PDFs/notes)
   useEffect(() => {
     if (!isVideo || isDocumentMaterial || isPhotoMaterial) return;
-    setForceLandscape(true);
+    const isPortraitPhone =
+      typeof window !== 'undefined' &&
+      window.innerWidth < 640 &&
+      window.innerHeight > window.innerWidth;
+
+    setForceLandscape(isPortraitPhone);
     setIsFullscreenMode(true);
-    enterNativeFullscreen()
-      .then(() => lockScreenLandscape())
-      .catch(() => lockScreenLandscape());
+
+    if (isPortraitPhone) {
+      enterNativeFullscreen()
+        .then(() => lockScreenLandscape())
+        .catch(() => lockScreenLandscape());
+    }
 
     return () => {
       unlockScreenOrientation();
@@ -528,7 +609,161 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     unlockScreenOrientation
   ]);
 
+  // Notify parent whenever PiP active state transitions (false <-> true)
+  useEffect(() => {
+    if (!onPipStateChange) return;
+    if (prevPipNotifiedRef.current === isPipActive) return;
+    prevPipNotifiedRef.current = isPipActive;
+    if (!isClosingRef.current) {
+      onPipStateChange(isPipActive, material);
+    }
+  }, [isPipActive, material, onPipStateChange]);
+
+  // Bind W3C Picture-in-Picture & Safari WebKit PiP listeners + MediaSession controls
+  useEffect(() => {
+    if (!videoElement) return;
+    const wkVideo = videoElement as WebKitPipVideoElement;
+
+    const handleEnterPip = () => {
+      setIsMiniDockFallback(false);
+      setIsNativePip(true);
+      setIsFullscreenMode(false);
+      setForceLandscape(false);
+      unlockScreenOrientation();
+      exitNativeFullscreen().catch(() => {});
+    };
+
+    const handleLeavePip = () => {
+      setIsNativePip(false);
+    };
+
+    const handleWebkitPresentationChange = () => {
+      if (wkVideo.webkitPresentationMode === 'picture-in-picture') {
+        handleEnterPip();
+      } else {
+        handleLeavePip();
+      }
+    };
+
+    videoElement.addEventListener('enterpictureinpicture', handleEnterPip);
+    videoElement.addEventListener('leavepictureinpicture', handleLeavePip);
+    videoElement.addEventListener('webkitpresentationmodechanged', handleWebkitPresentationChange);
+
+    // Register rich MediaSession metadata & transport actions inside the native PiP window
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        if (typeof MediaMetadata !== 'undefined') {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: material.title || 'Lecture Video',
+            artist: material.chapter || 'Study Alpha pro',
+            album: 'Study Alpha pro',
+            artwork: material.thumbnailUrl
+              ? [{ src: material.thumbnailUrl, sizes: '480x270', type: 'image/jpeg' }]
+              : undefined
+          });
+        }
+        navigator.mediaSession.setActionHandler('play', () => {
+          void videoElement.play().catch(() => {});
+        });
+        navigator.mediaSession.setActionHandler('pause', () => {
+          videoElement.pause();
+        });
+        navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+          const offset = details.seekOffset || 10;
+          videoElement.currentTime = Math.max(0, videoElement.currentTime - offset);
+        });
+        navigator.mediaSession.setActionHandler('seekforward', (details) => {
+          const offset = details.seekOffset || 10;
+          const dur = Number.isFinite(videoElement.duration) ? videoElement.duration : videoElement.currentTime + offset;
+          videoElement.currentTime = Math.min(dur, videoElement.currentTime + offset);
+        });
+      } catch {}
+    }
+
+    return () => {
+      videoElement.removeEventListener('enterpictureinpicture', handleEnterPip);
+      videoElement.removeEventListener('leavepictureinpicture', handleLeavePip);
+      videoElement.removeEventListener('webkitpresentationmodechanged', handleWebkitPresentationChange);
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.setActionHandler('play', null);
+          navigator.mediaSession.setActionHandler('pause', null);
+          navigator.mediaSession.setActionHandler('seekbackward', null);
+          navigator.mediaSession.setActionHandler('seekforward', null);
+        } catch {}
+      }
+    };
+  }, [exitNativeFullscreen, material.chapter, material.thumbnailUrl, material.title, unlockScreenOrientation, videoElement]);
+
+  const handleTogglePip = useCallback(async () => {
+    const vid = activeVideoRef.current as WebKitPipVideoElement | null;
+    const hasStandardPip =
+      typeof document !== 'undefined' &&
+      Boolean(document.pictureInPictureEnabled) &&
+      Boolean(vid) &&
+      typeof vid?.requestPictureInPicture === 'function';
+    const hasWebkitPip =
+      Boolean(vid) &&
+      typeof vid?.webkitSupportsPresentationMode === 'function' &&
+      Boolean(vid?.webkitSupportsPresentationMode?.('picture-in-picture'));
+
+    // 1. If currently in PiP (either Native OS PiP or Mini-Dock fallback), exit cleanly back to full player
+    if (isNativePip || (vid && getActivePipElement(vid))) {
+      await exitActiveNativePip(vid);
+      setIsNativePip(false);
+      setIsMiniDockFallback(false);
+      return;
+    }
+
+    if (isMiniDockFallback) {
+      setIsMiniDockFallback(false);
+      return;
+    }
+
+    // 2. Attempt Native Browser Picture-in-Picture API on the <video> element
+    if (vid && (hasStandardPip || hasWebkitPip)) {
+      if (vid.readyState < 1) {
+        showToast('Loading video metadata — please wait a second.', 'info');
+        return;
+      }
+      try {
+        if (getActiveFullscreenElement()) {
+          await exitNativeFullscreen();
+        }
+        setIsFullscreenMode(false);
+        setForceLandscape(false);
+        unlockScreenOrientation();
+
+        if (hasStandardPip && vid.requestPictureInPicture) {
+          await vid.requestPictureInPicture();
+          return;
+        }
+        if (hasWebkitPip && vid.webkitSetPresentationMode) {
+          vid.webkitSetPresentationMode('picture-in-picture');
+          return;
+        }
+      } catch {
+        // Browser denied native PiP (e.g., iOS Chrome / strict policy) -> fall back to in-app mini dock
+      }
+    }
+
+    // 3. Fallback In-App Mini-Player Dock (for YouTube embeds or browsers without JS requestPictureInPicture)
+    if (getActiveFullscreenElement()) {
+      await exitNativeFullscreen();
+    }
+    setIsFullscreenMode(false);
+    setForceLandscape(false);
+    unlockScreenOrientation();
+    setIsMiniDockFallback(true);
+  }, [exitNativeFullscreen, isMiniDockFallback, isNativePip, showToast, unlockScreenOrientation]);
+
   const handleClose = useCallback(() => {
+    isClosingRef.current = true;
+    setIsNativePip(false);
+    setIsMiniDockFallback(false);
+    if (getActivePipElement(activeVideoRef.current)) {
+      void exitActiveNativePip(activeVideoRef.current);
+    }
     stopAllPlayback(true);
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
@@ -539,18 +774,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isPipActive) return;
       if (e.key === 'Escape') handleClose();
       else if (e.key === 'f' || e.key === 'F') handleToggleFullscreen();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleClose, handleToggleFullscreen]);
+  }, [handleClose, handleToggleFullscreen, isPipActive]);
 
-  const effectiveFullscreen = isVideo ? (isFullscreenMode || isNativeFullscreen) : false;
+  const effectiveFullscreen = isVideo && !isPipActive ? (isFullscreenMode || isNativeFullscreen) : false;
   // When user is on a portrait mobile screen and browser/iframe blocked native orientation.lock,
   // apply true 90° forced landscape rotation ONLY for videos (never for PDFs or notes)
   const isCssRotatedLandscape =
     isVideo &&
+    !isPipActive &&
     !isDocumentMaterial &&
     !isPhotoMaterial &&
     forceLandscape &&
@@ -571,38 +808,108 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const modalContent = (
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
+        if (!isPipActive && e.target === e.currentTarget) handleClose();
       }}
-      className="study-modal-overlay modal-backdrop"
-      data-modal="true"
+      className={isPipActive ? '' : 'study-modal-overlay modal-backdrop'}
+      data-modal={isPipActive ? undefined : 'true'}
+      data-pip-active={isPipActive ? 'true' : 'false'}
       data-video-modal={isVideo ? 'true' : 'false'}
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        width: `${viewportSize.w}px`,
-        height: `${viewportSize.h}px`,
-        maxWidth: '100vw',
-        maxHeight: '100dvh',
-        zIndex: 2147483647,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: isVideo && effectiveFullscreen ? 0 : '12px',
-        boxSizing: 'border-box',
-        backgroundColor: isVideo ? '#000000' : 'rgba(13, 16, 23, 0.86)',
-        overflow: 'hidden'
-      }}
+      style={
+        isPipActive
+          ? {
+              position: 'fixed',
+              inset: 0,
+              pointerEvents: 'none',
+              backgroundColor: 'transparent',
+              zIndex: 2147483640
+            }
+          : {
+              position: 'fixed',
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+              zIndex: 2147483647,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: isVideo && effectiveFullscreen ? 0 : '12px',
+              boxSizing: 'border-box',
+              backgroundColor: isVideo ? '#000000' : 'rgba(13, 16, 23, 0.86)',
+              overflow: 'hidden'
+            }
+      }
     >
+      {/* Compact Non-Blocking Pill while Native Browser Picture-in-Picture is active */}
+      {isNativePip && (
+        <div
+          style={{ pointerEvents: 'auto' }}
+          className="fixed bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4.5rem))] sm:bottom-5 left-3 z-[2147483642] flex items-center gap-2 rounded-full bg-[#0D111B]/92 border border-white/20 px-3 py-1.5 shadow-2xl backdrop-blur-xl text-white text-xs font-bold select-none"
+        >
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          <span className="max-w-[135px] sm:max-w-[200px] truncate">{material.title}</span>
+          <button
+            type="button"
+            onClick={() => void handleTogglePip()}
+            title="Return to Video Player"
+            className="no-liquid inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/25 hover:bg-sky-500/45 border border-sky-400/40 text-sky-200 text-[11px] font-bold cursor-pointer transition"
+          >
+            <Maximize2 className="w-3 h-3" />
+            <span>Expand</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Close Lecture"
+            title="Close Lecture"
+            className="no-liquid w-6 h-6 rounded-full bg-white/10 hover:bg-rose-500/80 text-white flex items-center justify-center cursor-pointer transition"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       <div
         ref={modalBoxRef}
-        className="study-modal-box"
+        className={isPipActive ? '' : 'study-modal-box'}
         data-modal-box="true"
+        data-pip-active={isPipActive ? 'true' : 'false'}
         data-fullscreen={effectiveFullscreen ? 'true' : 'false'}
         data-rotated-landscape={isCssRotatedLandscape ? 'true' : 'false'}
         data-mode={isVideo ? 'video' : 'pdf'}
         style={
-          isCssRotatedLandscape
+          isNativePip
+            ? {
+                // Keep <video> rendered at 1x1px without display:none so browser Native PiP stays active while browsing app
+                position: 'fixed',
+                bottom: 0,
+                left: 0,
+                width: '1px',
+                height: '1px',
+                opacity: 0.001,
+                pointerEvents: 'none',
+                overflow: 'hidden',
+                zIndex: -1
+              }
+            : isMiniDockFallback
+            ? {
+                position: 'fixed',
+                right: '14px',
+                bottom: 'max(4.75rem, calc(env(safe-area-inset-bottom, 0px) + 4.5rem))',
+                width: 'min(340px, 78vw)',
+                aspectRatio: '16 / 9',
+                borderRadius: '18px',
+                overflow: 'hidden',
+                backgroundColor: '#000000',
+                border: '1px solid rgba(255, 255, 255, 0.24)',
+                boxShadow: '0 18px 50px rgba(0, 0, 0, 0.72)',
+                pointerEvents: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                color: '#ffffff',
+                zIndex: 2147483642
+              }
+            : isCssRotatedLandscape
             ? {
                 position: 'fixed',
                 top: '50%',
@@ -623,11 +930,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             ? {
                 position: 'fixed',
                 top: 0,
+                right: 0,
+                bottom: 0,
                 left: 0,
-                width: `${viewportSize.w}px`,
-                height: `${viewportSize.h}px`,
-                maxWidth: '100vw',
-                maxHeight: '100dvh',
                 margin: 0,
                 display: 'flex',
                 flexDirection: 'column',
@@ -655,31 +960,75 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         }
       >
         {isVideo ? (
-          /* SIMPLE VIDEO PREVIEW: Custom Touch Video Player + Single Minimal Close Button */
+          /* SIMPLE VIDEO PREVIEW: Custom Touch Video Player + Clean Top Controls */
           <div
             className="study-video-wrapper relative w-full h-full bg-black flex items-center justify-center"
             data-video-wrapper="true"
             style={
-              effectiveFullscreen || isCssRotatedLandscape
+              effectiveFullscreen || isCssRotatedLandscape || isMiniDockFallback
                 ? { width: '100%', height: '100%' }
                 : { width: '100%', aspectRatio: '16 / 9', maxHeight: '82dvh' }
             }
           >
-            {/* Single Clean Close Button (Top-Right inside video viewport) */}
-            <button
-              type="button"
-              onClick={handleClose}
-              style={{
-                top: '12px',
-                right: '12px',
-                touchAction: 'manipulation'
-              }}
-              className="no-liquid absolute z-50 w-10 h-10 rounded-full bg-black/70 hover:bg-rose-600/90 text-white border border-white/25 flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer"
-              title="Close (Esc)"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {/* Top-Right Controls: Expand (when docked) or PiP (on non-custom iframes like YouTube) + Close */}
+            {isMiniDockFallback ? (
+              <div
+                style={{ top: '8px', right: '8px', touchAction: 'manipulation' }}
+                className="absolute z-50 flex items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => void handleTogglePip()}
+                  className="no-liquid w-8 h-8 rounded-full bg-black/75 hover:bg-sky-500/85 text-white border border-white/25 flex items-center justify-center shadow-lg transition cursor-pointer"
+                  title="Expand Video"
+                  aria-label="Expand Video"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="no-liquid w-8 h-8 rounded-full bg-black/75 hover:bg-rose-600/90 text-white border border-white/25 flex items-center justify-center shadow-lg transition cursor-pointer"
+                  title="Close"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <>
+                {!useCustomPlayer && (media.type === 'youtube' || /^https?:\/\//i.test(rawMaterialUrl)) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleTogglePip()}
+                    style={{
+                      top: '12px',
+                      right: '60px',
+                      touchAction: 'manipulation'
+                    }}
+                    className="no-liquid absolute z-50 w-10 h-10 rounded-full bg-black/70 hover:bg-sky-500/80 text-white border border-white/25 flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer"
+                    title="Mini-Player Picture-in-Picture"
+                    aria-label="Picture-in-Picture"
+                  >
+                    <PictureInPicture2 className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  style={{
+                    top: '12px',
+                    right: '12px',
+                    touchAction: 'manipulation'
+                  }}
+                  className="no-liquid absolute z-50 w-10 h-10 rounded-full bg-black/70 hover:bg-rose-600/90 text-white border border-white/25 flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer"
+                  title="Close (Esc)"
+                  aria-label="Close"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </>
+            )}
 
             {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
               <div className="flex flex-col items-center justify-center gap-3 text-sky-400">
@@ -696,13 +1045,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             ) : useCustomPlayer && customVideoSourceUrl ? (
               <CustomVideoPlayer
                 src={customVideoSourceUrl}
-                drivePreviewUrl={media.type === 'gdrive' && !media.isFolder ? media.viewerUrl : undefined}
                 openInNativeUrl={media.type === 'gdrive' && !media.isFolder ? media.openInNativeUrl : undefined}
                 title={material.title}
                 soundEnabled={soundEnabled}
                 hapticsEnabled={hapticsEnabled}
                 isFullscreen={effectiveFullscreen}
                 isRotatedLandscape={isCssRotatedLandscape}
+                isPipActive={isPipActive}
+                onTogglePip={handleTogglePip}
                 onToggleRotate={handleToggleRotate}
                 onToggleFullscreen={handleToggleFullscreen}
                 onVideoRef={handleVideoRef}

@@ -406,14 +406,14 @@ export const FloatingNotepad: React.FC = () => {
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
-          className="fixed inset-0 z-[2147483647] flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-md animate-fadeIn"
+          className="fixed inset-0 z-[2147483647] flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-md animate-backdropFade"
         >
           <motion.div
             data-notepad-sheet="true"
             initial={{ opacity: 0, y: isLowEndDevice ? 6 : 24, scale: isLowEndDevice ? 1 : 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={isLowEndDevice ? { duration: 0.14 } : { type: 'spring', stiffness: 360, damping: 28, mass: 0.85 }}
-            className={`relative w-full sm:max-w-4xl h-[90dvh] sm:h-[84vh] max-h-[780px] rounded-t-[28px] sm:rounded-[28px] shadow-2xl flex flex-col overflow-hidden ${
+            className={`relative w-full sm:max-w-4xl h-[92dvh] sm:h-[min(86dvh,780px)] pb-[env(safe-area-inset-bottom,0px)] sm:pb-0 rounded-t-[28px] sm:rounded-[28px] shadow-2xl flex flex-col overflow-hidden ${
               isOldUi
                 ? 'bg-[#0b1120] border border-white/15 text-slate-100'
                 : 'bg-white/90 dark:bg-[#111827]/92 backdrop-blur-2xl border border-white/90 dark:border-white/20 text-[#0F172A] dark:text-[#F2F4F8]'
@@ -643,7 +643,7 @@ export const FloatingNotepad: React.FC = () => {
                       value={activeNote.content}
                       onChange={(e) => updateActiveNote({ content: e.target.value })}
                       placeholder="Write your class notes, formulas, or key points here..."
-                      className={`flex-1 min-h-[180px] w-full resize-none rounded-[20px] border p-4 text-sm font-medium leading-relaxed focus:outline-none focus:ring-2 focus:ring-sky-500/40 ${
+                      className={`flex-1 min-h-[110px] sm:min-h-[160px] w-full resize-none rounded-[20px] border p-4 text-sm font-medium leading-relaxed focus:outline-none focus:ring-2 focus:ring-sky-500/40 ${
                         isOldUi
                           ? 'bg-slate-900 border-white/15 text-slate-100 placeholder-slate-400'
                           : 'bg-white/95 dark:bg-slate-800/90 border-slate-300/80 dark:border-white/20 text-slate-900 dark:text-slate-100 placeholder-slate-500'

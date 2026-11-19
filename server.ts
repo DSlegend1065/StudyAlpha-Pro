@@ -4,13 +4,11 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const FIREBASE_AUTH_TARGET = 'https://jovial-archive-442604-g0.firebaseapp.com';
-const MODEL_NAME = 'gemini-4-hydrogen';
 
 interface OptimizationProfile {
   animationTier: 'full' | 'balanced' | 'calm';
@@ -36,48 +34,116 @@ const RUNTIME_CACHE = new Map<string, CacheEntry<OptimizationProfile>>();
 const DIAGNOSIS_CACHE = new Map<string, CacheEntry<unknown>>();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || !apiKey.trim()) {
-    return null;
+function computeDeterministicRuntimeProfile(
+  device: Record<string, unknown>,
+  context: Record<string, unknown>,
+  errors: unknown[]
+): OptimizationProfile {
+  const mem = typeof device.deviceMemoryGb === 'number' ? device.deviceMemoryGb : null;
+  const cores = typeof device.hardwareConcurrency === 'number' ? device.hardwareConcurrency : 4;
+  const effectiveType = String(device.effectiveType || '4g').toLowerCase();
+  const saveData = Boolean(device.saveData);
+  const isTouch = Boolean(device.isTouchDevice);
+  const prefersReducedMotion = Boolean(device.prefersReducedMotion);
+  const slowNet = effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g';
+
+  const isCalm =
+    prefersReducedMotion ||
+    saveData ||
+    slowNet ||
+    (mem !== null && mem <= 3) ||
+    (isTouch && cores <= 4);
+
+  const isFull =
+    !isCalm &&
+    !isTouch &&
+    cores >= 6 &&
+    (mem === null || mem >= 6) &&
+    effectiveType === '4g';
+
+  const animationTier: 'full' | 'balanced' | 'calm' = isCalm
+    ? 'calm'
+    : isFull
+    ? 'full'
+    : 'balanced';
+
+  const healingDirectives: OptimizationProfile['healingDirectives'] = [];
+  const errJoined = errors.map((e) => String(e || '').toLowerCase()).join(' ');
+  if (errJoined.includes('quota') || errJoined.includes('storage')) {
+    healingDirectives.push({
+      target: 'cache',
+      action: 'compact_notes_storage',
+      reason: 'Prune stale browser storage keys after storage pressure'
+    });
   }
-  return new GoogleGenAI({
-    apiKey: apiKey.trim(),
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build'
-      }
-    }
-  });
+  if (errJoined.includes('scroll') || errJoined.includes('modal')) {
+    healingDirectives.push({
+      target: 'ui',
+      action: 'reset_scroll_lock',
+      reason: 'Ensure body scroll lock is cleared cleanly'
+    });
+  }
+
+  return {
+    animationTier,
+    enableBackdropBlur: !isCalm,
+    enableAmbientOrbs: animationTier === 'full',
+    viewportRootMargin: isCalm ? '60px 0px' : isFull ? '240px 0px' : '140px 0px',
+    prefetchBatchSize: isCalm ? 2 : isFull ? 5 : 3,
+    videoPreloadStrategy: saveData || slowNet || isCalm ? 'none' : context.activeMaterialType === 'video' ? 'auto' : 'metadata',
+    notesSyncDebounceMs: isCalm ? 320 : isFull ? 140 : 200,
+    healingDirectives
+  };
 }
 
-async function withExponentialRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await fn();
-    } catch (err: unknown) {
-      lastErr = err;
-      const status = (err as { status?: number })?.status;
-      const isRetryable = !status || status === 429 || status >= 500;
-      if (!isRetryable || attempt === maxRetries) {
-        throw err;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 350 * Math.pow(2, attempt)));
-    }
+function computeDeterministicGlitchDiagnosis(category: string, message: string) {
+  const lower = message.toLowerCase();
+  if (lower.includes('quota') || lower.includes('storage')) {
+    return {
+      recoveryAction: 'compact_notes_storage',
+      shouldDowngradeEffects: false,
+      retryDelayMs: 500,
+      rootCause: 'Local browser storage nearing capacity'
+    };
   }
-  throw lastErr;
-}
-
-function getHttpStatusFromGeminiError(err: unknown): { status: number; message: string } {
-  const e = err as { status?: number; message?: string };
-  const status = typeof e?.status === 'number' && e.status >= 400 ? e.status : 502;
-  const message = e?.message || 'Upstream Gemini service error';
-  return { status, message };
+  if (category === 'media' || lower.includes('video') || lower.includes('media') || lower.includes('iframe')) {
+    return {
+      recoveryAction: 'switch_direct_viewer',
+      shouldDowngradeEffects: false,
+      retryDelayMs: 800,
+      rootCause: 'Embedded media source unavailable or interrupted'
+    };
+  }
+  if (category === 'images' || lower.includes('image')) {
+    return {
+      recoveryAction: 'reload_image_fallback',
+      shouldDowngradeEffects: false,
+      retryDelayMs: 400,
+      rootCause: 'Image variant decode failed; use standard fallback'
+    };
+  }
+  if (lower.includes('memory') || lower.includes('gpu') || lower.includes('webgl') || lower.includes('context lost')) {
+    return {
+      recoveryAction: 'downgrade_animations',
+      shouldDowngradeEffects: true,
+      retryDelayMs: 1000,
+      rootCause: 'Device graphics pressure detected'
+    };
+  }
+  return {
+    recoveryAction: 'noop',
+    shouldDowngradeEffects: false,
+    retryDelayMs: 1200,
+    rootCause: 'Transient client event'
+  };
 }
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, status: 'healthy', timestamp: Date.now() });
+});
 
 const CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -456,17 +522,59 @@ async function fetchFollowWithCookies(
 
 const ITAG_TO_QUALITY: Record<number, '1080p' | '720p' | '480p' | '360p'> = {
   37: '1080p',
+  46: '1080p',
   22: '720p',
+  45: '720p',
   59: '480p',
-  18: '360p'
+  44: '480p',
+  18: '360p',
+  43: '360p'
 };
+
+const MP4_ITAGS = new Set<number>([37, 22, 59, 18]);
+
+function buildUpstreamMediaHeaders(
+  targetUrl: string,
+  extra: Record<string, string> = {}
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    'User-Agent': CHROME_UA,
+    Accept: '*/*',
+    ...extra
+  };
+  if (
+    targetUrl.includes('googlevideo.com') ||
+    targetUrl.includes('googleusercontent.com') ||
+    targetUrl.includes('drive.google.com')
+  ) {
+    headers.Referer = 'https://drive.google.com/';
+    headers.Origin = 'https://drive.google.com';
+  }
+  return headers;
+}
+
+function mergeQualityEntry(
+  entries: DriveQualityEntry[],
+  candidate: DriveQualityEntry
+): void {
+  const existingIdx = entries.findIndex((e) => e.quality === candidate.quality);
+  if (existingIdx === -1) {
+    entries.push(candidate);
+    return;
+  }
+  // Prefer MP4 itag over WebM itag for the same resolution (best cross-browser compatibility)
+  const existing = entries[existingIdx];
+  if (!MP4_ITAGS.has(existing.itag) && MP4_ITAGS.has(candidate.itag)) {
+    entries[existingIdx] = candidate;
+  }
+}
 
 function parseFmtStreamMapEntries(rawFmtMap: string, cookies: string): DriveQualityEntry[] {
   const entries: DriveQualityEntry[] = [];
-  const seen = new Set<string>();
   const cleaned = rawFmtMap
     .replace(/\\u0026/gi, '&')
     .replace(/\\u003d/gi, '=')
+    .replace(/\\u002f/gi, '/')
     .replace(/\\\//g, '/');
 
   for (const item of cleaned.split(',')) {
@@ -475,9 +583,8 @@ function parseFmtStreamMapEntries(rawFmtMap: string, cookies: string): DriveQual
     const itag = Number(item.slice(0, pipeIdx));
     const quality = ITAG_TO_QUALITY[itag];
     const streamUrl = item.slice(pipeIdx + 1).trim();
-    if (quality && streamUrl.startsWith('http') && !seen.has(quality)) {
-      seen.add(quality);
-      entries.push({ quality, itag, url: streamUrl, cookies });
+    if (quality && streamUrl.startsWith('http')) {
+      mergeQualityEntry(entries, { quality, itag, url: streamUrl, cookies });
     }
   }
   return entries;
@@ -485,20 +592,72 @@ function parseFmtStreamMapEntries(rawFmtMap: string, cookies: string): DriveQual
 
 function extractFmtStreamMapsFromHtml(html: string, cookies: string): DriveQualityEntry[] {
   const entries: DriveQualityEntry[] = [];
-  const patterns = [
+  const fmtPatterns = [
     /"fmt_stream_map"\s*[,:]\s*"([^"]+)"/gi,
     /\\"fmt_stream_map\\"\s*[,:]\s*\\"([^"\\]+(?:\\.[^"\\]*)*)\\"/gi
   ];
-  for (const regex of patterns) {
+  for (const regex of fmtPatterns) {
     let match: RegExpExecArray | null;
     while ((match = regex.exec(html)) !== null) {
       if (match[1]) {
         const unescaped = match[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
-        entries.push(...parseFmtStreamMapEntries(unescaped, cookies));
+        for (const item of parseFmtStreamMapEntries(unescaped, cookies)) {
+          mergeQualityEntry(entries, item);
+        }
       }
     }
-    if (entries.length > 0) break;
   }
+
+  // Fallback parser 1: url_encoded_fmt_stream_map inside Drive preview/view HTML
+  if (entries.length === 0) {
+    const urlEncodedPatterns = [
+      /"url_encoded_fmt_stream_map"\s*[,:]\s*"([^"]+)"/gi,
+      /\\"url_encoded_fmt_stream_map\\"\s*[,:]\s*\\"([^"\\]+(?:\\.[^"\\]*)*)\\"/gi
+    ];
+    for (const regex of urlEncodedPatterns) {
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(html)) !== null) {
+        if (!match[1]) continue;
+        const cleaned = match[1]
+          .replace(/\\u0026/gi, '&')
+          .replace(/\\u003d/gi, '=')
+          .replace(/\\\//g, '/');
+        for (const item of cleaned.split(',')) {
+          const itemParams = new URLSearchParams(item);
+          const streamUrl = itemParams.get('url') || '';
+          const itag = Number(itemParams.get('itag') || '0');
+          const quality = ITAG_TO_QUALITY[itag];
+          if (quality && streamUrl.startsWith('http')) {
+            mergeQualityEntry(entries, { quality, itag, url: streamUrl, cookies });
+          }
+        }
+      }
+    }
+  }
+
+  // Fallback parser 2: Direct escaped googlevideo.com/videoplayback URLs embedded in HTML
+  if (entries.length === 0) {
+    const videoPlaybackRegex =
+      /https?:\\?\/\\?\/[^"'\s<>\\]*googlevideo\.com\\?\/videoplayback[^"'\s<>]*/gi;
+    let match: RegExpExecArray | null;
+    while ((match = videoPlaybackRegex.exec(html)) !== null) {
+      const cleanedUrl = match[0]
+        .replace(/\\u0026/gi, '&')
+        .replace(/\\u003d/gi, '=')
+        .replace(/\\u002f/gi, '/')
+        .replace(/\\\//g, '/')
+        .replace(/\\+/g, '');
+      try {
+        const parsed = new URL(cleanedUrl);
+        const itag = Number(parsed.searchParams.get('itag') || '0');
+        const quality = ITAG_TO_QUALITY[itag];
+        if (quality) {
+          mergeQualityEntry(entries, { quality, itag, url: cleanedUrl, cookies });
+        }
+      } catch {}
+    }
+  }
+
   return entries;
 }
 
@@ -633,7 +792,7 @@ async function resolveDriveTranscodedStream(
         cookies: finalCookies
       } = await fetchFollowWithCookies(
         candidate.url,
-        { 'User-Agent': CHROME_UA, Accept: '*/*', Range: 'bytes=0-1023' },
+        buildUpstreamMediaHeaders(candidate.url, { Range: 'bytes=0-1023' }),
         candidate.cookies,
         signal,
         10000
@@ -653,7 +812,7 @@ async function resolveDriveTranscodedStream(
         return {
           resolvedUrl: finalUrl || candidate.url,
           cookies: finalCookies,
-          contentType: 'video/mp4',
+          contentType: probeCt.includes('webm') ? 'video/webm' : 'video/mp4',
           totalSize: totalSize && Number.isFinite(totalSize) ? totalSize : null,
           supportsRange: probe.status === 206 || probe.headers.get('accept-ranges') === 'bytes',
           qualityLabel: candidate.quality,
@@ -918,13 +1077,13 @@ async function resolveDriveDirectStream(
 async function resolveDriveStreamTarget(
   fileId: string,
   resourceKey: string | undefined,
-  preferTranscode: boolean,
+  mode: 'smart' | 'transcode' | 'raw',
   requestedQuality?: string,
   accessToken?: string
 ): Promise<CachedDriveStream | null> {
   const qNorm = (requestedQuality || 'auto').toLowerCase();
   const authTag = accessToken ? 'auth' : 'pub';
-  const cacheKey = `${fileId}:${resourceKey || ''}:${preferTranscode ? 'tx' : 'raw'}:${qNorm}:${authTag}`;
+  const cacheKey = `${fileId}:${resourceKey || ''}:${mode}:${qNorm}:${authTag}`;
   const cached = GDRIVE_STREAM_CACHE.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached;
@@ -941,7 +1100,7 @@ async function resolveDriveStreamTarget(
       let resolved: CachedDriveStream | null = null;
       const wantsSpecificTranscode = ['1080p', '720p', '480p', '360p'].includes(qNorm);
 
-      if (preferTranscode || wantsSpecificTranscode) {
+      if (mode === 'transcode' || wantsSpecificTranscode) {
         resolved =
           (await resolveDriveTranscodedStream(
             fileId,
@@ -950,22 +1109,42 @@ async function resolveDriveStreamTarget(
             resolveCtrl.signal
           )) ||
           (await resolveDriveDirectStream(fileId, resourceKey, resolveCtrl.signal, accessToken));
-      } else {
+      } else if (mode === 'raw' || qNorm === 'original') {
         resolved = await resolveDriveDirectStream(
           fileId,
           resourceKey,
           resolveCtrl.signal,
           accessToken
         );
-        // If direct file failed or lacks Range support for large files, use transcoded MP4
-        if (!resolved || (!resolved.supportsRange && (resolved.totalSize || 0) > 15 * 1024 * 1024)) {
-          const transcoded = await resolveDriveTranscodedStream(
+        if (!resolved) {
+          resolved = await resolveDriveTranscodedStream(
             fileId,
             resourceKey,
-            undefined,
+            '1080p',
             resolveCtrl.signal
           );
-          if (transcoded) resolved = transcoded;
+        }
+      } else {
+        // SMART ZERO-BUFFER MODE (default):
+        // Probe fast-start HD transcoded MP4 AND confirmed direct Drive stream IN PARALLEL!
+        // Fast-start HD transcoded MP4 starts in <0.5s with moov atom at byte 0 and bypasses
+        // Google Drive >100MB virus-scan & download-quota walls; if OAuth direct is available or
+        // transcode isn't ready yet, seamlessly return the confirmed direct stream!
+        const [txResult, directResult] = await Promise.allSettled([
+          resolveDriveTranscodedStream(fileId, resourceKey, '720p', resolveCtrl.signal),
+          resolveDriveDirectStream(fileId, resourceKey, resolveCtrl.signal, accessToken)
+        ]);
+        const txStream = txResult.status === 'fulfilled' ? txResult.value : null;
+        const directStream = directResult.status === 'fulfilled' ? directResult.value : null;
+
+        if (accessToken && directStream && directStream.supportsRange) {
+          resolved = directStream;
+        } else if (txStream && txStream.supportsRange) {
+          resolved = txStream;
+        } else if (directStream) {
+          resolved = directStream;
+        } else {
+          resolved = txStream;
         }
       }
 
@@ -1052,11 +1231,9 @@ async function prefetchDriveChunk(
   const ctrl = new AbortController();
   const task = (async (): Promise<CachedStreamChunk | null> => {
     try {
-      const headers: Record<string, string> = {
-        'User-Agent': CHROME_UA,
-        Accept: '*/*',
+      const headers = buildUpstreamMediaHeaders(target.resolvedUrl, {
         Range: `bytes=${startByte}-${endByte}`
-      };
+      });
       if (target.authHeader) headers.Authorization = target.authHeader;
 
       const result = await fetchFollowWithCookies(
@@ -1396,13 +1573,15 @@ app.get('/api/media/gdrive-stream/:fileId/prefetch', async (req, res) => {
 
   const resourceKey =
     typeof req.query.rk === 'string' && req.query.rk.trim() ? req.query.rk.trim() : undefined;
-  const preferTranscode = req.query.mode === 'transcode';
+  const rawMode = typeof req.query.mode === 'string' ? req.query.mode.trim().toLowerCase() : '';
+  const streamMode: 'smart' | 'transcode' | 'raw' =
+    rawMode === 'transcode' ? 'transcode' : rawMode === 'raw' ? 'raw' : 'smart';
   const requestedQuality =
     typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim().toLowerCase() : 'auto';
   const sid = typeof req.query.sid === 'string' ? req.query.sid.trim() : undefined;
   const accessToken = getOAuthTokenForSession(sid);
   const authTag = accessToken ? 'auth' : 'pub';
-  const cacheKey = `${fileId}:${resourceKey || ''}:${preferTranscode ? 'tx' : 'raw'}:${requestedQuality}:${authTag}`;
+  const cacheKey = `${fileId}:${resourceKey || ''}:${streamMode}:${requestedQuality}:${authTag}`;
 
   const rawStart = Number(req.query.start ?? INITIAL_RANGE_CHUNK_BYTES);
   const startByte = Number.isFinite(rawStart) && rawStart >= 0 ? Math.floor(rawStart) : INITIAL_RANGE_CHUNK_BYTES;
@@ -1416,7 +1595,7 @@ app.get('/api/media/gdrive-stream/:fileId/prefetch', async (req, res) => {
     const target = await resolveDriveStreamTarget(
       fileId,
       resourceKey,
-      preferTranscode,
+      streamMode,
       requestedQuality,
       accessToken
     );
@@ -1454,13 +1633,15 @@ app.all('/api/media/gdrive-stream/:fileId', async (req, res) => {
 
   const resourceKey =
     typeof req.query.rk === 'string' && req.query.rk.trim() ? req.query.rk.trim() : undefined;
-  const preferTranscode = req.query.mode === 'transcode';
+  const rawMode = typeof req.query.mode === 'string' ? req.query.mode.trim().toLowerCase() : '';
+  const streamMode: 'smart' | 'transcode' | 'raw' =
+    rawMode === 'transcode' ? 'transcode' : rawMode === 'raw' ? 'raw' : 'smart';
   const requestedQuality =
     typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim().toLowerCase() : 'auto';
   const sid = typeof req.query.sid === 'string' ? req.query.sid.trim() : undefined;
   const accessToken = getOAuthTokenForSession(sid);
   const authTag = accessToken ? 'auth' : 'pub';
-  const cacheKey = `${fileId}:${resourceKey || ''}:${preferTranscode ? 'tx' : 'raw'}:${requestedQuality}:${authTag}`;
+  const cacheKey = `${fileId}:${resourceKey || ''}:${streamMode}:${requestedQuality}:${authTag}`;
 
   const controller = new AbortController();
   const handleResponseClose = () => {
@@ -1474,7 +1655,7 @@ app.all('/api/media/gdrive-stream/:fileId', async (req, res) => {
     let target = await resolveDriveStreamTarget(
       fileId,
       resourceKey,
-      preferTranscode,
+      streamMode,
       requestedQuality,
       accessToken
     );
@@ -1553,10 +1734,7 @@ app.all('/api/media/gdrive-stream/:fileId', async (req, res) => {
       : incomingRange;
 
     const fetchChunk = async (streamTarget: CachedDriveStream): Promise<Response> => {
-      const headers: Record<string, string> = {
-        'User-Agent': CHROME_UA,
-        Accept: '*/*'
-      };
+      const headers = buildUpstreamMediaHeaders(streamTarget.resolvedUrl);
       if (upstreamRange) headers.Range = upstreamRange;
       if (streamTarget.authHeader) headers.Authorization = streamTarget.authHeader;
       const result = await fetchFollowWithCookies(
@@ -1601,7 +1779,7 @@ app.all('/api/media/gdrive-stream/:fileId', async (req, res) => {
       target = await resolveDriveStreamTarget(
         fileId,
         resourceKey,
-        preferTranscode,
+        streamMode,
         requestedQuality,
         accessToken
       );
@@ -1710,16 +1888,8 @@ app.all('/api/media/gdrive-stream/:fileId', async (req, res) => {
   }
 });
 
-// Silent background runtime & device-adaptive UX optimization endpoint
-app.post('/api/bg/optimize-runtime', async (req, res) => {
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured in environment secrets.'
-    });
-    return;
-  }
-
+// Silent background runtime & device-adaptive UX optimization endpoint (instant deterministic tuning)
+app.post('/api/bg/optimize-runtime', (req, res) => {
   const body = (req.body || {}) as Record<string, unknown>;
   const device = (body.device || {}) as Record<string, unknown>;
   const context = (body.context || {}) as Record<string, unknown>;
@@ -1743,109 +1913,19 @@ app.post('/api/bg/optimize-runtime', async (req, res) => {
     return;
   }
 
-  try {
-    const promptPayload = JSON.stringify({
-      device: {
-        deviceMemoryGb: device.deviceMemoryGb ?? null,
-        hardwareConcurrency: device.hardwareConcurrency ?? 4,
-        dpr: device.dpr ?? 1,
-        effectiveType: device.effectiveType ?? '4g',
-        saveData: Boolean(device.saveData),
-        isTouchDevice: Boolean(device.isTouchDevice),
-        prefersReducedMotion: Boolean(device.prefersReducedMotion)
-      },
-      context: {
-        uiMode: context.uiMode ?? 'varom',
-        activeMaterialType: context.activeMaterialType ?? null,
-        notesCount: Number(context.notesCount || 0)
-      },
-      recentErrors: errors
-    });
-
-    const response = await withExponentialRetry(() =>
-      ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: `Analyze this client runtime snapshot and emit the optimal silent background configuration:\n${promptPayload}`,
-        config: {
-          systemInstruction:
-            'You are a silent background runtime optimizer for Study Alpha pro (an academic portal with video lectures, PDF notes, a quick notepad, and folder thumbnails). Never generate user-facing prose. Tune animationTier ("calm" for <=3GB RAM, <=4 cores on mobile, slow-2g/2g/3g, saveData, or reduced motion; "balanced" for mid-tier; "full" for >=6GB/6+ cores fast devices), backdrop blur usage, ambient orb animations, IntersectionObserver rootMargin, image prefetch batch size (1-6), video preload strategy, notes auto-save debounce (120-600ms), and silent self-healing directives for any reported runtime errors.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              animationTier: {
-                type: Type.STRING,
-                description: 'Must be full, balanced, or calm.'
-              },
-              enableBackdropBlur: { type: Type.BOOLEAN },
-              enableAmbientOrbs: { type: Type.BOOLEAN },
-              viewportRootMargin: {
-                type: Type.STRING,
-                description: 'One of: 60px 0px, 140px 0px, or 240px 0px.'
-              },
-              prefetchBatchSize: { type: Type.INTEGER },
-              videoPreloadStrategy: {
-                type: Type.STRING,
-                description: 'Must be none, metadata, or auto.'
-              },
-              notesSyncDebounceMs: { type: Type.INTEGER },
-              healingDirectives: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    target: { type: Type.STRING },
-                    action: { type: Type.STRING },
-                    reason: { type: Type.STRING }
-                  },
-                  required: ['target', 'action', 'reason']
-                }
-              }
-            },
-            required: [
-              'animationTier',
-              'enableBackdropBlur',
-              'enableAmbientOrbs',
-              'viewportRootMargin',
-              'prefetchBatchSize',
-              'videoPreloadStrategy',
-              'notesSyncDebounceMs',
-              'healingDirectives'
-            ]
-          }
-        }
-      })
-    );
-
-    const parsed = JSON.parse((response.text ?? '{}').trim()) as OptimizationProfile;
-    if (parsed && parsed.animationTier) {
-      RUNTIME_CACHE.set(cacheKey, {
-        expiresAt: Date.now() + CACHE_TTL_MS,
-        data: parsed
-      });
-    }
-    res.json(parsed);
-  } catch (err: unknown) {
-    const { status, message } = getHttpStatusFromGeminiError(err);
-    res.status(status).json({ error: message });
-  }
+  const profile = computeDeterministicRuntimeProfile(device, context, errors);
+  RUNTIME_CACHE.set(cacheKey, {
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    data: profile
+  });
+  res.json(profile);
 });
 
-// Silent background glitch / media playback / notes recovery endpoint
-app.post('/api/bg/diagnose-glitch', async (req, res) => {
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured in environment secrets.'
-    });
-    return;
-  }
-
+// Silent background glitch / media playback / notes recovery endpoint (instant deterministic recovery)
+app.post('/api/bg/diagnose-glitch', (req, res) => {
   const body = (req.body || {}) as Record<string, unknown>;
   const category = String(body.category || 'runtime');
   const message = String(body.message || '').slice(0, 500);
-  const metadata = body.metadata || {};
 
   const diagKey = `${category}:${message}`;
   const cached = DIAGNOSIS_CACHE.get(diagKey);
@@ -1854,40 +1934,12 @@ app.post('/api/bg/diagnose-glitch', async (req, res) => {
     return;
   }
 
-  try {
-    const response = await withExponentialRetry(() =>
-      ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: JSON.stringify({ category, message, metadata }),
-        config: {
-          systemInstruction:
-            'Diagnose client glitches silently for Study Alpha pro and return a concrete automated recovery directive. Allowed recoveryAction values: retry_embed, switch_direct_viewer, reload_image_fallback, compact_notes_storage, downgrade_animations, reset_scroll_lock, noop.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              recoveryAction: { type: Type.STRING },
-              shouldDowngradeEffects: { type: Type.BOOLEAN },
-              retryDelayMs: { type: Type.INTEGER },
-              rootCause: { type: Type.STRING }
-            },
-            required: ['recoveryAction', 'shouldDowngradeEffects', 'retryDelayMs', 'rootCause']
-          }
-        }
-      })
-    );
-
-    const parsed = JSON.parse((response.text ?? '{}').trim());
-    DIAGNOSIS_CACHE.set(diagKey, {
-      expiresAt: Date.now() + CACHE_TTL_MS,
-      data: parsed
-    });
-    res.json(parsed);
-  } catch (err: unknown) {
-    const { status, message: errMsg } = getHttpStatusFromGeminiError(err);
-    res.status(status).json({ error: errMsg });
-  }
+  const diagnosis = computeDeterministicGlitchDiagnosis(category, message);
+  DIAGNOSIS_CACHE.set(diagKey, {
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    data: diagnosis
+  });
+  res.json(diagnosis);
 });
 
 async function startServer() {

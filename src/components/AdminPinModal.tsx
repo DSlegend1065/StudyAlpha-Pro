@@ -86,20 +86,13 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-fadeIn font-bold"
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        width: '100vw',
-        height: '100dvh'
-      }}
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-backdropFade font-bold overflow-y-auto"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 scrollbar-none select-text text-[#14171F] dark:text-[#F2F4F8]"
+        className="relative my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 scrollbar-none select-text text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           type="button"
@@ -131,7 +124,6 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
             <input
               ref={inputRef}
               type="password"
-              autoFocus
               value={pin}
               onChange={(e) => {
                 setPin(e.target.value);

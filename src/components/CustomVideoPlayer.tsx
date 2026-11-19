@@ -13,7 +13,8 @@ import {
   SlidersHorizontal,
   Check,
   Smartphone,
-  ExternalLink
+  ExternalLink,
+  PictureInPicture2
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { StreamAheadBufferManager } from '../utils/streamAheadBufferManager';
@@ -23,13 +24,14 @@ export type VideoQualityOption = 'auto' | 'original' | '1080p' | '720p' | '480p'
 
 interface CustomVideoPlayerProps {
   src: string;
-  drivePreviewUrl?: string;
   openInNativeUrl?: string;
   title?: string;
   soundEnabled?: boolean;
   hapticsEnabled?: boolean;
   isFullscreen?: boolean;
   isRotatedLandscape?: boolean;
+  isPipActive?: boolean;
+  onTogglePip?: () => void;
   onToggleRotate?: () => void;
   onToggleFullscreen?: () => void;
   onVideoRef?: (el: HTMLVideoElement | null) => void;
@@ -77,13 +79,14 @@ function parseDriveProxyMeta(src: string): { fileId: string; rk: string } | null
 
 export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   src,
-  drivePreviewUrl,
   openInNativeUrl,
   title,
   soundEnabled = true,
   hapticsEnabled = true,
   isFullscreen = false,
   isRotatedLandscape = false,
+  isPipActive = false,
+  onTogglePip,
   onToggleRotate,
   onToggleFullscreen,
   onVideoRef,
@@ -121,12 +124,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [needsTapToStart, setNeedsTapToStart] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [retrySeed, setRetrySeed] = useState(0);
-  // Multi-tier stream fallback:
-  // 0 = Server Proxy (10MB Stream-Ahead), 1 = Server Proxy Transcode,
-  // 2 = Confirmed Direct Browser drive.usercontent.google.com (with fresh uuid),
-  // 3 = Direct Browser drive.google.com/uc,
-  // 4 = Adaptive Cinema Fallback (Google Drive transcoded HLS/H.264 stream with pop-out shield)
-  const [streamTier, setStreamTier] = useState<0 | 1 | 2 | 3 | 4>(0);
+  // Multi-tier HTML5 stream engine (NEVER falls back to Google Drive native iframe player):
+  // 0 = Backend Smart Proxy (Fast-Start HD Transcode or Direct + 10MB Stream-Ahead RAM Buffer)
+  // 1 = Backend Original Raw Proxy (Confirmed Direct Stream + 10MB Stream-Ahead RAM Buffer)
+  // 2 = Backend Ultra-Fast 360p Proxy (Zero-buffer stream for slow networks)
+  // 3 = Confirmed Direct Browser HTML5 <video> stream (drive.usercontent.google.com with fresh uuid)
+  const [streamTier, setStreamTier] = useState<0 | 1 | 2 | 3>(0);
   const [confirmedDirectUrl, setConfirmedDirectUrl] = useState<string>('');
   const [confirmUrlReady, setConfirmUrlReady] = useState<boolean>(false);
   const [oauthSessionId, setOauthSessionId] = useState<string>('');
@@ -146,12 +149,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   const driveMeta = useMemo(() => parseDriveProxyMeta(src), [src]);
   const isDriveProxySrc = Boolean(driveMeta);
-  const resolvedDrivePreviewUrl = useMemo(() => {
-    if (drivePreviewUrl) return drivePreviewUrl;
-    if (!driveMeta) return '';
-    const rkQuery = driveMeta.rk ? `?resourcekey=${encodeURIComponent(driveMeta.rk)}` : '';
-    return `https://drive.google.com/file/d/${encodeURIComponent(driveMeta.fileId)}/preview${rkQuery}`;
-  }, [driveMeta, drivePreviewUrl]);
   const resolvedOpenInDriveUrl = useMemo(() => {
     if (openInNativeUrl) return openInNativeUrl;
     if (!driveMeta) return '';
@@ -181,7 +178,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           if (!autoPlayStartedRef.current && (!vid || vid.readyState < 1)) {
             setOauthSessionId(data.sid);
             setStreamError(null);
-            setStreamTier((curr) => (curr === 4 ? curr : 0));
+            setStreamTier(0);
           }
         }
       })
@@ -191,9 +188,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     };
   }, [isDriveProxySrc]);
 
-  // Resolve fresh confirmed direct URL (with uuid token for >100MB Drive videos) BEFORE mounting Tier 2 <video>
+  // Resolve fresh confirmed direct URL (with uuid token for >100MB Drive videos) BEFORE mounting Tier 3 <video>
   useEffect(() => {
-    if (!driveMeta || streamTier !== 2) return;
+    if (!driveMeta || streamTier !== 3) return;
     let active = true;
     const ctrl = new AbortController();
     const timeoutId = window.setTimeout(() => ctrl.abort(), 6500);
@@ -205,14 +202,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { directUrl?: string; confirmed?: boolean; reason?: string } | null) => {
         if (!active) return;
-        // If Drive reported quota_exceeded or permission_denied on direct download, skip straight to Tier 4 adaptive stream
-        if (
-          (data?.reason === 'quota_exceeded' || data?.reason === 'permission_denied') &&
-          resolvedDrivePreviewUrl
-        ) {
-          setStreamTier(4);
-          return;
-        }
         if (data?.directUrl) {
           setConfirmedDirectUrl(data.directUrl);
         }
@@ -229,7 +218,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       window.clearTimeout(timeoutId);
       ctrl.abort();
     };
-  }, [driveMeta, resolvedDrivePreviewUrl, streamTier]);
+  }, [driveMeta, streamTier]);
 
   // Discover available Google Drive quality renditions in background
   useEffect(() => {
@@ -256,11 +245,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   const activeStreamUrl = useMemo(() => {
     if (driveMeta) {
-      if (streamTier === 4) {
-        return resolvedDrivePreviewUrl;
-      }
       const rkParam = driveMeta.rk ? `&resourcekey=${encodeURIComponent(driveMeta.rk)}` : '';
-      if (streamTier === 2) {
+      if (streamTier === 3) {
         // Wait until fresh uuid confirm URL resolves so <video> doesn't immediately error on unconfirmed >100MB Drive URL
         if (!confirmUrlReady) return '';
         return (
@@ -268,13 +254,17 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveMeta.fileId)}&export=download&confirm=t${rkParam}`
         );
       }
-      if (streamTier === 3) {
-        return `https://drive.google.com/uc?export=download&confirm=t&id=${encodeURIComponent(driveMeta.fileId)}${rkParam}`;
-      }
       let url = src;
       const params: string[] = [];
-      if (streamTier === 1) params.push('mode=transcode');
-      if (selectedQuality !== 'auto') params.push(`q=${encodeURIComponent(selectedQuality)}`);
+      if (streamTier === 1) {
+        params.push('mode=raw');
+      } else if (streamTier === 2) {
+        params.push('mode=transcode');
+        params.push('q=360p');
+      }
+      if (streamTier !== 2 && selectedQuality !== 'auto') {
+        params.push(`q=${encodeURIComponent(selectedQuality)}`);
+      }
       if (oauthSessionId) params.push(`sid=${encodeURIComponent(oauthSessionId)}`);
       if (retrySeed > 0) params.push(`r=${retrySeed}`);
       if (params.length > 0) {
@@ -293,18 +283,17 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     confirmedDirectUrl,
     driveMeta,
     oauthSessionId,
-    resolvedDrivePreviewUrl,
     retrySeed,
     selectedQuality,
     src,
     streamTier
   ]);
 
-  // Stream-Ahead Buffer Manager: instantiate for Tier 0/1, then kick off 10 MB lookahead
-  // right after metadata/moov atom handshake completes so startup bandwidth is never starved on large >100MB lectures
+  // Stream-Ahead Buffer Manager: instantiate for Backend Proxy tiers (0, 1, 2), kicking off 10 MB lookahead
+  // right after metadata/moov handshake completes so playback never stalls
   useEffect(() => {
     if (!activeStreamUrl) return;
-    if (streamTier >= 2) return;
+    if (streamTier >= 3) return;
     const manager = new StreamAheadBufferManager(activeStreamUrl);
     streamAheadRef.current = manager;
     streamAheadStartedRef.current = false;
@@ -390,15 +379,15 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     hasMetadataOrBytesRef.current = false;
     clearBufferingTimers();
     setIsPlaying(false);
-    setIsBuffering(streamTier < 4);
+    setIsBuffering(true);
     setLoadingStatus(
       streamTier === 0
-        ? 'Loading video...'
+        ? 'Streaming via server...'
         : streamTier === 1
-        ? 'Switching to fast MP4 stream...'
-        : streamTier === 2 || streamTier === 3
-        ? 'Connecting direct stream...'
-        : 'Starting adaptive stream...'
+        ? 'Connecting HD direct stream...'
+        : streamTier === 2
+        ? 'Optimizing zero-buffer stream...'
+        : 'Connecting direct HTML5 stream...'
     );
     if (pendingResumeTimeRef.current === null) {
       setCurrentTime(0);
@@ -417,25 +406,23 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       if (vid && vid.currentTime > 0 && pendingResumeTimeRef.current === null) {
         pendingResumeTimeRef.current = vid.currentTime;
       }
-      const maxTier = resolvedDrivePreviewUrl ? 4 : 3;
-      if (streamTier < maxTier) {
-        const nextTier = (streamTier + 1) as 1 | 2 | 3 | 4;
+      if (streamTier < 3) {
+        const nextTier = (streamTier + 1) as 1 | 2 | 3;
         setStreamTier(nextTier);
         if (reason) showCommandFeedback(reason);
         return true;
       }
       return false;
     },
-    [isDriveProxySrc, resolvedDrivePreviewUrl, showCommandFeedback, streamTier]
+    [isDriveProxySrc, showCommandFeedback, streamTier]
   );
 
-  // Smart escalation watchdog: gives large >100MB Aarambh lectures enough time to complete virus-scan + EOF moov atom
-  // and never kills a tier that has already started receiving metadata/bytes
+  // Smart watchdog across our 4 HTML5 backend/direct tiers (NEVER falls back to Google Drive native iframe)
   useEffect(() => {
-    if (streamError || streamTier === 4) return;
-    if (streamTier === 2 && !confirmUrlReady) return;
+    if (streamError) return;
+    if (streamTier === 3 && !confirmUrlReady) return;
     const timeoutMs =
-      streamTier === 0 ? 10500 : streamTier === 1 ? 7500 : streamTier === 2 ? 7000 : 4500;
+      streamTier === 0 ? 14500 : streamTier === 1 ? 11000 : streamTier === 2 ? 9500 : 8500;
     const timer = window.setTimeout(() => {
       const vid = videoRef.current;
       if (!vid) return;
@@ -449,17 +436,17 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         setHudVisible(true);
         return;
       }
-      // If metadata/bytes are already flowing on a large lecture, allow it to finish buffering instead of killing Tier 0
+      // Never interrupt a tier that already has metadata or buffered bytes flowing
       if (hasMetadataOrBytesRef.current && vid.readyState >= 1) {
         return;
       }
       if (vid.readyState < 2) {
         const escalated = advanceFallbackTier(
           streamTier === 0
-            ? 'Switching to fast stream...'
-            : streamTier < 3
-            ? 'Trying direct Drive stream...'
-            : 'Switching to adaptive stream...'
+            ? 'Switching to HD direct stream...'
+            : streamTier === 1
+            ? 'Switching to fast zero-buffer stream...'
+            : 'Trying direct HTML5 stream...'
         );
         if (!escalated) {
           setIsBuffering(false);
@@ -804,86 +791,18 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         toggleMute();
+      } else if ((e.key === 'p' || e.key === 'P') && onTogglePip) {
+        e.preventDefault();
+        onTogglePip();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [seekBySeconds, toggleMute, togglePlayPause]);
+  }, [onTogglePip, seekBySeconds, toggleMute, togglePlayPause]);
 
   const effectiveTime = scrubPreviewTime !== null ? scrubPreviewTime : currentTime;
   const playedPct = duration > 0 ? Math.min(100, Math.max(0, (effectiveTime / duration) * 100)) : 0;
   const bufferedPct = duration > 0 ? Math.min(100, Math.max(0, (bufferedTime / duration) * 100)) : 0;
-
-  if (streamTier === 4 && resolvedDrivePreviewUrl) {
-    return (
-      <div
-        ref={containerRef}
-        onContextMenu={(e) => e.preventDefault()}
-        className="relative w-full h-full bg-black select-none overflow-hidden flex items-center justify-center"
-      >
-        {/* Adaptive Google Drive Cinema Fallback (plays >100MB, quota-limited, and HEVC/MKV lectures reliably) */}
-        <iframe
-          key={resolvedDrivePreviewUrl}
-          src={resolvedDrivePreviewUrl}
-          title={title || 'Lecture Video'}
-          className="w-full h-full border-none block bg-black"
-          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-          allowFullScreen
-        />
-
-        {/* Top-Right Pop-out Shield covering Google Drive's external pop-out button */}
-        <div
-          aria-hidden="true"
-          onClick={(e) => e.stopPropagation()}
-          className="absolute top-0 right-0 w-16 h-16 z-30 bg-black/95 pointer-events-auto"
-        />
-
-        {/* Minimal Top-Left Title + Subtle Controls (leaves Top-Right for Modal Close X) */}
-        <div className="absolute top-3 left-3 z-40 flex items-center gap-2 pointer-events-auto">
-          {onToggleRotate && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleRotate();
-              }}
-              title={isRotatedLandscape ? 'Exit Landscape Rotation' : 'Rotate to Landscape'}
-              className="no-liquid h-8 px-2.5 rounded-full bg-black/75 hover:bg-white/20 text-white border border-white/20 inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer transition"
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>{isRotatedLandscape ? 'Portrait' : 'Landscape'}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setStreamTier(0);
-              setRetrySeed((s) => s + 1);
-            }}
-            title="Switch back to Direct Stream Player"
-            className="no-liquid h-8 px-2.5 rounded-full bg-black/75 hover:bg-sky-500/80 text-white border border-white/20 inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer transition"
-          >
-            <RefreshCw className="w-3 h-3" />
-            <span>Direct</span>
-          </button>
-          {resolvedOpenInDriveUrl && (
-            <a
-              href={resolvedOpenInDriveUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              title="Open directly in Google Drive App"
-              className="no-liquid h-8 px-2.5 rounded-full bg-sky-500/25 hover:bg-sky-500/80 text-sky-200 hover:text-white border border-sky-400/35 inline-flex items-center gap-1.5 text-[11px] font-bold transition"
-            >
-              <ExternalLink className="w-3 h-3" />
-              <span>Drive</span>
-            </a>
-          )}
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div
@@ -901,7 +820,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         src={activeStreamUrl || undefined}
         controls={false}
         controlsList="nodownload nofullscreen noremoteplayback"
-        disablePictureInPicture
         playsInline
         preload="auto"
         className="w-full h-full object-contain pointer-events-none select-none bg-black"
@@ -1018,16 +936,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             }
           }, 450);
 
-          // If a heavy raw Drive file stalls >6.5s mid-playback, switch seamlessly at current timestamp
-          if (isDriveProxySrc && streamTier === 0) {
+          // If a heavy HD Drive stream stalls >7.5s mid-playback, switch seamlessly to fast 360p proxy at current timestamp
+          if (isDriveProxySrc && streamTier < 2) {
             stallSwitchTimerRef.current = window.setTimeout(() => {
               const curr = videoRef.current;
               if (curr && !curr.paused && curr.readyState < 3) {
                 pendingResumeTimeRef.current = curr.currentTime || 0;
-                setStreamTier(1);
-                showCommandFeedback('Optimizing stream speed...');
+                setStreamTier(2);
+                showCommandFeedback('Optimizing zero-buffer stream...');
               }
-            }, 6500);
+            }, 7500);
           }
         }}
         onSeeked={() => {
@@ -1222,7 +1140,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               <div
                 data-player-control="true"
                 onClick={(e) => e.stopPropagation()}
-                className="absolute right-4 sm:right-6 bottom-20 z-40 w-48 rounded-2xl bg-slate-950/95 border border-white/20 backdrop-blur-xl shadow-2xl overflow-hidden py-1.5"
+                className="absolute right-3 sm:right-6 bottom-16 sm:bottom-20 z-40 w-44 sm:w-48 max-h-[58%] overflow-y-auto rounded-2xl bg-slate-950/95 border border-white/20 backdrop-blur-xl shadow-2xl py-1.5"
               >
                 <div className="px-3.5 py-1.5 border-b border-white/10 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Video Quality
@@ -1298,8 +1216,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             </div>
 
             {/* Bottom Controls Row */}
-            <div className="flex items-center justify-between gap-2 text-white">
-              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex items-center justify-between gap-1 sm:gap-2 text-white">
+              <div className="flex items-center gap-1 sm:gap-3 min-w-0">
                 <button
                   type="button"
                   data-player-control="true"
@@ -1308,12 +1226,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     togglePlayPause(true);
                   }}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
-                  className="no-liquid w-9 h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                  className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition"
                 >
                   {isPlaying ? (
-                    <Pause className="w-4 h-4 fill-current" />
+                    <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
                   ) : (
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                    <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current ml-0.5" />
                   )}
                 </button>
 
@@ -1322,12 +1240,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   data-player-control="true"
                   onClick={toggleMute}
                   aria-label={isMuted ? 'Unmute' : 'Mute'}
-                  className="no-liquid w-9 h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                  className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition"
                 >
                   {isMuted || volume === 0 ? (
-                    <VolumeX className="w-4 h-4 text-amber-300" />
+                    <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" />
                   ) : (
-                    <Volume2 className="w-4 h-4" />
+                    <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   )}
                 </button>
 
@@ -1352,12 +1270,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   className="hidden sm:block w-20 accent-sky-400 cursor-pointer"
                 />
 
-                <span className="text-[11px] sm:text-xs font-mono font-bold tabular-nums text-white/90 whitespace-nowrap">
+                <span className="text-[10px] xs:text-[11px] sm:text-xs font-mono font-bold tabular-nums text-white/90 whitespace-nowrap truncate">
                   {formatTime(effectiveTime)} / {formatTime(duration)}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 {/* Quality Control Selector */}
                 <button
                   type="button"
@@ -1372,13 +1290,13 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   }}
                   aria-label="Video Quality"
                   title="Video Quality"
-                  className={`no-liquid h-9 px-2.5 sm:px-3 rounded-full border text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-90 transition ${
+                  className={`no-liquid h-8 sm:h-9 px-2 sm:px-3 rounded-full border text-[10px] xs:text-[11px] sm:text-xs font-mono font-bold inline-flex items-center gap-1 sm:gap-1.5 cursor-pointer active:scale-90 transition ${
                     qualityMenuOpen
                       ? 'bg-sky-500/30 border-sky-400/60 text-sky-200'
                       : 'bg-white/12 hover:bg-white/20 border-white/15 text-white'
                   }`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-sky-300" />
+                  <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-sky-300" />
                   <span>{QUALITY_META[selectedQuality].short}</span>
                 </button>
 
@@ -1388,10 +1306,33 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   data-player-control="true"
                   onClick={cyclePlaybackRate}
                   aria-label="Playback Speed"
-                  className="no-liquid h-9 px-2.5 sm:px-3 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 text-xs font-mono font-bold text-sky-300 cursor-pointer active:scale-90 transition"
+                  className="no-liquid h-8 sm:h-9 px-2 sm:px-3 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 text-[10px] xs:text-[11px] sm:text-xs font-mono font-bold text-sky-300 cursor-pointer active:scale-90 transition"
                 >
                   {playbackRate}x
                 </button>
+
+                {/* Native Picture-in-Picture Toggle */}
+                {onTogglePip && (
+                  <button
+                    type="button"
+                    data-player-control="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      playSound('click', soundEnabled);
+                      triggerHaptic('light', hapticsEnabled);
+                      onTogglePip();
+                    }}
+                    aria-label={isPipActive ? 'Exit Picture-in-Picture (P)' : 'Picture-in-Picture (P)'}
+                    title={isPipActive ? 'Exit Picture-in-Picture (P)' : 'Picture-in-Picture (P)'}
+                    className={`no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center cursor-pointer active:scale-90 transition ${
+                      isPipActive
+                        ? 'bg-sky-500/35 border border-sky-400/60 text-sky-200'
+                        : 'bg-white/12 hover:bg-white/20 text-white'
+                    }`}
+                  >
+                    <PictureInPicture2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
+                )}
 
                 {/* Orientation Toggle */}
                 {onToggleRotate && (
@@ -1407,10 +1348,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     }}
                     aria-label="Toggle Landscape Rotation"
                     title="Toggle Landscape Rotation"
-                    className="no-liquid w-9 h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                    className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 transition"
                   >
                     <Smartphone
-                      className={`w-4 h-4 transition-transform ${
+                      className={`w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform ${
                         isRotatedLandscape ? 'rotate-90 text-sky-300' : 'text-white'
                       }`}
                     />
@@ -1428,12 +1369,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                       onToggleFullscreen();
                     }}
                     aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                    className="no-liquid w-9 h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                    className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 transition"
                   >
                     {isFullscreen ? (
-                      <Minimize2 className="w-4 h-4" />
+                      <Minimize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     ) : (
-                      <Maximize2 className="w-4 h-4" />
+                      <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     )}
                   </button>
                 )}

@@ -36,14 +36,14 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
   const [permission, setPermission] = useState<NotificationPermission>(() =>
     getNotificationPermissionStatus()
   );
-  const [showEntryPrompt, setShowEntryPrompt] = useState<boolean>(true);
+  const [showEntryPrompt, setShowEntryPrompt] = useState<boolean>(false);
   const [showDeniedModal, setShowDeniedModal] = useState<boolean>(false);
   const [showInstallGuide, setShowInstallGuide] = useState<boolean>(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandaloneInstalled, setIsStandaloneInstalled] = useState<boolean>(false);
   const [activeLiveAlert, setActiveLiveAlert] = useState<LiveNotificationPayload | null>(null);
 
-  // 1. Force Chrome native notification permission prompt on mount AND on first user interaction
+  // Sync install state & notification status without blocking initial entry or triggering non-gesture browser warnings
   useEffect(() => {
     const isStandalone =
       window.matchMedia?.('(display-mode: standalone)').matches ||
@@ -53,35 +53,9 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
     const currentStatus = getNotificationPermissionStatus();
     setPermission(currentStatus);
 
-    // Attempt immediate native browser permission request on entry
-    if (currentStatus === 'default') {
-      requestLiveNotificationPermission()
-        .then((res) => {
-          setPermission(res);
-        })
-        .catch(() => {});
-    }
-
-    // Force Chrome native permission dialog on the very first user gesture if still 'default'
-    const forceNativeChromePermissionOnGesture = () => {
-      const statusNow = getNotificationPermissionStatus();
-      if (statusNow === 'default') {
-        requestLiveNotificationPermission()
-          .then((res) => {
-            setPermission(res);
-          })
-          .catch(() => {});
-      }
-    };
-
-    window.addEventListener('click', forceNativeChromePermissionOnGesture, { once: true });
-    window.addEventListener('touchstart', forceNativeChromePermissionOnGesture, { once: true });
-    window.addEventListener('keydown', forceNativeChromePermissionOnGesture, { once: true });
-
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
-      setShowEntryPrompt(true);
     };
 
     const handleAppInstalled = () => {
@@ -93,9 +67,6 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
-      window.removeEventListener('click', forceNativeChromePermissionOnGesture);
-      window.removeEventListener('touchstart', forceNativeChromePermissionOnGesture);
-      window.removeEventListener('keydown', forceNativeChromePermissionOnGesture);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
@@ -256,12 +227,12 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
 
       {/* 2. Every-Entry App Install + Chrome Notification Permission Prompt */}
       {shouldShowEntryBanner && (
-        <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm overflow-y-auto">
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(8px)' }}
             animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
             transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-            className="relative w-full max-w-md p-6 rounded-[28px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8] overflow-hidden"
+            className="relative my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[28px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8]"
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-3">
@@ -362,12 +333,12 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
 
       {/* 3. Install App Quick Instructions Modal (Fallback when browser requires manual menu tap) */}
       {showInstallGuide && (
-        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
           <motion.div
             initial={{ opacity: 0, scale: 0.96, filter: 'blur(6px)' }}
             animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
             transition={{ duration: 0.2 }}
-            className="relative w-full max-w-sm p-6 rounded-[26px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8]"
+            className="relative my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[26px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8]"
           >
             <div className="flex items-start justify-between mb-3">
               <div className="w-11 h-11 rounded-2xl bg-[#1A73E8]/12 flex items-center justify-center text-[#1A73E8]">
@@ -406,12 +377,12 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
 
       {/* 4. Notification Blocked / Denied Guidance Modal */}
       {showDeniedModal && (
-        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
           <motion.div
             initial={{ opacity: 0, scale: 0.96, filter: 'blur(6px)' }}
             animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
             transition={{ duration: 0.2 }}
-            className="relative w-full max-w-md p-6 rounded-[28px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8] overflow-hidden"
+            className="relative my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[28px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8]"
           >
             <div className="flex items-start justify-between mb-3">
               <div className="w-11 h-11 rounded-[16px] bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-500">

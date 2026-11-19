@@ -144,7 +144,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 shrink-0 min-w-[230px]">
+                <div className="grid grid-cols-2 gap-3 shrink-0 w-full md:w-auto md:min-w-[230px]">
                   <div className="rounded-xl bg-[#070b16] border border-white/10 p-3.5">
                     <span className="text-[11px] font-medium text-slate-400">Edition</span>
                     <span className="block text-xl font-bold text-amber-400 font-mono mt-0.5">2026–27</span>
@@ -247,7 +247,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   Study Batches
                 </h2>
               </div>
-              <span className={`text-xs font-medium ${isOldUi ? 'text-slate-400' : 'text-[#5A6275] dark:text-[#9AA3B8]'}`}>
+              <span className={`hidden sm:inline text-xs font-medium ${isOldUi ? 'text-slate-400' : 'text-[#5A6275] dark:text-[#9AA3B8]'}`}>
                 Select a batch to open folders
               </span>
             </div>
