@@ -4,10 +4,10 @@
  * and timeline seeks so HTML5 <video> range requests hit warm cache instead of stalling.
  */
 
-export const STREAM_AHEAD_CHUNK_BYTES = 10 * 1024 * 1024; // 10 MB lookahead chunk
-export const INITIAL_STARTUP_CHUNK_BYTES = 2 * 1024 * 1024; // Matches server 2 MB startup chunk
-const LOW_BUFFER_LEAD_SECONDS = 30;
-const PROGRESS_THROTTLE_MS = 1200;
+export const STREAM_AHEAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB steady-state lookahead chunk
+export const INITIAL_STARTUP_CHUNK_BYTES = 768 * 1024; // Matches server 768 KB ultra-fast startup chunk
+const LOW_BUFFER_LEAD_SECONDS = 45;
+const PROGRESS_THROTTLE_MS = 650;
 
 interface PrefetchResponsePayload {
   ok?: boolean;
@@ -20,6 +20,8 @@ interface PrefetchResponsePayload {
 export class StreamAheadBufferManager {
   private readonly streamUrl: string;
   private readonly isDriveProxy: boolean;
+  private readonly isUniversalProxy: boolean;
+  private readonly isHlsManifest: boolean;
   private readonly isEligibleHttpStream: boolean;
   private totalSizeBytes: number | null = null;
   private prefetchedBuckets = new Set<string>();
@@ -29,14 +31,19 @@ export class StreamAheadBufferManager {
 
   constructor(streamUrl: string) {
     this.streamUrl = streamUrl;
-    this.isDriveProxy = streamUrl.startsWith('/api/media/gdrive-stream/');
+    this.isDriveProxy = streamUrl.includes('/api/media/gdrive-stream/');
+    this.isUniversalProxy = streamUrl.includes('/api/media/proxy-stream');
+    this.isHlsManifest =
+      /\.m3u8(?:$|\?)/i.test(streamUrl) || streamUrl.includes('/api/media/hls-manifest');
     this.isEligibleHttpStream =
-      this.isDriveProxy ||
-      (!streamUrl.startsWith('blob:') &&
-        !streamUrl.startsWith('data:') &&
-        (streamUrl.startsWith('/') ||
-          streamUrl.startsWith('http://') ||
-          streamUrl.startsWith('https://')));
+      !this.isHlsManifest &&
+      (this.isDriveProxy ||
+        this.isUniversalProxy ||
+        (!streamUrl.startsWith('blob:') &&
+          !streamUrl.startsWith('data:') &&
+          (streamUrl.startsWith('/') ||
+            streamUrl.startsWith('http://') ||
+            streamUrl.startsWith('https://'))));
   }
 
   /**
@@ -73,6 +80,10 @@ export class StreamAheadBufferManager {
 
     if (alignedStart < this.totalSizeBytes) {
       void this.prefetchRange(alignedStart, STREAM_AHEAD_CHUNK_BYTES);
+      const nextChunkStart = alignedStart + STREAM_AHEAD_CHUNK_BYTES;
+      if (bufferedLeadSec < 20 && nextChunkStart < this.totalSizeBytes) {
+        void this.prefetchRange(nextChunkStart, STREAM_AHEAD_CHUNK_BYTES);
+      }
     }
   }
 
@@ -116,22 +127,27 @@ export class StreamAheadBufferManager {
     return INITIAL_STARTUP_CHUNK_BYTES + chunkIndex * STREAM_AHEAD_CHUNK_BYTES;
   }
 
-  private buildDrivePrefetchUrl(startByte: number, lengthBytes: number): string {
+  private buildProxyPrefetchUrl(startByte: number, lengthBytes: number): string {
     try {
-      const parsed = new URL(this.streamUrl, window.location.origin);
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+      const parsed = new URL(this.streamUrl, origin);
       const basePath = parsed.pathname.replace(/\/+$/, '');
-      const prefetchUrl = new URL(`${basePath}/prefetch`, window.location.origin);
+      const prefetchUrl = new URL(`${basePath}/prefetch`, parsed.origin);
+      const urlParam = parsed.searchParams.get('url');
       const rk = parsed.searchParams.get('rk');
       const mode = parsed.searchParams.get('mode');
       const q = parsed.searchParams.get('q');
       const sid = parsed.searchParams.get('sid');
+      if (urlParam) prefetchUrl.searchParams.set('url', urlParam);
       if (rk) prefetchUrl.searchParams.set('rk', rk);
       if (mode) prefetchUrl.searchParams.set('mode', mode);
       if (q) prefetchUrl.searchParams.set('q', q);
       if (sid) prefetchUrl.searchParams.set('sid', sid);
       prefetchUrl.searchParams.set('start', String(Math.max(0, Math.floor(startByte))));
       prefetchUrl.searchParams.set('length', String(Math.max(1024, Math.floor(lengthBytes))));
-      return `${prefetchUrl.pathname}${prefetchUrl.search}`;
+      return parsed.origin === origin
+        ? `${prefetchUrl.pathname}${prefetchUrl.search}`
+        : prefetchUrl.toString();
     } catch {
       return '';
     }
@@ -149,8 +165,8 @@ export class StreamAheadBufferManager {
     this.activeControllers.add(ctrl);
 
     try {
-      if (this.isDriveProxy) {
-        const prefetchUrl = this.buildDrivePrefetchUrl(startByte, lengthBytes);
+      if (this.isDriveProxy || this.isUniversalProxy) {
+        const prefetchUrl = this.buildProxyPrefetchUrl(startByte, lengthBytes);
         if (!prefetchUrl) return;
 
         const resp = await fetch(prefetchUrl, {

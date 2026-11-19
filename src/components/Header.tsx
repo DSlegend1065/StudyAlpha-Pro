@@ -318,6 +318,24 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
 
               <div className="flex items-center gap-1 xs:gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleSound}
+                  aria-label={soundEnabled ? 'Mute Sound Effects' : 'Enable Sound Effects'}
+                  className={`liquid-btn hidden min-[370px]:flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
+                    isOldUi
+                      ? 'bg-slate-900 border-white/15 text-slate-200'
+                      : 'bg-white/70 border-black/10 text-[#0F172A]'
+                  }`}
+                  title={soundEnabled ? 'Mute Water Drop Sounds' : 'Enable Water Drop Sounds'}
+                >
+                  {soundEnabled ? (
+                    <Volume2 className="w-3.5 h-3.5 text-sky-600" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5 text-[#5F6368]" />
+                  )}
+                </button>
+
                 <a
                   href="https://t.me/Studyalphapro"
                   target="_blank"

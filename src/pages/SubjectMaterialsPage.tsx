@@ -5,7 +5,8 @@ import { StudyMaterial } from '../types';
 import { FolderIcon } from '../components/FolderIcon';
 import { LectureThumbnail } from '../components/LectureThumbnail';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
-import { resolveMediaUrl } from '../utils/driveUtils';
+import { resolveMediaUrl, isKnownVideoUrl } from '../utils/driveUtils';
+import { prewarmTopVisibleVideos, prewarmVideoMaterial } from '../utils/videoPrewarm';
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,9 +20,11 @@ import {
   X,
   Clock,
   Pause,
-  Image as ImageIcon
+  Image as ImageIcon,
+  UploadCloud
 } from 'lucide-react';
 import { DeviceAccessKeyModal } from '../components/DeviceAccessKeyModal';
+import { ExclusiveVideoUploadModal } from '../components/ExclusiveVideoUploadModal';
 import {
   ExclusiveSecretCodeModal,
   isExclusiveContentUnlocked
@@ -91,6 +94,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const [pendingMaterial, setPendingMaterial] = useState<StudyMaterial | null>(null);
   const [exclusiveCategory, setExclusiveCategory] = useState<'corn' | 'leaks' | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
   const [isExclusiveLocked, setIsExclusiveLocked] = useState<boolean>(() => {
     if (isAdmin) return false;
     return selectedSubjectId?.startsWith('exclusive_') ? !isExclusiveContentUnlocked() : false;
@@ -178,8 +182,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             (sub === 'leaks' && m.type !== 'photo') ||
             m.type === 'video' ||
             normalizeSubjectId(m.subjectId) === 'marathon' ||
-            /[?&]type=video/i.test(urlCheck) ||
-            /\.(mp4|webm|m4v|mov|mkv|m3u8)(\?|$)/i.test(urlCheck));
+            Boolean(m.meshStreamUrl) ||
+            isKnownVideoUrl(urlCheck));
 
         const matchesSub =
           selectedSubFolderId === 'acp'
@@ -225,6 +229,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     return activeMaterials.slice(0, visibleCount);
   }, [activeMaterials, visibleCount]);
 
+  useEffect(() => {
+    if (selectedSubFolderId && visibleMaterials.length > 0) {
+      prewarmTopVisibleVideos(visibleMaterials, 2);
+    }
+  }, [selectedSubFolderId, visibleMaterials]);
+
   const handleSelectSubFolder = (sfId: string) => {
     if (sfId === selectedSubFolderId) return;
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -259,8 +269,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       subLower === 'corn' ||
       selectedSubFolderId === 'lecture' ||
       normalizeSubjectId(mat.subjectId) === 'marathon' ||
-      /[?&]type=video/i.test(rawUrl) ||
-      /\.(mp4|webm|m4v|mov|mkv|m3u8)(\?|$)/i.test(rawUrl);
+      Boolean(mat.meshStreamUrl) ||
+      isKnownVideoUrl(rawUrl);
     const isDoc =
       !isExplicitVideo &&
       (mat.type === 'pdf' ||
@@ -289,6 +299,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         /\.pdf(?:$|[?#&%])/i.test(rawUrl) ||
         /\.pdf\b/i.test(mat.title || ''));
     if (isDoc || !isExplicitVideo) return;
+    // Strictly apply automatic fullscreen landscape ONLY on portrait phones (< 640px) — never hijack PC/tablet windows
+    const isPortraitPhone =
+      typeof window !== 'undefined' &&
+      window.innerWidth < 640 &&
+      window.innerHeight > window.innerWidth;
+    if (!isPortraitPhone) return;
+
     try {
       const rootEl = document.documentElement as unknown as {
         requestFullscreen?: (opts?: { navigationUI?: string }) => Promise<void>;
@@ -504,6 +521,25 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                playSound('pop', soundEnabled);
+                triggerHaptic('light', hapticsEnabled);
+                setIsUploadModalOpen(true);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer shadow-sm transition ${
+                isExclusiveSubject
+                  ? 'bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500'
+                  : 'bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400'
+              }`}
+            >
+              <UploadCloud className="w-3.5 h-3.5" />
+              <span>Upload Video</span>
+            </button>
+          )}
+
           {selectedSubFolderId ? (
             <button
               onClick={() => setSelectedSubFolderId(null)}
@@ -829,7 +865,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
                     transition={isOldUi || isLowEndDevice ? { duration: 0.12 } : { ...CARD_SPRING_DELAY(idx) }}
                     whileTap={isOldUi || isLowEndDevice ? undefined : { scale: 0.965 }}
-                    onClick={() => handleOpenMaterial(mat)}
+                    onPointerDown={() => prewarmVideoMaterial(mat)}
+                    onMouseEnter={() => prewarmVideoMaterial(mat)}
+                    onClick={() => {
+                      prewarmVideoMaterial(mat);
+                      handleOpenMaterial(mat);
+                    }}
                     className={`group relative flex flex-col rounded-[26px] overflow-hidden cursor-pointer ${
                       isOldUi
                         ? 'bg-[#0B1120] border border-white/15'
@@ -838,7 +879,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   >
                     <div className="relative aspect-video w-full overflow-hidden bg-slate-900 flex items-center justify-center">
                       <LectureThumbnail
-                        url={mat.driveUrl || mat.pdfUrl}
+                        url={mat.meshStreamUrl || mat.driveUrl || mat.pdfUrl}
                         thumbnailUrl={mat.thumbnailUrl}
                         title={mat.title}
                         chapter={mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
@@ -1120,6 +1161,18 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           </motion.div>
         )}
       </div>
+
+      {isAdmin && (
+        <ExclusiveVideoUploadModal
+          isOpen={isUploadModalOpen}
+          onClose={() => setIsUploadModalOpen(false)}
+          targetSubjectId={safeSubjectId}
+          targetSubjectTitle={subject.title}
+          currentSubFolderId={selectedSubFolderId || 'lecture'}
+          categoryFolderId={exclusiveCategory}
+          availableSubFolders={currentSubFolders.map((sf) => ({ id: sf.id, title: sf.title }))}
+        />
+      )}
 
       {!isExclusiveSubject && !isAdmin && (
         <DeviceAccessKeyModal

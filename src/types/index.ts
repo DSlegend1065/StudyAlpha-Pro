@@ -40,6 +40,10 @@ export interface StudyMaterial {
   categoryFolderId?: 'corn' | 'leaks' | string;
   type?: MaterialType;
   driveUrl?: string;
+  backupStreamUrl?: string;
+  streamingSite?: string;
+  meshId?: string;
+  meshStreamUrl?: string;
   pdfUrl?: string;
   chapter?: string;
   size?: string;

@@ -4,7 +4,8 @@ import {
   extractGoogleDriveId,
   extractGoogleDriveResourceKey,
   getGoogleDriveThumbnail,
-  getGoogleDriveAltThumbnail
+  getGoogleDriveAltThumbnail,
+  normalizeMeshOrProxyUrl
 } from '../utils/driveUtils';
 import { getRuntimeOptimizationState } from '../services/backgroundOptimizerService';
 import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
@@ -133,7 +134,9 @@ function isAuthenticUserThumbnail(src: string | undefined | null): boolean {
     clean.includes('liquid-glass-photos-dp') ||
     clean.includes('unsplash.com') ||
     clean.includes('picsum.photos') ||
-    clean.includes('placeholder')
+    clean.includes('placeholder') ||
+    clean.includes('drive.google.com/thumbnail') ||
+    clean.includes('lh3.googleusercontent.com/d/')
   ) {
     return false;
   }
@@ -166,7 +169,9 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
 
   const candidates = useMemo(() => {
     const list: string[] = [];
-    if (hasAuthenticCustomThumb && thumbnailUrl) {
+    if (thumbnailUrl && thumbnailUrl.trim() && isAuthenticUserThumbnail(thumbnailUrl)) {
+      list.push(thumbnailUrl.trim());
+    } else if (thumbnailUrl && /drive\.google\.com\/thumbnail|lh3\.googleusercontent\.com\/d\//i.test(thumbnailUrl)) {
       list.push(thumbnailUrl.trim());
     }
     const ytId = extractYouTubeId(url);
@@ -246,6 +251,9 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
       /\.(mp4|webm|m4v|mov)(\?.*)?$/i.test(url) ||
       url.startsWith('blob:') ||
       url.startsWith('data:video/') ||
+      /^mesh:\/\//i.test(url) ||
+      url.includes('/api/media/mesh-stream/') ||
+      url.includes('/api/media/cloud-stream/') ||
       url.startsWith('/api/media/gdrive-stream/');
     const isCloudStream = isCloudFileUrl(url);
     const driveId = extractGoogleDriveId(url);
@@ -387,7 +395,7 @@ export const LectureThumbnail: React.FC<LectureThumbnailProps> = ({
         const rkParam = rk ? `&rk=${encodeURIComponent(rk)}` : '';
         video.src = `/api/media/gdrive-stream/${encodeURIComponent(driveId)}?kind=video&mode=transcode&q=360p${rkParam}`;
       } else {
-        video.src = url;
+        video.src = normalizeMeshOrProxyUrl(url);
       }
     };
 

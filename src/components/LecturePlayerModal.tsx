@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { StudyMaterial } from '../types';
-import { resolveMediaUrl, toEmbeddableDriveUrl, toNativeGoogleDriveReaderUrl } from '../utils/driveUtils';
+import { resolveMediaUrl, toEmbeddableDriveUrl, toNativeGoogleDriveReaderUrl, isKnownVideoUrl, withStreamProxyBase, normalizeMeshOrProxyUrl } from '../utils/driveUtils';
 import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
 import { useStudy } from '../context/StudyContext';
 import { reportSilentGlitch } from '../services/backgroundOptimizerService';
@@ -15,7 +15,8 @@ import {
   FolderOpen,
   FileText,
   PictureInPicture2,
-  Maximize2
+  Maximize2,
+  Server
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -120,9 +121,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     subFolderLower === 'lecture' ||
     subFolderLower === 'corn' ||
     (material.subjectId || '').trim().toLowerCase() === 'marathon' ||
-    /[?&]type=video/i.test(rawMaterialUrl) ||
-    /\.(mp4|webm|m4v|mov|mkv|m3u8)(\?|$)/i.test(rawMaterialUrl) ||
-    /(youtube\.com|youtu\.be)/i.test(rawMaterialUrl);
+    Boolean(material.meshStreamUrl) ||
+    isKnownVideoUrl(rawMaterialUrl);
 
   const isDeclaredDocument =
     !isExplicitVideoMaterial &&
@@ -153,6 +153,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [cloudLoadPct, setCloudLoadPct] = useState<number>(0);
   const [cloudLoadError, setCloudLoadError] = useState<string>('');
   const [pdfOauthSid, setPdfOauthSid] = useState<string>('');
+  const [useAlternateEmbed, setUseAlternateEmbed] = useState<boolean>(false);
 
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
   const [isNativePip, setIsNativePip] = useState<boolean>(false);
@@ -169,44 +170,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   isPipActiveRef.current = isPipActive;
 
-  useEffect(() => {
-    let active = true;
-
-    if (!isCloudFileUrl(rawMaterialUrl)) {
-      setResolvedCloudObjectUrl('');
-      setResolvedCloudMimeType('');
-      setResolvedCloudFileType('');
-      setCloudLoadError('');
-      return;
-    }
-
-    setIframeLoaded(false);
-    setCloudLoadPct(5);
-    setCloudLoadError('');
-
-    resolveCloudFileToObjectUrl(rawMaterialUrl, (pct) => {
-      if (active) setCloudLoadPct(pct);
-    })
-      .then((res) => {
-        if (!active) return;
-        setResolvedCloudObjectUrl(res.objectUrl);
-        setResolvedCloudMimeType(res.mimeType || '');
-        setResolvedCloudFileType(res.fileType || '');
-        setIframeLoaded(true);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setCloudLoadError((err as { message?: string })?.message || 'Could not load cloud file');
-        setIframeLoaded(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [rawMaterialUrl]);
-
   const isCloudUrl = isCloudFileUrl(rawMaterialUrl);
   const media = resolveMediaUrl(rawMaterialUrl);
+  const backupMedia = material.backupStreamUrl ? resolveMediaUrl(material.backupStreamUrl) : null;
 
   const isExclusiveMaterial = Boolean((material.subjectId || '').startsWith('exclusive_'));
   const isPhotoMaterial =
@@ -237,32 +203,97 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       resolvedCloudFileType === 'video' ||
       resolvedCloudMimeType.startsWith('video/') ||
       media.type === 'youtube' ||
+      media.type === 'vimeo' ||
+      media.type === 'dailymotion' ||
+      media.type === 'hls' ||
+      media.type === 'dropbox' ||
+      media.type === 'archive_org' ||
+      media.type === 'streamable' ||
+      media.type === 'onedrive' ||
+      media.type === 'cloudfile' ||
       media.type === 'direct_video');
 
-  // Stream Google Drive videos + direct/cloud videos through our custom HTML5 player
-  // so Google Drive's native player UI NEVER appears or intercepts touches.
+  // Cloud-uploaded videos stream immediately via /api/media/cloud-stream/:fileId HTTP 206 Range requests
+  // (only PDFs/Photos or client fallback Tier 1 pre-fetch the full cloud blob)
+  const shouldUseCloudRangeStreaming =
+    isCloudUrl && isVideo && !isPhotoMaterial && !isDocumentMaterial && media.type === 'cloudfile';
+
+  useEffect(() => {
+    setUseAlternateEmbed(false);
+  }, [material.id, rawMaterialUrl]);
+
+  useEffect(() => {
+    let active = true;
+
+    if (!isCloudUrl || shouldUseCloudRangeStreaming) {
+      setResolvedCloudObjectUrl('');
+      setResolvedCloudMimeType('');
+      setResolvedCloudFileType('');
+      setCloudLoadError('');
+      return;
+    }
+
+    setIframeLoaded(false);
+    setCloudLoadPct(5);
+    setCloudLoadError('');
+
+    resolveCloudFileToObjectUrl(rawMaterialUrl, (pct) => {
+      if (active) setCloudLoadPct(pct);
+    })
+      .then((res) => {
+        if (!active) return;
+        setResolvedCloudObjectUrl(res.objectUrl);
+        setResolvedCloudMimeType(res.mimeType || '');
+        setResolvedCloudFileType(res.fileType || '');
+        setIframeLoaded(true);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setCloudLoadError((err as { message?: string })?.message || 'Could not load cloud file');
+        setIframeLoaded(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isCloudUrl, rawMaterialUrl, shouldUseCloudRangeStreaming]);
+
+  const normalizedMeshUrl = normalizeMeshOrProxyUrl(material.meshStreamUrl);
+
+  // Stream Google Drive / Multi-Host / Cloud / HLS / Direct CDN videos through our custom HTML5 player
+  // so Google Drive's native video player NEVER appears or intercepts touches.
   // PDF documents and notes NEVER use this path — they run strictly on Google Drive native PDF reader.
   const customVideoSourceUrl =
     isDocumentMaterial
       ? ''
+      : media.type === 'cloudfile'
+      ? media.streamUrl
       : isCloudUrl
       ? resolvedCloudObjectUrl
-      : media.type === 'gdrive' && !media.isFolder
-      ? media.directStreamUrl || media.streamUrl
-      : media.type === 'direct_video'
-      ? media.streamUrl || rawMaterialUrl
-      : '';
+      : media.type === 'gdrive' && !media.isFolder && media.fileId
+      ? media.streamUrl ||
+        media.directStreamUrl ||
+        withStreamProxyBase(`/api/media/gdrive-stream/${encodeURIComponent(media.fileId)}?kind=video`)
+      : media.isDirectVideo
+      ? media.streamUrl || media.directStreamUrl || rawMaterialUrl
+      : normalizedMeshUrl || '';
 
   const useCustomPlayer =
     isVideo &&
     !isDocumentMaterial &&
     !media.isFolder &&
-    (media.type === 'gdrive' ||
+    (Boolean(normalizedMeshUrl) ||
+      media.type === 'gdrive' ||
+      media.type === 'dropbox' ||
+      media.type === 'archive_org' ||
+      media.type === 'streamable' ||
+      media.type === 'onedrive' ||
+      media.type === 'hls' ||
+      media.type === 'cloudfile' ||
       media.type === 'direct_video' ||
-      isCloudUrl ||
       customVideoSourceUrl.startsWith('blob:') ||
       customVideoSourceUrl.startsWith('data:video/') ||
-      customVideoSourceUrl.startsWith('/api/media/'));
+      customVideoSourceUrl.includes('/api/media/'));
 
   // Register ephemeral Google OAuth session for Drive PDF HD Canvas proxy when user is signed in
   useEffect(() => {
@@ -548,11 +579,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   }, [stopAllPlayback]);
 
   useEffect(() => {
-    if (isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError) return;
+    if (isCloudUrl && !shouldUseCloudRangeStreaming && !resolvedCloudObjectUrl && !cloudLoadError) return;
     setIframeLoaded(false);
     const timer = window.setTimeout(() => setIframeLoaded(true), 750);
     return () => window.clearTimeout(timer);
-  }, [material.id, embeddableDocumentUrl, isCloudUrl, resolvedCloudObjectUrl, cloudLoadError]);
+  }, [material.id, embeddableDocumentUrl, isCloudUrl, shouldUseCloudRangeStreaming, resolvedCloudObjectUrl, cloudLoadError]);
 
   const lockScreenLandscape = useCallback(() => {
     try {
@@ -793,18 +824,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     forceLandscape &&
     viewportSize.h > viewportSize.w;
 
-  const handleToggleRotate = useCallback(() => {
-    setForceLandscape((prev) => {
-      const next = !prev;
-      if (next) {
-        lockScreenLandscape();
-      } else {
-        unlockScreenOrientation();
-      }
-      return next;
-    });
-  }, [lockScreenLandscape, unlockScreenOrientation]);
-
   const modalContent = (
     <div
       onClick={(e) => {
@@ -1030,7 +1049,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               </>
             )}
 
-            {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
+            {isCloudUrl && !shouldUseCloudRangeStreaming && !resolvedCloudObjectUrl && !cloudLoadError ? (
               <div className="flex flex-col items-center justify-center gap-3 text-sky-400">
                 <div className="w-9 h-9 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
                 <p className="text-xs font-mono font-bold text-slate-200">
@@ -1045,7 +1064,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             ) : useCustomPlayer && customVideoSourceUrl ? (
               <CustomVideoPlayer
                 src={customVideoSourceUrl}
-                openInNativeUrl={media.type === 'gdrive' && !media.isFolder ? media.openInNativeUrl : undefined}
+                meshStreamUrl={normalizedMeshUrl || undefined}
+                backupSrc={backupMedia?.isDirectVideo ? backupMedia.streamUrl : undefined}
+                directFallbackSrc={
+                  media.directStreamUrl && media.directStreamUrl !== customVideoSourceUrl
+                    ? media.directStreamUrl
+                    : undefined
+                }
+                hlsProxyManifestSrc={media.type === 'hls' ? media.directStreamUrl : undefined}
+                cloudFileFallbackUrl={shouldUseCloudRangeStreaming ? rawMaterialUrl : undefined}
+                streamingProviderLabel={media.providerLabel}
+                openInNativeUrl={
+                  media.type === 'gdrive' && !media.isFolder ? media.openInNativeUrl : undefined
+                }
                 title={material.title}
                 soundEnabled={soundEnabled}
                 hapticsEnabled={hapticsEnabled}
@@ -1053,20 +1084,45 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 isRotatedLandscape={isCssRotatedLandscape}
                 isPipActive={isPipActive}
                 onTogglePip={handleTogglePip}
-                onToggleRotate={handleToggleRotate}
                 onToggleFullscreen={handleToggleFullscreen}
                 onVideoRef={handleVideoRef}
                 onStreamError={handleStreamError}
               />
-            ) : media.type === 'youtube' && media.streamUrl ? (
-              <iframe
-                ref={videoIframeRef}
-                src={media.streamUrl}
-                className="w-full h-full border-none bg-black"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                allowFullScreen
-                title={material.title}
-              />
+            ) : (media.type === 'youtube' || media.type === 'vimeo' || media.type === 'dailymotion') &&
+              media.streamUrl ? (
+              <div className="relative w-full h-full bg-black">
+                <iframe
+                  ref={videoIframeRef}
+                  src={
+                    useAlternateEmbed && backupMedia?.canEmbed && backupMedia.streamUrl
+                      ? backupMedia.streamUrl
+                      : useAlternateEmbed && media.alternateEmbedUrl
+                      ? media.alternateEmbedUrl
+                      : media.streamUrl
+                  }
+                  className="w-full h-full border-none bg-black"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                  allowFullScreen
+                  title={material.title}
+                />
+                {(media.alternateEmbedUrl || (backupMedia?.canEmbed && backupMedia.streamUrl)) && (
+                  <button
+                    type="button"
+                    onClick={() => setUseAlternateEmbed((prev) => !prev)}
+                    className="no-liquid absolute top-3 left-3 z-40 h-8 px-3 rounded-full bg-black/75 hover:bg-sky-500/80 text-white border border-white/25 inline-flex items-center gap-1.5 text-[11px] font-bold transition cursor-pointer"
+                    title="Switch to alternate streaming mirror if playback is blocked"
+                  >
+                    <Server className="w-3.5 h-3.5 text-sky-300" />
+                    <span>
+                      {useAlternateEmbed
+                        ? 'Primary Player'
+                        : backupMedia?.canEmbed
+                        ? 'Mirror Player'
+                        : 'Switch Mirror (No-Cookie)'}
+                    </span>
+                  </button>
+                )}
+              </div>
             ) : media.isFolder && media.openInNativeUrl ? (
               <div className="flex flex-col items-center justify-center p-6 text-center space-y-4">
                 <FolderOpen className="w-9 h-9 text-sky-400" />
@@ -1084,7 +1140,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   <span>Open Drive Folder</span>
                 </a>
               </div>
-            ) : /^https?:\/\//i.test(rawMaterialUrl) ? (
+            ) : /^https?:\/\//i.test(rawMaterialUrl) && media.type !== 'gdrive' ? (
               <div className="relative w-full h-full bg-black">
                 <iframe
                   ref={videoIframeRef}

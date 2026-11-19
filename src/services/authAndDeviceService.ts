@@ -27,6 +27,7 @@ import {
   OperationType
 } from '../firebase/config';
 import { detectUserDeviceName } from '../utils/deviceKeyVerification';
+import { setInMemoryAccessToken } from './googleWorkspaceService';
 
 export type UiExperienceMode = 'old' | 'varom';
 
@@ -115,6 +116,7 @@ export function runFreshEpochResetIfNeeded(): boolean {
 }
 
 const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('https://www.googleapis.com/auth/drive.readonly');
 googleProvider.setCustomParameters({
   prompt: 'select_account'
 });
@@ -365,6 +367,10 @@ export async function signInWithGoogleAccount(): Promise<User> {
     if (!result.user) {
       throw new Error('Google Sign-In did not return a user account.');
     }
+    const cred = GoogleAuthProvider.credentialFromResult(result);
+    if (cred?.accessToken) {
+      setInMemoryAccessToken(cred.accessToken, result.user);
+    }
     return result.user;
   } catch (err: any) {
     if (err?.code === 'auth/network-request-failed') {
@@ -383,6 +389,10 @@ export async function signInWithGoogleAccount(): Promise<User> {
         try {
           const retryResult = await signInWithPopup(auth, googleProvider);
           if (retryResult.user) {
+            const cred = GoogleAuthProvider.credentialFromResult(retryResult);
+            if (cred?.accessToken) {
+              setInMemoryAccessToken(cred.accessToken, retryResult.user);
+            }
             return retryResult.user;
           }
         } catch (retryErr) {

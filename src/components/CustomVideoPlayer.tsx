@@ -12,18 +12,29 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Check,
-  Smartphone,
   ExternalLink,
-  PictureInPicture2
+  PictureInPicture2,
+  Server,
+  Sparkles
 } from 'lucide-react';
+import Hls from 'hls.js';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { StreamAheadBufferManager } from '../utils/streamAheadBufferManager';
-import { getAccessToken } from '../services/googleWorkspaceService';
+import { getAccessToken, unlockDriveAccessWithGoogle } from '../services/googleWorkspaceService';
+import { resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
+import { withStreamProxyBase, normalizeMeshOrProxyUrl } from '../utils/driveUtils';
+import { shardVideoToMultiCloudMesh } from '../utils/driveMeshClient';
 
 export type VideoQualityOption = 'auto' | 'original' | '1080p' | '720p' | '480p' | '360p';
 
 interface CustomVideoPlayerProps {
   src: string;
+  meshStreamUrl?: string;
+  backupSrc?: string;
+  directFallbackSrc?: string;
+  hlsProxyManifestSrc?: string;
+  cloudFileFallbackUrl?: string;
+  streamingProviderLabel?: string;
   openInNativeUrl?: string;
   title?: string;
   soundEnabled?: boolean;
@@ -32,7 +43,6 @@ interface CustomVideoPlayerProps {
   isRotatedLandscape?: boolean;
   isPipActive?: boolean;
   onTogglePip?: () => void;
-  onToggleRotate?: () => void;
   onToggleFullscreen?: () => void;
   onVideoRef?: (el: HTMLVideoElement | null) => void;
   onStreamError?: () => void;
@@ -62,11 +72,12 @@ function formatTime(seconds: number): string {
 }
 
 function parseDriveProxyMeta(src: string): { fileId: string; rk: string } | null {
-  if (!src.startsWith('/api/media/gdrive-stream/')) return null;
+  if (!src.includes('/api/media/gdrive-stream/')) return null;
   try {
     const parsed = new URL(src, 'http://localhost');
     const parts = parsed.pathname.split('/').filter(Boolean);
-    const fileId = parts[3] || '';
+    const idx = parts.indexOf('gdrive-stream');
+    const fileId = idx >= 0 ? parts[idx + 1] || '' : '';
     if (!fileId) return null;
     return {
       fileId,
@@ -77,8 +88,18 @@ function parseDriveProxyMeta(src: string): { fileId: string; rk: string } | null
   }
 }
 
+function isHlsStreamUrl(url: string): boolean {
+  return /\.m3u8(?:$|[?#])/i.test(url) || url.includes('/api/media/hls-manifest');
+}
+
 export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   src,
+  meshStreamUrl,
+  backupSrc,
+  directFallbackSrc,
+  hlsProxyManifestSrc,
+  cloudFileFallbackUrl,
+  streamingProviderLabel,
   openInNativeUrl,
   title,
   soundEnabled = true,
@@ -87,12 +108,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   isRotatedLandscape = false,
   isPipActive = false,
   onTogglePip,
-  onToggleRotate,
   onToggleFullscreen,
   onVideoRef,
   onStreamError
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const hideHudTimerRef = useRef<number | null>(null);
@@ -119,19 +140,30 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     '360p'
   ]);
   const [detectedQualities, setDetectedQualities] = useState<string[]>([]);
+  const [hlsLevels, setHlsLevels] = useState<Array<{ index: number; height: number }>>([]);
+  const [selectedHlsLevel, setSelectedHlsLevel] = useState<number>(-1);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
   const [hudVisible, setHudVisible] = useState(true);
   const [needsTapToStart, setNeedsTapToStart] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [retrySeed, setRetrySeed] = useState(0);
-  // Multi-tier HTML5 stream engine (NEVER falls back to Google Drive native iframe player):
-  // 0 = Backend Smart Proxy (Fast-Start HD Transcode or Direct + 10MB Stream-Ahead RAM Buffer)
-  // 1 = Backend Original Raw Proxy (Confirmed Direct Stream + 10MB Stream-Ahead RAM Buffer)
-  // 2 = Backend Ultra-Fast 360p Proxy (Zero-buffer stream for slow networks)
-  // 3 = Confirmed Direct Browser HTML5 <video> stream (drive.usercontent.google.com with fresh uuid)
+  const [streamSourceMode, setStreamSourceMode] = useState<'primary' | 'backup'>('primary');
+  // Multi-tier HTML5 + Bypass stream engine:
+  // 0 = Primary Server Smart Proxy (OAuth API v3 / HD Transcode / Confirm + Stream-Ahead 10MB RAM)
+  // 1 = Server Raw Original Proxy (mode=raw)
+  // 2 = Browser-Direct Residential IP Google CDN / Discovered HLS Manifest (bypasses Cloud Run IP quota)
+  // 3 = Server 360p Fast Zero-Buffer Transcode (mode=transcode&q=360p)
   const [streamTier, setStreamTier] = useState<0 | 1 | 2 | 3>(0);
-  const [confirmedDirectUrl, setConfirmedDirectUrl] = useState<string>('');
-  const [confirmUrlReady, setConfirmUrlReady] = useState<boolean>(false);
+  const [resolvedCloudBlobUrl, setResolvedCloudBlobUrl] = useState<string>('');
+  const [browserDirectUrl, setBrowserDirectUrl] = useState<string>('');
+  const [discoveredDriveHlsUrl, setDiscoveredDriveHlsUrl] = useState<string>('');
+  const [driveFailureReason, setDriveFailureReason] = useState<string>('');
+  const [discoveredMeshUrl, setDiscoveredMeshUrl] = useState<string>('');
+  const [meshPlatformCount, setMeshPlatformCount] = useState<number>(0);
+  const [isShardingToMesh, setIsShardingToMesh] = useState<boolean>(false);
+  const [shardProgressLabel, setShardProgressLabel] = useState<string>('');
+  const [isUnlockingGoogle, setIsUnlockingGoogle] = useState<boolean>(false);
+  const [aiRecoveryNotice, setAiRecoveryNotice] = useState<string>('');
   const [oauthSessionId, setOauthSessionId] = useState<string>('');
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubPreviewTime, setScrubPreviewTime] = useState<number | null>(null);
@@ -146,10 +178,18 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const stallSwitchTimerRef = useRef<number | null>(null);
   const pendingResumeTimeRef = useRef<number | null>(null);
   const streamAheadRef = useRef<StreamAheadBufferManager | null>(null);
+  const autoMeshTriedRef = useRef<Set<string>>(new Set());
 
-  const driveMeta = useMemo(() => parseDriveProxyMeta(src), [src]);
+  const effectiveBaseSrc =
+    streamSourceMode === 'backup' && backupSrc ? backupSrc : src;
+
+  const driveMeta = useMemo(() => parseDriveProxyMeta(effectiveBaseSrc), [effectiveBaseSrc]);
   const isDriveProxySrc = Boolean(driveMeta);
-  const resolvedOpenInDriveUrl = useMemo(() => {
+  const isUniversalProxySrc = effectiveBaseSrc.includes('/api/media/proxy-stream');
+  const isCloudRangeProxySrc = effectiveBaseSrc.includes('/api/media/cloud-stream/');
+  const isHlsSrc = useMemo(() => isHlsStreamUrl(effectiveBaseSrc), [effectiveBaseSrc]);
+
+  const resolvedOpenInNativeUrl = useMemo(() => {
     if (openInNativeUrl) return openInNativeUrl;
     if (!driveMeta) return '';
     const rkQuery = driveMeta.rk ? `?resourcekey=${encodeURIComponent(driveMeta.rk)}` : '';
@@ -188,81 +228,181 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     };
   }, [isDriveProxySrc]);
 
-  // Resolve fresh confirmed direct URL (with uuid token for >100MB Drive videos) BEFORE mounting Tier 3 <video>
+  // Cloud Range Proxy fallback: assemble local IndexedDB/Firestore blob ONLY if /api/media/cloud-stream fails (Tier 1)
   useEffect(() => {
-    if (!driveMeta || streamTier !== 3) return;
-    let active = true;
-    const ctrl = new AbortController();
-    const timeoutId = window.setTimeout(() => ctrl.abort(), 6500);
-    setConfirmUrlReady(false);
-    const rkQuery = driveMeta.rk ? `?rk=${encodeURIComponent(driveMeta.rk)}` : '';
-    fetch(`/api/media/gdrive-confirm-url/${encodeURIComponent(driveMeta.fileId)}${rkQuery}`, {
-      signal: ctrl.signal
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { directUrl?: string; confirmed?: boolean; reason?: string } | null) => {
-        if (!active) return;
-        if (data?.directUrl) {
-          setConfirmedDirectUrl(data.directUrl);
-        }
-        setConfirmUrlReady(true);
-      })
-      .catch(() => {
-        if (active) setConfirmUrlReady(true);
-      })
-      .finally(() => {
-        window.clearTimeout(timeoutId);
-      });
-    return () => {
-      active = false;
-      window.clearTimeout(timeoutId);
-      ctrl.abort();
-    };
-  }, [driveMeta, streamTier]);
-
-  // Discover available Google Drive quality renditions in background
-  useEffect(() => {
-    if (!driveMeta) {
-      setAvailableQualities(['auto', 'original']);
-      setDetectedQualities([]);
+    if (
+      streamSourceMode !== 'primary' ||
+      !isCloudRangeProxySrc ||
+      streamTier !== 1 ||
+      !cloudFileFallbackUrl ||
+      resolvedCloudBlobUrl
+    ) {
       return;
     }
     let active = true;
-    const rkQuery = driveMeta.rk ? `?rk=${encodeURIComponent(driveMeta.rk)}` : '';
-    fetch(`/api/media/gdrive-stream/${encodeURIComponent(driveMeta.fileId)}/qualities${rkQuery}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { detectedTranscodes?: string[] } | null) => {
-        if (!active) return;
-        const detected = Array.isArray(data?.detectedTranscodes) ? data.detectedTranscodes : [];
-        setDetectedQualities(detected);
-        setAvailableQualities(['auto', 'original', '1080p', '720p', '480p', '360p']);
+    setLoadingStatus('Preparing cloud stream...');
+    resolveCloudFileToObjectUrl(cloudFileFallbackUrl, (pct) => {
+      if (active) setLoadingStatus(`Loading cloud video (${pct}%)...`);
+    })
+      .then((res) => {
+        if (active && res.objectUrl) {
+          setResolvedCloudBlobUrl(res.objectUrl);
+        }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [driveMeta]);
+  }, [cloudFileFallbackUrl, isCloudRangeProxySrc, resolvedCloudBlobUrl, streamSourceMode, streamTier]);
+
+  // Auto-discover if this Google Drive video has already been sliced into Multi-Cloud Pieces
+  useEffect(() => {
+    setDiscoveredMeshUrl('');
+    setMeshPlatformCount(0);
+    if (!driveMeta?.fileId) return;
+    let active = true;
+    fetch(withStreamProxyBase(`/api/media/mesh-status/${encodeURIComponent(driveMeta.fileId)}`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          st: {
+            exists?: boolean;
+            status?: string;
+            streamUrl?: string;
+            platformsUsed?: string[];
+          } | null
+        ) => {
+          if (!active || !st?.exists || st.status !== 'ready' || !st.streamUrl) return;
+          setDiscoveredMeshUrl(withStreamProxyBase(st.streamUrl));
+          setMeshPlatformCount(Array.isArray(st.platformsUsed) ? st.platformsUsed.length : 2);
+        }
+      )
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [driveMeta?.fileId]);
+
+  // Discover available Google Drive quality renditions + HLS + direct browser CDN bypass URL
+  useEffect(() => {
+    if (!driveMeta) {
+      setAvailableQualities(['auto', 'original']);
+      setDetectedQualities([]);
+      setDiscoveredDriveHlsUrl('');
+      setBrowserDirectUrl('');
+      setDriveFailureReason('');
+      return;
+    }
+    let active = true;
+    const rkQuery = driveMeta.rk ? `?rk=${encodeURIComponent(driveMeta.rk)}` : '';
+    const sidParam = oauthSessionId ? `${rkQuery ? '&' : '?'}sid=${encodeURIComponent(oauthSessionId)}` : '';
+
+    // Pre-fetch browser-direct residential IP candidate & failure diagnostics immediately
+    fetch(
+      withStreamProxyBase(
+        `/api/media/gdrive-resolve-all/${encodeURIComponent(driveMeta.fileId)}${rkQuery}${sidParam}`
+      )
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            detectedQualities?: string[];
+            hlsUrl?: string;
+            directBrowserUrl?: string;
+            directConfirmed?: boolean;
+            failureReason?: string;
+          } | null
+        ) => {
+          if (!active || !data) return;
+          if (Array.isArray(data.detectedQualities)) {
+            setDetectedQualities(data.detectedQualities);
+          }
+          if (data.hlsUrl) setDiscoveredDriveHlsUrl(data.hlsUrl);
+          if (data.directBrowserUrl) setBrowserDirectUrl(data.directBrowserUrl);
+          if (data.failureReason) setDriveFailureReason(data.failureReason);
+          setAvailableQualities(['auto', 'original', '1080p', '720p', '480p', '360p']);
+        }
+      )
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [driveMeta, oauthSessionId]);
+
+  // When Tier 2 Browser-Direct Residential IP bypass is reached, ensure we have a fresh confirmed Google CDN URL
+  useEffect(() => {
+    if (!driveMeta || streamTier !== 2 || browserDirectUrl) return;
+    let active = true;
+    const rkQuery = driveMeta.rk ? `?rk=${encodeURIComponent(driveMeta.rk)}` : '';
+    fetch(
+      withStreamProxyBase(
+        `/api/media/gdrive-confirm-url/${encodeURIComponent(driveMeta.fileId)}${rkQuery}`
+      )
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { directUrl?: string; reason?: string } | null) => {
+        if (!active || !data) return;
+        if (data.reason) setDriveFailureReason(data.reason);
+        setBrowserDirectUrl(
+          data.directUrl ||
+            `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveMeta.fileId)}&export=download&confirm=t`
+        );
+      })
+      .catch(() => {
+        if (active) {
+          setBrowserDirectUrl(
+            `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveMeta.fileId)}&export=download&confirm=t`
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [browserDirectUrl, driveMeta, streamTier]);
+
+  const activeMeshStreamUrl = useMemo(() => {
+    if (discoveredMeshUrl) return normalizeMeshOrProxyUrl(discoveredMeshUrl);
+    if (meshStreamUrl) return normalizeMeshOrProxyUrl(meshStreamUrl);
+    return '';
+  }, [discoveredMeshUrl, meshStreamUrl]);
 
   const activeStreamUrl = useMemo(() => {
+    if (streamSourceMode === 'primary' && activeMeshStreamUrl) {
+      return retrySeed > 0
+        ? `${activeMeshStreamUrl}${activeMeshStreamUrl.includes('?') ? '&' : '?'}r=${retrySeed}`
+        : activeMeshStreamUrl;
+    }
+
+    if (streamSourceMode === 'primary' && isCloudRangeProxySrc && streamTier >= 1) {
+      return resolvedCloudBlobUrl || '';
+    }
+
+    if (streamSourceMode === 'primary' && isHlsSrc && streamTier >= 1 && hlsProxyManifestSrc) {
+      return hlsProxyManifestSrc;
+    }
+
+    if (streamSourceMode === 'primary' && isUniversalProxySrc && streamTier >= 1 && directFallbackSrc) {
+      return directFallbackSrc;
+    }
+
     if (driveMeta) {
-      const rkParam = driveMeta.rk ? `&resourcekey=${encodeURIComponent(driveMeta.rk)}` : '';
-      if (streamTier === 3) {
-        // Wait until fresh uuid confirm URL resolves so <video> doesn't immediately error on unconfirmed >100MB Drive URL
-        if (!confirmUrlReady) return '';
-        return (
-          confirmedDirectUrl ||
-          `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveMeta.fileId)}&export=download&confirm=t${rkParam}`
-        );
+      if (streamTier === 2) {
+        if (discoveredDriveHlsUrl) return discoveredDriveHlsUrl;
+        if (browserDirectUrl) return browserDirectUrl;
+        const rkParam = driveMeta.rk ? `&resourcekey=${encodeURIComponent(driveMeta.rk)}` : '';
+        return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveMeta.fileId)}&export=download&confirm=t${rkParam}`;
       }
-      let url = src;
+      let url = effectiveBaseSrc;
       const params: string[] = [];
       if (streamTier === 1) {
         params.push('mode=raw');
-      } else if (streamTier === 2) {
+      } else if (streamTier === 3) {
         params.push('mode=transcode');
         params.push('q=360p');
       }
-      if (streamTier !== 2 && selectedQuality !== 'auto') {
+      if (streamTier !== 3 && selectedQuality !== 'auto') {
         params.push(`q=${encodeURIComponent(selectedQuality)}`);
       }
       if (oauthSessionId) params.push(`sid=${encodeURIComponent(oauthSessionId)}`);
@@ -273,44 +413,125 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       return url;
     }
 
-    let url = src;
+    let url = effectiveBaseSrc;
     if (retrySeed > 0 && !url.startsWith('blob:') && !url.startsWith('data:')) {
       url = `${url}${url.includes('?') ? '&' : '?'}r=${retrySeed}`;
     }
     return url;
   }, [
-    confirmUrlReady,
-    confirmedDirectUrl,
+    activeMeshStreamUrl,
+    browserDirectUrl,
+    directFallbackSrc,
+    discoveredDriveHlsUrl,
     driveMeta,
+    effectiveBaseSrc,
+    hlsProxyManifestSrc,
+    isCloudRangeProxySrc,
+    isHlsSrc,
+    isUniversalProxySrc,
     oauthSessionId,
+    resolvedCloudBlobUrl,
     retrySeed,
     selectedQuality,
-    src,
+    streamSourceMode,
     streamTier
   ]);
 
-  // Stream-Ahead Buffer Manager: instantiate for Backend Proxy tiers (0, 1, 2), kicking off 10 MB lookahead
-  // right after metadata/moov handshake completes so playback never stalls
+  const isActiveUrlHls = useMemo(() => isHlsStreamUrl(activeStreamUrl), [activeStreamUrl]);
+
+  // Attach hls.js for adaptive .m3u8 playlists (Chrome/Edge/Firefox PC & Android); use native HLS on Safari
   useEffect(() => {
-    if (!activeStreamUrl) return;
-    if (streamTier >= 3) return;
+    const vid = videoRef.current;
+    if (hlsRef.current) {
+      try {
+        hlsRef.current.destroy();
+      } catch {}
+      hlsRef.current = null;
+    }
+    setHlsLevels([]);
+    setSelectedHlsLevel(-1);
+
+    if (!vid || !activeStreamUrl || !isActiveUrlHls) {
+      return;
+    }
+
+    if (!Hls.isSupported()) {
+      if (vid.canPlayType('application/vnd.apple.mpegurl')) {
+        vid.src = activeStreamUrl;
+      }
+      return;
+    }
+
+    const hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: true,
+      startFragPrefetch: true,
+      maxBufferLength: 30,
+      maxMaxBufferLength: 60,
+      backBufferLength: 15,
+      manifestLoadingTimeOut: 6000,
+      fragLoadingTimeOut: 8000
+    });
+    hlsRef.current = hls;
+
+    hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+      hasMetadataOrBytesRef.current = true;
+      const levels = Array.isArray(data?.levels)
+        ? data.levels
+            .map((lvl, index) => ({ index, height: lvl.height || 0 }))
+            .filter((l) => l.height > 0)
+        : [];
+      setHlsLevels(levels);
+      setIsBuffering(false);
+    });
+
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (!data?.fatal) return;
+      if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        hls.recoverMediaError();
+        return;
+      }
+      if (streamSourceMode === 'primary' && streamTier === 0 && hlsProxyManifestSrc && activeStreamUrl !== hlsProxyManifestSrc) {
+        setStreamTier(1);
+        return;
+      }
+      if (streamSourceMode === 'primary' && backupSrc) {
+        setStreamSourceMode('backup');
+        setStreamTier(0);
+        return;
+      }
+      setIsBuffering(false);
+      setStreamError('Unable to load HLS live/video stream. Tap Retry or Switch Server.');
+    });
+
+    hls.loadSource(activeStreamUrl);
+    hls.attachMedia(vid);
+
+    return () => {
+      try {
+        hls.destroy();
+      } catch {}
+      if (hlsRef.current === hls) {
+        hlsRef.current = null;
+      }
+    };
+  }, [activeStreamUrl, backupSrc, hlsProxyManifestSrc, isActiveUrlHls, streamSourceMode, streamTier]);
+
+  // Stream-Ahead Buffer Manager: instantiate and warm immediately (0ms delay) for YouTube-like instant playback
+  useEffect(() => {
+    if (!activeStreamUrl || isActiveUrlHls) return;
+    if (activeStreamUrl.startsWith('blob:') || activeStreamUrl.startsWith('data:')) return;
     const manager = new StreamAheadBufferManager(activeStreamUrl);
     streamAheadRef.current = manager;
-    streamAheadStartedRef.current = false;
-    const deferredWarmTimer = window.setTimeout(() => {
-      if (!streamAheadStartedRef.current && streamAheadRef.current === manager) {
-        streamAheadStartedRef.current = true;
-        manager.start();
-      }
-    }, 2400);
+    streamAheadStartedRef.current = true;
+    manager.start();
     return () => {
-      window.clearTimeout(deferredWarmTimer);
       manager.destroy();
       if (streamAheadRef.current === manager) {
         streamAheadRef.current = null;
       }
     };
-  }, [activeStreamUrl, streamTier]);
+  }, [activeStreamUrl, isActiveUrlHls]);
 
   const clearBufferingTimers = useCallback(() => {
     if (waitingTimerRef.current) {
@@ -362,14 +583,18 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   // Reset tier & quality when switching to a brand-new video source
   useEffect(() => {
+    setStreamSourceMode('primary');
     setStreamTier(0);
-    setConfirmedDirectUrl('');
-    setConfirmUrlReady(false);
+    setResolvedCloudBlobUrl('');
+    setBrowserDirectUrl('');
+    setDiscoveredDriveHlsUrl('');
+    setDriveFailureReason('');
+    setAiRecoveryNotice('');
     setSelectedQuality('auto');
     setQualityMenuOpen(false);
     setRetrySeed(0);
     pendingResumeTimeRef.current = null;
-  }, [src]);
+  }, [src, backupSrc]);
 
   // Reset playback state whenever the active stream URL changes
   useEffect(() => {
@@ -381,13 +606,21 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     setIsPlaying(false);
     setIsBuffering(true);
     setLoadingStatus(
-      streamTier === 0
+      streamSourceMode === 'backup'
+        ? 'Streaming via Backup Mirror...'
+        : isHlsSrc
+        ? 'Loading adaptive stream...'
+        : streamTier === 0
         ? 'Streaming via server...'
         : streamTier === 1
-        ? 'Connecting HD direct stream...'
+        ? isUniversalProxySrc
+          ? 'Connecting direct CDN stream...'
+          : isCloudRangeProxySrc
+          ? 'Loading cloud video...'
+          : 'Connecting HD direct stream...'
         : streamTier === 2
-        ? 'Optimizing zero-buffer stream...'
-        : 'Connecting direct HTML5 stream...'
+        ? 'Bypassing Drive limit via browser CDN...'
+        : 'Optimizing zero-buffer 360p stream...'
     );
     if (pendingResumeTimeRef.current === null) {
       setCurrentTime(0);
@@ -397,16 +630,217 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     setStreamError(null);
     setNeedsTapToStart(false);
     setHudVisible(true);
-  }, [activeStreamUrl, clearBufferingTimers, streamTier]);
+  }, [activeStreamUrl, clearBufferingTimers, isCloudRangeProxySrc, isHlsSrc, isUniversalProxySrc, streamSourceMode, streamTier]);
+
+  const handleShardCurrentVideoToMesh = useCallback(async () => {
+    if (isShardingToMesh || !driveMeta?.fileId) return;
+    setIsShardingToMesh(true);
+    setShardProgressLabel('Slicing MP4 into Multi-Cloud Pieces...');
+    try {
+      const result = await shardVideoToMultiCloudMesh({
+        url: openInNativeUrl || `https://drive.google.com/file/d/${driveMeta.fileId}/view`,
+        fileId: driveMeta.fileId,
+        title,
+        allowInteractiveAuth: true,
+        onProgress: (_pct, msg) => setShardProgressLabel(msg)
+      });
+      setDiscoveredMeshUrl(withStreamProxyBase(result.streamUrl));
+      setMeshPlatformCount(result.platformsUsed.length);
+      setStreamError(null);
+      setStreamSourceMode('primary');
+      setStreamTier(0);
+      setIsBuffering(true);
+      setRetrySeed((s) => s + 1);
+      showCommandFeedback(`Multi-Cloud Pieces Ready (${result.totalPieces} chunks)`);
+    } catch (err: any) {
+      showCommandFeedback(err?.message || 'Could not shard video');
+    } finally {
+      setIsShardingToMesh(false);
+      setShardProgressLabel('');
+    }
+  }, [driveMeta?.fileId, isShardingToMesh, openInNativeUrl, showCommandFeedback, title]);
+
+  const handleUnlockDriveWithGoogle = useCallback(async () => {
+    if (isUnlockingGoogle) return;
+    setIsUnlockingGoogle(true);
+    try {
+      const token = await unlockDriveAccessWithGoogle();
+      if (!token) {
+        showCommandFeedback('Google permission not granted');
+        return;
+      }
+      const resp = await fetch(withStreamProxyBase('/api/media/gdrive-auth-session'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resp.ok) {
+        showCommandFeedback('Could not activate Drive session');
+        return;
+      }
+      const data = (await resp.json().catch(() => null)) as { sid?: string } | null;
+      if (data?.sid) {
+        oauthSessionIdRef.current = data.sid;
+        setOauthSessionId(data.sid);
+        setStreamError(null);
+        setStreamTier(0);
+        setIsBuffering(true);
+        setRetrySeed((s) => s + 1);
+        showCommandFeedback('Google Drive Unlocked · HD Stream');
+      }
+    } catch {
+      showCommandFeedback('Google Sign-In cancelled');
+    } finally {
+      setIsUnlockingGoogle(false);
+    }
+  }, [isUnlockingGoogle, showCommandFeedback]);
+
+  const triggerFinalStreamRecovery = useCallback(async () => {
+    // 1. If primary failed and backup mirror exists, switch seamlessly to backup
+    if (streamSourceMode === 'primary' && backupSrc) {
+      setStreamSourceMode('backup');
+      setStreamTier(0);
+      showCommandFeedback('Switching to Backup Mirror...');
+    } else if (isDriveProxySrc && driveMeta) {
+      // NEVER render Google Drive's native /preview video player!
+      // Automatically attempt non-interactive Multi-Cloud Piece Slicing (server pull or silent OAuth)
+      const fid = driveMeta.fileId;
+      if (!activeMeshStreamUrl && !autoMeshTriedRef.current.has(fid)) {
+        autoMeshTriedRef.current.add(fid);
+        setIsShardingToMesh(true);
+        setIsBuffering(true);
+        setLoadingStatus('Routing video pieces to Multi-Cloud Mesh...');
+        setShardProgressLabel('Slicing MP4 to Multi-Cloud...');
+        try {
+          const result = await shardVideoToMultiCloudMesh({
+            url: openInNativeUrl || `https://drive.google.com/file/d/${fid}/view`,
+            fileId: fid,
+            title,
+            allowInteractiveAuth: false,
+            onProgress: (_pct, msg) => {
+              setShardProgressLabel(msg);
+              setLoadingStatus(msg);
+            }
+          });
+          setDiscoveredMeshUrl(withStreamProxyBase(result.streamUrl));
+          setMeshPlatformCount(result.platformsUsed.length);
+          setStreamError(null);
+          setStreamSourceMode('primary');
+          setStreamTier(0);
+          setIsBuffering(true);
+          setRetrySeed((s) => s + 1);
+          showCommandFeedback(`Multi-Cloud Ready (${result.totalPieces} pieces)`);
+          return;
+        } catch {
+          // Fall through cleanly to our Custom Multi-Cloud Recovery overlay (zero Drive iframe!)
+        } finally {
+          setIsShardingToMesh(false);
+          setShardProgressLabel('');
+        }
+      }
+
+      setIsBuffering(false);
+      setIsPlaying(false);
+      setStreamError(
+        'Google Drive blocked direct datacenter streaming. Tap "Slice to Multi-Cloud" or "Unlock with Google" to stream inside the custom player.'
+      );
+      if (onStreamError) onStreamError();
+    } else {
+      setIsBuffering(false);
+      setIsPlaying(false);
+      setStreamError(
+        backupSrc
+          ? 'Primary and backup mirror streams could not connect right now. Tap Retry or Switch Mirror.'
+          : 'Unable to stream this video directly right now. Tap Retry Stream.'
+      );
+      if (onStreamError) onStreamError();
+    }
+
+    // 2. Consult Dual-Gemini Orchestrator in background (non-blocking) for root-cause telemetry & notice
+    fetch('/api/ai/stream-orchestrate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: effectiveBaseSrc,
+        fileId: driveMeta?.fileId,
+        provider: streamingProviderLabel || (isDriveProxySrc ? 'gdrive' : 'external'),
+        errorReason: driveFailureReason || 'direct_range_tiers_exhausted',
+        currentTier: streamTier,
+        hasOAuth: Boolean(oauthSessionId),
+        hasBackupMirror: Boolean(backupSrc),
+        effectiveNetwork:
+          (navigator as unknown as { connection?: { effectiveType?: string } })?.connection
+            ?.effectiveType || '4g',
+        isTouchDevice: typeof window !== 'undefined' && 'ontouchstart' in window
+      })
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((aiPlan: { userNotice?: string } | null) => {
+        if (aiPlan?.userNotice) {
+          setAiRecoveryNotice(aiPlan.userNotice);
+        }
+      })
+      .catch(() => {});
+  }, [
+    activeMeshStreamUrl,
+    backupSrc,
+    driveFailureReason,
+    driveMeta,
+    effectiveBaseSrc,
+    isDriveProxySrc,
+    oauthSessionId,
+    onStreamError,
+    openInNativeUrl,
+    showCommandFeedback,
+    streamSourceMode,
+    streamTier,
+    streamingProviderLabel,
+    title
+  ]);
 
   const advanceFallbackTier = useCallback(
     (reason?: string): boolean => {
-      if (!isDriveProxySrc) return false;
       const vid = videoRef.current;
       if (vid && vid.currentTime > 0 && pendingResumeTimeRef.current === null) {
         pendingResumeTimeRef.current = vid.currentTime;
       }
-      if (streamTier < 3) {
+
+      if (streamSourceMode === 'primary') {
+        if (isDriveProxySrc && streamTier < 3) {
+          // If server probe already confirmed a quota/login/permission block, jump straight from Tier 0 -> Tier 2
+          const nextTier = (
+            streamTier === 0 &&
+            (driveFailureReason === 'quota_exceeded' ||
+              driveFailureReason === 'permission_denied' ||
+              driveFailureReason === 'login_wall')
+              ? 2
+              : streamTier + 1
+          ) as 1 | 2 | 3;
+          setStreamTier(nextTier);
+          if (reason) showCommandFeedback(reason);
+          return true;
+        }
+        if (isUniversalProxySrc && directFallbackSrc && streamTier === 0) {
+          setStreamTier(1);
+          showCommandFeedback('Switching to direct CDN server...');
+          return true;
+        }
+        if (isCloudRangeProxySrc && cloudFileFallbackUrl && streamTier === 0) {
+          setStreamTier(1);
+          showCommandFeedback('Switching to cloud blob stream...');
+          return true;
+        }
+        if (isHlsSrc && hlsProxyManifestSrc && streamTier === 0) {
+          setStreamTier(1);
+          showCommandFeedback('Switching to CORS stream proxy...');
+          return true;
+        }
+        if (backupSrc) {
+          setStreamSourceMode('backup');
+          setStreamTier(0);
+          showCommandFeedback('Switched to Backup Mirror');
+          return true;
+        }
+      } else if (backupSrc && isDriveProxySrc && streamTier < 3) {
         const nextTier = (streamTier + 1) as 1 | 2 | 3;
         setStreamTier(nextTier);
         if (reason) showCommandFeedback(reason);
@@ -414,15 +848,30 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       }
       return false;
     },
-    [isDriveProxySrc, showCommandFeedback, streamTier]
+    [
+      backupSrc,
+      cloudFileFallbackUrl,
+      directFallbackSrc,
+      driveFailureReason,
+      hlsProxyManifestSrc,
+      isCloudRangeProxySrc,
+      isDriveProxySrc,
+      isHlsSrc,
+      isUniversalProxySrc,
+      showCommandFeedback,
+      streamSourceMode,
+      streamTier
+    ]
   );
 
-  // Smart watchdog across our 4 HTML5 backend/direct tiers (NEVER falls back to Google Drive native iframe)
+  // Smart watchdog across backend proxy, browser CDN bypass, HLS, and Backup Mirror
   useEffect(() => {
     if (streamError) return;
-    if (streamTier === 3 && !confirmUrlReady) return;
+    if (streamSourceMode === 'primary' && isCloudRangeProxySrc && streamTier >= 1 && !resolvedCloudBlobUrl) {
+      return;
+    }
     const timeoutMs =
-      streamTier === 0 ? 14500 : streamTier === 1 ? 11000 : streamTier === 2 ? 9500 : 8500;
+      streamTier === 0 ? 4500 : streamTier === 1 ? 4000 : streamTier === 2 ? 4000 : 4500;
     const timer = window.setTimeout(() => {
       const vid = videoRef.current;
       if (!vid) return;
@@ -441,23 +890,29 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         return;
       }
       if (vid.readyState < 2) {
-        const escalated = advanceFallbackTier(
+        const msg =
           streamTier === 0
             ? 'Switching to HD direct stream...'
             : streamTier === 1
-            ? 'Switching to fast zero-buffer stream...'
-            : 'Trying direct HTML5 stream...'
-        );
+            ? 'Bypassing via browser Google CDN...'
+            : 'Switching to fast 360p stream...';
+        const escalated = advanceFallbackTier(msg);
         if (!escalated) {
-          setIsBuffering(false);
-          setStreamError(
-            'Unable to start this video stream. Verify the Google Drive file is shared as "Anyone with the link" and tap Retry.'
-          );
+          void triggerFinalStreamRecovery();
         }
       }
     }, timeoutMs);
     return () => window.clearTimeout(timer);
-  }, [activeStreamUrl, advanceFallbackTier, confirmUrlReady, streamError, streamTier]);
+  }, [
+    activeStreamUrl,
+    advanceFallbackTier,
+    isCloudRangeProxySrc,
+    resolvedCloudBlobUrl,
+    streamError,
+    streamSourceMode,
+    streamTier,
+    triggerFinalStreamRecovery
+  ]);
 
   // Clear timers on unmount
   useEffect(() => {
@@ -749,6 +1204,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     e.stopPropagation();
     const t = computeTimeFromPointer(e.clientX, e.clientY);
     setScrubPreviewTime(t);
+    if (duration > 0) {
+      streamAheadRef.current?.onSeek(t, duration);
+    }
   };
 
   const handleScrubEnd = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -816,8 +1274,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           so neither the browser nor Google Drive ever intercepts user touches */}
       <video
         ref={videoRef}
-        key={`${activeStreamUrl || 'pending-confirm'}`}
-        src={activeStreamUrl || undefined}
+        key={`${effectiveBaseSrc}-${streamSourceMode}-${isActiveUrlHls ? 'hls' : activeStreamUrl || 'pending'}`}
+        src={isActiveUrlHls && Hls.isSupported() ? undefined : activeStreamUrl || undefined}
         controls={false}
         controlsList="nodownload nofullscreen noremoteplayback"
         playsInline
@@ -927,25 +1385,26 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         onWaiting={() => {
           const v = videoRef.current;
           if (!v || v.paused || v.readyState >= 3) return;
+          streamAheadRef.current?.onSeek(v.currentTime || 0, v.duration || duration || 0);
           clearBufferingTimers();
           waitingTimerRef.current = window.setTimeout(() => {
             const curr = videoRef.current;
             if (curr && !curr.paused && curr.readyState < 3) {
-              setLoadingStatus('Buffering...');
+              setLoadingStatus('Loading...');
               setIsBuffering(true);
             }
-          }, 450);
+          }, 350);
 
-          // If a heavy HD Drive stream stalls >7.5s mid-playback, switch seamlessly to fast 360p proxy at current timestamp
-          if (isDriveProxySrc && streamTier < 2) {
+          // If a heavy HD Drive stream stalls >3.5s mid-playback, switch seamlessly to fast 360p proxy at current timestamp
+          if (isDriveProxySrc && streamTier < 3) {
             stallSwitchTimerRef.current = window.setTimeout(() => {
               const curr = videoRef.current;
               if (curr && !curr.paused && curr.readyState < 3) {
                 pendingResumeTimeRef.current = curr.currentTime || 0;
-                setStreamTier(2);
-                showCommandFeedback('Optimizing zero-buffer stream...');
+                setStreamTier(3);
+                showCommandFeedback('Switching to instant 360p stream...');
               }
-            }, 7500);
+            }, 3500);
           }
         }}
         onSeeked={() => {
@@ -957,18 +1416,14 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           setVolume(e.currentTarget.volume);
         }}
         onError={() => {
-          // Ignore empty src errors while Tier 2 is awaiting fresh uuid confirm URL
+          // Ignore empty src errors while Tier 1 blob or HLS engine is attaching
           if (!activeStreamUrl) return;
+          if (isActiveUrlHls && Hls.isSupported()) return;
           clearBufferingTimers();
           if (advanceFallbackTier()) {
             return;
           }
-          setIsBuffering(false);
-          setIsPlaying(false);
-          setStreamError(
-            'Unable to stream this video directly. Make sure the Google Drive file is shared as "Anyone with the link" and tap Retry.'
-          );
-          if (onStreamError) onStreamError();
+          void triggerFinalStreamRecovery();
         }}
       />
 
@@ -981,7 +1436,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
       {/* Buffering Indicator */}
       {isBuffering && !streamError && (
-        <div className="pointer-events-none absolute inset-0 z-15 flex flex-col items-center justify-center gap-2.5 bg-black/45">
+        <div className="pointer-events-none absolute inset-0 z-[15] flex flex-col items-center justify-center gap-2.5 bg-black/45">
           <div className="w-10 h-10 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
           <span className="text-[11px] font-semibold text-white/85 drop-shadow">
             {loadingStatus}
@@ -989,11 +1444,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* Stream Error State (stays inside our custom player, never leaks Drive native UI) */}
+      {/* Custom Stream Error & Multi-Cloud Recovery Overlay (Zero Google Drive Native Player) */}
       {streamError && (
         <div
           data-player-control="true"
-          className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/90 p-6 text-center space-y-4"
+          className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/92 p-6 text-center space-y-4"
         >
           <div className="w-12 h-12 rounded-full bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400">
             <AlertCircle className="w-6 h-6" />
@@ -1001,8 +1456,41 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           <div className="max-w-sm space-y-1.5">
             <p className="text-sm font-bold text-white">{title || 'Video Stream Unavailable'}</p>
             <p className="text-xs text-slate-300 leading-relaxed">{streamError}</p>
+            {aiRecoveryNotice && (
+              <p className="text-[11px] font-medium text-sky-300 leading-relaxed">
+                AI Orchestrator: {aiRecoveryNotice}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {driveMeta?.fileId && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleShardCurrentVideoToMesh();
+                }}
+                disabled={isShardingToMesh}
+                className="no-liquid px-5 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition disabled:opacity-60"
+              >
+                <Server className="w-3.5 h-3.5" />
+                <span>{isShardingToMesh ? shardProgressLabel || 'Slicing...' : 'Slice to Multi-Cloud & Play'}</span>
+              </button>
+            )}
+            {isDriveProxySrc && !oauthSessionId && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleUnlockDriveWithGoogle();
+                }}
+                disabled={isUnlockingGoogle}
+                className="no-liquid px-4 py-2.5 rounded-full bg-indigo-500/90 hover:bg-indigo-400 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition disabled:opacity-60"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{isUnlockingGoogle ? 'Connecting...' : 'Unlock with Google'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => {
@@ -1011,26 +1499,49 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   setOauthSessionId(oauthSessionIdRef.current);
                 }
                 setStreamError(null);
+                setStreamSourceMode('primary');
                 setStreamTier(0);
+                setResolvedCloudBlobUrl('');
                 setLoadingStatus('Loading video...');
                 setIsBuffering(true);
                 setRetrySeed((s) => s + 1);
               }}
-              className="no-liquid px-5 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition"
+              className="no-liquid px-4 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Retry Stream</span>
             </button>
-            {resolvedOpenInDriveUrl && (
+            {backupSrc && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const nextMode = streamSourceMode === 'primary' ? 'backup' : 'primary';
+                  setStreamError(null);
+                  setStreamSourceMode(nextMode);
+                  setStreamTier(0);
+                  setLoadingStatus(
+                    nextMode === 'backup' ? 'Switching to Backup Mirror...' : 'Switching to Primary Stream...'
+                  );
+                  setIsBuffering(true);
+                  setRetrySeed((s) => s + 1);
+                }}
+                className="no-liquid px-4 py-2.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition"
+              >
+                <Server className="w-3.5 h-3.5" />
+                <span>{streamSourceMode === 'primary' ? 'Switch Mirror' : 'Try Primary'}</span>
+              </button>
+            )}
+            {!driveMeta && resolvedOpenInNativeUrl && (
               <a
-                href={resolvedOpenInDriveUrl}
+                href={resolvedOpenInNativeUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
                 className="no-liquid px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open in Drive</span>
+                <span>Open Source</span>
               </a>
             )}
           </div>
@@ -1072,12 +1583,49 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 26%, rgba(0,0,0,0) 68%, rgba(0,0,0,0.82) 100%)'
           }}
         >
-          {/* Minimal Title Row (Top Left — leaves Top Right cleanly for Close button) */}
-          <div className="px-4 sm:px-6 pt-3.5 pr-16 pointer-events-none">
+          {/* Minimal Title & Streaming Server Row (Top Left — leaves Top Right cleanly for Close button) */}
+          <div className="px-4 sm:px-6 pt-3.5 pr-20 flex items-center gap-2 pointer-events-none">
             {title && (
               <p className="text-xs sm:text-sm font-bold text-white/95 truncate drop-shadow">
                 {title}
               </p>
+            )}
+            {(activeMeshStreamUrl ||
+              (streamingProviderLabel && !/google\s*drive\s*proxy/i.test(streamingProviderLabel)) ||
+              streamSourceMode === 'backup') && (
+              <span className="shrink-0 px-2 py-0.5 rounded-full bg-white/12 border border-white/15 text-[10px] font-mono font-bold text-sky-200 backdrop-blur-md">
+                {streamSourceMode === 'backup'
+                  ? 'Mirror Server'
+                  : activeMeshStreamUrl
+                  ? `Multi-Cloud Pieces${meshPlatformCount > 0 ? ` (${meshPlatformCount})` : ''}`
+                  : streamingProviderLabel}
+              </span>
+            )}
+            {backupSrc && (
+              <button
+                type="button"
+                data-player-control="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const vid = videoRef.current;
+                  if (vid && vid.currentTime > 0) {
+                    pendingResumeTimeRef.current = vid.currentTime;
+                  }
+                  const nextMode = streamSourceMode === 'primary' ? 'backup' : 'primary';
+                  setStreamSourceMode(nextMode);
+                  setStreamTier(0);
+                  showCommandFeedback(
+                    nextMode === 'backup' ? 'Switched to Backup Mirror' : 'Switched to Primary Server'
+                  );
+                  playSound('click', soundEnabled);
+                  triggerHaptic('light', hapticsEnabled);
+                }}
+                className="no-liquid pointer-events-auto shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 hover:bg-sky-500/35 border border-white/20 text-[10px] font-bold text-white cursor-pointer transition"
+                title="Switch Streaming Server / Mirror"
+              >
+                <Server className="w-3 h-3 text-sky-300" />
+                <span>{streamSourceMode === 'backup' ? 'Primary' : 'Mirror'}</span>
+              </button>
             )}
           </div>
 
@@ -1145,37 +1693,93 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 <div className="px-3.5 py-1.5 border-b border-white/10 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Video Quality
                 </div>
-                {availableQualities.map((q) => {
-                  const meta = QUALITY_META[q];
-                  const active = selectedQuality === q;
-                  const isDetected = detectedQualities.includes(q);
-                  return (
+                {isActiveUrlHls && hlsLevels.length > 0 ? (
+                  <>
                     <button
-                      key={q}
                       type="button"
                       data-player-control="true"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleSelectQuality(q);
+                        setQualityMenuOpen(false);
+                        setSelectedHlsLevel(-1);
+                        if (hlsRef.current) hlsRef.current.currentLevel = -1;
+                        showCommandFeedback('Quality: Auto');
+                        playSound('click', soundEnabled);
                       }}
                       className={`no-liquid w-full px-3.5 py-2 flex items-center justify-between text-xs font-semibold transition cursor-pointer ${
-                        active
+                        selectedHlsLevel === -1
                           ? 'bg-sky-500/20 text-sky-300'
                           : 'text-white/90 hover:bg-white/10'
                       }`}
                     >
-                      <span className="flex items-center gap-1.5">
-                        <span>{meta.label}</span>
-                        {(meta.badge || isDetected) && (
-                          <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/10 text-sky-300">
-                            {meta.badge || 'MP4'}
-                          </span>
-                        )}
-                      </span>
-                      {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                      <span>Auto (Adaptive)</span>
+                      {selectedHlsLevel === -1 && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
                     </button>
-                  );
-                })}
+                    {hlsLevels.map((lvl) => {
+                      const active = selectedHlsLevel === lvl.index;
+                      return (
+                        <button
+                          key={lvl.index}
+                          type="button"
+                          data-player-control="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQualityMenuOpen(false);
+                            setSelectedHlsLevel(lvl.index);
+                            if (hlsRef.current) hlsRef.current.currentLevel = lvl.index;
+                            showCommandFeedback(`Quality: ${lvl.height}p`);
+                            playSound('click', soundEnabled);
+                          }}
+                          className={`no-liquid w-full px-3.5 py-2 flex items-center justify-between text-xs font-semibold transition cursor-pointer ${
+                            active
+                              ? 'bg-sky-500/20 text-sky-300'
+                              : 'text-white/90 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <span>{lvl.height}p</span>
+                            <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/10 text-sky-300">
+                              HLS
+                            </span>
+                          </span>
+                          {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </>
+                ) : (
+                  availableQualities.map((q) => {
+                    const meta = QUALITY_META[q];
+                    const active = selectedQuality === q;
+                    const isDetected = detectedQualities.includes(q);
+                    return (
+                      <button
+                        key={q}
+                        type="button"
+                        data-player-control="true"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectQuality(q);
+                        }}
+                        className={`no-liquid w-full px-3.5 py-2 flex items-center justify-between text-xs font-semibold transition cursor-pointer ${
+                          active
+                            ? 'bg-sky-500/20 text-sky-300'
+                            : 'text-white/90 hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span>{meta.label}</span>
+                          {(meta.badge || isDetected) && (
+                            <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/10 text-sky-300">
+                              {meta.badge || 'MP4'}
+                            </span>
+                          )}
+                        </span>
+                        {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                      </button>
+                    );
+                  })
+                )}
               </div>
             )}
 
@@ -1297,7 +1901,13 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   }`}
                 >
                   <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-sky-300" />
-                  <span>{QUALITY_META[selectedQuality].short}</span>
+                  <span>
+                    {isActiveUrlHls && hlsLevels.length > 0
+                      ? selectedHlsLevel === -1
+                        ? 'Auto'
+                        : `${hlsLevels.find((l) => l.index === selectedHlsLevel)?.height || ''}p`
+                      : QUALITY_META[selectedQuality].short}
+                  </span>
                 </button>
 
                 {/* Playback Speed */}
@@ -1331,30 +1941,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     }`}
                   >
                     <PictureInPicture2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  </button>
-                )}
-
-                {/* Orientation Toggle */}
-                {onToggleRotate && (
-                  <button
-                    type="button"
-                    data-player-control="true"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      playSound('click', soundEnabled);
-                      triggerHaptic('light', hapticsEnabled);
-                      onToggleRotate();
-                      showCommandFeedback(isRotatedLandscape ? 'Portrait View' : 'Landscape View');
-                    }}
-                    aria-label="Toggle Landscape Rotation"
-                    title="Toggle Landscape Rotation"
-                    className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 transition"
-                  >
-                    <Smartphone
-                      className={`w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform ${
-                        isRotatedLandscape ? 'rotate-90 text-sky-300' : 'text-white'
-                      }`}
-                    />
                   </button>
                 )}
 

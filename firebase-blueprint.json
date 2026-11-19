@@ -168,6 +168,22 @@
           "type": "string",
           "maxLength": 2048
         },
+        "backupStreamUrl": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "streamingSite": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "meshId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "meshStreamUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
         "pdfUrl": {
           "type": "string",
           "maxLength": 2048

@@ -1,15 +1,61 @@
+export type ResolvedMediaType =
+  | 'youtube'
+  | 'vimeo'
+  | 'dailymotion'
+  | 'hls'
+  | 'gdrive'
+  | 'dropbox'
+  | 'archive_org'
+  | 'streamable'
+  | 'onedrive'
+  | 'cloudfile'
+  | 'direct_video'
+  | 'iframe'
+  | 'document';
+
 export interface ResolvedUrlInfo {
-  type: 'youtube' | 'gdrive' | 'direct_video' | 'iframe' | 'document';
+  type: ResolvedMediaType;
   streamUrl: string;
   viewerUrl?: string;
   directStreamUrl?: string;
+  alternateEmbedUrl?: string;
   openInNativeUrl: string;
   originalUrl: string;
+  providerLabel?: string;
   isDirectVideo: boolean;
   canEmbed: boolean;
   fileId?: string;
   resourceKey?: string;
   isFolder?: boolean;
+}
+
+export function withStreamProxyBase(apiPath: string): string {
+  const base =
+    typeof import.meta !== 'undefined' &&
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      ?.VITE_STREAM_PROXY_BASE
+      ? String(
+          (import.meta as unknown as { env?: Record<string, string | undefined> }).env!
+            .VITE_STREAM_PROXY_BASE
+        ).replace(/\/+$/, '')
+      : '';
+  return base ? `${base}${apiPath}` : apiPath;
+}
+
+export function normalizeMeshOrProxyUrl(url: string | undefined | null): string {
+  const raw = (url || '').trim();
+  if (!raw) return '';
+  if (/^mesh:\/\//i.test(raw)) {
+    const cleanId = raw
+      .replace(/^mesh:\/\//i, '')
+      .split(/[?#]/)[0]
+      .replace(/[^a-zA-Z0-9_-]/g, '_');
+    return withStreamProxyBase(`/api/media/mesh-stream/${encodeURIComponent(cleanId)}`);
+  }
+  if (raw.startsWith('/api/media/')) {
+    return withStreamProxyBase(raw);
+  }
+  return raw;
 }
 
 function sanitizeInputUrl(input: string): string {
@@ -25,6 +71,82 @@ function sanitizeInputUrl(input: string): string {
     }
   }
   return cleaned;
+}
+
+export function normalizeDropboxDirectUrl(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.toLowerCase().includes('dropboxusercontent.com')) {
+      return u.toString();
+    }
+    if (u.hostname.toLowerCase().includes('dropbox.com')) {
+      u.searchParams.delete('dl');
+      u.searchParams.set('raw', '1');
+      return u.toString();
+    }
+  } catch {}
+  return rawUrl;
+}
+
+export function buildVodHlsUrl(opts: {
+  sourceType: 'gdrive' | 'mesh' | 'cloud' | 'external';
+  idOrUrl: string;
+  resourceKey?: string;
+  sid?: string;
+}): string {
+  const clean = (opts.idOrUrl || '').trim();
+  if (!clean) return '';
+  if (opts.sourceType === 'gdrive') {
+    const params = new URLSearchParams();
+    if (opts.resourceKey) params.set('rk', opts.resourceKey);
+    if (opts.sid) params.set('sid', opts.sid);
+    const qs = params.toString();
+    return withStreamProxyBase(
+      `/api/media/hls-vod/gdrive-${encodeURIComponent(clean)}/master.m3u8${qs ? `?${qs}` : ''}`
+    );
+  }
+  if (opts.sourceType === 'mesh') {
+    const meshId = clean
+      .replace(/^mesh:\/\//i, '')
+      .replace(/^.*\/api\/media\/mesh-stream\//i, '')
+      .split(/[?#]/)[0];
+    return withStreamProxyBase(
+      `/api/media/hls-vod/mesh-${encodeURIComponent(meshId)}/master.m3u8`
+    );
+  }
+  if (opts.sourceType === 'cloud') {
+    return withStreamProxyBase(
+      `/api/media/hls-vod/cloud-${encodeURIComponent(clean)}/master.m3u8`
+    );
+  }
+  if (/^https?:\/\//i.test(clean)) {
+    return withStreamProxyBase(
+      `/api/media/hls-vod/ext/master.m3u8?url=${encodeURIComponent(clean)}`
+    );
+  }
+  return '';
+}
+
+export function isKnownVideoUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const raw = sanitizeInputUrl(url);
+  const isCloudVideo =
+    raw.startsWith('cloudfile://') &&
+    !/[?&]type=(photo|pdf)/i.test(raw) &&
+    !/[?&]mime=(image|application\/pdf)/i.test(decodeURIComponent(raw));
+  return (
+    isCloudVideo ||
+    /\.(mp4|webm|m4v|mov|mkv|m3u8)(\?.*)?$/i.test(raw) ||
+    /(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|dai\.ly|streamable\.com|archive\.org\/(details|download|embed)\/|dropbox\.com\/(s|scl)\/|dl\.dropboxusercontent\.com|1drv\.ms\/|onedrive\.live\.com)/i.test(
+      raw
+    ) ||
+    /^mesh:\/\//i.test(raw) ||
+    raw.includes('/api/media/mesh-stream/') ||
+    raw.includes('/api/media/cloud-stream/') ||
+    raw.includes('/api/media/hls-vod/') ||
+    raw.includes('/api/media/hls-manifest') ||
+    /[?&]type=video/i.test(raw)
+  );
 }
 
 export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo {
@@ -43,12 +165,13 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
 
   // Standalone Google Drive ID match (e.g. 1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr)
   if (/^[a-zA-Z0-9_-]{25,50}$/.test(raw)) {
+    const proxyUrl = withStreamProxyBase(`/api/media/gdrive-stream/${raw}?kind=video`);
     return {
       type: 'gdrive',
       fileId: raw,
-      streamUrl: `/api/media/gdrive-stream/${raw}?kind=video`,
+      streamUrl: proxyUrl,
       viewerUrl: `https://drive.google.com/file/d/${raw}/preview`,
-      directStreamUrl: `/api/media/gdrive-stream/${raw}?kind=video`,
+      directStreamUrl: proxyUrl,
       openInNativeUrl: `https://drive.google.com/file/d/${raw}/view`,
       originalUrl: raw,
       isDirectVideo: true,
@@ -57,16 +180,53 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   }
 
   // YouTube matcher
-  const ytMatch = raw.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/|live\/))([\w-]{11})/i);
+  const ytMatch = raw.match(
+    /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/|live\/))([\w-]{11})/i
+  );
   if (ytMatch && ytMatch[1]) {
     const videoId = ytMatch[1];
     return {
       type: 'youtube',
       fileId: videoId,
       streamUrl: `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1`,
+      alternateEmbedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1`,
       directStreamUrl: `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0&playsinline=1&enablejsapi=1`,
       openInNativeUrl: `https://www.youtube.com/watch?v=${videoId}`,
       originalUrl: raw,
+      providerLabel: 'YouTube',
+      isDirectVideo: false,
+      canEmbed: true
+    };
+  }
+
+  // Vimeo matcher
+  const vimeoMatch = raw.match(/(?:player\.)?vimeo\.com\/(?:video\/|channels\/[^/]+\/|groups\/[^/]+\/videos\/|)(\d{5,14})/i);
+  if (vimeoMatch && vimeoMatch[1]) {
+    const vimeoId = vimeoMatch[1];
+    return {
+      type: 'vimeo',
+      fileId: vimeoId,
+      streamUrl: `https://player.vimeo.com/video/${vimeoId}?autoplay=1&dnt=1&title=0&byline=0&portrait=0`,
+      alternateEmbedUrl: `https://player.vimeo.com/video/${vimeoId}?autoplay=0&dnt=1`,
+      openInNativeUrl: `https://vimeo.com/${vimeoId}`,
+      originalUrl: raw,
+      providerLabel: 'Vimeo',
+      isDirectVideo: false,
+      canEmbed: true
+    };
+  }
+
+  // Dailymotion matcher
+  const dmMatch = raw.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
+  if (dmMatch && dmMatch[1]) {
+    const dmId = dmMatch[1];
+    return {
+      type: 'dailymotion',
+      fileId: dmId,
+      streamUrl: `https://www.dailymotion.com/embed/video/${dmId}?autoplay=1`,
+      openInNativeUrl: `https://www.dailymotion.com/video/${dmId}`,
+      originalUrl: raw,
+      providerLabel: 'Dailymotion',
       isDirectVideo: false,
       canEmbed: true
     };
@@ -83,6 +243,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       viewerUrl: '',
       openInNativeUrl: `https://drive.google.com/drive/folders/${folderId}`,
       originalUrl: raw,
+      providerLabel: 'Google Drive Folder',
       isDirectVideo: false,
       canEmbed: false,
       isFolder: true
@@ -136,7 +297,9 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       googleDocKind === 'file'
         ? `https://drive.google.com/file/d/${driveId}/view${rkPreviewQuery}`
         : `https://docs.google.com/${googleDocKind}/d/${driveId}/view${rkPreviewQuery}`;
-    const proxyStreamUrl = `/api/media/gdrive-stream/${driveId}?kind=video${rkQuery}`;
+    const proxyStreamUrl = withStreamProxyBase(
+      `/api/media/gdrive-stream/${driveId}?kind=video${rkQuery}`
+    );
     return {
       type: 'gdrive',
       fileId: driveId,
@@ -151,6 +314,27 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
+  // Multi-Cloud Sliced Piece Mesh (mesh://{meshId} or /api/media/mesh-stream/{meshId})
+  if (/^mesh:\/\//i.test(raw) || raw.includes('/api/media/mesh-stream/')) {
+    const cleanMeshId = raw
+      .replace(/^mesh:\/\//i, '')
+      .replace(/^.*\/api\/media\/mesh-stream\//i, '')
+      .split(/[?#]/)[0]
+      .replace(/[^a-zA-Z0-9_-]/g, '_');
+    const meshRangeUrl = withStreamProxyBase(`/api/media/mesh-stream/${encodeURIComponent(cleanMeshId)}`);
+    return {
+      type: 'cloudfile',
+      fileId: cleanMeshId,
+      streamUrl: meshRangeUrl,
+      directStreamUrl: meshRangeUrl,
+      openInNativeUrl: meshRangeUrl,
+      originalUrl: raw,
+      providerLabel: 'Multi-Cloud Mesh',
+      isDirectVideo: true,
+      canEmbed: true
+    };
+  }
+
   // Cloud Firestore Chunked File (cloudfile://...)
   if (raw.startsWith('cloudfile://')) {
     const isCloudPhoto =
@@ -158,32 +342,127 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     const isCloudPdf =
       /[?&]type=pdf/i.test(raw) || /[?&]mime=application\/pdf/i.test(decodeURIComponent(raw));
     const isCloudVideo = !isCloudPhoto && !isCloudPdf;
+    const withoutScheme = raw.replace(/^cloudfile:\/\//i, '');
+    const [rawFileId, queryString = ''] = withoutScheme.split('?');
+    const fileId = rawFileId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const qsParams = new URLSearchParams(queryString);
+    const mimeParam = qsParams.get('mime') || 'video/mp4';
+    const rangeProxyUrl = withStreamProxyBase(
+      `/api/media/cloud-stream/${encodeURIComponent(fileId)}?mime=${encodeURIComponent(mimeParam)}`
+    );
     return {
-      type: isCloudVideo ? 'direct_video' : 'document',
-      streamUrl: raw,
+      type: isCloudVideo ? 'cloudfile' : 'document',
+      fileId,
+      streamUrl: isCloudVideo ? rangeProxyUrl : raw,
       viewerUrl: raw,
       directStreamUrl: raw,
       openInNativeUrl: raw,
       originalUrl: raw,
+      providerLabel: isCloudVideo ? 'Cloud Range Stream' : 'Cloud Document',
       isDirectVideo: isCloudVideo,
       canEmbed: true
     };
   }
 
-  // Direct Video (including data:video/* or blob: or .mp4/.webm/.mov/.mkv)
+  // Adaptive HLS Playlist (.m3u8) -> Played via hls.js in CustomVideoPlayer (with backend CORS manifest proxy fallback)
+  if (/\.m3u8(?:$|[?#])/i.test(raw)) {
+    return {
+      type: 'hls',
+      streamUrl: raw,
+      directStreamUrl: withStreamProxyBase(`/api/media/hls-manifest?url=${encodeURIComponent(raw)}`),
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'HLS Adaptive Stream',
+      isDirectVideo: true,
+      canEmbed: true
+    };
+  }
+
+  // Dropbox video/media links -> normalized raw=1 through backend HTTP 206 Range + Stream-Ahead proxy
+  if (/^https?:\/\/(?:www\.)?(?:dropbox\.com|dl\.dropboxusercontent\.com)\//i.test(raw)) {
+    const directDropbox = normalizeDropboxDirectUrl(raw);
+    const proxied = withStreamProxyBase(`/api/media/proxy-stream?url=${encodeURIComponent(directDropbox)}`);
+    return {
+      type: 'dropbox',
+      streamUrl: proxied,
+      directStreamUrl: directDropbox,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Dropbox Cloud Stream',
+      isDirectVideo: true,
+      canEmbed: true
+    };
+  }
+
+  // Internet Archive (archive.org/details/{id}, archive.org/embed/{id}, archive.org/download/{id}/...)
+  const archiveMatch = raw.match(/archive\.org\/(?:details|embed|download)\/([^/?#]+)/i);
+  if (archiveMatch && archiveMatch[1]) {
+    const archiveId = archiveMatch[1];
+    const proxied = withStreamProxyBase(`/api/media/proxy-stream?url=${encodeURIComponent(raw)}`);
+    return {
+      type: 'archive_org',
+      fileId: archiveId,
+      streamUrl: proxied,
+      directStreamUrl: raw.includes('/download/') ? raw : undefined,
+      openInNativeUrl: `https://archive.org/details/${archiveId}`,
+      originalUrl: raw,
+      providerLabel: 'Internet Archive CDN',
+      isDirectVideo: true,
+      canEmbed: true
+    };
+  }
+
+  // Streamable (streamable.com/{shortcode})
+  const streamableMatch = raw.match(/streamable\.com\/(?:e\/|o\/)?([a-zA-Z0-9]{4,16})/i);
+  if (streamableMatch && streamableMatch[1]) {
+    const code = streamableMatch[1];
+    const proxied = withStreamProxyBase(`/api/media/proxy-stream?url=${encodeURIComponent(raw)}`);
+    return {
+      type: 'streamable',
+      fileId: code,
+      streamUrl: proxied,
+      openInNativeUrl: `https://streamable.com/${code}`,
+      originalUrl: raw,
+      providerLabel: 'Streamable CDN',
+      isDirectVideo: true,
+      canEmbed: true
+    };
+  }
+
+  // OneDrive / SharePoint short & direct links
+  if (/^https?:\/\/(?:1drv\.ms|onedrive\.live\.com)\//i.test(raw)) {
+    const proxied = withStreamProxyBase(`/api/media/proxy-stream?url=${encodeURIComponent(raw)}`);
+    return {
+      type: 'onedrive',
+      streamUrl: proxied,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'OneDrive Cloud Stream',
+      isDirectVideo: true,
+      canEmbed: true
+    };
+  }
+
+  // Direct Video (local /videos/, blob:, data:video/*, or external MP4/WebM/MOV/MKV/R2/B2/CDN links)
   if (
-    /\.(mp4|webm|ogg|m4v|mov|mkv|m3u8)(\?.*)?$/i.test(raw) ||
+    /\.(mp4|webm|ogg|m4v|mov|mkv)(\?.*)?$/i.test(raw) ||
+    /[?&]type=video/i.test(raw) ||
     raw.startsWith('/videos/') ||
     raw.startsWith('./videos/') ||
     raw.startsWith('data:video/') ||
     raw.startsWith('blob:')
   ) {
+    const isRemoteHttp = /^https?:\/\//i.test(raw);
+    const proxied = isRemoteHttp
+      ? withStreamProxyBase(`/api/media/proxy-stream?url=${encodeURIComponent(raw)}`)
+      : raw;
     return {
       type: 'direct_video',
-      streamUrl: raw,
+      streamUrl: proxied,
       directStreamUrl: raw,
       openInNativeUrl: raw,
       originalUrl: raw,
+      providerLabel: isRemoteHttp ? 'Cloud CDN Range Proxy' : 'Direct Video',
       isDirectVideo: true,
       canEmbed: true
     };
@@ -237,7 +516,10 @@ export function extractGoogleDriveId(url: string | undefined | null): string | n
   return null;
 }
 
-export function getYouTubeThumbnail(url: string | undefined | null, quality: 'maxres' | 'mq' | 'hq' = 'maxres'): string | null {
+export function getYouTubeThumbnail(
+  url: string | undefined | null,
+  quality: 'maxres' | 'mq' | 'hq' = 'maxres'
+): string | null {
   const id = extractYouTubeId(url);
   if (!id) return null;
   if (quality === 'maxres') return `https://img.youtube.com/vi/${id}/maxresdefault.jpg`;
@@ -257,7 +539,10 @@ export function extractGoogleDriveResourceKey(url: string | undefined | null): s
  * Automatically resolves the actual video/file frame thumbnail generated by Google Drive
  * from the developer's uploaded Google Drive video file.
  */
-export function getGoogleDriveThumbnail(url: string | undefined | null, size: string = 'w800'): string | null {
+export function getGoogleDriveThumbnail(
+  url: string | undefined | null,
+  size: string = 'w800'
+): string | null {
   const id = extractGoogleDriveId(url);
   if (!id) return null;
   return `https://drive.google.com/thumbnail?id=${id}&sz=${size}`;
@@ -270,7 +555,7 @@ export function getGoogleDriveAltThumbnail(url: string | undefined | null): stri
 }
 
 /**
- * Unified automatic lecture preview thumbnail resolver for both YouTube and Google Drive videos.
+ * Unified automatic lecture preview thumbnail resolver across YouTube, Google Drive, Vimeo, and Internet Archive.
  */
 export function getAutoLectureThumbnail(url: string | undefined | null): string | null {
   if (!url) return null;
@@ -278,6 +563,10 @@ export function getAutoLectureThumbnail(url: string | undefined | null): string 
   if (yt) return yt;
   const gdrive = getGoogleDriveThumbnail(url, 'w800');
   if (gdrive) return gdrive;
+  const archiveMatch = url.match(/archive\.org\/(?:details|embed|download)\/([^/?#]+)/i);
+  if (archiveMatch?.[1]) {
+    return `https://archive.org/services/img/${archiveMatch[1]}`;
+  }
   return null;
 }
 

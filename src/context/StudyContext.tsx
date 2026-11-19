@@ -43,7 +43,7 @@ import {
   subscribeToOwnLiveSessionReset,
   clearLocalUiAndTempStateOnRemoteReset
 } from '../services/authAndDeviceService';
-import { getYouTubeThumbnail, getAutoLectureThumbnail } from '../utils/driveUtils';
+import { getYouTubeThumbnail, getAutoLectureThumbnail, isKnownVideoUrl } from '../utils/driveUtils';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   getCachedMaterialsFromIndexedDB,
@@ -390,9 +390,7 @@ function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
       sub === 'corn' ||
       safeSubjectId.toLowerCase() === 'marathon' ||
       rawType === 'video' ||
-      /[?&]type=video/i.test(rawUrlCheck) ||
-      /\.(mp4|webm|m4v|mov|mkv|m3u8)/i.test(rawUrlCheck) ||
-      /(youtube\.com|youtu\.be)/i.test(rawUrlCheck));
+      isKnownVideoUrl(rawUrlCheck));
   const safeType: any = VALID_MATERIAL_TYPES.has(rawType)
     ? rawType
     : isPhoto
@@ -432,6 +430,18 @@ function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
     type: safeType,
     driveUrl: primaryUrl,
     pdfUrl: secondaryPdfUrl,
+    backupStreamUrl: mat.backupStreamUrl
+      ? String(mat.backupStreamUrl).trim().slice(0, 5000) || undefined
+      : undefined,
+    streamingSite: mat.streamingSite
+      ? String(mat.streamingSite).trim().slice(0, 80) || undefined
+      : undefined,
+    meshId: mat.meshId
+      ? String(mat.meshId).trim().slice(0, 120) || undefined
+      : undefined,
+    meshStreamUrl: mat.meshStreamUrl
+      ? String(mat.meshStreamUrl).trim().slice(0, 512) || undefined
+      : undefined,
     chapter: mat.chapter ? String(mat.chapter).trim().slice(0, 290) : undefined,
     size: mat.size ? String(mat.size).trim().slice(0, 90) : undefined,
     thumbnailUrl: safeThumb,
@@ -476,9 +486,7 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
       rawSub === 'corn' ||
       (mat.subjectId || '').trim().toLowerCase() === 'marathon' ||
       mat.type === 'video' ||
-      /[?&]type=video/i.test(cleanDriveUrl || '') ||
-      /\.(mp4|webm|m4v|mov|mkv|m3u8)(\?|$)/i.test(cleanDriveUrl || '') ||
-      /(youtube\.com|youtu\.be)/i.test(cleanDriveUrl || '');
+      isKnownVideoUrl(cleanDriveUrl);
     const isPhoto = rawSub === 'photos' || mat.type === 'photo';
 
     let sub = rawSub || undefined;
@@ -1394,9 +1402,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           cleanSub === 'corn' ||
           (matData.subjectId || '').trim().toLowerCase() === 'marathon' ||
           matData.type === 'video' ||
-          /[?&]type=video/i.test(matData.driveUrl || '') ||
-          /\.(mp4|webm|m4v|mov|mkv|m3u8)(\?|$)/i.test(matData.driveUrl || '') ||
-          /(youtube\.com|youtu\.be)/i.test(matData.driveUrl || ''));
+          isKnownVideoUrl(matData.driveUrl));
 
       let sub = cleanSub || matData.subFolderId;
       if (!isExplicitVideo && !isPhoto) {
