@@ -11,7 +11,6 @@ export interface RuntimeOptimizationState {
   enableAmbientOrbs: boolean;
   viewportRootMargin: string;
   prefetchBatchSize: number;
-  videoPreloadStrategy: 'none' | 'metadata' | 'auto';
   notesSyncDebounceMs: number;
 }
 
@@ -33,7 +32,6 @@ function buildInitialState(): RuntimeOptimizationState {
     enableAmbientOrbs: profile.enableAmbientOrbs,
     viewportRootMargin: profile.isLowEnd ? '80px 0px' : '160px 0px',
     prefetchBatchSize: profile.isLowEnd || profile.saveData ? 2 : profile.animationTier === 'full' ? 5 : 3,
-    videoPreloadStrategy: profile.saveData || profile.isLowEnd ? 'none' : 'metadata',
     notesSyncDebounceMs: profile.isLowEnd ? 280 : 160
   };
 }
@@ -167,12 +165,6 @@ export async function runSilentRuntimeOptimization(context?: {
         typeof data.prefetchBatchSize === 'number'
           ? Math.max(1, Math.min(6, Math.round(data.prefetchBatchSize)))
           : state.prefetchBatchSize,
-      videoPreloadStrategy:
-        data.videoPreloadStrategy === 'none' ||
-        data.videoPreloadStrategy === 'metadata' ||
-        data.videoPreloadStrategy === 'auto'
-          ? data.videoPreloadStrategy
-          : state.videoPreloadStrategy,
       notesSyncDebounceMs:
         typeof data.notesSyncDebounceMs === 'number'
           ? Math.max(120, Math.min(600, Math.round(data.notesSyncDebounceMs)))

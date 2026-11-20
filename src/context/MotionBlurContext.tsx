@@ -19,7 +19,6 @@ interface MotionBlurContextType {
   enableBackdropBlur: boolean;
   enableAmbientOrbs: boolean;
   viewportRootMargin: string;
-  videoPreloadStrategy: 'none' | 'metadata' | 'auto';
   notesSyncDebounceMs: number;
 }
 
@@ -34,7 +33,6 @@ const MotionBlurContext = createContext<MotionBlurContextType>({
   enableBackdropBlur: initialRuntime.enableBackdropBlur,
   enableAmbientOrbs: initialRuntime.enableAmbientOrbs,
   viewportRootMargin: initialRuntime.viewportRootMargin,
-  videoPreloadStrategy: initialRuntime.videoPreloadStrategy,
   notesSyncDebounceMs: initialRuntime.notesSyncDebounceMs
 });
 
@@ -86,7 +84,6 @@ export const MotionBlurProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         enableBackdropBlur: runtime.enableBackdropBlur,
         enableAmbientOrbs: runtime.enableAmbientOrbs,
         viewportRootMargin: runtime.viewportRootMargin,
-        videoPreloadStrategy: runtime.videoPreloadStrategy,
         notesSyncDebounceMs: runtime.notesSyncDebounceMs
       }}
     >

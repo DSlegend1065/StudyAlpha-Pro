@@ -10,6 +10,7 @@ interface MobilePdfCanvasViewerProps {
   src: string;
   title?: string;
   nativeDriveUrl?: string;
+  onAutoFallback?: () => void;
 }
 
 interface PdfPageCanvasProps {
@@ -19,7 +20,7 @@ interface PdfPageCanvasProps {
   zoom: number;
 }
 
-const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
+const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
   pdfDoc,
   pageNumber,
   containerWidth,
@@ -27,24 +28,30 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [isVisible, setIsVisible] = useState(pageNumber <= 3);
+  // Render Page 1 immediately without fighting Pages 2-3 for CPU; lazy-load remaining pages ahead of scroll
+  const [isVisible, setIsVisible] = useState(pageNumber === 1);
   const [pageRatio, setPageRatio] = useState<number>(1.414);
   const [rendered, setRendered] = useState(false);
 
   useEffect(() => {
+    if (pageNumber === 1) {
+      setIsVisible(true);
+      return;
+    }
     const el = hostRef.current;
     if (!el) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
           setIsVisible(true);
+          observer.disconnect();
         }
       },
-      { rootMargin: '600px 0px' }
+      { rootMargin: '900px 0px' }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [pageNumber]);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -60,7 +67,8 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
 
         const targetCssWidth = Math.max(240, (containerWidth - 16) * zoom);
         const cssScale = targetCssWidth / Math.max(1, baseViewport.width);
-        const dpr = Math.min(window.devicePixelRatio || 1, 2.25);
+        // Cap DPR at 1.75: crisp Retina sharpness while 2-3x faster to rasterize on 3x phones
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
         const renderViewport = page.getViewport({ scale: cssScale * dpr });
 
         const canvas = canvasRef.current;
@@ -113,20 +121,26 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
       )}
     </div>
   );
-};
+});
 
 export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
   src,
   title,
-  nativeDriveUrl
+  nativeDriveUrl,
+  onAutoFallback
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const onAutoFallbackRef = useRef(onAutoFallback);
+  onAutoFallbackRef.current = onAutoFallback;
+
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1);
-  const [containerWidth, setContainerWidth] = useState<number>(360);
+  const [containerWidth, setContainerWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? Math.max(280, Math.min(window.innerWidth - 24, 960)) : 360
+  );
   const [retrySeed, setRetrySeed] = useState<number>(0);
 
   useEffect(() => {
@@ -153,22 +167,48 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
 
     const loadingTask = pdfjsLib.getDocument({
       url: src,
-      withCredentials: false
+      withCredentials: false,
+      disableRange: false,
+      disableStream: false,
+      disableAutoFetch: true,
+      rangeChunkSize: 65536
     });
+
+    let settled = false;
+    const timeoutId = window.setTimeout(() => {
+      if (!active || settled) return;
+      settled = true;
+      loadingTask.destroy().catch(() => {});
+      if (onAutoFallbackRef.current) {
+        onAutoFallbackRef.current();
+      } else {
+        setError('Document took too long to load directly. Open in Google Drive instead.');
+        setLoading(false);
+      }
+    }, 4500);
 
     loadingTask.promise
       .then((doc) => {
-        if (!active) {
+        if (!active || settled) {
           doc.cleanup(false).catch(() => {});
           return;
         }
+        settled = true;
+        window.clearTimeout(timeoutId);
         loadedDoc = doc;
         setPdfDoc(doc);
         setNumPages(doc.numPages);
         setLoading(false);
       })
       .catch((err: unknown) => {
-        if (!active) return;
+        if (!active || settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        // Seamless automatic fallback (e.g., private Drive file needing browser cookies) without forcing user refresh
+        if (onAutoFallbackRef.current) {
+          onAutoFallbackRef.current();
+          return;
+        }
         const msg =
           (err as { message?: string })?.message ||
           'Could not render this PDF directly. Open in Google Drive instead.';
@@ -178,6 +218,8 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
 
     return () => {
       active = false;
+      settled = true;
+      window.clearTimeout(timeoutId);
       loadedDoc?.cleanup(false).catch(() => {});
       loadingTask.destroy().catch(() => {});
     };
@@ -224,7 +266,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           <div className="h-full min-h-[260px] flex flex-col items-center justify-center gap-3 text-sky-400">
             <div className="w-8 h-8 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
             <p className="text-xs font-mono font-bold text-slate-300">
-              Rendering {title || 'PDF'}...
+              Opening {title || 'Document'}...
             </p>
           </div>
         )}

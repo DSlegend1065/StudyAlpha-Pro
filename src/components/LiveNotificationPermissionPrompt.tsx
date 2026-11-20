@@ -6,7 +6,6 @@ import {
   X,
   ExternalLink,
   Radio,
-  Video,
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
@@ -197,7 +196,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
                       }}
                       className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#1A73E8] text-white font-semibold text-xs shadow-sm cursor-pointer"
                     >
-                      <Video className="w-3.5 h-3.5" />
+                      <Radio className="w-3.5 h-3.5" />
                       <span>Join Google Classroom</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>

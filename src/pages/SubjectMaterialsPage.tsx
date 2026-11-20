@@ -5,21 +5,18 @@ import { StudyMaterial } from '../types';
 import { FolderIcon } from '../components/FolderIcon';
 import { LectureThumbnail } from '../components/LectureThumbnail';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
-import { resolveMediaUrl, isKnownVideoUrl } from '../utils/driveUtils';
-import { prewarmTopVisibleVideos, prewarmVideoMaterial } from '../utils/videoPrewarm';
+import { resolveMediaUrl } from '../utils/driveUtils';
 import {
   ArrowLeft,
   ArrowRight,
   Search,
-  Play,
   FileText,
+  Play,
   Trash2,
   Layers,
   ChevronRight,
   Download,
   X,
-  Clock,
-  Pause,
   Image as ImageIcon,
   UploadCloud
 } from 'lucide-react';
@@ -31,7 +28,6 @@ import {
 } from '../components/ExclusiveSecretCodeModal';
 import { isDeviceVerified } from '../utils/deviceKeyVerification';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
-import { VideoDp } from '../components/VideoDp';
 import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
 import { EXCLUSIVE_VAULT_DPS, MPS_GLASS_SOURCES } from '../assets/mpsGlassAssets';
 import { useMotionBlur } from '../context/MotionBlurContext';
@@ -71,6 +67,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     subjects,
     subFolders,
     studyMaterials,
+    materialsBySubject,
     selectedSubjectId,
     selectedSubFolderId,
     setSelectedSubFolderId,
@@ -151,8 +148,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   const subjectMaterials = useMemo(() => {
     const targetNorm = normalizeSubjectId(safeSubjectId);
+    const indexed = materialsBySubject[targetNorm];
+    if (indexed) return indexed;
     return studyMaterials.filter((m) => normalizeSubjectId(m.subjectId) === targetNorm);
-  }, [studyMaterials, safeSubjectId]);
+  }, [materialsBySubject, studyMaterials, safeSubjectId]);
 
   const chapters = useMemo(() => {
     const set = new Set<string>();
@@ -173,32 +172,22 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         }
 
         const sub = (m.subFolderId || 'notes').trim().toLowerCase();
-        const urlCheck = (m.driveUrl || m.pdfUrl || '').trim();
         const isItemPhoto = sub === 'photos' || m.type === 'photo';
-        const isItemVideo =
-          !isItemPhoto &&
-          (sub === 'lecture' ||
-            sub === 'corn' ||
-            (sub === 'leaks' && m.type !== 'photo') ||
-            m.type === 'video' ||
-            normalizeSubjectId(m.subjectId) === 'marathon' ||
-            Boolean(m.meshStreamUrl) ||
-            isKnownVideoUrl(urlCheck));
 
         const matchesSub =
           selectedSubFolderId === 'acp'
-            ? !isItemVideo && !isItemPhoto && (sub === 'acp' || /\bacp\b/i.test(m.title))
+            ? !isItemPhoto && (sub === 'acp' || /\bacp\b/i.test(m.title))
             : selectedSubFolderId === 'module'
-            ? !isItemVideo && !isItemPhoto && (sub === 'module' || /\bmodule\b/i.test(m.title))
+            ? !isItemPhoto && (sub === 'module' || /\bmodule\b/i.test(m.title))
+            : selectedSubFolderId === 'dpp'
+            ? !isItemPhoto && (sub === 'dpp' || /\bdpp\b/i.test(m.title))
+            : selectedSubFolderId === 'test'
+            ? !isItemPhoto && (sub === 'test' || /\b(mock test|unit test|test paper|test)\b/i.test(m.title))
             : selectedSubFolderId === 'lecture'
-            ? isItemVideo
+            ? !isItemPhoto && (sub === 'lecture' || sub === 'corn' || sub === 'leaks' || normalizeSubjectId(m.subjectId) === 'marathon')
             : selectedSubFolderId === 'photos'
             ? isItemPhoto
-            : selectedSubFolderId === 'dpp'
-            ? !isItemVideo && !isItemPhoto && (sub === 'dpp' || /\bdpp\b/i.test(m.title))
-            : selectedSubFolderId === 'test'
-            ? !isItemVideo && !isItemPhoto && (sub === 'test' || /\btest\b/i.test(m.title))
-            : !isItemVideo && !isItemPhoto && sub === selectedSubFolderId;
+            : !isItemPhoto && sub === selectedSubFolderId;
 
         if (!matchesSub) return false;
 
@@ -229,12 +218,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     return activeMaterials.slice(0, visibleCount);
   }, [activeMaterials, visibleCount]);
 
-  useEffect(() => {
-    if (selectedSubFolderId && visibleMaterials.length > 0) {
-      prewarmTopVisibleVideos(visibleMaterials, 2);
-    }
-  }, [selectedSubFolderId, visibleMaterials]);
-
   const handleSelectSubFolder = (sfId: string) => {
     if (sfId === selectedSubFolderId) return;
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -250,97 +233,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   const prepareMaterialForPreview = (mat: StudyMaterial): StudyMaterial => {
     const cleanSub = (mat.subFolderId || '').trim().toLowerCase();
-    // Preserve active Lecture folder intent so Aarambh lectures with legacy/stale subFolderId never open in PDF mode
-    if (selectedSubFolderId === 'lecture' && cleanSub !== 'lecture' && cleanSub !== 'corn' && mat.type !== 'photo') {
-      return { ...mat, subFolderId: 'lecture', type: 'video' };
-    }
     return {
       ...mat,
       subFolderId: cleanSub || mat.subFolderId
     };
   };
 
-  const tryAutoLandscapeForVideo = (mat: StudyMaterial) => {
-    const rawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
-    const subLower = (mat.subFolderId || '').trim().toLowerCase();
-    const isExplicitVideo =
-      mat.type === 'video' ||
-      subLower === 'lecture' ||
-      subLower === 'corn' ||
-      selectedSubFolderId === 'lecture' ||
-      normalizeSubjectId(mat.subjectId) === 'marathon' ||
-      Boolean(mat.meshStreamUrl) ||
-      isKnownVideoUrl(rawUrl);
-    const isDoc =
-      !isExplicitVideo &&
-      (mat.type === 'pdf' ||
-        mat.type === 'notes' ||
-        mat.type === 'photo' ||
-        (mat.type as string) === 'document' ||
-        [
-          'notes',
-          'acp',
-          'dpp',
-          'module',
-          'test',
-          'qna',
-          'sample_papers',
-          'photos',
-          'pdf',
-          'pdfs',
-          'book',
-          'books',
-          'pyq',
-          'worksheet',
-          'solution',
-          'solutions',
-          'revision'
-        ].includes(subLower) ||
-        /\.pdf(?:$|[?#&%])/i.test(rawUrl) ||
-        /\.pdf\b/i.test(mat.title || ''));
-    if (isDoc || !isExplicitVideo) return;
-    // Strictly apply automatic fullscreen landscape ONLY on portrait phones (< 640px) — never hijack PC/tablet windows
-    const isPortraitPhone =
-      typeof window !== 'undefined' &&
-      window.innerWidth < 640 &&
-      window.innerHeight > window.innerWidth;
-    if (!isPortraitPhone) return;
-
-    try {
-      const rootEl = document.documentElement as unknown as {
-        requestFullscreen?: (opts?: { navigationUI?: string }) => Promise<void>;
-        webkitRequestFullscreen?: () => void;
-      };
-      const lockLandscape = () => {
-        try {
-          const orient = (window.screen as unknown as { orientation?: { lock?: (o: string) => Promise<void> } })?.orientation;
-          if (orient?.lock) {
-            orient.lock('landscape').catch(() => {});
-          }
-        } catch {}
-      };
-      if (rootEl?.requestFullscreen && !document.fullscreenElement) {
-        rootEl
-          .requestFullscreen({ navigationUI: 'hide' })
-          .then(lockLandscape)
-          .catch(() => lockLandscape());
-      } else {
-        lockLandscape();
-      }
-    } catch {}
-  };
-
   const isYouTubeMaterial = (mat: StudyMaterial): boolean => {
     const rawUrl = mat.driveUrl || mat.pdfUrl || '';
     if (!rawUrl) return false;
-    if (/(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(rawUrl)) {
-      return true;
-    }
-    try {
-      return resolveMediaUrl(rawUrl).type === 'youtube';
-    } catch {
-      return false;
-    }
+    return /(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(rawUrl);
   };
 
   const handleOpenMaterial = (mat: StudyMaterial) => {
@@ -356,7 +258,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       return;
     }
 
-    tryAutoLandscapeForVideo(normalizedMat);
     setActivePreviewMaterial(normalizedMat);
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
@@ -394,7 +295,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const handleDeviceKeySuccess = () => {
     setIsDeviceKeyModalOpen(false);
     if (pendingMaterial) {
-      tryAutoLandscapeForVideo(pendingMaterial);
       setActivePreviewMaterial(pendingMaterial);
       setPendingMaterial(null);
     }
@@ -464,24 +364,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           <span className="h-4 w-px bg-black/10 dark:bg-white/15 shrink-0" />
 
           <div className="flex items-center gap-2 shrink-0">
-            {subject.id === 'mps_works' || subject.avatarUrl?.endsWith('.mp4') ? (
-              <div className="w-6 h-6 rounded-xl overflow-hidden border border-black/10 dark:border-white/15 shrink-0">
-                <VideoDp
-                  src={subject.avatarUrl || '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4'}
-                  poster="/mps-poster.jpg"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            ) : subject.avatarUrl ? (
+            {(subject.id === 'mps_works' || subject.avatarUrl) && (
               <div className="w-6 h-6 rounded-xl overflow-hidden border border-black/10 dark:border-white/15 shrink-0">
                 <ProgressiveFolderImage
-                  src={subject.avatarUrl}
+                  src={subject.avatarUrl && !subject.avatarUrl.endsWith('.mp4') ? subject.avatarUrl : '/mps-poster.jpg'}
                   alt={subject.title}
                   priority="high"
                   className="w-full h-full object-cover"
                 />
               </div>
-            ) : null}
+            )}
 
             <button
               onClick={() => {
@@ -536,7 +428,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               }`}
             >
               <UploadCloud className="w-3.5 h-3.5" />
-              <span>Upload Video</span>
+              <span>Add Material</span>
             </button>
           )}
 
@@ -662,7 +554,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               {currentSubFolders.map((sf, index) => {
                 const displayTitle = isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title;
 
-                // STRICT RULE: Authentic /lecture-dp.jpg for Aarambh Batch; MPS glass DPs for MPS Works; liquid-glass-videos-dp for Exclusive Videos
+                // STRICT RULE: Authentic /lecture-dp.jpg for Aarambh Batch; MPS glass DPs for MPS Works; liquid-glass-videos-dp for Exclusive Resources
                 const customMpsGlassDp = isMpsSubject ? MPS_GLASS_DPS[sf.id] : undefined;
                 const standardDpImage = isMpsSubject
                   ? customMpsGlassDp
@@ -865,12 +757,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
                     transition={isOldUi || isLowEndDevice ? { duration: 0.12 } : { ...CARD_SPRING_DELAY(idx) }}
                     whileTap={isOldUi || isLowEndDevice ? undefined : { scale: 0.965 }}
-                    onPointerDown={() => prewarmVideoMaterial(mat)}
-                    onMouseEnter={() => prewarmVideoMaterial(mat)}
-                    onClick={() => {
-                      prewarmVideoMaterial(mat);
-                      handleOpenMaterial(mat);
-                    }}
+                    onClick={() => handleOpenMaterial(mat)}
                     className={`group relative flex flex-col rounded-[26px] overflow-hidden cursor-pointer ${
                       isOldUi
                         ? 'bg-[#0B1120] border border-white/15'
@@ -879,7 +766,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   >
                     <div className="relative aspect-video w-full overflow-hidden bg-slate-900 flex items-center justify-center">
                       <LectureThumbnail
-                        url={mat.meshStreamUrl || mat.driveUrl || mat.pdfUrl}
+                        url={mat.driveUrl || mat.pdfUrl}
                         thumbnailUrl={mat.thumbnailUrl}
                         title={mat.title}
                         chapter={mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
@@ -887,16 +774,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         priority={idx < 4}
                       />
 
-                      <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/90 dark:bg-slate-900/90 text-sky-600 dark:text-sky-400 shadow-lg group-hover:scale-110 transition-transform duration-300">
-                          <Play className="w-5 h-5 fill-current ml-0.5 group-hover:hidden" />
-                          <Pause className="w-5 h-5 fill-current hidden group-hover:block" />
-                        </div>
-                      </div>
-
                       <div className="absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-mono font-extrabold bg-black/75 text-white px-2.5 py-0.5 rounded-full">
-                        <Clock className="w-3 h-3 text-sky-400" />
-                        <span>{mat.size && !/google drive/i.test(mat.size) ? mat.size : 'VIDEO'}</span>
+                        <Play className="w-3 h-3 text-sky-400 fill-sky-400" />
+                        <span>{mat.size && !/google drive/i.test(mat.size) ? mat.size : 'HD VIDEO'}</span>
                       </div>
                     </div>
 
@@ -924,7 +804,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           }`}
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
-                          <span>{isExclusiveSubject ? 'Watch Video' : 'Watch Lecture'}</span>
+                          <span>{isExclusiveSubject ? 'Play Video' : 'Play Lecture'}</span>
                         </button>
 
                         {isAdmin && (
@@ -1043,10 +923,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   return (
                     <motion.div
                       key={mat.id}
-                      initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: isLowEndDevice ? 2 : 16, scale: isLowEndDevice ? 1 : 0.95 }}
-                      animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-                      transition={isOldUi || isLowEndDevice ? { duration: 0.12 } : { ...CARD_SPRING_DELAY(idx) }}
-                      whileTap={isOldUi || isLowEndDevice ? undefined : { scale: 0.965 }}
+                      initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: isLowEndDevice ? 2 : 8 }}
+                      animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                      transition={isOldUi || isLowEndDevice ? { duration: 0.08 } : { ...CARD_SPRING_DELAY(idx) }}
+                      whileTap={isOldUi || isLowEndDevice ? undefined : { scale: 0.975 }}
                       onClick={() => handleOpenMaterial(mat)}
                       className={`group relative flex flex-col justify-between rounded-[26px] p-5 cursor-pointer overflow-hidden ${
                         isOldUi
@@ -1190,5 +1070,5 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 };
 
 function CARD_SPRING_DELAY(idx: number) {
-  return { ...FLUID_SPRING, delay: Math.min(idx * 0.01, 0.06) };
+  return { duration: 0.12, ease: 'easeOut' as const, delay: Math.min(idx * 0.005, 0.025) };
 }

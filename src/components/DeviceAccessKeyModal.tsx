@@ -92,8 +92,8 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
         setIsVerifying(false);
         const msg =
           result.message === 'code expired'
-            ? 'This key code has expired or is bound to another device.'
-            : 'The key code you entered is invalid. Please check and try again.';
+            ? 'This key code has expired. Please request a fresh SA-PRO access key.'
+            : result.message || 'The key code you entered is invalid. Please check and try again.';
         setErrorMessage(msg);
         setIsShaking(true);
         setTimeout(() => setIsShaking(false), 450);

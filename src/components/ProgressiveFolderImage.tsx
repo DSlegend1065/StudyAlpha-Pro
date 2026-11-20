@@ -17,12 +17,13 @@ interface ProgressiveFolderImageProps {
  * Ultra-Speed Zero-Delay Folder & DP Image Renderer (Locked 60FPS)
  * Renders pre-warmed and high-priority folder DPs synchronously in 0ms without fade-in lag or IntersectionObserver delay.
  */
-export const ProgressiveFolderImage: React.FC<ProgressiveFolderImageProps> = ({
+const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   src,
   alt,
   className = 'w-full h-full object-cover object-center',
   wrapperClassName = 'relative w-full h-full overflow-hidden',
   fallbackSrc,
+  priority = 'auto',
   onAllFailed
 }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -87,9 +88,9 @@ export const ProgressiveFolderImage: React.FC<ProgressiveFolderImageProps> = ({
           ref={handleImgRef}
           src={sources.fallback}
           alt={alt}
-          loading="eager"
-          decoding="sync"
-          {...({ fetchpriority: 'high' } as React.ImgHTMLAttributes<HTMLImageElement>)}
+          loading={priority === 'high' ? 'eager' : 'lazy'}
+          decoding="async"
+          {...({ fetchpriority: priority } as React.ImgHTMLAttributes<HTMLImageElement>)}
           referrerPolicy="no-referrer"
           onLoad={handleImageLoad}
           onError={handleImageError}
@@ -99,3 +100,5 @@ export const ProgressiveFolderImage: React.FC<ProgressiveFolderImageProps> = ({
     </div>
   );
 };
+
+export const ProgressiveFolderImage = React.memo(ProgressiveFolderImageInner);

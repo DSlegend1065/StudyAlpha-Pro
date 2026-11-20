@@ -36,8 +36,8 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    const enterTimer = window.setTimeout(() => setIsVisible(true), 16);
-    const minTimer = window.setTimeout(() => setMinDelayDone(true), 580);
+    const enterTimer = window.setTimeout(() => setIsVisible(true), 10);
+    const minTimer = window.setTimeout(() => setMinDelayDone(true), 90);
 
     return () => {
       window.clearTimeout(enterTimer);
@@ -53,7 +53,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       completedRef.current = true;
       onCompleteRef.current();
       onSkipRef.current();
-    }, 380);
+    }, 120);
 
     return () => window.clearTimeout(doneTimer);
   }, [minDelayDone, isReady]);
@@ -69,7 +69,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       completedRef.current = true;
       onCompleteRef.current();
       onSkipRef.current();
-    }, 200);
+    }, 80);
   };
 
   const isDark = uiMode === 'old' || theme === 'dark' || theme === 'amoled';
@@ -91,15 +91,13 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     backgroundColor: uiMode === 'old' ? '#050811' : isDark ? '#0D1017' : '#F6F7FA',
     color: isDark ? '#F2F4F8' : '#14171F',
     opacity: isDismissing ? 0 : isVisible ? 1 : 0,
-    transition: 'opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1)',
+    transition: 'opacity 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
     pointerEvents: isDismissing ? 'none' : 'auto'
   };
 
   const innerAnimStyle: React.CSSProperties = {
-    filter: isDismissing ? 'blur(12px)' : isVisible ? 'blur(0px)' : 'blur(8px)',
-    transform: isDismissing ? 'scale(1.03)' : isVisible ? 'scale(1)' : 'scale(0.97)',
-    transition:
-      'filter 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)'
+    transform: isDismissing ? 'scale(1.02)' : isVisible ? 'scale(1)' : 'scale(0.98)',
+    transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)'
   };
 
   const splashContent = (

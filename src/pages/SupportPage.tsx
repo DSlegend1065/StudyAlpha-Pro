@@ -170,7 +170,7 @@ export const SupportPage: React.FC = () => {
             Direct Free Access
           </h3>
           <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-0.5">
-            All study notes, DPPs, Q&amp;A banks, and video lectures are accessible directly without sign-in.
+            All study notes, DPPs, Q&amp;A banks, and study resources are accessible directly without sign-in.
           </p>
         </div>
       </motion.div>

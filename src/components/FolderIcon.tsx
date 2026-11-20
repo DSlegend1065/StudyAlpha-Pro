@@ -16,12 +16,10 @@ import {
   FileText,
   CheckSquare,
   Award,
-  Video,
   HelpCircle,
   FileCheck,
   Image as ImageIcon
 } from 'lucide-react';
-import { VideoDp } from './VideoDp';
 import { CustomGoogleEmoji } from './CustomGoogleEmoji';
 import { ProgressiveFolderImage } from './ProgressiveFolderImage';
 
@@ -96,7 +94,7 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
       case 'test':
         return Award;
       case 'lecture':
-        return Video;
+        return BookOpen;
       case 'photos':
         return ImageIcon;
       case 'qna':
@@ -356,13 +354,15 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
       style={{ backgroundColor: accentHex }}
     >
       <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-95`} />
-      {id === 'mps_works' || id === 'mps' || (avatarUrl && !imgError && (avatarUrl.endsWith('.mp4') || avatarUrl.endsWith('.webm'))) ? (
-        <VideoDp
-          src={avatarUrl || '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4'}
-          poster="/mps-poster.jpg"
-          className="relative z-10 w-full h-full object-cover object-center rounded-[inherit]"
+      {id === 'mps_works' || id === 'mps' ? (
+        <ProgressiveFolderImage
+          src="/mps-poster.jpg"
+          alt={title}
+          onAllFailed={() => setImgError(true)}
+          wrapperClassName="relative z-10 w-full h-full rounded-[inherit] overflow-hidden"
+          className="w-full h-full object-cover object-center rounded-[inherit]"
         />
-      ) : avatarUrl && !imgError ? (
+      ) : avatarUrl && !imgError && !/\.(mp4|webm|m3u8)(\?|#|$)/i.test(avatarUrl) ? (
         <ProgressiveFolderImage
           src={avatarUrl}
           alt={title}

@@ -2,6 +2,10 @@
   publish = "dist"
   command = "npm run build"
 
+[[edge_functions]]
+  path = "/api/stream/drive/*"
+  function = "stream-drive"
+
 [[redirects]]
   from = "/__/auth/*"
   to = "https://jovial-archive-442604-g0.firebaseapp.com/__/auth/:splat"

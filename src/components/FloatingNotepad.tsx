@@ -333,7 +333,7 @@ export const FloatingNotepad: React.FC = () => {
 
   return createPortal(
     <>
-      {/* Persistent Floating Bottom-Left Water-Lens Notes Action Button (Hidden only during fullscreen video/PDF playback) */}
+      {/* Persistent Floating Bottom-Right Notes Action Button (Hidden during fullscreen video/PDF playback) */}
       {!activePreviewMaterial && (
         <button
           type="button"
@@ -341,7 +341,7 @@ export const FloatingNotepad: React.FC = () => {
           aria-label="Open Notepad"
           style={{
             position: 'fixed',
-            left: '1.15rem',
+            right: '1.25rem',
             bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)',
             zIndex: 2147483640,
             transform: 'translate3d(0, 0, 0)',
@@ -357,7 +357,7 @@ export const FloatingNotepad: React.FC = () => {
                     'inset 0 1.5px 2px rgba(255, 255, 255, 0.96), 0 10px 28px -4px rgba(14, 165, 233, 0.28), 0 4px 12px rgba(15, 23, 42, 0.12)'
                 })
           }}
-          className={`liquid-btn fixed left-4 sm:left-6 flex items-center gap-2.5 px-4 sm:px-5 py-2.5 sm:py-3 rounded-full cursor-pointer min-h-[48px] transition-transform duration-200 active:scale-95 ${
+          className={`liquid-btn fixed right-4 sm:right-6 flex items-center gap-2.5 px-4 sm:px-5 py-2.5 sm:py-3 rounded-full cursor-pointer min-h-[48px] transition-transform duration-200 active:scale-95 ${
             isOldUi
               ? 'bg-[#0b1222] border-2 border-amber-400/65 text-white shadow-[0_12px_30px_rgba(0,0,0,0.78)]'
               : 'varom-water-lens-pill text-[#0F172A]'

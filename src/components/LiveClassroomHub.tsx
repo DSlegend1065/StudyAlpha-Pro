@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Radio,
-  Video,
   Clock,
   Calendar,
   ExternalLink,
@@ -14,11 +13,6 @@ import {
   X,
   MessageSquare,
   Send,
-  Maximize2,
-  Minimize2,
-  PictureInPicture,
-  Gauge,
-  Wifi,
   GraduationCap,
   Lock,
   ChevronDown,
@@ -71,93 +65,16 @@ export const LiveClassroomHub: React.FC = () => {
   const [liveClasses, setLiveClasses] = useState<LiveClass[]>([]);
   const [liveViewersCount, setLiveViewersCount] = useState<number>(1);
   const [activePlayerClass, setActivePlayerClass] = useState<LiveClass | null>(null);
-  const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>(() =>
     getNotificationPermissionStatus()
   );
   const [showDoubtsDrawer, setShowDoubtsDrawer] = useState<boolean>(false);
-  const [streamQuality, setStreamQuality] = useState<'hd' | 'sd'>(() => {
-    try {
-      return (localStorage.getItem('study_alpha_stream_quality') as 'hd' | 'sd') || 'hd';
-    } catch {
-      return 'hd';
-    }
-  });
 
   const [liveQuestions, setLiveQuestions] = useState<
     Array<{ id: string; author: string; text: string; time: string }>
   >([]);
   const [newQuestionText, setNewQuestionText] = useState('');
   const [studentName, setStudentName] = useState('');
-
-  const toggleStreamQuality = () => {
-    const next = streamQuality === 'hd' ? 'sd' : 'hd';
-    setStreamQuality(next);
-    try {
-      localStorage.setItem('study_alpha_stream_quality', next);
-    } catch {}
-    playSound('click', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    showToast(
-      next === 'sd' ? 'Data Saver active (360p)' : 'High Quality active (1080p HD)',
-      next === 'sd' ? 'info' : 'success'
-    );
-  };
-
-  const toggleFullScreen = (elementId: string) => {
-    playSound('pop', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    const elem = document.getElementById(elementId);
-    if (!elem) return;
-
-    if (!document.fullscreenElement) {
-      if (elem.requestFullscreen) {
-        elem.requestFullscreen().catch(() => {});
-      } else if ((elem as any).webkitRequestFullscreen) {
-        (elem as any).webkitRequestFullscreen();
-      }
-      setIsFullScreen(true);
-    } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      } else if ((document as any).webkitExitFullscreen) {
-        (document as any).webkitExitFullscreen();
-      }
-      setIsFullScreen(false);
-    }
-  };
-
-  const togglePictureInPicture = async (videoOrFrameId: string) => {
-    playSound('pop', soundEnabled);
-    triggerHaptic('medium', hapticsEnabled);
-    try {
-      if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
-        showToast('Picture-in-Picture closed', 'info');
-      } else {
-        const frame = document.getElementById(videoOrFrameId);
-        const videoEl = frame?.querySelector('video');
-        if (videoEl && typeof videoEl.requestPictureInPicture === 'function') {
-          await videoEl.requestPictureInPicture();
-          showToast('Picture-in-Picture active', 'success');
-        } else {
-          showToast('Picture-in-Picture ready for video stream', 'info');
-        }
-      }
-    } catch {
-      showToast('Picture-in-Picture is only available on direct video', 'info');
-    }
-  };
-
-  useEffect(() => {
-    const handleFSChange = () => setIsFullScreen(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', handleFSChange);
-    document.addEventListener('webkitfullscreenchange', handleFSChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFSChange);
-      document.removeEventListener('webkitfullscreenchange', handleFSChange);
-    };
-  }, []);
 
   useEffect(() => {
     const unsubViewers = subscribeToLiveViewersCount((count) => {
@@ -191,7 +108,7 @@ export const LiveClassroomHub: React.FC = () => {
     [liveClasses]
   );
 
-  const handleOpenStreamPlayer = (session: LiveClass) => {
+  const handleOpenClassDetails = (session: LiveClass) => {
     playSound('pop', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);
     setActivePlayerClass(session);
@@ -227,33 +144,6 @@ export const LiveClassroomHub: React.FC = () => {
     }
   };
 
-  const getEmbeddableStreamUrl = (url?: string) => {
-    if (!url) return null;
-
-    if (url.includes('youtube.com/watch') || url.includes('youtu.be/')) {
-      try {
-        const videoId = url.includes('youtu.be/')
-          ? url.split('youtu.be/')[1]?.split('?')[0]
-          : new URLSearchParams(new URL(url).search).get('v');
-        if (videoId) {
-          const qualityParam = streamQuality === 'sd' ? '&vq=small' : '&vq=hd1080';
-          return `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=0&enablejsapi=1${qualityParam}`;
-        }
-      } catch {
-        return null;
-      }
-    }
-
-    if (url.includes('embed') || url.endsWith('.mp4') || url.endsWith('.webm')) {
-      if (streamQuality === 'sd') {
-        return url.includes('?') ? `${url}&quality=sd` : `${url}?quality=sd`;
-      }
-      return url;
-    }
-
-    return null;
-  };
-
   return (
     <div className="space-y-6 pb-20 md:pb-10 max-w-6xl mx-auto select-none">
       {/* 1. Clean Top Header Bar */}
@@ -273,7 +163,7 @@ export const LiveClassroomHub: React.FC = () => {
               Live Classes
             </h1>
             <p className="text-xs sm:text-sm text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-1">
-              Watch ongoing lessons or check upcoming class times
+              Join active classroom sessions or check upcoming class times
             </p>
           </div>
 
@@ -348,7 +238,6 @@ export const LiveClassroomHub: React.FC = () => {
             {activeLiveSessions.map((session) => {
               const liveUrl =
                 session.classroomUrl || session.meetUrl || 'https://classroom.google.com';
-              const embedUrl = getEmbeddableStreamUrl(liveUrl);
 
               return (
                 <motion.div
@@ -388,122 +277,47 @@ export const LiveClassroomHub: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Stream Player Frame */}
-                    <div
-                      id={`stream-frame-${session.id}`}
-                      className="relative rounded-[20px] overflow-hidden border border-black/10 dark:border-white/15 bg-slate-950"
-                    >
-                      {/* Floating Liquid Controls */}
-                      <div className="absolute top-3 right-3 z-30 flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={toggleStreamQuality}
-                          className={`liquid-btn px-3.5 py-1.5 rounded-full border text-xs font-semibold backdrop-blur-md cursor-pointer flex items-center gap-1.5 min-h-[36px] whitespace-nowrap ${
-                            streamQuality === 'sd'
-                              ? 'bg-amber-500/80 border-amber-400 text-white'
-                              : 'bg-black/55 hover:bg-black/75 border-white/25 text-white'
-                          }`}
-                        >
-                          <Gauge className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                          <span>{streamQuality === 'sd' ? '360p Saver' : '1080p HD'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => togglePictureInPicture(`stream-frame-${session.id}`)}
-                          className="liquid-btn px-3.5 py-1.5 rounded-full bg-black/55 hover:bg-black/75 border border-white/25 text-white font-semibold text-xs backdrop-blur-md cursor-pointer flex items-center gap-1.5 min-h-[36px] whitespace-nowrap"
-                          title="Picture in Picture"
-                        >
-                          <PictureInPicture className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                          <span className="hidden sm:inline">PiP</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleFullScreen(`stream-frame-${session.id}`)}
-                          className="liquid-btn px-3.5 py-1.5 rounded-full bg-black/55 hover:bg-black/75 border border-white/25 text-white font-semibold text-xs backdrop-blur-md cursor-pointer flex items-center gap-1.5 min-h-[36px] whitespace-nowrap"
-                        >
-                          {isFullScreen ? (
-                            <>
-                              <Minimize2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                              <span className="hidden sm:inline">Exit Full</span>
-                            </>
-                          ) : (
-                            <>
-                              <Maximize2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                              <span>Full Screen</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      {streamQuality === 'sd' && (
-                        <div className="bg-amber-950/90 border-b border-amber-500/35 px-4 py-2 text-xs font-medium text-amber-200 flex items-center justify-between">
-                          <span className="flex items-center gap-1.5">
-                            <Wifi className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                            <span>Data Saver active (360p)</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={toggleStreamQuality}
-                            className="liquid-btn rounded-full px-3 py-1 text-xs font-bold underline text-amber-300 hover:text-white cursor-pointer"
-                          >
-                            Switch to 1080p
-                          </button>
-                        </div>
-                      )}
-
-                      {embedUrl ? (
-                        <div className="relative w-full aspect-video max-h-[520px]">
-                          <iframe
-                            src={embedUrl}
-                            title={session.title}
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                            allowFullScreen
-                            className="w-full h-full border-0"
-                          />
-                        </div>
-                      ) : (
-                        <div className="relative w-full aspect-video max-h-[460px] overflow-hidden">
-                          <img
-                            src={session.customImageUrl || '/marathon-cover.jpg'}
-                            alt={session.title}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover opacity-85"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = '/marathon-cover.jpg';
-                            }}
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-transparent flex flex-col justify-end p-5 sm:p-7 gap-4">
-                            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                              <div>
-                                <p className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
-                                  <GraduationCap className="w-4 h-4 shrink-0" />
-                                  <span>Google Classroom Session</span>
-                                </p>
-                                <h4 className="text-lg sm:text-xl font-black text-white mt-0.5">
-                                  {session.title}
-                                </h4>
-                                <p className="text-xs text-slate-300 font-medium mt-1 flex items-center gap-1.5">
-                                  <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                                  <span>Students join below. Teacher entry is inside Admin Panel.</span>
-                                </p>
-                              </div>
-
-                              <a
-                                href={liveUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="liquid-btn px-6 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 cursor-pointer flex items-center justify-center gap-2 shrink-0 min-h-[48px] whitespace-nowrap"
-                              >
-                                <GraduationCap className="w-5 h-5 shrink-0" />
-                                <span>Join Live Class</span>
-                                <ExternalLink className="w-4 h-4 shrink-0" />
-                              </a>
+                    {/* Google Classroom Session Card */}
+                    <div className="relative rounded-[20px] overflow-hidden border border-black/10 dark:border-white/15 bg-slate-950">
+                      <div className="relative w-full aspect-video max-h-[460px] overflow-hidden">
+                        <img
+                          src={session.customImageUrl || '/marathon-cover.jpg'}
+                          alt={session.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover opacity-85"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = '/marathon-cover.jpg';
+                          }}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-transparent flex flex-col justify-end p-5 sm:p-7 gap-4">
+                          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                            <div>
+                              <p className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                                <GraduationCap className="w-4 h-4 shrink-0" />
+                                <span>Google Classroom Session</span>
+                              </p>
+                              <h4 className="text-lg sm:text-xl font-black text-white mt-0.5">
+                                {session.title}
+                              </h4>
+                              <p className="text-xs text-slate-300 font-medium mt-1 flex items-center gap-1.5">
+                                <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                <span>Students join below. Teacher entry is inside Admin Panel.</span>
+                              </p>
                             </div>
+
+                            <a
+                              href={liveUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="liquid-btn px-6 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 cursor-pointer flex items-center justify-center gap-2 shrink-0 min-h-[48px] whitespace-nowrap"
+                            >
+                              <GraduationCap className="w-5 h-5 shrink-0" />
+                              <span>Join Live Class</span>
+                              <ExternalLink className="w-4 h-4 shrink-0" />
+                            </a>
                           </div>
                         </div>
-                      )}
+                      </div>
                     </div>
 
                     {/* Toggleable Student Doubts Panel */}
@@ -649,7 +463,7 @@ export const LiveClassroomHub: React.FC = () => {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ ...FLUID_SPRING, delay: Math.min(idx * 0.04, 0.24) }}
                 whileTap={{ scale: 0.965 }}
-                onClick={() => handleOpenStreamPlayer(session)}
+                onClick={() => handleOpenClassDetails(session)}
                 className="coloros-folder-card liquid-acrylic-card cv-auto rounded-[26px] p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-hidden"
               >
                 <div className="space-y-3 relative z-10">
@@ -687,11 +501,11 @@ export const LiveClassroomHub: React.FC = () => {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleOpenStreamPlayer(session);
+                    handleOpenClassDetails(session);
                   }}
                   className="liquid-btn relative z-10 w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[42px] shadow-sm"
                 >
-                  <Video className="w-4 h-4 shrink-0" />
+                  <ExternalLink className="w-4 h-4 shrink-0" />
                   <span>Open Class Details</span>
                 </button>
               </motion.div>

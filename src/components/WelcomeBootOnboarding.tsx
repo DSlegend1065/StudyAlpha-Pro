@@ -130,10 +130,10 @@ export const WelcomeBootOnboarding: React.FC = () => {
   useEffect(() => {
     if (step !== 'booting') return;
 
-    const t1 = window.setTimeout(() => setBootCaptionIndex(1), 1150);
+    const t1 = window.setTimeout(() => setBootCaptionIndex(1), 200);
     const doneTimer = window.setTimeout(() => {
       setStep('welcome');
-    }, 2400);
+    }, 450);
 
     return () => {
       window.clearTimeout(t1);
@@ -162,12 +162,13 @@ export const WelcomeBootOnboarding: React.FC = () => {
     }
   };
 
-  // Auto-advance the ~1.75s booting-style welcome transition when entering mode_welcome
+  // Auto-advance the cinematic 2-second Varom UI booting animation (or 1.2s grounded fade for Old UI)
   useEffect(() => {
     if (step !== 'mode_welcome' || !selectedChoice || isLocking) return;
+    const delayMs = selectedChoice === 'varom' ? 2000 : 1200;
     const autoTimer = window.setTimeout(() => {
       handleEnterSelectedUi();
-    }, 1750);
+    }, delayMs);
     return () => window.clearTimeout(autoTimer);
   }, [step, selectedChoice, isLocking]);
 
@@ -406,7 +407,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   </div>
                 </button>
 
-                {/* Option 2: Varom UI (beta) — Same Clean Border Style as Old UI Box */}
+                {/* Option 2: Varom UI (beta) */}
                 <button
                   type="button"
                   onClick={() => {
@@ -455,7 +456,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-xs sm:text-sm text-[#5A6275] leading-relaxed">
-                      Clean Google-styled Varom OS interface — ultra-fast 60fps performance, pill-shaped controls, and smooth blur transitions.
+                      Liquid Glass Varom OS interface — water-like refraction, Gemini Color Dust backdrop, and 60fps spring physics.
                     </p>
                   </div>
                 </button>
@@ -491,12 +492,12 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   {selectedChoice === 'old' ? (
                     <>
                       <Lock className="w-4 h-4" />
-                      <span>Preview Old UI Welcome</span>
+                      <span>Launch Old UI</span>
                     </>
                   ) : selectedChoice === 'varom' ? (
                     <>
                       <Lock className="w-4 h-4" />
-                      <span>Preview Varom UI Welcome</span>
+                      <span>Launch Varom UI</span>
                     </>
                   ) : (
                     <span>Select an Interface Above</span>
@@ -506,62 +507,99 @@ export const WelcomeBootOnboarding: React.FC = () => {
             </div>
           </motion.div>
         ) : (
-          /* STAGE 3: Blur + Bouncy Crazy Animation with Custom Logo & "Continue" Button for Selected UI */
+          /* STAGE 3: Distinct Fullscreen Booting Animation (Varom Gemini Color Dust vs Old UI Classic Fade) */
           <motion.div
             key={`mode-welcome-${selectedChoice || 'varom'}`}
-            initial={{ opacity: 0, filter: 'blur(24px)' }}
-            animate={{ opacity: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, filter: 'blur(18px)' }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute inset-0 flex items-center justify-center px-4 sm:px-5 py-5 bg-[#050811]/90 text-white overflow-y-auto"
-            style={{
-              backdropFilter: 'blur(28px) saturate(190%)',
-              WebkitBackdropFilter: 'blur(28px) saturate(190%)'
-            }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute inset-0 flex items-center justify-center px-4 sm:px-5 py-5 bg-[#050814] text-white overflow-hidden"
           >
             {selectedChoice === 'varom' ? (
-              /* VAROM UI WELCOME: Frosted Blur + Bouncy Spring Card + Custom Varom Prism Logo + Continue Button */
+              /* VAROM UI LAUNCH: 2s Swirling Gemini Color Dust + Stardust Sparks + blur(28px) saturate(200%) Liquid Glass Card */
               <>
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                  <div
+                    className="gemini-dust-a absolute -top-24 -left-24 w-[70vw] h-[70vw] rounded-full opacity-55"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(29,78,216,0.92) 0%, rgba(6,182,212,0.55) 45%, transparent 72%)'
+                    }}
+                  />
+                  <div
+                    className="gemini-dust-b absolute top-[10%] -right-24 w-[72vw] h-[72vw] rounded-full opacity-55"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(124,58,237,0.92) 0%, rgba(79,70,229,0.55) 45%, transparent 72%)'
+                    }}
+                  />
+                  <div
+                    className="gemini-dust-c absolute -bottom-28 left-[15%] w-[74vw] h-[60vw] rounded-full opacity-50"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(217,70,239,0.85) 0%, rgba(34,211,238,0.52) 48%, transparent 72%)'
+                    }}
+                  />
+                  {BOOT_MINI_CIRCLES.map((spark, idx) => (
+                    <span
+                      key={spark.angleDeg}
+                      className="gemini-stardust-dot absolute rounded-full"
+                      style={{
+                        left: `${14 + idx * 14}%`,
+                        top: `${18 + ((idx * 23) % 64)}%`,
+                        width: '4px',
+                        height: '4px',
+                        backgroundColor: spark.color,
+                        boxShadow: `0 0 14px ${spark.glow}`,
+                        animationDelay: spark.delay
+                      }}
+                    />
+                  ))}
+                </div>
+
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.55, y: 60, rotate: -4, filter: 'blur(16px)' }}
-                  animate={{ opacity: 1, scale: 1, y: 0, rotate: 0, filter: 'blur(0px)' }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 15, mass: 0.85 }}
+                  initial={{ opacity: 0, scale: 0.84, y: 28 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 22, mass: 0.85 }}
                   style={{
-                    backdropFilter: 'blur(28px) saturate(190%)',
-                    WebkitBackdropFilter: 'blur(28px) saturate(190%)'
+                    backdropFilter: 'blur(28px) saturate(200%)',
+                    WebkitBackdropFilter: 'blur(28px) saturate(200%)',
+                    transform: 'translate3d(0, 0, 0)'
                   }}
-                  className="relative my-auto max-w-md w-full rounded-[32px] sm:rounded-[36px] border border-white/25 bg-white/[0.08] px-6 sm:px-9 py-6 sm:py-9 text-center shadow-[0_28px_72px_-10px_rgba(14,165,233,0.52),inset_0_1.5px_1px_rgba(255,255,255,0.45)] overflow-hidden"
+                  className="relative z-10 my-auto max-w-md w-full rounded-[34px] border border-white/25 bg-white/[0.09] px-6 sm:px-9 py-7 sm:py-10 text-center shadow-[0_28px_80px_-10px_rgba(79,70,229,0.58),inset_0_1.5px_2px_rgba(255,255,255,0.48)] overflow-hidden"
                 >
-                  {/* Specular light sweep */}
                   <motion.div
                     initial={{ x: '-130%', opacity: 0.25 }}
                     animate={{ x: '130%', opacity: 0.8 }}
-                    transition={{ duration: 1.5, ease: 'easeInOut', repeat: Infinity, repeatDelay: 2.2 }}
+                    transition={{ duration: 1.4, ease: 'easeInOut', repeat: Infinity, repeatDelay: 1.2 }}
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-cyan-300/25 to-transparent"
                   />
 
-                  {/* Bouncy Custom Varom UI Logo */}
                   <motion.div
-                    initial={{ scale: 0.3, rotate: -18, y: -20 }}
-                    animate={{ scale: [0.3, 1.18, 0.92, 1.05, 1], rotate: [-18, 8, -4, 2, 0], y: 0 }}
-                    transition={{ duration: 0.85, ease: [0.34, 1.56, 0.64, 1] }}
+                    initial={{ scale: 0.5, y: -12 }}
+                    animate={{ scale: 1, y: 0 }}
+                    transition={{ type: 'spring', stiffness: 340, damping: 18 }}
                     className="mx-auto mb-6 flex justify-center"
                   >
                     <VaromUiCustomLogo size="lg" />
                   </motion.div>
 
                   <p className="text-[11px] font-extrabold uppercase tracking-[0.26em] text-cyan-300 mb-2">
-                    Varom OS Liquid Touch Ready
+                    Varom OS Liquid Glass
                   </p>
-                  <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                  <h2
+                    className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white"
+                    style={{ textShadow: '0 0 24px rgba(56, 189, 248, 0.55)' }}
+                  >
                     Welcome to{' '}
-                    <span className="bg-gradient-to-r from-sky-300 via-cyan-200 to-teal-300 bg-clip-text text-transparent">
+                    <span className="bg-gradient-to-r from-cyan-200 via-sky-300 to-fuchsia-300 bg-clip-text text-transparent">
                       Varom UI
                     </span>
                   </h2>
                   <p className="mt-2.5 text-xs sm:text-sm font-medium text-slate-200/90 leading-relaxed">
-                    Varom OS with pill-shaped liquid touch controls and a clean, modern workspace is ready for your device.
+                    Initializing liquid glass refraction &amp; Gemini Color Dust...
                   </p>
 
                   <div className="mt-7 flex items-center gap-3">
@@ -579,7 +617,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                       whileTap={{ scale: 0.95 }}
                       disabled={isLocking}
                       onClick={handleEnterSelectedUi}
-                      className="flex-1 flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 via-cyan-500 to-teal-500 py-3.5 px-6 text-sm sm:text-base font-extrabold text-white shadow-[0_14px_32px_-6px_rgba(14,165,233,0.55)] cursor-pointer disabled:opacity-50"
+                      className="flex-1 flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-fuchsia-500 py-3.5 px-6 text-sm sm:text-base font-extrabold text-white shadow-[0_14px_32px_-6px_rgba(99,102,241,0.58)] cursor-pointer disabled:opacity-50"
                     >
                       {isLocking ? (
                         <>
@@ -597,35 +635,29 @@ export const WelcomeBootOnboarding: React.FC = () => {
                 </motion.div>
               </>
             ) : (
-              /* OLD UI WELCOME: Cleaner Classic Frosted-Glass Transition (Steady Fade/Scale Curve Without Neon Glow) */
+              /* OLD UI LAUNCH: Simple Grounded Classic Frosted Card — Zero Color Dust / Zero Neon Glow */
               <motion.div
-                initial={{ opacity: 0, scale: 0.92, y: 18 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.35, ease: [0.2, 0, 0, 1] }}
                 style={{
-                  backdropFilter: 'blur(24px) saturate(180%)',
-                  WebkitBackdropFilter: 'blur(24px) saturate(180%)'
+                  backdropFilter: 'blur(16px)',
+                  WebkitBackdropFilter: 'blur(16px)'
                 }}
-                className="relative my-auto max-w-md w-full rounded-[28px] sm:rounded-[32px] border border-white/20 bg-[#0B1120]/88 px-6 sm:px-9 py-6 sm:py-9 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.16)]"
+                className="relative my-auto max-w-md w-full rounded-[24px] border border-white/15 bg-[#0B1120]/95 px-6 sm:px-9 py-6 sm:py-9 text-center shadow-[0_20px_50px_rgba(0,0,0,0.8)]"
               >
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.88 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                  className="mx-auto mb-6 flex justify-center"
-                >
+                <div className="mx-auto mb-6 flex justify-center">
                   <OldUiCustomLogo size="lg" />
-                </motion.div>
+                </div>
 
-                <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-amber-400 mb-2">
-                  Classic Dark Workspace Ready
+                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-400/90 mb-2">
+                  Classic Dark Mode
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                  Welcome to{' '}
-                  <span className="text-amber-400">Old UI</span>
+                  Welcome to <span className="text-amber-400">Old UI</span>
                 </h2>
                 <p className="mt-2.5 text-xs sm:text-sm font-medium text-slate-300 leading-relaxed">
-                  Clean classic dark design with simple transitions and fast navigation is ready for your device.
+                  Clean classic dark design with grounded transitions is ready for your device.
                 </p>
 
                 <div className="mt-7 flex items-center gap-3">
@@ -637,13 +669,11 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   >
                     Change
                   </button>
-                  <motion.button
+                  <button
                     type="button"
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.97 }}
                     disabled={isLocking}
                     onClick={handleEnterSelectedUi}
-                    className="flex-1 flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 py-3.5 px-6 text-sm sm:text-base font-extrabold text-slate-950 shadow-md cursor-pointer disabled:opacity-50"
+                    className="flex-1 flex items-center justify-center gap-2 rounded-full bg-amber-500 hover:bg-amber-400 py-3.5 px-6 text-sm sm:text-base font-extrabold text-slate-950 shadow-md cursor-pointer disabled:opacity-50 transition-colors"
                   >
                     {isLocking ? (
                       <>
@@ -656,7 +686,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
-                  </motion.button>
+                  </button>
                 </div>
               </motion.div>
             )}
@@ -668,8 +698,9 @@ export const WelcomeBootOnboarding: React.FC = () => {
 };
 
 /**
- * Full-Screen Mode-Switch "Booting / Welcome" Transition Overlay (~1.75s)
- * Triggered whenever a user switches between Varom UI and Old UI from the Admin Portal or workspace.
+ * Full-Screen Mode-Switch "Booting / Welcome" Transition Overlay
+ * - Varom UI: 2-second swirling Gemini Color Dust + stardust sparks + blur(28px) saturate(200%) card
+ * - Old UI: Simple, grounded classical frosted-glass fade
  */
 export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null }> = ({ mode }) => {
   return (
@@ -680,30 +711,66 @@ export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          style={{
-            backdropFilter: 'blur(24px) saturate(180%)',
-            WebkitBackdropFilter: 'blur(24px) saturate(180%)'
-          }}
-          className="fixed inset-0 z-[2147483646] flex items-center justify-center px-4 sm:px-5 py-5 bg-[#050811]/88 text-white select-none overflow-y-auto"
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed inset-0 z-[2147483646] flex items-center justify-center px-4 sm:px-5 py-5 bg-[#050814]/94 text-white select-none overflow-hidden"
         >
           {mode === 'varom' ? (
             <>
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                <div
+                  className="gemini-dust-a absolute -top-24 -left-24 w-[70vw] h-[70vw] rounded-full opacity-55"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(29,78,216,0.92) 0%, rgba(6,182,212,0.55) 45%, transparent 72%)'
+                  }}
+                />
+                <div
+                  className="gemini-dust-b absolute top-[12%] -right-24 w-[72vw] h-[72vw] rounded-full opacity-55"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(124,58,237,0.92) 0%, rgba(79,70,229,0.55) 45%, transparent 72%)'
+                  }}
+                />
+                <div
+                  className="gemini-dust-c absolute -bottom-28 left-[15%] w-[74vw] h-[60vw] rounded-full opacity-50"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(217,70,239,0.85) 0%, rgba(34,211,238,0.52) 48%, transparent 72%)'
+                  }}
+                />
+                {BOOT_MINI_CIRCLES.map((spark, idx) => (
+                  <span
+                    key={spark.angleDeg}
+                    className="gemini-stardust-dot absolute rounded-full"
+                    style={{
+                      left: `${12 + idx * 14}%`,
+                      top: `${16 + ((idx * 25) % 66)}%`,
+                      width: '4px',
+                      height: '4px',
+                      backgroundColor: spark.color,
+                      boxShadow: `0 0 14px ${spark.glow}`,
+                      animationDelay: spark.delay
+                    }}
+                  />
+                ))}
+              </div>
+
               <motion.div
-                initial={{ opacity: 0, scale: 0.72, y: 36 }}
+                initial={{ opacity: 0, scale: 0.84, y: 24 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: -12 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 20, mass: 0.85 }}
+                exit={{ opacity: 0, scale: 0.96, y: -10 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 22, mass: 0.85 }}
                 style={{
-                  backdropFilter: 'blur(24px) saturate(180%)',
-                  WebkitBackdropFilter: 'blur(24px) saturate(180%)'
+                  backdropFilter: 'blur(28px) saturate(200%)',
+                  WebkitBackdropFilter: 'blur(28px) saturate(200%)',
+                  transform: 'translate3d(0, 0, 0)'
                 }}
-                className="relative my-auto max-w-md w-full rounded-[32px] sm:rounded-[36px] border border-white/25 bg-white/[0.08] px-6 sm:px-8 py-6 sm:py-9 text-center shadow-[0_28px_72px_-10px_rgba(14,165,233,0.52),inset_0_1.5px_1px_rgba(255,255,255,0.45)] overflow-hidden"
+                className="relative z-10 my-auto max-w-md w-full rounded-[34px] border border-white/25 bg-white/[0.09] px-6 sm:px-8 py-7 sm:py-10 text-center shadow-[0_28px_80px_-10px_rgba(79,70,229,0.58),inset_0_1.5px_2px_rgba(255,255,255,0.48)] overflow-hidden"
               >
                 <motion.div
                   initial={{ x: '-130%', opacity: 0.3 }}
                   animate={{ x: '130%', opacity: 0.85 }}
-                  transition={{ duration: 1.25, ease: 'easeInOut' }}
+                  transition={{ duration: 1.35, ease: 'easeInOut' }}
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-cyan-300/30 to-transparent"
                 />
@@ -711,36 +778,39 @@ export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null 
                   <VaromUiCustomLogo size="lg" />
                 </div>
                 <p className="text-[11px] font-extrabold uppercase tracking-[0.26em] text-cyan-300 mb-2">
-                  Varom OS Liquid Glass Ready
+                  Varom OS Liquid Glass
                 </p>
-                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                <h2
+                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white"
+                  style={{ textShadow: '0 0 24px rgba(56, 189, 248, 0.55)' }}
+                >
                   Welcome to{' '}
-                  <span className="bg-gradient-to-r from-sky-300 via-cyan-200 to-teal-300 bg-clip-text text-transparent">
+                  <span className="bg-gradient-to-r from-cyan-200 via-sky-300 to-fuchsia-300 bg-clip-text text-transparent">
                     Varom UI
                   </span>
                 </h2>
                 <p className="mt-2 text-xs sm:text-sm font-medium text-slate-200/90">
-                  Switching to Varom UI Light Workspace...
+                  Launching Varom UI Workspace...
                 </p>
               </motion.div>
             </>
           ) : (
             <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.98 }}
+              transition={{ duration: 0.32, ease: [0.2, 0, 0, 1] }}
               style={{
-                backdropFilter: 'blur(24px) saturate(180%)',
-                WebkitBackdropFilter: 'blur(24px) saturate(180%)'
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)'
               }}
-              className="relative my-auto max-w-md w-full rounded-[28px] sm:rounded-[32px] border border-white/20 bg-[#0B1120]/90 px-6 sm:px-8 py-6 sm:py-9 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.16)]"
+              className="relative my-auto max-w-md w-full rounded-[24px] border border-white/15 bg-[#0B1120]/95 px-6 sm:px-8 py-6 sm:py-9 text-center shadow-[0_20px_50px_rgba(0,0,0,0.82)]"
             >
               <div className="mx-auto mb-5 flex justify-center">
                 <OldUiCustomLogo size="lg" />
               </div>
-              <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-amber-400 mb-2">
-                Classic Dark Workspace Ready
+              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-400/90 mb-2">
+                Classic Dark Mode
               </p>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
                 Welcome to <span className="text-amber-400">Old UI</span>
@@ -755,3 +825,4 @@ export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null 
     </AnimatePresence>
   );
 };
+

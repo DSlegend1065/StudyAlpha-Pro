@@ -72,6 +72,17 @@ function getLocalActivations(): Record<string, Partial<KeyRecordData>> {
   return {};
 }
 
+export function getSyncedLocalActivation(rawKey: string): Partial<KeyRecordData> | null {
+  const clean = rawKey.trim();
+  if (!clean) return null;
+  if (cachedKeysMap) {
+    const cachedRec = cachedKeysMap[clean] || cachedKeysMap[clean.toUpperCase()];
+    if (cachedRec) return cachedRec;
+  }
+  const activations = getLocalActivations();
+  return activations[clean] || activations[clean.toUpperCase()] || null;
+}
+
 function saveLocalActivation(key: string, data: Partial<KeyRecordData>) {
   try {
     const current = getLocalActivations();
@@ -168,9 +179,6 @@ export function generate20000KeyCollection(): {
   cachedKeysList = list;
   cachedKeysMap = map;
 
-  // Ensure real-time Firestore listener is running so any activation on any device updates cachedKeysMap
-  ensureFirestoreKeySyncStarted();
-
   return { list, map };
 }
 
@@ -185,60 +193,6 @@ export function ensureFirestoreKeySyncStarted(): void {
     firestoreUnsubscribe = onSnapshot(
       collection(db, 'accessKeys'),
       (snap) => {
-        if (!cachedKeysMap || !cachedKeysList) {
-          // Initialize base map without recursion loop
-          const salt = getKeyBatchSalt();
-          const rand = mulberry32(20251065 + salt);
-          const list: KeyRecordData[] = [];
-          const map: Record<string, KeyRecordData> = {};
-          const special1HrKeys = ['DSlegend1065', 'ADMIN1065', '6370830738'];
-          for (const k of special1HrKeys) {
-            const rec: KeyRecordData = {
-              key: k,
-              type: '1_HOUR',
-              durationHours: 1,
-              durationDays: 0.04,
-              isUsed: false,
-              boundDevice: '',
-              boundDeviceId: '',
-              activatedAt: 0,
-              expiresAt: 0
-            };
-            list.push(rec);
-            map[k] = rec;
-            map[k.toUpperCase()] = rec;
-          }
-          const usedSet = new Set<string>(special1HrKeys.map((k) => k.toUpperCase()));
-          let generatedCount = 0;
-          while (generatedCount < KEY_COUNT) {
-            let seg1 = '';
-            let seg2 = '';
-            for (let j = 0; j < 4; j++) {
-              seg1 += CHARSET[Math.floor(rand() * CHARSET.length)];
-              seg2 += CHARSET[Math.floor(rand() * CHARSET.length)];
-            }
-            const keyCode = `SA-PRO-${seg1}-${seg2}`;
-            if (usedSet.has(keyCode)) continue;
-            usedSet.add(keyCode);
-            const rec: KeyRecordData = {
-              key: keyCode,
-              type: '28_DAYS',
-              durationHours: 672,
-              durationDays: 28,
-              isUsed: false,
-              boundDevice: '',
-              boundDeviceId: '',
-              activatedAt: 0,
-              expiresAt: 0
-            };
-            list.push(rec);
-            map[keyCode] = rec;
-            generatedCount++;
-          }
-          cachedKeysList = list;
-          cachedKeysMap = map;
-        }
-
         const currentActivations = getLocalActivations();
         let changed = false;
 

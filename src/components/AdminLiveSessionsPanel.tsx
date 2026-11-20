@@ -23,8 +23,6 @@ import {
 import { useStudy } from '../context/StudyContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
-const FALSE_DEVICES_PURGED_KEY = 'sapro_false_devices_purged_v2';
-
 function formatRelativeSeen(ts: number): string {
   if (!ts) return 'Just now';
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
@@ -47,14 +45,6 @@ export const AdminLiveSessionsPanel: React.FC = () => {
   const [, setClockTick] = useState<number>(0);
 
   useEffect(() => {
-    // Automatically purge any leftover extra users & false devices so the list starts clean and empty
-    try {
-      if (localStorage.getItem(FALSE_DEVICES_PURGED_KEY) !== 'true') {
-        localStorage.setItem(FALSE_DEVICES_PURGED_KEY, 'true');
-        clearAllLiveSessionsAndFalseDevices().catch(() => {});
-      }
-    } catch {}
-
     const unsub = subscribeToAllLiveSessions(
       (list) => {
         setSessions(list);
@@ -146,18 +136,18 @@ export const AdminLiveSessionsPanel: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
-                  Live User Sessions &amp; Devices
+                  Live Device &amp; UI Mode Monitor
                 </h2>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                   <span className="relative flex h-2 w-2">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
                   </span>
-                  <span>Clean &amp; Verified</span>
+                  <span>Real-Time Sync</span>
                 </span>
               </div>
               <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1">
-                Device names are captured silently in the background and shown exclusively here in the Admin Portal (hidden from user screens).
+                Live Firestore feed of active users, parsed device hardware &amp; OS/browser, selected UI Mode (Varom UI vs. Old UI), and remote Reset to Start controls.
               </p>
             </div>
           </div>
@@ -255,10 +245,10 @@ export const AdminLiveSessionsPanel: React.FC = () => {
           <div className="rounded-2xl liquid-acrylic-tile p-8 text-center space-y-2">
             <MonitorSmartphone className="w-8 h-8 mx-auto text-[#5A6275] dark:text-[#9AA3B8]" />
             <p className="text-sm font-bold text-[#14171F] dark:text-[#F2F4F8]">
-              Device &amp; User List is Clean and Empty
+              Waiting for Live Sessions
             </p>
             <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
-              All extra users and false devices have been removed.
+              Active users and devices will appear here automatically in real time.
             </p>
           </div>
         ) : (
@@ -317,6 +307,16 @@ export const AdminLiveSessionsPanel: React.FC = () => {
                             : sess.uiMode === 'pending'
                             ? 'Reset / Pending'
                             : 'Varom UI'}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            online
+                              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-500/12 border-slate-500/25 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          <span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                          <span>{online ? 'Live' : 'Idle'}</span>
                         </span>
                       </div>
 

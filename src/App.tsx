@@ -26,37 +26,13 @@ import { AmbientSmokeBackground } from './components/AmbientSmokeBackground';
 import { LivingBottomBubble } from './components/LivingBottomBubble';
 import { FloatingNotepad } from './components/FloatingNotepad';
 import { OfflineStatusIndicator } from './components/OfflineStatusIndicator';
-import { detectAndApplyDeviceOptimizations } from './utils/deviceAdapter';
+import {
+  detectAndApplyDeviceOptimizations,
+  initLiquidGlassRefractionTracker
+} from './utils/deviceAdapter';
 import { warmUpAllFolderDps } from './utils/imagePreloader';
 import { playSound } from './utils/soundAndHaptics';
 import { CheckCircle2, AlertCircle, Info, Palette } from 'lucide-react';
-
-import { StudyMaterial } from './types';
-
-function isNonVideoMaterial(mat: StudyMaterial | null | undefined): boolean {
-  if (!mat) return false;
-  const sub = (mat.subFolderId || '').trim().toLowerCase();
-  const rawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
-  if (mat.type === 'photo' || sub === 'photos') return true;
-  if (
-    mat.type === 'video' ||
-    sub === 'lecture' ||
-    sub === 'corn' ||
-    (mat.subjectId || '').trim().toLowerCase() === 'marathon' ||
-    /\.(mp4|webm|m4v|mov|mkv|m3u8)(\?|$)/i.test(rawUrl) ||
-    /(youtube\.com|youtu\.be)/i.test(rawUrl)
-  ) {
-    return false;
-  }
-  return (
-    mat.type === 'pdf' ||
-    mat.type === 'notes' ||
-    (mat.type as string) === 'document' ||
-    ['notes', 'acp', 'dpp', 'module', 'test', 'qna', 'sample_papers', 'pdf', 'pdfs', 'book', 'books', 'pyq', 'worksheet', 'solution', 'solutions', 'revision'].includes(sub) ||
-    /\.pdf(?:$|[?#&%])/i.test(rawUrl) ||
-    /docs\.google\.com\/(document|spreadsheets|presentation)\//i.test(rawUrl)
-  );
-}
 
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 560, damping: 34, mass: 0.6 };
 
@@ -83,17 +59,19 @@ const MainAppContent: React.FC = () => {
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeNavTab, setActiveNavTab] = useState<'explore' | 'live' | 'support'>('explore');
+  const [homeView, setHomeView] = useState<'root' | 'aarambh' | 'mps' | 'exclusive'>('root');
   const [isAdminPortalOpen, setIsAdminPortalOpen] = useState<boolean>(false);
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState<boolean>(false);
-  const [pipVideoMaterial, setPipVideoMaterial] = useState<StudyMaterial | null>(null);
 
   useEffect(() => {
     detectAndApplyDeviceOptimizations();
     warmUpAllFolderDps();
     const stopBgOptimizer = initSilentBackgroundOptimizer(uiMode);
+    const stopGlassTracker = initLiquidGlassRefractionTracker();
 
     return () => {
       stopBgOptimizer();
+      stopGlassTracker();
     };
   }, []);
 
@@ -121,10 +99,10 @@ const MainAppContent: React.FC = () => {
   useEffect(() => {
     const handleRemoteReset = () => {
       setActiveNavTab('explore');
+      setHomeView('root');
       setIsAdminPortalOpen(false);
       setIsAdminPinModalOpen(false);
       setIsTelegramModalOpen(false);
-      setPipVideoMaterial(null);
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     };
     window.addEventListener('study-alpha-remote-reset', handleRemoteReset);
@@ -142,20 +120,9 @@ const MainAppContent: React.FC = () => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [selectedSubjectId, isAdminPortalOpen, activeNavTab]);
 
-  // If user opens a different video while an older video is in PiP, replace the old PiP session cleanly
-  useEffect(() => {
-    if (
-      activePreviewMaterial &&
-      !isNonVideoMaterial(activePreviewMaterial) &&
-      pipVideoMaterial &&
-      pipVideoMaterial.id !== activePreviewMaterial.id
-    ) {
-      setPipVideoMaterial(null);
-    }
-  }, [activePreviewMaterial, pipVideoMaterial]);
-
   const handleNavTabChange = (tab: 'explore' | 'live' | 'support') => {
     setActiveNavTab(tab);
+    setHomeView('root');
     setIsAdminPortalOpen(false);
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
@@ -286,6 +253,8 @@ const MainAppContent: React.FC = () => {
               <SupportPage />
             ) : (
               <HomePage
+                currentView={homeView}
+                onViewChange={setHomeView}
                 onSelectSubject={(subId) => {
                   setSelectedSubjectId(subId);
                   setSelectedSubFolderId(null);
@@ -304,59 +273,20 @@ const MainAppContent: React.FC = () => {
       <FloatingNotepad />
       <ModeSwitchWelcomeOverlay mode={modeSwitchTransition} />
 
-      {(() => {
-        const foregroundNonVideo =
-          activePreviewMaterial && isNonVideoMaterial(activePreviewMaterial)
-            ? activePreviewMaterial
-            : null;
-        const videoLecture =
-          activePreviewMaterial && !isNonVideoMaterial(activePreviewMaterial)
-            ? activePreviewMaterial
-            : pipVideoMaterial;
-
-        return (
-          <>
-            {foregroundNonVideo &&
-            (foregroundNonVideo.type === 'photo' || foregroundNonVideo.subFolderId === 'photos') ? (
-              <StudyPhotoPreviewModal
-                key={`photo-${foregroundNonVideo.id}`}
-                material={foregroundNonVideo}
-                onClose={() => setActivePreviewMaterial(null)}
-              />
-            ) : foregroundNonVideo ? (
-              <LecturePlayerModal
-                key={`doc-${foregroundNonVideo.id}`}
-                material={foregroundNonVideo}
-                onClose={() => setActivePreviewMaterial(null)}
-              />
-            ) : null}
-
-            {videoLecture ? (
-              <LecturePlayerModal
-                key={`vid-${videoLecture.id}`}
-                material={videoLecture}
-                onPipStateChange={(inPip, mat) => {
-                  if (inPip) {
-                    setPipVideoMaterial(mat);
-                    if (activePreviewMaterial?.id === mat.id) {
-                      setActivePreviewMaterial(null);
-                    }
-                  } else {
-                    setPipVideoMaterial(null);
-                    setActivePreviewMaterial(mat);
-                  }
-                }}
-                onClose={() => {
-                  setPipVideoMaterial(null);
-                  if (activePreviewMaterial?.id === videoLecture.id) {
-                    setActivePreviewMaterial(null);
-                  }
-                }}
-              />
-            ) : null}
-          </>
-        );
-      })()}
+      {activePreviewMaterial &&
+      (activePreviewMaterial.type === 'photo' || activePreviewMaterial.subFolderId === 'photos') ? (
+        <StudyPhotoPreviewModal
+          key={`photo-${activePreviewMaterial.id}`}
+          material={activePreviewMaterial}
+          onClose={() => setActivePreviewMaterial(null)}
+        />
+      ) : activePreviewMaterial ? (
+        <LecturePlayerModal
+          key={`doc-${activePreviewMaterial.id}`}
+          material={activePreviewMaterial}
+          onClose={() => setActivePreviewMaterial(null)}
+        />
+      ) : null}
 
       <AdminPinModal
         isOpen={isAdminPinModalOpen}
@@ -372,8 +302,8 @@ const MainAppContent: React.FC = () => {
         onClose={handleTelegramClose}
       />
 
-      {/* Liquid Acrylic Toast Stack */}
-      <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.75rem)] sm:bottom-5 left-3 right-3 sm:left-auto sm:right-4 z-50 flex flex-col items-center sm:items-end gap-2 sm:max-w-sm pointer-events-none">
+      {/* Liquid Acrylic Toast Stack (positioned cleanly above bottom-right Notes FAB) */}
+      <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:bottom-24 left-3 right-3 sm:left-auto sm:right-5 z-50 flex flex-col items-center sm:items-end gap-2 sm:max-w-sm pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}

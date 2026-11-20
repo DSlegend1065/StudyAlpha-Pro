@@ -19,7 +19,6 @@ import {
   setDoc,
   deleteDoc,
   getDocs,
-  getDocsFromServer,
   query,
   limit
 } from 'firebase/firestore';
@@ -43,7 +42,7 @@ import {
   subscribeToOwnLiveSessionReset,
   clearLocalUiAndTempStateOnRemoteReset
 } from '../services/authAndDeviceService';
-import { getYouTubeThumbnail, getAutoLectureThumbnail, isKnownVideoUrl } from '../utils/driveUtils';
+import { getYouTubeThumbnail, getAutoLectureThumbnail } from '../utils/driveUtils';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   getCachedMaterialsFromIndexedDB,
@@ -61,6 +60,7 @@ interface StudyContextType {
   subjects: Subject[];
   subFolders: SubFolder[];
   studyMaterials: StudyMaterial[];
+  materialsBySubject: Record<string, StudyMaterial[]>;
   deletedMaterials: StudyMaterial[];
   selectedSubjectId: string | null;
   setSelectedSubjectId: (id: string | null) => void;
@@ -330,18 +330,49 @@ function getStoredVault(): StudyMaterial[] {
   return [];
 }
 
+let vaultPersistTimer: number | null = null;
+let pendingVaultMaterials: StudyMaterial[] | null = null;
+
+function flushVaultToStorage() {
+  const clean = pendingVaultMaterials;
+  pendingVaultMaterials = null;
+  vaultPersistTimer = null;
+  if (!clean) return;
+  try {
+    saveSessionMetadataCache(clean);
+    const serialized = JSON.stringify(clean);
+    localStorage.setItem(PERMANENT_VAULT_KEY, serialized);
+    localStorage.setItem(SYNCED_MATERIALS_KEY, serialized);
+    saveMaterialsToIndexedDB(clean).catch(() => {});
+  } catch (e) {
+    console.warn('Vault storage write note:', e);
+  }
+}
+
 function saveVault(materials: StudyMaterial[]) {
   try {
     const deleted = getDeletedIds();
     const clean = materials.filter(
       (m) => m && m.id && !deleted.has(m.id) && isAllowedUserDriveMaterial(m)
     );
+    // Keep RAM cache 100% synchronous for instant reads, defer heavy JSON serialization off the render frame
     RAM_MATERIALS_CACHE = clean;
-    saveSessionMetadataCache(clean);
-    localStorage.setItem(PERMANENT_VAULT_KEY, JSON.stringify(clean));
-    localStorage.setItem(SYNCED_MATERIALS_KEY, JSON.stringify(clean));
-    // Asynchronously update IndexedDB cache layer
-    saveMaterialsToIndexedDB(clean).catch(() => {});
+    pendingVaultMaterials = clean;
+    if (typeof window === 'undefined') {
+      flushVaultToStorage();
+      return;
+    }
+    if (vaultPersistTimer !== null) {
+      window.clearTimeout(vaultPersistTimer);
+    }
+    vaultPersistTimer = window.setTimeout(() => {
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+      if (typeof ric === 'function') {
+        ric(flushVaultToStorage, { timeout: 600 });
+      } else {
+        flushVaultToStorage();
+      }
+    }, 120);
   } catch (e) {
     console.warn('Vault storage write note:', e);
   }
@@ -358,8 +389,8 @@ function cleanObject<T extends Record<string, any>>(obj: T): T {
 }
 
 const VALID_MATERIAL_TYPES = new Set([
-  'notes',
   'video',
+  'notes',
   'questions',
   'pdf',
   'photo',
@@ -369,6 +400,28 @@ const VALID_MATERIAL_TYPES = new Set([
   'acp',
   'test'
 ]);
+
+const SUBJECT_ALLOWED_SUBFOLDERS_MAP = new Map<string, Set<string>>(
+  INITIAL_SUBJECTS.map((s) => [
+    s.id.toLowerCase(),
+    new Set((s.allowedSubFolders || []).map((f) => f.toLowerCase()))
+  ])
+);
+
+function normalizeContextSubjectId(rawId: string | undefined | null): string {
+  const clean = (rawId || '').trim().toLowerCase().replace(/^aarambh[_-]/, '');
+  if (clean === 'maths' || clean === 'mathematics') return 'math';
+  if (clean === 'social' || clean === 'social_science' || clean === 'social_studies') return 'sst';
+  if (clean === 'mps') return 'mps_works';
+  return clean;
+}
+
+function isSubFolderAllowedForSubject(subjectId: string | undefined | null, subFolderId: string): boolean {
+  const norm = normalizeContextSubjectId(subjectId);
+  const allowed = SUBJECT_ALLOWED_SUBFOLDERS_MAP.get(norm);
+  if (!allowed || allowed.size === 0) return true;
+  return allowed.has(subFolderId.toLowerCase());
+}
 
 function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
   const safeId = String(mat.id || `mat_${Date.now()}`)
@@ -384,32 +437,31 @@ function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
     rawType === 'photo' ||
     rawUrlCheck.startsWith('data:image/') ||
     /[?&]type=photo/i.test(rawUrlCheck);
-  const isVideo =
+  const isLectureSub =
     !isPhoto &&
     (sub === 'lecture' ||
       sub === 'corn' ||
-      safeSubjectId.toLowerCase() === 'marathon' ||
-      rawType === 'video' ||
-      isKnownVideoUrl(rawUrlCheck));
+      sub === 'leaks' ||
+      normalizeContextSubjectId(safeSubjectId) === 'marathon');
   const safeType: any = VALID_MATERIAL_TYPES.has(rawType)
     ? rawType
     : isPhoto
     ? 'photo'
-    : isVideo
+    : isLectureSub
     ? 'video'
     : 'notes';
 
   const primaryUrl = (mat.driveUrl || mat.pdfUrl || '').trim().slice(0, 700000) || undefined;
   const isPrimaryDataUri = Boolean(primaryUrl && primaryUrl.startsWith('data:'));
-  const rawPdfCandidate = (!isVideo && !isPhoto ? primaryUrl || mat.pdfUrl || '' : '').trim();
+  const rawPdfCandidate = (!isPhoto ? primaryUrl || mat.pdfUrl || '' : '').trim();
   const secondaryPdfUrl =
     !isPrimaryDataUri && rawPdfCandidate && rawPdfCandidate.length <= 700000
       ? rawPdfCandidate
       : undefined;
 
-  const autoThumb = isVideo
-    ? getAutoLectureThumbnail(primaryUrl || secondaryPdfUrl)
-    : getYouTubeThumbnail(primaryUrl || secondaryPdfUrl);
+  const autoThumb =
+    getAutoLectureThumbnail(primaryUrl || secondaryPdfUrl) ||
+    getYouTubeThumbnail(primaryUrl || secondaryPdfUrl);
 
   let safeThumb =
     mat.thumbnailUrl && String(mat.thumbnailUrl).length <= 350000
@@ -426,22 +478,10 @@ function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
     id: safeId,
     title: safeTitle,
     subjectId: safeSubjectId,
-    subFolderId: sub || (isPhoto ? 'photos' : isVideo ? 'lecture' : 'notes'),
+    subFolderId: sub || (isPhoto ? 'photos' : 'notes'),
     type: safeType,
     driveUrl: primaryUrl,
     pdfUrl: secondaryPdfUrl,
-    backupStreamUrl: mat.backupStreamUrl
-      ? String(mat.backupStreamUrl).trim().slice(0, 5000) || undefined
-      : undefined,
-    streamingSite: mat.streamingSite
-      ? String(mat.streamingSite).trim().slice(0, 80) || undefined
-      : undefined,
-    meshId: mat.meshId
-      ? String(mat.meshId).trim().slice(0, 120) || undefined
-      : undefined,
-    meshStreamUrl: mat.meshStreamUrl
-      ? String(mat.meshStreamUrl).trim().slice(0, 512) || undefined
-      : undefined,
     chapter: mat.chapter ? String(mat.chapter).trim().slice(0, 290) : undefined,
     size: mat.size ? String(mat.size).trim().slice(0, 90) : undefined,
     thumbnailUrl: safeThumb,
@@ -481,38 +521,41 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
     const cleanDriveUrl = mat.driveUrl;
     const cleanPdfUrl = mat.pdfUrl;
     const rawSub = (mat.subFolderId || '').trim().toLowerCase();
-    const isExplicitVideo =
+    const isPhoto = rawSub === 'photos' || mat.type === 'photo';
+    const isLectureSub =
       rawSub === 'lecture' ||
       rawSub === 'corn' ||
-      (mat.subjectId || '').trim().toLowerCase() === 'marathon' ||
-      mat.type === 'video' ||
-      isKnownVideoUrl(cleanDriveUrl);
-    const isPhoto = rawSub === 'photos' || mat.type === 'photo';
+      rawSub === 'leaks' ||
+      (mat.subjectId || '').trim().toLowerCase() === 'marathon';
 
     let sub = rawSub || undefined;
-    if (!isExplicitVideo && !isPhoto) {
-      if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '')) sub = 'acp';
-      else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '')) sub = 'dpp';
-      else if (/\b(module|theory compendium)\b/i.test(mat.title || '')) sub = 'module';
-      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '')) sub = 'test';
+    if (!isLectureSub && !isPhoto && !sub) {
+      if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'acp')) sub = 'acp';
+      else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'dpp')) sub = 'dpp';
+      else if (/\b(module|theory compendium)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'module')) sub = 'module';
+      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'test')) sub = 'test';
+    } else if (!isLectureSub && !isPhoto && sub === 'notes') {
+      if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'acp')) sub = 'acp';
+      else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'dpp')) sub = 'dpp';
+      else if (/\b(module|theory compendium)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'module')) sub = 'module';
+      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'test')) sub = 'test';
     }
 
-    const isVideo = !isPhoto && (isExplicitVideo || sub === 'lecture');
     let finalType: any = mat.type;
     if (isPhoto) finalType = 'photo';
-    else if (isVideo) finalType = 'video';
+    else if (isLectureSub) finalType = mat.type === 'pdf' ? 'pdf' : 'video';
     else if (['notes', 'acp', 'module'].includes(sub || '')) finalType = 'notes';
-    else if (['dpp', 'test'].includes(sub || '')) finalType = 'questions';
-    else finalType = mat.type || 'notes';
+    else if (['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')) finalType = 'questions';
+    else finalType = finalType || 'notes';
 
-    const autoThumb = isVideo
+    const autoThumb = !isPhoto
       ? getAutoLectureThumbnail(cleanDriveUrl || cleanPdfUrl)
       : undefined;
     return {
       ...mat,
       driveUrl: cleanDriveUrl,
       pdfUrl: cleanPdfUrl,
-      subFolderId: sub || (isVideo ? 'lecture' : 'notes'),
+      subFolderId: sub || (isPhoto ? 'photos' : isLectureSub ? 'lecture' : 'notes'),
       type: finalType,
       thumbnailUrl: mat.thumbnailUrl || autoThumb || undefined
     };
@@ -576,7 +619,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isSignInDeferred, setIsSignInDeferred] = useState<boolean>(true);
   const [deviceDecisionLoading, setDeviceDecisionLoading] = useState<boolean>(false);
   const hasCompletedSessionIntroRef = useRef<boolean>(false);
-  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(true);
+  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(() => !getCachedLockedUiMode());
   const [recognizedDeviceName, setRecognizedDeviceName] = useState<string>('Recognizing Device...');
   const [uniqueDeviceKey, setUniqueDeviceKey] = useState<string>(() => getOrCreateUniqueDeviceKey());
   const [deviceKeyMismatch, setDeviceKeyMismatch] = useState<DeviceKeyMismatchDetails | null>(null);
@@ -673,12 +716,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }).catch(() => {});
 
     const applyResolvedMode = (mode: UiExperienceMode) => {
+      hasCompletedSessionIntroRef.current = true;
       setUiModeState(mode);
-      if (hasCompletedSessionIntroRef.current) {
-        setOnboardingRequired(false);
-      } else {
-        setOnboardingRequired(true);
-      }
+      setOnboardingRequired(false);
       if (mode === 'old') {
         setThemeState('dark');
         applyThemeToDom('dark', 'old');
@@ -700,12 +740,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setAuthReady(true);
     };
 
-    // Wait for Firebase Auth persistence hydration; only apply a generous last-resort fallback after 4.5s
+    // Fast Auth settlement fallback (1.2s max)
     const authSafetyTimeout = window.setTimeout(() => {
       if (!active || initialAuthSettled || resolvingInFlight) return;
       initialAuthSettled = true;
       resolveFallbackWithoutUser();
-    }, 4500);
+    }, 1200);
 
     waitForInitialAuthState().catch(() => null);
 
@@ -775,7 +815,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         const res = await Promise.race([
           resolveDeviceAndUserUiDecision(user),
-          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4500))
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500))
         ]);
         if (!active || eventSeq !== authSeqRef.current) return;
 
@@ -950,7 +990,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         modeSwitchTimerRef.current = window.setTimeout(() => {
           setModeSwitchTransition(null);
           modeSwitchTimerRef.current = null;
-        }, 1750);
+        }, res.uiMode === 'varom' ? 2000 : 1200);
       }
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
@@ -1171,14 +1211,14 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const syncSafetyTimer = window.setTimeout(() => {
       if (active) setIsCatalogSyncing(false);
-    }, 3500);
+    }, 700);
+
+    let vaultFallbackRequested = false;
 
     const handleCollectionSnapshot = (snap: any) => {
       if (!active) return;
       setIsFirebaseConnected(true);
-      if (!snap.metadata?.fromCache || !snap.empty) {
-        setIsCatalogSyncing(false);
-      }
+      setIsCatalogSyncing(false);
 
       const deleted = getDeletedIds();
       const manualDeleted = getManuallyDeletedIds();
@@ -1234,22 +1274,18 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const unsubMaterials = onSnapshot(
-      query(collection(db, 'studyMaterials'), limit(1000)),
-      { includeMetadataChanges: true },
+      query(collection(db, 'studyMaterials'), limit(600)),
       (snap) => {
         handleCollectionSnapshot(snap);
-        if (snap.metadata?.fromCache && active) {
-          // Force immediate server fetch so users never have to refresh to see newly pushed cloud materials
-          getDocsFromServer(query(collection(db, 'studyMaterials'), limit(1000)))
-            .then((serverSnap) => {
-              if (active) {
-                setIsCatalogSyncing(false);
-                if (!serverSnap.empty) handleCollectionSnapshot(serverSnap);
+        if (snap.empty && !vaultFallbackRequested && active) {
+          vaultFallbackRequested = true;
+          getDocs(query(collection(db, 'permanentCloudVault'), limit(400)))
+            .then((vaultSnap) => {
+              if (active && !vaultSnap.empty) {
+                handleCollectionSnapshot(vaultSnap);
               }
             })
-            .catch(() => {
-              if (active) setIsCatalogSyncing(false);
-            });
+            .catch(() => {});
         }
       },
       (err) => {
@@ -1261,24 +1297,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         console.warn('Real-time studyMaterials listener status:', err?.message || err);
       }
     );
-
-    // Direct server fetch on startup + permanentCloudVault hydration so zero stale cache hides data
-    getDocsFromServer(query(collection(db, 'studyMaterials'), limit(1000)))
-      .then((snap) => {
-        if (active) {
-          setIsCatalogSyncing(false);
-          if (!snap.empty) handleCollectionSnapshot(snap);
-        }
-      })
-      .catch(() => {});
-
-    getDocs(query(collection(db, 'permanentCloudVault'), limit(1000)))
-      .then((snap) => {
-        if (active && !snap.empty) {
-          handleCollectionSnapshot(snap);
-        }
-      })
-      .catch(() => {});
 
     const liveConfigDocRef = doc(db, 'liveMaterialsConfig', 'current');
     const unsubLiveConfig = onSnapshot(
@@ -1396,40 +1414,41 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     async (matData: Omit<StudyMaterial, 'id' | 'createdAt'>) => {
       const cleanSub = (matData.subFolderId || '').trim().toLowerCase();
       const isPhoto = cleanSub === 'photos' || matData.type === 'photo';
-      const isExplicitVideo =
+      const isLectureSub =
         !isPhoto &&
         (cleanSub === 'lecture' ||
           cleanSub === 'corn' ||
-          (matData.subjectId || '').trim().toLowerCase() === 'marathon' ||
-          matData.type === 'video' ||
-          isKnownVideoUrl(matData.driveUrl));
+          cleanSub === 'leaks' ||
+          (matData.subjectId || '').trim().toLowerCase() === 'marathon');
 
       let sub = cleanSub || matData.subFolderId;
-      if (!isExplicitVideo && !isPhoto) {
-        if (/\b(acp|advanced concept problem)\b/i.test(matData.title)) sub = 'acp';
-        else if (/\b(dpp|daily practice problem)\b/i.test(matData.title)) sub = 'dpp';
+      if (!isLectureSub && !isPhoto && (!sub || sub === 'notes')) {
+        if (/\b(acp|advanced concept problem)\b/i.test(matData.title) && isSubFolderAllowedForSubject(matData.subjectId, 'acp')) sub = 'acp';
+        else if (/\b(dpp|daily practice problem)\b/i.test(matData.title) && isSubFolderAllowedForSubject(matData.subjectId, 'dpp')) sub = 'dpp';
       }
 
-      const isVideo = !isPhoto && (isExplicitVideo || sub === 'lecture');
       const type = isPhoto
         ? 'photo'
-        : isVideo
-        ? 'video'
+        : isLectureSub
+        ? matData.type === 'pdf'
+          ? 'pdf'
+          : 'video'
         : ['notes', 'acp', 'module'].includes(sub || '')
         ? 'notes'
         : ['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')
         ? 'questions'
         : matData.type || 'notes';
 
-      const autoThumb = isVideo
-        ? getAutoLectureThumbnail(matData.driveUrl || matData.pdfUrl)
-        : getYouTubeThumbnail(matData.driveUrl || matData.pdfUrl);
+      const autoThumb = !isPhoto
+        ? getAutoLectureThumbnail(matData.driveUrl || matData.pdfUrl) ||
+          getYouTubeThumbnail(matData.driveUrl || matData.pdfUrl)
+        : undefined;
       const nowIso = new Date().toISOString();
       const newMat: StudyMaterial = sanitizeMaterialForFirestore({
         ...matData,
         subFolderId: sub,
         type,
-        pdfUrl: matData.pdfUrl || (!isVideo && !isPhoto ? matData.driveUrl : undefined),
+        pdfUrl: matData.pdfUrl || (!isPhoto ? matData.driveUrl : undefined),
         thumbnailUrl: matData.thumbnailUrl || autoThumb || undefined,
         id: `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         createdAt: nowIso,
@@ -2056,11 +2075,22 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [showToast, soundEnabled, hapticsEnabled]);
 
+  const materialsBySubject = useMemo(() => {
+    const index: Record<string, StudyMaterial[]> = {};
+    for (const m of materials) {
+      const key = normalizeContextSubjectId(m.subjectId);
+      if (!index[key]) index[key] = [];
+      index[key].push(m);
+    }
+    return index;
+  }, [materials]);
+
   const value = useMemo(
     () => ({
       subjects,
       subFolders,
       studyMaterials: materials,
+      materialsBySubject,
       deletedMaterials: [],
       selectedSubjectId,
       setSelectedSubjectId,
@@ -2123,6 +2153,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       subjects,
       subFolders,
       materials,
+      materialsBySubject,
       selectedSubjectId,
       selectedSubFolderId,
       searchQuery,

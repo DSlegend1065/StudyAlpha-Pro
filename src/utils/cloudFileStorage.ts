@@ -144,7 +144,7 @@ function base64ToBlob(base64Data: string, mimeType: string): Blob {
 }
 
 /**
- * Uploads a local file (Video, Photo, PDF, or Document) from the user's device directly
+ * Uploads a local file (Photo, PDF, or Document) from the user's device directly
  * into Cloud Firestore (`cloudFiles` collection) in chunks so it goes live to every device in real time.
  */
 export async function uploadFileToCloudFirestore(
@@ -158,7 +158,7 @@ export async function uploadFileToCloudFirestore(
   const sizeFormatted = formatFileBytes(file.size);
   const isImage = file.type.startsWith('image/');
   const isVideo = file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name);
-  const fileType: 'video' | 'photo' | 'pdf' = isImage ? 'photo' : isVideo ? 'video' : 'pdf';
+  const fileType: 'video' | 'photo' | 'pdf' = isVideo ? 'video' : isImage ? 'photo' : 'pdf';
 
   // Fast path for images/photos: compress to a clean JPEG data URL (< 220 KB) so it fits directly in studyMaterials
   if (isImage) {
@@ -178,7 +178,7 @@ export async function uploadFileToCloudFirestore(
   const MAX_BYTES = 26 * 1024 * 1024;
   if (file.size > MAX_BYTES) {
     throw new Error(
-      `File is ${sizeFormatted} (over 25 MB direct cloud limit). For large full-length videos, please upload to Google Drive or YouTube and paste the link.`
+      `File is ${sizeFormatted} (over 25 MB direct cloud limit). For large full-length videos, please upload to Google Drive and paste the Drive link.`
     );
   }
 
@@ -264,12 +264,12 @@ export async function resolveCloudFileToObjectUrl(
   const fileId = rawFileId.replace(/[^a-zA-Z0-9_-]/g, '_');
   const params = new URLSearchParams(queryString);
 
-  let mimeType = params.get('mime') || 'video/mp4';
+  let mimeType = params.get('mime') || 'application/pdf';
   let totalChunks = parseInt(params.get('chunks') || '0', 10);
   const rawType = params.get('type') || '';
   const inferType = (mime: string): 'video' | 'photo' | 'pdf' => {
-    if (rawType === 'photo' || mime.startsWith('image/')) return 'photo';
     if (rawType === 'video' || mime.startsWith('video/')) return 'video';
+    if (rawType === 'photo' || mime.startsWith('image/')) return 'photo';
     return 'pdf';
   };
 

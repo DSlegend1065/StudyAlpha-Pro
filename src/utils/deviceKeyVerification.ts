@@ -13,6 +13,7 @@ import {
   KeyRecordData,
   generate20000KeyCollection,
   lookupKeyRecord,
+  getSyncedLocalActivation,
   activateLocalKeyRecord,
   resetLocalKeyRecord,
   toFirestoreKeyDocId,
@@ -38,11 +39,6 @@ export const SPECIAL_1HR_KEYS = ['DSlegend1065', 'ADMIN1065', '6370830738'];
 
 export const ONE_HOUR_MS = 1 * 60 * 60 * 1000; // 1 hour
 export const TWENTY_EIGHT_DAYS_MS = 28 * 24 * 60 * 60 * 1000; // 28 days (672 hours)
-
-// Start real-time Firestore listener on module load
-if (typeof window !== 'undefined') {
-  ensureFirestoreKeySyncStarted();
-}
 
 export function getDeviceBadge(deviceName: string, deviceId?: string): string {
   const id = deviceId || getOrCreateRecognizedDeviceId();
@@ -183,9 +179,9 @@ export function getLocalDeviceVerification(): LocalDeviceVerification | null {
       return null;
     }
 
-    // Cross-check with live Firestore-synced key map if already hydrated
+    // Cross-check with O(1) locally synced Firestore activation cache
     if (data.keyUsed) {
-      const liveRec = lookupKeyRecord(data.keyUsed);
+      const liveRec = getSyncedLocalActivation(data.keyUsed);
       if (liveRec && liveRec.isUsed && liveRec.boundDeviceId && liveRec.boundDeviceId !== currentDeviceId) {
         // Another device owns this key in Firestore; revoke local proxy copy immediately
         clearLocalVerification();
@@ -294,6 +290,7 @@ export async function verifyAndLockKeyOnline(
   message?: string;
   verification?: LocalDeviceVerification;
 }> {
+  ensureFirestoreKeySyncStarted();
   const cleanKey = rawKey.trim();
   if (!cleanKey) {
     return { success: false, message: 'Please enter a valid access key.' };
@@ -321,7 +318,7 @@ export async function verifyAndLockKeyOnline(
   try {
     const snap = await Promise.race([
       getDocFromServer(keyDocRef).catch(() => getDoc(keyDocRef)),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000))
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1800))
     ]);
     if (snap && snap.exists()) {
       remoteData = snap.data() as Partial<KeyRecordData> & { key?: string };
@@ -410,7 +407,7 @@ export async function verifyAndLockKeyOnline(
   try {
     await Promise.race([
       setDoc(keyDocRef, lockPayload, { merge: true }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore lock timeout')), 5000))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore lock timeout')), 1800))
     ]);
   } catch (err) {
     console.warn('Firestore key lock write warning (cached locally, will sync):', err);

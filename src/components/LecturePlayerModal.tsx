@@ -1,22 +1,33 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { StudyMaterial } from '../types';
-import { resolveMediaUrl, toEmbeddableDriveUrl, toNativeGoogleDriveReaderUrl, isKnownVideoUrl, withStreamProxyBase, normalizeMeshOrProxyUrl } from '../utils/driveUtils';
+import {
+  resolveMediaUrl,
+  toEmbeddableDriveUrl,
+  toNativeGoogleDriveReaderUrl,
+  isDirectVideoFileUrl,
+  getFreeRangeStreamUrl,
+  getFreeRangeProbeUrl
+} from '../utils/driveUtils';
 import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
 import { useStudy } from '../context/StudyContext';
-import { reportSilentGlitch } from '../services/backgroundOptimizerService';
-import { CustomVideoPlayer } from './CustomVideoPlayer';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
-import { getAccessToken } from '../services/googleWorkspaceService';
 import {
   X,
   AlertCircle,
   ExternalLink,
   FolderOpen,
   FileText,
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  Maximize,
+  Minimize,
   PictureInPicture2,
-  Maximize2,
-  Server
+  RotateCcw,
+  RotateCw,
+  Film
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -24,111 +35,86 @@ interface LecturePlayerModalProps {
   material: StudyMaterial;
   onClose: () => void;
   initialFullscreen?: boolean;
-  onPipStateChange?: (isPip: boolean, material: StudyMaterial) => void;
 }
 
-interface WebKitPipVideoElement extends HTMLVideoElement {
-  webkitSupportsPresentationMode?: (mode: 'inline' | 'fullscreen' | 'picture-in-picture') => boolean;
-  webkitSetPresentationMode?: (mode: 'inline' | 'fullscreen' | 'picture-in-picture') => void;
-  webkitPresentationMode?: 'inline' | 'fullscreen' | 'picture-in-picture';
-}
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 
-function getActivePipElement(videoEl: HTMLVideoElement | null): Element | null {
-  if (typeof document === 'undefined') return null;
-  if (document.pictureInPictureElement) return document.pictureInPictureElement;
-  const wk = videoEl as WebKitPipVideoElement | null;
-  if (wk && wk.webkitPresentationMode === 'picture-in-picture') return wk;
-  return null;
-}
-
-async function exitActiveNativePip(videoEl: HTMLVideoElement | null): Promise<void> {
-  if (typeof document === 'undefined') return;
-  try {
-    if (document.pictureInPictureElement && document.exitPictureInPicture) {
-      await document.exitPictureInPicture();
-      return;
-    }
-  } catch {}
-  try {
-    const wk = videoEl as WebKitPipVideoElement | null;
-    if (wk?.webkitPresentationMode === 'picture-in-picture' && wk.webkitSetPresentationMode) {
-      wk.webkitSetPresentationMode('inline');
-    }
-  } catch {}
-}
-
-function getActiveFullscreenElement(): Element | null {
-  if (typeof document === 'undefined') return null;
-  const doc = document as unknown as {
-    webkitFullscreenElement?: Element;
-    mozFullScreenElement?: Element;
-    msFullscreenElement?: Element;
-  };
-  return (
-    document.fullscreenElement ||
-    doc.webkitFullscreenElement ||
-    doc.mozFullScreenElement ||
-    doc.msFullscreenElement ||
-    null
-  );
-}
-
-function measureMobileViewport(): { w: number; h: number; isLandscape: boolean } {
-  if (typeof window === 'undefined') {
-    return { w: 1024, h: 768, isLandscape: true };
-  }
-  const vv = window.visualViewport;
-  const w = Math.max(
-    280,
-    Math.round(vv?.width || window.innerWidth || document.documentElement?.clientWidth || 1024)
-  );
-  const h = Math.max(
-    240,
-    Math.round(vv?.height || window.innerHeight || document.documentElement?.clientHeight || 768)
-  );
-  return { w, h, isLandscape: w > h };
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
 }
 
 export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   material,
   onClose,
-  initialFullscreen = true,
-  onPipStateChange
+  initialFullscreen = false
 }) => {
-  const { soundEnabled, hapticsEnabled, showToast } = useStudy();
+  const { soundEnabled, hapticsEnabled } = useStudy();
   const [iframeLoaded, setIframeLoaded] = useState(false);
-
-  const [isFullscreenMode, setIsFullscreenMode] = useState<boolean>(initialFullscreen);
-  const [forceLandscape, setForceLandscape] = useState<boolean>(() => {
-    const vp = measureMobileViewport();
-    return vp.w < 640 && vp.h > vp.w;
-  });
-  const [pdfRenderMode, setPdfRenderMode] = useState<'drive' | 'canvas'>('drive');
-  const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(() =>
-    Boolean(getActiveFullscreenElement())
-  );
-  const [viewportSize, setViewportSize] = useState<{
-    w: number;
-    h: number;
-    isLandscape: boolean;
-  }>(() => measureMobileViewport());
+  const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(false);
 
   const subFolderLower = (material.subFolderId || '').trim().toLowerCase();
-  // Always prefer canonical driveUrl so updated Aarambh links are never shadowed by stale pdfUrl copies
+  const subjectLower = (material.subjectId || '').trim().toLowerCase();
   const rawMaterialUrl = (material.driveUrl || material.pdfUrl || '').trim();
-  const isExplicitVideoMaterial =
-    material.type === 'video' ||
-    subFolderLower === 'lecture' ||
-    subFolderLower === 'corn' ||
-    (material.subjectId || '').trim().toLowerCase() === 'marathon' ||
-    Boolean(material.meshStreamUrl) ||
-    isKnownVideoUrl(rawMaterialUrl);
+
+  const [resolvedCloudObjectUrl, setResolvedCloudObjectUrl] = useState<string>('');
+  const [resolvedCloudMimeType, setResolvedCloudMimeType] = useState<string>('');
+  const [resolvedCloudFileType, setResolvedCloudFileType] = useState<'video' | 'photo' | 'pdf' | ''>('');
+  const [cloudLoadPct, setCloudLoadPct] = useState<number>(0);
+  const [cloudLoadError, setCloudLoadError] = useState<string>('');
+
+  // Zero-cost hybrid streaming state:
+  // 'native' = HTTP Range chunked edge stream / Direct MP4 / CloudFile inside native HTML5 <video>
+  // 'shielded_embed' = Seamless shielded Google Drive / YouTube Unlisted embed with pop-out masking
+  const [playbackEngine, setPlaybackEngine] = useState<'probing' | 'native' | 'shielded_embed'>('probing');
+  const [directVideoSrc, setDirectVideoSrc] = useState<string>('');
+
+  // Native HTML5 <video> controls state
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(0);
+  const [bufferedPct, setBufferedPct] = useState<number>(0);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [volume, setVolume] = useState<number>(1);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [controlsVisible, setControlsVisible] = useState<boolean>(true);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(initialFullscreen);
+  const [isRotatedLandscape, setIsRotatedLandscape] = useState<boolean>(false);
+  const [viewportDims, setViewportDims] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720
+  }));
+
+  const modalBoxRef = useRef<HTMLDivElement>(null);
+  const videoWrapperRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const pdfIframeRef = useRef<HTMLIFrameElement>(null);
+  const shieldedIframeRef = useRef<HTMLIFrameElement>(null);
+  const controlsTimeoutRef = useRef<number | null>(null);
+  const playerInitializedRef = useRef<boolean>(false);
+
+  const isCloudUrl = isCloudFileUrl(rawMaterialUrl);
+  const media = resolveMediaUrl(rawMaterialUrl);
+
+  const isPhotoMaterial =
+    material.type === 'photo' ||
+    subFolderLower === 'photos' ||
+    resolvedCloudFileType === 'photo' ||
+    resolvedCloudMimeType.startsWith('image/') ||
+    rawMaterialUrl.startsWith('data:image/') ||
+    /[?&]type=photo/i.test(rawMaterialUrl);
 
   const isDeclaredDocument =
-    !isExplicitVideoMaterial &&
-    (material.type === 'pdf' ||
-      material.type === 'notes' ||
-      (material.type as string) === 'document' ||
+    !isPhotoMaterial &&
+    (['pdf', 'notes', 'questions', 'dpp', 'module', 'acp', 'test', 'document'].includes(
+      String(material.type || '').toLowerCase()
+    ) ||
       [
         'notes',
         'acp',
@@ -146,86 +132,59 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         'solution',
         'solutions',
         'revision'
-      ].includes(subFolderLower));
-  const [resolvedCloudObjectUrl, setResolvedCloudObjectUrl] = useState<string>('');
-  const [resolvedCloudMimeType, setResolvedCloudMimeType] = useState<string>('');
-  const [resolvedCloudFileType, setResolvedCloudFileType] = useState<'video' | 'photo' | 'pdf' | ''>('');
-  const [cloudLoadPct, setCloudLoadPct] = useState<number>(0);
-  const [cloudLoadError, setCloudLoadError] = useState<string>('');
-  const [pdfOauthSid, setPdfOauthSid] = useState<string>('');
-  const [useAlternateEmbed, setUseAlternateEmbed] = useState<boolean>(false);
+      ].includes(subFolderLower) ||
+      /\.pdf(?:$|[?#&%])/i.test(rawMaterialUrl) ||
+      /\.pdf\b/i.test(material.title || '') ||
+      /docs\.google\.com\/(document|spreadsheets|presentation)\//i.test(rawMaterialUrl));
 
-  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
-  const [isNativePip, setIsNativePip] = useState<boolean>(false);
-  const [isMiniDockFallback, setIsMiniDockFallback] = useState<boolean>(false);
-  const isPipActive = isNativePip || isMiniDockFallback;
-
-  const activeVideoRef = useRef<HTMLVideoElement | null>(null);
-  const videoIframeRef = useRef<HTMLIFrameElement>(null);
-  const pdfIframeRef = useRef<HTMLIFrameElement>(null);
-  const modalBoxRef = useRef<HTMLDivElement>(null);
-  const isPipActiveRef = useRef<boolean>(false);
-  const isClosingRef = useRef<boolean>(false);
-  const prevPipNotifiedRef = useRef<boolean>(false);
-
-  isPipActiveRef.current = isPipActive;
-
-  const isCloudUrl = isCloudFileUrl(rawMaterialUrl);
-  const media = resolveMediaUrl(rawMaterialUrl);
-  const backupMedia = material.backupStreamUrl ? resolveMediaUrl(material.backupStreamUrl) : null;
-
-  const isExclusiveMaterial = Boolean((material.subjectId || '').startsWith('exclusive_'));
-  const isPhotoMaterial =
-    material.type === 'photo' ||
-    subFolderLower === 'photos' ||
-    resolvedCloudFileType === 'photo' ||
-    resolvedCloudMimeType.startsWith('image/') ||
-    rawMaterialUrl.startsWith('data:image/') ||
-    /[?&]type=photo/i.test(rawMaterialUrl);
+  const isVideoLecture =
+    !isPhotoMaterial &&
+    !isDeclaredDocument &&
+    !media.isFolder &&
+    (material.type === 'video' ||
+      subFolderLower === 'lecture' ||
+      subFolderLower === 'corn' ||
+      subFolderLower === 'leaks' ||
+      subjectLower === 'marathon' ||
+      resolvedCloudFileType === 'video' ||
+      resolvedCloudMimeType.startsWith('video/') ||
+      media.type === 'video' ||
+      media.type === 'youtube' ||
+      isDirectVideoFileUrl(rawMaterialUrl) ||
+      media.type === 'gdrive');
 
   const isDocumentMaterial =
     !isPhotoMaterial &&
+    !isVideoLecture &&
     (isDeclaredDocument ||
       resolvedCloudFileType === 'pdf' ||
       resolvedCloudMimeType === 'application/pdf' ||
-      /\.pdf(?:$|[?#&%])/i.test(rawMaterialUrl) ||
-      (!isExplicitVideoMaterial && /\.pdf\b/i.test(material.title || '')) ||
-      /docs\.google\.com\/(document|spreadsheets|presentation)\//i.test(rawMaterialUrl));
+      media.type === 'gdrive' ||
+      media.type === 'document');
 
-  const isVideo =
-    !isPhotoMaterial &&
-    !isDocumentMaterial &&
-    (isExplicitVideoMaterial ||
-      material.subjectId === 'mps_works' ||
-      material.subjectId === 'mps' ||
-      isExclusiveMaterial ||
-      subFolderLower === 'leaks' ||
-      resolvedCloudFileType === 'video' ||
-      resolvedCloudMimeType.startsWith('video/') ||
-      media.type === 'youtube' ||
-      media.type === 'vimeo' ||
-      media.type === 'dailymotion' ||
-      media.type === 'hls' ||
-      media.type === 'dropbox' ||
-      media.type === 'archive_org' ||
-      media.type === 'streamable' ||
-      media.type === 'onedrive' ||
-      media.type === 'cloudfile' ||
-      media.type === 'direct_video');
+  const shieldedEmbedUrl =
+    media.type === 'youtube'
+      ? media.viewerUrl || ''
+      : media.viewerUrl || toEmbeddableDriveUrl(rawMaterialUrl, false);
 
-  // Cloud-uploaded videos stream immediately via /api/media/cloud-stream/:fileId HTTP 206 Range requests
-  // (only PDFs/Photos or client fallback Tier 1 pre-fetch the full cloud blob)
-  const shouldUseCloudRangeStreaming =
-    isCloudUrl && isVideo && !isPhotoMaterial && !isDocumentMaterial && media.type === 'cloudfile';
-
+  // Track viewport dimensions cleanly for rotated mobile landscape fullscreen
   useEffect(() => {
-    setUseAlternateEmbed(false);
-  }, [material.id, rawMaterialUrl]);
+    const syncDims = () => {
+      setViewportDims({ w: window.innerWidth, h: window.innerHeight });
+    };
+    syncDims();
+    window.addEventListener('resize', syncDims, { passive: true });
+    window.addEventListener('orientationchange', syncDims, { passive: true });
+    return () => {
+      window.removeEventListener('resize', syncDims);
+      window.removeEventListener('orientationchange', syncDims);
+    };
+  }, []);
 
+  // Resolve cloudfile:// blobs cleanly
   useEffect(() => {
     let active = true;
-
-    if (!isCloudUrl || shouldUseCloudRangeStreaming) {
+    if (!isCloudUrl) {
       setResolvedCloudObjectUrl('');
       setResolvedCloudMimeType('');
       setResolvedCloudFileType('');
@@ -256,69 +215,353 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     return () => {
       active = false;
     };
-  }, [isCloudUrl, rawMaterialUrl, shouldUseCloudRangeStreaming]);
+  }, [isCloudUrl, rawMaterialUrl]);
 
-  const normalizedMeshUrl = normalizeMeshOrProxyUrl(material.meshStreamUrl);
-
-  // Stream Google Drive / Multi-Host / Cloud / HLS / Direct CDN videos through our custom HTML5 player
-  // so Google Drive's native video player NEVER appears or intercepts touches.
-  // PDF documents and notes NEVER use this path — they run strictly on Google Drive native PDF reader.
-  const customVideoSourceUrl =
-    isDocumentMaterial
-      ? ''
-      : media.type === 'cloudfile'
-      ? media.streamUrl
-      : isCloudUrl
-      ? resolvedCloudObjectUrl
-      : media.type === 'gdrive' && !media.isFolder && media.fileId
-      ? media.streamUrl ||
-        media.directStreamUrl ||
-        withStreamProxyBase(`/api/media/gdrive-stream/${encodeURIComponent(media.fileId)}?kind=video`)
-      : media.isDirectVideo
-      ? media.streamUrl || media.directStreamUrl || rawMaterialUrl
-      : normalizedMeshUrl || '';
-
-  const useCustomPlayer =
-    isVideo &&
-    !isDocumentMaterial &&
-    !media.isFolder &&
-    (Boolean(normalizedMeshUrl) ||
-      media.type === 'gdrive' ||
-      media.type === 'dropbox' ||
-      media.type === 'archive_org' ||
-      media.type === 'streamable' ||
-      media.type === 'onedrive' ||
-      media.type === 'hls' ||
-      media.type === 'cloudfile' ||
-      media.type === 'direct_video' ||
-      customVideoSourceUrl.startsWith('blob:') ||
-      customVideoSourceUrl.startsWith('data:video/') ||
-      customVideoSourceUrl.includes('/api/media/'));
-
-  // Register ephemeral Google OAuth session for Drive PDF HD Canvas proxy when user is signed in
+  // Zero-Cost Chunked HTTP Range Stream Probe -> Instant Seamless Shielded Embed Fallback
   useEffect(() => {
-    if (isVideo || isPhotoMaterial || isCloudUrl || media.type !== 'gdrive' || media.isFolder) {
+    let active = true;
+    const abortCtrl = new AbortController();
+
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setBufferedPct(0);
+    playerInitializedRef.current = false;
+
+    if (!isVideoLecture) {
+      setDirectVideoSrc('');
+      setPlaybackEngine('probing');
       return;
     }
-    let active = true;
-    getAccessToken()
-      .then(async (token) => {
-        if (!active || !token) return;
-        const resp = await fetch('/api/media/gdrive-auth-session', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!resp.ok || !active) return;
-        const data = (await resp.json().catch(() => null)) as { sid?: string } | null;
-        if (active && data?.sid) {
-          setPdfOauthSid(data.sid);
-        }
+
+    // 1. YouTube / YouTube Unlisted embeds -> instant clean nocookie player
+    if (media.type === 'youtube') {
+      setDirectVideoSrc('');
+      setPlaybackEngine('shielded_embed');
+      return;
+    }
+
+    // 2. Cloud-uploaded video blob -> native HTML5 <video>
+    if (isCloudUrl) {
+      if (resolvedCloudObjectUrl) {
+        setDirectVideoSrc(resolvedCloudObjectUrl);
+        setPlaybackEngine('native');
+      } else {
+        setDirectVideoSrc('');
+        setPlaybackEngine('probing');
+      }
+      return;
+    }
+
+    // 3. Direct MP4 / WebM / MOV / HLS (.m3u8) / Blob URL -> native HTML5 <video>
+    if (media.type === 'video' && media.directStreamUrl) {
+      setDirectVideoSrc(media.directStreamUrl);
+      setPlaybackEngine('native');
+      return;
+    }
+
+    // 4. Google Drive Lecture: Probe zero-cost HTTP 200 JSON pre-flight endpoint (?probe=1).
+    // Returns `{ streamable: true }` -> stream via HTTP Range (`bytes=0-`) in native HTML5 <video>.
+    // Returns `{ streamable: false }` -> switch silently in <200ms to Shielded Drive Embed (ZERO red 422 console errors).
+    if (media.type === 'gdrive' && media.fileId) {
+      const rangeStreamUrl = getFreeRangeStreamUrl(media.fileId, media.resourceKey);
+      const probeUrl = getFreeRangeProbeUrl(media.fileId, media.resourceKey);
+      setPlaybackEngine('probing');
+      setDirectVideoSrc('');
+
+      const timeoutId = window.setTimeout(() => abortCtrl.abort(), 1800);
+
+      fetch(probeUrl, {
+        method: 'GET',
+        signal: abortCtrl.signal
       })
-      .catch(() => {});
+        .then(async (resp) => {
+          window.clearTimeout(timeoutId);
+          if (!active) return;
+          const payload = (await resp.json().catch(() => null)) as { streamable?: boolean } | null;
+
+          if (resp.ok && payload?.streamable === true) {
+            setDirectVideoSrc(rangeStreamUrl);
+            setPlaybackEngine('native');
+          } else {
+            setDirectVideoSrc('');
+            setPlaybackEngine('shielded_embed');
+          }
+        })
+        .catch(() => {
+          window.clearTimeout(timeoutId);
+          if (!active) return;
+          setDirectVideoSrc('');
+          setPlaybackEngine('shielded_embed');
+        });
+
+      return () => {
+        active = false;
+        window.clearTimeout(timeoutId);
+        abortCtrl.abort();
+      };
+    }
+
+    setDirectVideoSrc('');
+    setPlaybackEngine('shielded_embed');
     return () => {
       active = false;
+      abortCtrl.abort();
     };
-  }, [isCloudUrl, isPhotoMaterial, isVideo, media.isFolder, media.type, material.id]);
+  }, [
+    isVideoLecture,
+    isCloudUrl,
+    resolvedCloudObjectUrl,
+    media.type,
+    media.fileId,
+    media.resourceKey,
+    media.directStreamUrl,
+    material.id
+  ]);
+
+  // Bind webkit-playsinline & PiP attributes cleanly on native <video>
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.setAttribute('playsinline', '');
+    vid.setAttribute('webkit-playsinline', 'true');
+    vid.disablePictureInPicture = false;
+  }, [directVideoSrc, playbackEngine]);
+
+  // Mobile first-click playback fix: synchronously compute Standard Fit dimensions BEFORE first click
+  const ensurePlayerDimensionsAndStandardFit = useCallback(() => {
+    const wrapper = videoWrapperRef.current;
+    const vid = videoRef.current;
+    if (wrapper) {
+      void wrapper.getBoundingClientRect();
+    }
+    if (vid) {
+      vid.style.width = '100%';
+      vid.style.height = '100%';
+      vid.style.objectFit = 'contain';
+      vid.style.transform = 'translate3d(0,0,0)';
+      vid.setAttribute('playsinline', '');
+      vid.setAttribute('webkit-playsinline', 'true');
+    }
+    playerInitializedRef.current = true;
+  }, []);
+
+  // Synchronously initialize Standard Fit dimensions on mount / engine switch so mobile never needs a second tap or Desktop mode
+  useLayoutEffect(() => {
+    if (!isVideoLecture) return;
+    ensurePlayerDimensionsAndStandardFit();
+  }, [isVideoLecture, playbackEngine, directVideoSrc, ensurePlayerDimensionsAndStandardFit]);
+
+  const scheduleHideControls = useCallback(() => {
+    if (controlsTimeoutRef.current) {
+      window.clearTimeout(controlsTimeoutRef.current);
+    }
+    setControlsVisible(true);
+    controlsTimeoutRef.current = window.setTimeout(() => {
+      if (videoRef.current && !videoRef.current.paused) {
+        setControlsVisible(false);
+      }
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (controlsTimeoutRef.current) {
+        window.clearTimeout(controlsTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const handleTogglePlay = useCallback(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    if (!playerInitializedRef.current) {
+      ensurePlayerDimensionsAndStandardFit();
+    }
+
+    if (vid.paused || vid.ended) {
+      const playPromise = vid.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          vid.muted = true;
+          setIsMuted(true);
+          vid.play().catch(() => {});
+        });
+      }
+    } else {
+      vid.pause();
+    }
+    scheduleHideControls();
+  }, [ensurePlayerDimensionsAndStandardFit, scheduleHideControls]);
+
+  const handleSeekBy = useCallback(
+    (deltaSeconds: number) => {
+      const vid = videoRef.current;
+      if (!vid) return;
+      const target = Math.max(0, Math.min(vid.duration || 0, vid.currentTime + deltaSeconds));
+      vid.currentTime = target;
+      setCurrentTime(target);
+      scheduleHideControls();
+    },
+    [scheduleHideControls]
+  );
+
+  const handleSeekBarChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const vid = videoRef.current;
+      const val = Number(e.target.value);
+      if (vid && Number.isFinite(val)) {
+        vid.currentTime = val;
+      }
+      setCurrentTime(val);
+      scheduleHideControls();
+    },
+    [scheduleHideControls]
+  );
+
+  const handleVolumeChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const vid = videoRef.current;
+      const nextVol = Math.max(0, Math.min(1, Number(e.target.value)));
+      setVolume(nextVol);
+      const nextMuted = nextVol === 0;
+      setIsMuted(nextMuted);
+      if (vid) {
+        vid.volume = nextVol;
+        vid.muted = nextMuted;
+      }
+      scheduleHideControls();
+    },
+    [scheduleHideControls]
+  );
+
+  const handleToggleMute = useCallback(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const nextMuted = !vid.muted;
+    vid.muted = nextMuted;
+    setIsMuted(nextMuted);
+    if (!nextMuted && vid.volume === 0) {
+      vid.volume = 0.85;
+      setVolume(0.85);
+    }
+    scheduleHideControls();
+  }, [scheduleHideControls]);
+
+  const handleCycleRate = useCallback(() => {
+    const vid = videoRef.current;
+    const idx = PLAYBACK_RATES.indexOf(playbackRate as (typeof PLAYBACK_RATES)[number]);
+    const nextRate = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
+    setPlaybackRate(nextRate);
+    if (vid) vid.playbackRate = nextRate;
+    scheduleHideControls();
+  }, [playbackRate, scheduleHideControls]);
+
+  const handleTogglePiP = useCallback(async () => {
+    const vid = videoRef.current;
+    if (!vid || typeof document === 'undefined') return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (typeof vid.requestPictureInPicture === 'function') {
+        await vid.requestPictureInPicture();
+      }
+    } catch {
+      // Ignore unsupported PiP cleanly
+    }
+  }, []);
+
+  // Fullscreen handler supporting Native Fullscreen API, WebKit iOS Fullscreen, and Rotated Mobile Landscape
+  const handleToggleFullscreen = useCallback(async () => {
+    const container = modalBoxRef.current;
+    const vid = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+
+    const docAny = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const isCurrentlyNativeFs = Boolean(document.fullscreenElement || docAny.webkitFullscreenElement);
+
+    if (isFullscreen || isCurrentlyNativeFs || isRotatedLandscape) {
+      setIsFullscreen(false);
+      setIsRotatedLandscape(false);
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (docAny.webkitFullscreenElement && docAny.webkitExitFullscreen) {
+          await docAny.webkitExitFullscreen();
+        }
+      } catch {}
+      try {
+        const ori = screen.orientation as ScreenOrientation & { unlock?: () => void };
+        ori?.unlock?.();
+      } catch {}
+      return;
+    }
+
+    ensurePlayerDimensionsAndStandardFit();
+    setIsFullscreen(true);
+
+    const isMobilePortrait = window.innerWidth < window.innerHeight && window.innerWidth <= 920;
+
+    if (container) {
+      const elAny = container as HTMLDivElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      try {
+        if (typeof elAny.requestFullscreen === 'function') {
+          await elAny.requestFullscreen();
+          try {
+            const ori = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+            if (isMobilePortrait && ori?.lock) {
+              await ori.lock('landscape');
+            }
+          } catch {
+            if (isMobilePortrait) setIsRotatedLandscape(true);
+          }
+          return;
+        }
+        if (typeof elAny.webkitRequestFullscreen === 'function') {
+          await elAny.webkitRequestFullscreen();
+          return;
+        }
+      } catch {
+        // Fall through to iOS video fullscreen or rotated landscape fullscreen
+      }
+    }
+
+    if (vid && playbackEngine === 'native' && typeof vid.webkitEnterFullscreen === 'function') {
+      try {
+        vid.webkitEnterFullscreen();
+        return;
+      } catch {}
+    }
+
+    if (isMobilePortrait) {
+      setIsRotatedLandscape(true);
+    }
+  }, [ensurePlayerDimensionsAndStandardFit, isFullscreen, isRotatedLandscape, playbackEngine]);
+
+  // Sync native fullscreen exit (e.g., Esc or hardware back button)
+  useEffect(() => {
+    const onFsChange = () => {
+      const docAny = document as Document & { webkitFullscreenElement?: Element | null };
+      const activeFs = Boolean(document.fullscreenElement || docAny.webkitFullscreenElement);
+      if (!activeFs) {
+        setIsFullscreen(false);
+        setIsRotatedLandscape(false);
+      } else {
+        setIsFullscreen(true);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange as EventListener);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange as EventListener);
+    };
+  }, []);
 
   const embeddableDocumentUrl = isCloudUrl
     ? resolvedCloudObjectUrl
@@ -326,850 +569,205 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const nativeDriveReaderUrl = isCloudUrl
     ? resolvedCloudObjectUrl
     : toNativeGoogleDriveReaderUrl(rawMaterialUrl);
-  const isBlobOrDataPdf =
+
+  const isDirectHttpPdf =
     !isPhotoMaterial &&
-    (isCloudUrl ||
-      rawMaterialUrl.startsWith('blob:') ||
-      rawMaterialUrl.startsWith('data:application/pdf'));
-  const drivePdfProxyUrl = (() => {
-    if (isPhotoMaterial || media.type !== 'gdrive' || media.isFolder || !media.fileId) return '';
-    const params = new URLSearchParams();
-    if (media.resourceKey) params.set('rk', media.resourceKey);
-    if (pdfOauthSid) params.set('sid', pdfOauthSid);
-    const qs = params.toString();
-    return `/api/media/gdrive-pdf/${encodeURIComponent(media.fileId)}${qs ? `?${qs}` : ''}`;
-  })();
-  const canvasPdfSourceUrl = isCloudUrl
-    ? resolvedCloudObjectUrl
-    : drivePdfProxyUrl || rawMaterialUrl;
+    !isVideoLecture &&
+    !isCloudUrl &&
+    media.type !== 'gdrive' &&
+    /\.pdf(?:$|[?#&%])/i.test(rawMaterialUrl);
+
+  const canvasPdfSourceUrl =
+    isDocumentMaterial && isCloudUrl
+      ? resolvedCloudObjectUrl
+      : isDirectHttpPdf
+      ? rawMaterialUrl
+      : '';
 
   useEffect(() => {
-    // Cloudfile/blob PDFs cannot render inside mobile Chrome/Safari iframes -> render via high-DPI canvas automatically.
-    // All Google Drive & web PDFs default strictly to Google Drive Native PDF Reader.
-    setPdfRenderMode(isBlobOrDataPdf ? 'canvas' : 'drive');
-  }, [material.id, isBlobOrDataPdf]);
+    setPdfAutoFallbackToDrive(false);
+  }, [material.id, rawMaterialUrl]);
 
-  const pauseBackgroundPageMedia = useCallback(() => {
-    if (typeof document === 'undefined') return;
-    try {
-      const allMedia = document.querySelectorAll('video, audio');
-      allMedia.forEach((node) => {
-        if (
-          node !== activeVideoRef.current &&
-          !modalBoxRef.current?.contains(node) &&
-          node !== document.pictureInPictureElement &&
-          !node.closest('[data-pip-active="true"]')
-        ) {
-          try {
-            (node as HTMLMediaElement).pause();
-          } catch {}
-        }
-      });
-    } catch {}
-  }, []);
-
-  const handleVideoRef = useCallback(
-    (el: HTMLVideoElement | null) => {
-      activeVideoRef.current = el;
-      setVideoElement(el);
-      if (el) pauseBackgroundPageMedia();
-    },
-    [pauseBackgroundPageMedia]
-  );
-
-  const handleStreamError = useCallback(() => {
-    reportSilentGlitch('media', 'Custom stream error', {
-      materialId: material.id,
-      mediaType: media.type
-    }).catch(() => {});
-  }, [material.id, media.type]);
-
-  const stopAllPlayback = useCallback((destroySources = false) => {
-    const activeVideo = activeVideoRef.current;
-    if (activeVideo) {
-      try {
-        activeVideo.pause();
-        if (destroySources) {
-          activeVideo.muted = true;
-          activeVideo.removeAttribute('src');
-          activeVideo.srcObject = null;
-          activeVideo.load();
-        }
-      } catch {}
+  const handlePdfCanvasFailure = useCallback(() => {
+    if (embeddableDocumentUrl) {
+      setPdfAutoFallbackToDrive(true);
     }
-
-    if (modalBoxRef.current) {
-      try {
-        const innerMedia = modalBoxRef.current.querySelectorAll('video, audio');
-        innerMedia.forEach((node) => {
-          const mediaEl = node as HTMLMediaElement;
-          try {
-            mediaEl.pause();
-            if (destroySources) {
-              mediaEl.muted = true;
-              mediaEl.removeAttribute('src');
-              mediaEl.srcObject = null;
-              mediaEl.load();
-            }
-          } catch {}
-        });
-      } catch {}
-    }
-
-    const activeIframe = videoIframeRef.current;
-    if (activeIframe) {
-      try {
-        activeIframe.contentWindow?.postMessage(
-          JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }),
-          '*'
-        );
-        if (destroySources) {
-          activeIframe.src = 'about:blank';
-        }
-      } catch {}
-    }
-
-    if (destroySources && pdfIframeRef.current) {
-      try {
-        pdfIframeRef.current.src = 'about:blank';
-      } catch {}
-    }
-  }, []);
-
-  const syncViewportSize = useCallback(() => {
-    const metrics = measureMobileViewport();
-    setViewportSize((prev) =>
-      prev.w === metrics.w && prev.h === metrics.h && prev.isLandscape === metrics.isLandscape
-        ? prev
-        : metrics
-    );
-  }, []);
+  }, [embeddableDocumentUrl]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    syncViewportSize();
-    const handleResize = () => syncViewportSize();
-    window.addEventListener('resize', handleResize, { passive: true });
-    window.addEventListener('orientationchange', handleResize, { passive: true });
-    const vv = window.visualViewport;
-    if (vv) {
-      vv.addEventListener('resize', handleResize, { passive: true });
-    }
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
-      if (vv) vv.removeEventListener('resize', handleResize);
-    };
-  }, [syncViewportSize]);
-
-  const enterNativeFullscreen = useCallback(async (): Promise<boolean> => {
-    if (typeof document === 'undefined') return false;
-    setIsFullscreenMode(true);
-    // Avoid racing if fullscreen was already entered on the click gesture
-    if (getActiveFullscreenElement()) {
-      setIsNativeFullscreen(true);
-      return true;
-    }
-    const containerEl = modalBoxRef.current as unknown as {
-      requestFullscreen?: (opts?: { navigationUI?: string }) => Promise<void>;
-      webkitRequestFullscreen?: () => void;
-    } | null;
-
-    try {
-      if (containerEl?.requestFullscreen) {
-        await containerEl.requestFullscreen({ navigationUI: 'hide' }).catch(() => containerEl.requestFullscreen?.());
-        setIsNativeFullscreen(true);
-        return true;
-      }
-      if (containerEl?.webkitRequestFullscreen) {
-        containerEl.webkitRequestFullscreen();
-        setIsNativeFullscreen(true);
-        return true;
-      }
-    } catch {}
-    return false;
-  }, []);
-
-  const exitNativeFullscreen = useCallback(async () => {
-    if (typeof document === 'undefined') return;
-    const doc = document as unknown as {
-      webkitExitFullscreen?: () => void;
-    };
-    try {
-      if (getActiveFullscreenElement()) {
-        if (document.exitFullscreen) {
-          await document.exitFullscreen().catch(() => {});
-        } else if (doc.webkitExitFullscreen) {
-          doc.webkitExitFullscreen();
-        }
-      }
-    } catch {}
-    setIsNativeFullscreen(false);
-  }, []);
-
-  const handleToggleFullscreen = useCallback(async () => {
-    if (getActiveFullscreenElement()) {
-      await exitNativeFullscreen();
-      setIsFullscreenMode(false);
-    } else if (!isFullscreenMode) {
-      setIsFullscreenMode(true);
-      await enterNativeFullscreen();
-    } else {
-      const entered = await enterNativeFullscreen();
-      if (!entered) setIsFullscreenMode(false);
-    }
-  }, [enterNativeFullscreen, exitNativeFullscreen, isFullscreenMode]);
-
-  useEffect(() => {
-    const onFsChange = () => {
-      setIsNativeFullscreen(Boolean(getActiveFullscreenElement()));
-      syncViewportSize();
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    document.addEventListener('webkitfullscreenchange', onFsChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', onFsChange);
-      document.removeEventListener('webkitfullscreenchange', onFsChange);
-    };
-  }, [syncViewportSize]);
-
-  // Lock body scroll ONLY while modal is foreground (release immediately in PiP so students can browse & scroll)
-  useEffect(() => {
-    if (isPipActive) {
-      document.body.classList.remove('modal-open');
-      document.body.style.overflow = '';
-      return;
-    }
-
     const savedBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     document.body.classList.add('modal-open');
-    pauseBackgroundPageMedia();
-
     return () => {
       document.body.classList.remove('modal-open');
       document.body.style.overflow = savedBodyOverflow;
     };
-  }, [isPipActive, pauseBackgroundPageMedia]);
-
-  // Playback lifecycle: allow background tab playback while PiP is active; clean up on true unmount
-  useEffect(() => {
-    const onVisibility = () => {
-      if (
-        (document.visibilityState === 'hidden' || document.hidden) &&
-        !isPipActiveRef.current &&
-        !getActivePipElement(activeVideoRef.current)
-      ) {
-        stopAllPlayback(false);
-      }
-    };
-    const onPageHide = () => stopAllPlayback(true);
-
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('pagehide', onPageHide);
-
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pagehide', onPageHide);
-      if (getActivePipElement(activeVideoRef.current)) {
-        void exitActiveNativePip(activeVideoRef.current);
-      }
-      stopAllPlayback(true);
-    };
-  }, [stopAllPlayback]);
+  }, []);
 
   useEffect(() => {
-    if (isCloudUrl && !shouldUseCloudRangeStreaming && !resolvedCloudObjectUrl && !cloudLoadError) return;
+    if (isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError) return;
     setIframeLoaded(false);
-    const timer = window.setTimeout(() => setIframeLoaded(true), 750);
+    const timer = window.setTimeout(() => setIframeLoaded(true), 240);
     return () => window.clearTimeout(timer);
-  }, [material.id, embeddableDocumentUrl, isCloudUrl, shouldUseCloudRangeStreaming, resolvedCloudObjectUrl, cloudLoadError]);
-
-  const lockScreenLandscape = useCallback(() => {
-    try {
-      const orient = (
-        window.screen as unknown as {
-          orientation?: { lock?: (o: string) => Promise<void>; unlock?: () => void };
-        }
-      )?.orientation;
-      if (orient?.lock) {
-        orient.lock('landscape').catch(() => {});
-      }
-    } catch {}
-  }, []);
-
-  const unlockScreenOrientation = useCallback(() => {
-    try {
-      const orient = (
-        window.screen as unknown as {
-          orientation?: { unlock?: () => void };
-        }
-      )?.orientation;
-      if (orient?.unlock) {
-        orient.unlock();
-      }
-    } catch {}
-  }, []);
-
-  // Automatically force landscape mode ONLY for portrait phones watching videos (NEVER on PC/desktop or for PDFs/notes)
-  useEffect(() => {
-    if (!isVideo || isDocumentMaterial || isPhotoMaterial) return;
-    const isPortraitPhone =
-      typeof window !== 'undefined' &&
-      window.innerWidth < 640 &&
-      window.innerHeight > window.innerWidth;
-
-    setForceLandscape(isPortraitPhone);
-    setIsFullscreenMode(true);
-
-    if (isPortraitPhone) {
-      enterNativeFullscreen()
-        .then(() => lockScreenLandscape())
-        .catch(() => lockScreenLandscape());
-    }
-
-    return () => {
-      unlockScreenOrientation();
-    };
-  }, [
-    enterNativeFullscreen,
-    isDocumentMaterial,
-    isPhotoMaterial,
-    isVideo,
-    lockScreenLandscape,
-    unlockScreenOrientation
-  ]);
-
-  // Notify parent whenever PiP active state transitions (false <-> true)
-  useEffect(() => {
-    if (!onPipStateChange) return;
-    if (prevPipNotifiedRef.current === isPipActive) return;
-    prevPipNotifiedRef.current = isPipActive;
-    if (!isClosingRef.current) {
-      onPipStateChange(isPipActive, material);
-    }
-  }, [isPipActive, material, onPipStateChange]);
-
-  // Bind W3C Picture-in-Picture & Safari WebKit PiP listeners + MediaSession controls
-  useEffect(() => {
-    if (!videoElement) return;
-    const wkVideo = videoElement as WebKitPipVideoElement;
-
-    const handleEnterPip = () => {
-      setIsMiniDockFallback(false);
-      setIsNativePip(true);
-      setIsFullscreenMode(false);
-      setForceLandscape(false);
-      unlockScreenOrientation();
-      exitNativeFullscreen().catch(() => {});
-    };
-
-    const handleLeavePip = () => {
-      setIsNativePip(false);
-    };
-
-    const handleWebkitPresentationChange = () => {
-      if (wkVideo.webkitPresentationMode === 'picture-in-picture') {
-        handleEnterPip();
-      } else {
-        handleLeavePip();
-      }
-    };
-
-    videoElement.addEventListener('enterpictureinpicture', handleEnterPip);
-    videoElement.addEventListener('leavepictureinpicture', handleLeavePip);
-    videoElement.addEventListener('webkitpresentationmodechanged', handleWebkitPresentationChange);
-
-    // Register rich MediaSession metadata & transport actions inside the native PiP window
-    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-      try {
-        if (typeof MediaMetadata !== 'undefined') {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: material.title || 'Lecture Video',
-            artist: material.chapter || 'Study Alpha pro',
-            album: 'Study Alpha pro',
-            artwork: material.thumbnailUrl
-              ? [{ src: material.thumbnailUrl, sizes: '480x270', type: 'image/jpeg' }]
-              : undefined
-          });
-        }
-        navigator.mediaSession.setActionHandler('play', () => {
-          void videoElement.play().catch(() => {});
-        });
-        navigator.mediaSession.setActionHandler('pause', () => {
-          videoElement.pause();
-        });
-        navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-          const offset = details.seekOffset || 10;
-          videoElement.currentTime = Math.max(0, videoElement.currentTime - offset);
-        });
-        navigator.mediaSession.setActionHandler('seekforward', (details) => {
-          const offset = details.seekOffset || 10;
-          const dur = Number.isFinite(videoElement.duration) ? videoElement.duration : videoElement.currentTime + offset;
-          videoElement.currentTime = Math.min(dur, videoElement.currentTime + offset);
-        });
-      } catch {}
-    }
-
-    return () => {
-      videoElement.removeEventListener('enterpictureinpicture', handleEnterPip);
-      videoElement.removeEventListener('leavepictureinpicture', handleLeavePip);
-      videoElement.removeEventListener('webkitpresentationmodechanged', handleWebkitPresentationChange);
-      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-        try {
-          navigator.mediaSession.setActionHandler('play', null);
-          navigator.mediaSession.setActionHandler('pause', null);
-          navigator.mediaSession.setActionHandler('seekbackward', null);
-          navigator.mediaSession.setActionHandler('seekforward', null);
-        } catch {}
-      }
-    };
-  }, [exitNativeFullscreen, material.chapter, material.thumbnailUrl, material.title, unlockScreenOrientation, videoElement]);
-
-  const handleTogglePip = useCallback(async () => {
-    const vid = activeVideoRef.current as WebKitPipVideoElement | null;
-    const hasStandardPip =
-      typeof document !== 'undefined' &&
-      Boolean(document.pictureInPictureEnabled) &&
-      Boolean(vid) &&
-      typeof vid?.requestPictureInPicture === 'function';
-    const hasWebkitPip =
-      Boolean(vid) &&
-      typeof vid?.webkitSupportsPresentationMode === 'function' &&
-      Boolean(vid?.webkitSupportsPresentationMode?.('picture-in-picture'));
-
-    // 1. If currently in PiP (either Native OS PiP or Mini-Dock fallback), exit cleanly back to full player
-    if (isNativePip || (vid && getActivePipElement(vid))) {
-      await exitActiveNativePip(vid);
-      setIsNativePip(false);
-      setIsMiniDockFallback(false);
-      return;
-    }
-
-    if (isMiniDockFallback) {
-      setIsMiniDockFallback(false);
-      return;
-    }
-
-    // 2. Attempt Native Browser Picture-in-Picture API on the <video> element
-    if (vid && (hasStandardPip || hasWebkitPip)) {
-      if (vid.readyState < 1) {
-        showToast('Loading video metadata — please wait a second.', 'info');
-        return;
-      }
-      try {
-        if (getActiveFullscreenElement()) {
-          await exitNativeFullscreen();
-        }
-        setIsFullscreenMode(false);
-        setForceLandscape(false);
-        unlockScreenOrientation();
-
-        if (hasStandardPip && vid.requestPictureInPicture) {
-          await vid.requestPictureInPicture();
-          return;
-        }
-        if (hasWebkitPip && vid.webkitSetPresentationMode) {
-          vid.webkitSetPresentationMode('picture-in-picture');
-          return;
-        }
-      } catch {
-        // Browser denied native PiP (e.g., iOS Chrome / strict policy) -> fall back to in-app mini dock
-      }
-    }
-
-    // 3. Fallback In-App Mini-Player Dock (for YouTube embeds or browsers without JS requestPictureInPicture)
-    if (getActiveFullscreenElement()) {
-      await exitNativeFullscreen();
-    }
-    setIsFullscreenMode(false);
-    setForceLandscape(false);
-    unlockScreenOrientation();
-    setIsMiniDockFallback(true);
-  }, [exitNativeFullscreen, isMiniDockFallback, isNativePip, showToast, unlockScreenOrientation]);
+  }, [material.id, embeddableDocumentUrl, isCloudUrl, resolvedCloudObjectUrl, cloudLoadError]);
 
   const handleClose = useCallback(() => {
-    isClosingRef.current = true;
-    setIsNativePip(false);
-    setIsMiniDockFallback(false);
-    if (getActivePipElement(activeVideoRef.current)) {
-      void exitActiveNativePip(activeVideoRef.current);
+    const docAny = document as Document & { webkitExitFullscreen?: () => void };
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    } else if (docAny.webkitExitFullscreen) {
+      try {
+        docAny.webkitExitFullscreen();
+      } catch {}
     }
-    stopAllPlayback(true);
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+        videoRef.current.removeAttribute('src');
+        videoRef.current.load();
+      } catch {}
+    }
+    if (pdfIframeRef.current) {
+      try {
+        pdfIframeRef.current.src = 'about:blank';
+      } catch {}
+    }
+    if (shieldedIframeRef.current) {
+      try {
+        shieldedIframeRef.current.src = 'about:blank';
+      } catch {}
+    }
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
-    unlockScreenOrientation();
-    exitNativeFullscreen().catch(() => {});
     onClose();
-  }, [exitNativeFullscreen, hapticsEnabled, onClose, soundEnabled, stopAllPlayback, unlockScreenOrientation]);
+  }, [hapticsEnabled, onClose, soundEnabled]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isPipActive) return;
-      if (e.key === 'Escape') handleClose();
-      else if (e.key === 'f' || e.key === 'F') handleToggleFullscreen();
+      if (e.key === 'Escape') {
+        if (isFullscreen || isRotatedLandscape) {
+          void handleToggleFullscreen();
+        } else {
+          handleClose();
+        }
+      } else if (isVideoLecture && playbackEngine === 'native') {
+        if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          handleTogglePlay();
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          handleSeekBy(10);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          handleSeekBy(-10);
+        } else if (e.key.toLowerCase() === 'f') {
+          e.preventDefault();
+          void handleToggleFullscreen();
+        } else if (e.key.toLowerCase() === 'm') {
+          e.preventDefault();
+          handleToggleMute();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleClose, handleToggleFullscreen, isPipActive]);
+  }, [
+    handleClose,
+    handleSeekBy,
+    handleToggleFullscreen,
+    handleToggleMute,
+    handleTogglePlay,
+    isFullscreen,
+    isRotatedLandscape,
+    isVideoLecture,
+    playbackEngine
+  ]);
 
-  const effectiveFullscreen = isVideo && !isPipActive ? (isFullscreenMode || isNativeFullscreen) : false;
-  // When user is on a portrait mobile screen and browser/iframe blocked native orientation.lock,
-  // apply true 90° forced landscape rotation ONLY for videos (never for PDFs or notes)
-  const isCssRotatedLandscape =
-    isVideo &&
-    !isPipActive &&
-    !isDocumentMaterial &&
-    !isPhotoMaterial &&
-    forceLandscape &&
-    viewportSize.h > viewportSize.w;
+  const rotatedBoxStyle: React.CSSProperties = isRotatedLandscape
+    ? {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        width: `${viewportDims.h}px`,
+        height: `${viewportDims.w}px`,
+        transform: 'translate3d(-50%, -50%, 0) rotate(90deg)',
+        transformOrigin: 'center center',
+        borderRadius: 0,
+        border: 'none',
+        margin: 0,
+        zIndex: 2147483647,
+        backgroundColor: '#000000'
+      }
+    : isFullscreen
+    ? {
+        position: 'fixed',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        width: '100vw',
+        height: '100dvh',
+        maxWidth: 'none',
+        maxHeight: 'none',
+        borderRadius: 0,
+        border: 'none',
+        margin: 0,
+        zIndex: 2147483647,
+        backgroundColor: '#000000'
+      }
+    : {
+        position: 'relative',
+        width: '96vw',
+        maxWidth: isVideoLecture ? '1120px' : '1040px',
+        height: isVideoLecture ? 'auto' : '90dvh',
+        maxHeight: '94dvh',
+        margin: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        borderRadius: '22px',
+        overflow: 'hidden',
+        backgroundColor: isVideoLecture ? '#000000' : '#0D111B',
+        border: '1px solid rgba(255, 255, 255, 0.16)',
+        boxShadow: '0 24px 60px rgba(0, 0, 0, 0.78)',
+        color: '#ffffff'
+      };
+
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   const modalContent = (
     <div
       onClick={(e) => {
-        if (!isPipActive && e.target === e.currentTarget) handleClose();
+        if (e.target === e.currentTarget && !isFullscreen && !isRotatedLandscape) handleClose();
       }}
-      className={isPipActive ? '' : 'study-modal-overlay modal-backdrop'}
-      data-modal={isPipActive ? undefined : 'true'}
-      data-pip-active={isPipActive ? 'true' : 'false'}
-      data-video-modal={isVideo ? 'true' : 'false'}
-      style={
-        isPipActive
-          ? {
-              position: 'fixed',
-              inset: 0,
-              pointerEvents: 'none',
-              backgroundColor: 'transparent',
-              zIndex: 2147483640
-            }
-          : {
-              position: 'fixed',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              zIndex: 2147483647,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: isVideo && effectiveFullscreen ? 0 : '12px',
-              boxSizing: 'border-box',
-              backgroundColor: isVideo ? '#000000' : 'rgba(13, 16, 23, 0.86)',
-              overflow: 'hidden'
-            }
-      }
+      className="study-modal-overlay modal-backdrop"
+      data-modal="true"
+      data-video-modal={isVideoLecture ? 'true' : 'false'}
+      style={{
+        position: 'fixed',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        zIndex: 2147483647,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: isFullscreen || isRotatedLandscape ? '0px' : '12px',
+        boxSizing: 'border-box',
+        backgroundColor: isVideoLecture ? '#000000' : 'rgba(13, 16, 23, 0.88)',
+        overflow: 'hidden'
+      }}
     >
-      {/* Compact Non-Blocking Pill while Native Browser Picture-in-Picture is active */}
-      {isNativePip && (
-        <div
-          style={{ pointerEvents: 'auto' }}
-          className="fixed bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4.5rem))] sm:bottom-5 left-3 z-[2147483642] flex items-center gap-2 rounded-full bg-[#0D111B]/92 border border-white/20 px-3 py-1.5 shadow-2xl backdrop-blur-xl text-white text-xs font-bold select-none"
-        >
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-          <span className="max-w-[135px] sm:max-w-[200px] truncate">{material.title}</span>
-          <button
-            type="button"
-            onClick={() => void handleTogglePip()}
-            title="Return to Video Player"
-            className="no-liquid inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/25 hover:bg-sky-500/45 border border-sky-400/40 text-sky-200 text-[11px] font-bold cursor-pointer transition"
-          >
-            <Maximize2 className="w-3 h-3" />
-            <span>Expand</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Close Lecture"
-            title="Close Lecture"
-            className="no-liquid w-6 h-6 rounded-full bg-white/10 hover:bg-rose-500/80 text-white flex items-center justify-center cursor-pointer transition"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       <div
         ref={modalBoxRef}
-        className={isPipActive ? '' : 'study-modal-box'}
+        className="study-modal-box"
         data-modal-box="true"
-        data-pip-active={isPipActive ? 'true' : 'false'}
-        data-fullscreen={effectiveFullscreen ? 'true' : 'false'}
-        data-rotated-landscape={isCssRotatedLandscape ? 'true' : 'false'}
-        data-mode={isVideo ? 'video' : 'pdf'}
-        style={
-          isNativePip
-            ? {
-                // Keep <video> rendered at 1x1px without display:none so browser Native PiP stays active while browsing app
-                position: 'fixed',
-                bottom: 0,
-                left: 0,
-                width: '1px',
-                height: '1px',
-                opacity: 0.001,
-                pointerEvents: 'none',
-                overflow: 'hidden',
-                zIndex: -1
-              }
-            : isMiniDockFallback
-            ? {
-                position: 'fixed',
-                right: '14px',
-                bottom: 'max(4.75rem, calc(env(safe-area-inset-bottom, 0px) + 4.5rem))',
-                width: 'min(340px, 78vw)',
-                aspectRatio: '16 / 9',
-                borderRadius: '18px',
-                overflow: 'hidden',
-                backgroundColor: '#000000',
-                border: '1px solid rgba(255, 255, 255, 0.24)',
-                boxShadow: '0 18px 50px rgba(0, 0, 0, 0.72)',
-                pointerEvents: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                color: '#ffffff',
-                zIndex: 2147483642
-              }
-            : isCssRotatedLandscape
-            ? {
-                position: 'fixed',
-                top: '50%',
-                left: '50%',
-                width: `${viewportSize.h}px`,
-                height: `${viewportSize.w}px`,
-                transform: 'translate(-50%, -50%) rotate(90deg)',
-                transformOrigin: 'center center',
-                margin: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                borderRadius: 0,
-                overflow: 'hidden',
-                backgroundColor: '#000000',
-                color: '#ffffff'
-              }
-            : isVideo && effectiveFullscreen
-            ? {
-                position: 'fixed',
-                top: 0,
-                right: 0,
-                bottom: 0,
-                left: 0,
-                margin: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                borderRadius: 0,
-                overflow: 'hidden',
-                backgroundColor: '#000000',
-                color: '#ffffff'
-              }
-            : {
-                position: 'relative',
-                width: '96vw',
-                maxWidth: isVideo ? '960px' : '1040px',
-                height: isVideo ? 'auto' : '90dvh',
-                maxHeight: '92dvh',
-                margin: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                borderRadius: '22px',
-                overflow: 'hidden',
-                backgroundColor: isVideo ? '#000000' : '#0D111B',
-                border: '1px solid rgba(255, 255, 255, 0.16)',
-                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.78)',
-                color: '#ffffff'
-              }
-        }
+        data-mode={isVideoLecture ? 'video' : 'pdf'}
+        data-fullscreen={isFullscreen ? 'true' : 'false'}
+        data-rotated-landscape={isRotatedLandscape ? 'true' : 'false'}
+        style={rotatedBoxStyle}
       >
-        {isVideo ? (
-          /* SIMPLE VIDEO PREVIEW: Custom Touch Video Player + Clean Top Controls */
-          <div
-            className="study-video-wrapper relative w-full h-full bg-black flex items-center justify-center"
-            data-video-wrapper="true"
-            style={
-              effectiveFullscreen || isCssRotatedLandscape || isMiniDockFallback
-                ? { width: '100%', height: '100%' }
-                : { width: '100%', aspectRatio: '16 / 9', maxHeight: '82dvh' }
-            }
-          >
-            {/* Top-Right Controls: Expand (when docked) or PiP (on non-custom iframes like YouTube) + Close */}
-            {isMiniDockFallback ? (
-              <div
-                style={{ top: '8px', right: '8px', touchAction: 'manipulation' }}
-                className="absolute z-50 flex items-center gap-1.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => void handleTogglePip()}
-                  className="no-liquid w-8 h-8 rounded-full bg-black/75 hover:bg-sky-500/85 text-white border border-white/25 flex items-center justify-center shadow-lg transition cursor-pointer"
-                  title="Expand Video"
-                  aria-label="Expand Video"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="no-liquid w-8 h-8 rounded-full bg-black/75 hover:bg-rose-600/90 text-white border border-white/25 flex items-center justify-center shadow-lg transition cursor-pointer"
-                  title="Close"
-                  aria-label="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <>
-                {!useCustomPlayer && (media.type === 'youtube' || /^https?:\/\//i.test(rawMaterialUrl)) && (
-                  <button
-                    type="button"
-                    onClick={() => void handleTogglePip()}
-                    style={{
-                      top: '12px',
-                      right: '60px',
-                      touchAction: 'manipulation'
-                    }}
-                    className="no-liquid absolute z-50 w-10 h-10 rounded-full bg-black/70 hover:bg-sky-500/80 text-white border border-white/25 flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer"
-                    title="Mini-Player Picture-in-Picture"
-                    aria-label="Picture-in-Picture"
-                  >
-                    <PictureInPicture2 className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  style={{
-                    top: '12px',
-                    right: '12px',
-                    touchAction: 'manipulation'
-                  }}
-                  className="no-liquid absolute z-50 w-10 h-10 rounded-full bg-black/70 hover:bg-rose-600/90 text-white border border-white/25 flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer"
-                  title="Close (Esc)"
-                  aria-label="Close"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </>
-            )}
-
-            {isCloudUrl && !shouldUseCloudRangeStreaming && !resolvedCloudObjectUrl && !cloudLoadError ? (
-              <div className="flex flex-col items-center justify-center gap-3 text-sky-400">
-                <div className="w-9 h-9 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
-                <p className="text-xs font-mono font-bold text-slate-200">
-                  Loading Video ({cloudLoadPct}%)...
-                </p>
-              </div>
-            ) : cloudLoadError ? (
-              <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">
-                <AlertCircle className="w-8 h-8 text-rose-400" />
-                <p className="text-sm font-bold text-white">{cloudLoadError}</p>
-              </div>
-            ) : useCustomPlayer && customVideoSourceUrl ? (
-              <CustomVideoPlayer
-                src={customVideoSourceUrl}
-                meshStreamUrl={normalizedMeshUrl || undefined}
-                backupSrc={backupMedia?.isDirectVideo ? backupMedia.streamUrl : undefined}
-                directFallbackSrc={
-                  media.directStreamUrl && media.directStreamUrl !== customVideoSourceUrl
-                    ? media.directStreamUrl
-                    : undefined
-                }
-                hlsProxyManifestSrc={media.type === 'hls' ? media.directStreamUrl : undefined}
-                cloudFileFallbackUrl={shouldUseCloudRangeStreaming ? rawMaterialUrl : undefined}
-                streamingProviderLabel={media.providerLabel}
-                openInNativeUrl={
-                  media.type === 'gdrive' && !media.isFolder ? media.openInNativeUrl : undefined
-                }
-                title={material.title}
-                soundEnabled={soundEnabled}
-                hapticsEnabled={hapticsEnabled}
-                isFullscreen={effectiveFullscreen}
-                isRotatedLandscape={isCssRotatedLandscape}
-                isPipActive={isPipActive}
-                onTogglePip={handleTogglePip}
-                onToggleFullscreen={handleToggleFullscreen}
-                onVideoRef={handleVideoRef}
-                onStreamError={handleStreamError}
-              />
-            ) : (media.type === 'youtube' || media.type === 'vimeo' || media.type === 'dailymotion') &&
-              media.streamUrl ? (
-              <div className="relative w-full h-full bg-black">
-                <iframe
-                  ref={videoIframeRef}
-                  src={
-                    useAlternateEmbed && backupMedia?.canEmbed && backupMedia.streamUrl
-                      ? backupMedia.streamUrl
-                      : useAlternateEmbed && media.alternateEmbedUrl
-                      ? media.alternateEmbedUrl
-                      : media.streamUrl
-                  }
-                  className="w-full h-full border-none bg-black"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                  allowFullScreen
-                  title={material.title}
-                />
-                {(media.alternateEmbedUrl || (backupMedia?.canEmbed && backupMedia.streamUrl)) && (
-                  <button
-                    type="button"
-                    onClick={() => setUseAlternateEmbed((prev) => !prev)}
-                    className="no-liquid absolute top-3 left-3 z-40 h-8 px-3 rounded-full bg-black/75 hover:bg-sky-500/80 text-white border border-white/25 inline-flex items-center gap-1.5 text-[11px] font-bold transition cursor-pointer"
-                    title="Switch to alternate streaming mirror if playback is blocked"
-                  >
-                    <Server className="w-3.5 h-3.5 text-sky-300" />
-                    <span>
-                      {useAlternateEmbed
-                        ? 'Primary Player'
-                        : backupMedia?.canEmbed
-                        ? 'Mirror Player'
-                        : 'Switch Mirror (No-Cookie)'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            ) : media.isFolder && media.openInNativeUrl ? (
-              <div className="flex flex-col items-center justify-center p-6 text-center space-y-4">
-                <FolderOpen className="w-9 h-9 text-sky-400" />
-                <p className="text-sm font-bold text-white">{material.title}</p>
-                <p className="text-xs text-slate-300 max-w-sm">
-                  This lecture links to a Google Drive folder. Open it directly in Google Drive to play its videos.
-                </p>
-                <a
-                  href={media.openInNativeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  <span>Open Drive Folder</span>
-                </a>
-              </div>
-            ) : /^https?:\/\//i.test(rawMaterialUrl) && media.type !== 'gdrive' ? (
-              <div className="relative w-full h-full bg-black">
-                <iframe
-                  ref={videoIframeRef}
-                  src={media.viewerUrl || media.streamUrl || rawMaterialUrl}
-                  className="w-full h-full border-none bg-black"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                  referrerPolicy="no-referrer-when-downgrade"
-                  allowFullScreen
-                  title={material.title}
-                />
-                <a
-                  href={media.openInNativeUrl || rawMaterialUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="no-liquid absolute top-3 left-3 z-40 h-8 px-3 rounded-full bg-black/75 hover:bg-sky-500/80 text-white border border-white/25 inline-flex items-center gap-1.5 text-[11px] font-bold transition"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Video</span>
-                </a>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">
-                <AlertCircle className="w-8 h-8 text-rose-400" />
-                <p className="text-sm font-bold text-white">No Video Link Configured</p>
-              </div>
-            )}
-          </div>
-        ) : media.isFolder ? (
-          /* SIMPLE GOOGLE DRIVE FOLDER VIEW */
+        {media.isFolder ? (
           <div className="flex-1 w-full bg-[#0D111B] flex flex-col">
             <div className="h-14 px-4 sm:px-5 flex items-center justify-between border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -1200,8 +798,373 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               </a>
             </div>
           </div>
+        ) : isVideoLecture ? (
+          /* ZERO-BUFFER, ZERO-COST STREAMING & SHIELDED CUSTOM PLAYER ENGINE */
+          <div className="flex-1 min-h-0 w-full h-full flex flex-col bg-black text-white">
+            {/* Compact Header Bar (Hidden cleanly during Fullscreen) */}
+            {!(isFullscreen || isRotatedLandscape) && (
+              <div className="h-12 px-4 sm:px-5 flex items-center justify-between gap-2.5 bg-[#090D16] border-b border-white/10 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Film className="w-4 h-4 text-sky-400 shrink-0" />
+                  <h2 className="text-xs sm:text-sm font-bold text-white truncate">
+                    {material.title}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  aria-label="Close Player"
+                  title="Close (Esc)"
+                  className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Main Video Viewport (Standard Fit object-fit: contain, 100vw x 100dvh in Fullscreen) */}
+            <div
+              ref={videoWrapperRef}
+              data-video-wrapper="true"
+              onMouseMove={scheduleHideControls}
+              onTouchStart={scheduleHideControls}
+              className="study-video-wrapper relative w-full bg-black overflow-hidden select-none flex items-center justify-center"
+              style={
+                isFullscreen || isRotatedLandscape
+                  ? {
+                      width: '100%',
+                      height: '100%',
+                      flex: '1 1 0%',
+                      backgroundColor: '#000000'
+                    }
+                  : {
+                      width: '100%',
+                      aspectRatio: '16 / 9',
+                      maxHeight: '76dvh',
+                      backgroundColor: '#000000'
+                    }
+              }
+            >
+              {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black text-sky-400 space-y-3">
+                  <div className="w-9 h-9 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+                  <p className="text-xs font-mono font-bold text-slate-300">
+                    Preparing Video ({cloudLoadPct}%)...
+                  </p>
+                </div>
+              ) : cloudLoadError ? (
+                <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
+                  <AlertCircle className="w-9 h-9 text-rose-400" />
+                  <p className="text-sm font-bold text-white">{cloudLoadError}</p>
+                </div>
+              ) : playbackEngine === 'probing' ? (
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black text-sky-400 space-y-3">
+                  <div className="w-9 h-9 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+                  <p className="text-xs font-mono font-bold text-slate-300">
+                    Starting Instant Stream...
+                  </p>
+                </div>
+              ) : playbackEngine === 'native' && directVideoSrc ? (
+                <>
+                  {/* Native GPU-Accelerated HTML5 <video> with HTTP Range Chunked Streaming */}
+                  <video
+                    key={directVideoSrc}
+                    ref={videoRef}
+                    src={directVideoSrc}
+                    playsInline
+                    preload="metadata"
+                    disablePictureInPicture={false}
+                    onClick={handleTogglePlay}
+                    onLoadedMetadata={(e) => {
+                      const vid = e.currentTarget;
+                      ensurePlayerDimensionsAndStandardFit();
+                      setDuration(Number.isFinite(vid.duration) ? vid.duration : 0);
+                      setIsBuffering(false);
+                    }}
+                    onCanPlay={() => setIsBuffering(false)}
+                    onWaiting={() => setIsBuffering(true)}
+                    onPlaying={() => {
+                      setIsPlaying(true);
+                      setIsBuffering(false);
+                      scheduleHideControls();
+                    }}
+                    onPause={() => {
+                      setIsPlaying(false);
+                      setControlsVisible(true);
+                    }}
+                    onEnded={() => {
+                      setIsPlaying(false);
+                      setControlsVisible(true);
+                    }}
+                    onTimeUpdate={(e) => {
+                      const vid = e.currentTarget;
+                      setCurrentTime(vid.currentTime || 0);
+                      if (vid.duration && vid.buffered.length > 0) {
+                        const end = vid.buffered.end(vid.buffered.length - 1);
+                        setBufferedPct(Math.min(100, (end / vid.duration) * 100));
+                      }
+                    }}
+                    onError={() => {
+                      // Seamlessly pivot to shielded Google Drive embed if Range chunk decoding fails
+                      if (shieldedEmbedUrl) {
+                        setIsBuffering(false);
+                        setPlaybackEngine('shielded_embed');
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      transform: 'translate3d(0,0,0)',
+                      willChange: 'transform',
+                      contain: 'strict',
+                      backgroundColor: '#000000'
+                    }}
+                  />
+
+                  {/* Subtle Buffering Spinner */}
+                  {isBuffering && (
+                    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                      <div className="w-10 h-10 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+                    </div>
+                  )}
+
+                  {/* Center First-Click Play Trigger */}
+                  {!isPlaying && !isBuffering && (
+                    <button
+                      type="button"
+                      onClick={handleTogglePlay}
+                      aria-label="Play Video"
+                      className="no-liquid absolute z-20 w-16 h-16 rounded-full bg-sky-500/90 hover:bg-sky-400 text-white flex items-center justify-center shadow-[0_0_32px_rgba(14,165,233,0.55)] cursor-pointer transition-transform active:scale-90"
+                    >
+                      <Play className="w-7 h-7 fill-white ml-0.5" />
+                    </button>
+                  )}
+
+                  {/* Fullscreen Top Close/Title Bar */}
+                  {(isFullscreen || isRotatedLandscape) && (
+                    <div
+                      className={`absolute top-0 inset-x-0 z-30 flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/80 to-transparent transition-opacity duration-200 ${
+                        controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                      }`}
+                    >
+                      <span className="text-xs sm:text-sm font-bold text-white truncate pr-4">
+                        {material.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        aria-label="Close Player"
+                        className="no-liquid w-9 h-9 rounded-full bg-black/60 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Custom Responsive Overlay Controls (Play/Pause, ±10s, Scrubber, Speed, Volume, Fullscreen) */}
+                  <div
+                    className={`absolute bottom-0 inset-x-0 z-30 px-3 sm:px-5 pt-8 pb-3 bg-gradient-to-t from-black/90 via-black/55 to-transparent transition-opacity duration-200 pointer-events-auto ${
+                      controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                    }`}
+                  >
+                    {/* Custom Timeline Scrubber */}
+                    <div className="relative w-full h-5 flex items-center mb-1.5">
+                      <div className="absolute inset-x-0 h-1 rounded-full bg-white/20 overflow-hidden">
+                        <div
+                          className="h-full bg-white/35"
+                          style={{ width: `${bufferedPct}%` }}
+                        />
+                        <div
+                          className="absolute inset-y-0 left-0 bg-sky-400"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={duration || 100}
+                        step={0.1}
+                        value={currentTime}
+                        onChange={handleSeekBarChange}
+                        aria-label="Seek timeline"
+                        className="relative z-10 w-full h-5 opacity-0 cursor-pointer"
+                      />
+                    </div>
+
+                    {/* Controls Row */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 sm:gap-2">
+                        <button
+                          type="button"
+                          onClick={handleTogglePlay}
+                          aria-label={isPlaying ? 'Pause' : 'Play'}
+                          className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          {isPlaying ? (
+                            <Pause className="w-4 h-4 fill-white" />
+                          ) : (
+                            <Play className="w-4 h-4 fill-white ml-0.5" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSeekBy(-10)}
+                          aria-label="Rewind 10 seconds"
+                          className="no-liquid w-8 h-8 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSeekBy(10)}
+                          aria-label="Forward 10 seconds"
+                          className="no-liquid w-8 h-8 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <RotateCw className="w-4 h-4" />
+                        </button>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={handleToggleMute}
+                            aria-label={isMuted ? 'Unmute' : 'Mute'}
+                            className="no-liquid w-8 h-8 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            {isMuted || volume === 0 ? (
+                              <VolumeX className="w-4 h-4 text-rose-400" />
+                            ) : (
+                              <Volume2 className="w-4 h-4" />
+                            )}
+                          </button>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={isMuted ? 0 : volume}
+                            onChange={handleVolumeChange}
+                            aria-label="Volume"
+                            className="hidden sm:block w-16 accent-sky-400 cursor-pointer h-1"
+                          />
+                        </div>
+
+                        <span className="text-[11px] font-mono text-slate-200 tabular-nums pl-1">
+                          {formatTime(currentTime)} / {formatTime(duration)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCycleRate}
+                          aria-label="Playback speed"
+                          className="no-liquid px-2.5 h-8 rounded-full bg-white/12 hover:bg-white/22 text-[11px] font-mono font-bold text-white cursor-pointer"
+                        >
+                          {playbackRate}x
+                        </button>
+
+                        {typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && (
+                          <button
+                            type="button"
+                            onClick={handleTogglePiP}
+                            aria-label="Picture in Picture"
+                            className="no-liquid hidden sm:flex w-8 h-8 rounded-full hover:bg-white/15 text-white items-center justify-center cursor-pointer"
+                          >
+                            <PictureInPicture2 className="w-4 h-4" />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={handleToggleFullscreen}
+                          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                          className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          {isFullscreen || isRotatedLandscape ? (
+                            <Minimize className="w-4 h-4" />
+                          ) : (
+                            <Maximize className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : shieldedEmbedUrl ? (
+                /* COMPLETE UI-SHIELDED GOOGLE DRIVE / YOUTUBE UNLISTED EMBED CONTAINER */
+                <div className="relative w-full h-full bg-black overflow-hidden">
+                  <div
+                    className="w-full h-full overflow-hidden"
+                    style={{
+                      transform: media.type === 'gdrive' ? 'translate3d(0,0,0) scale(1.02)' : 'translate3d(0,0,0)',
+                      willChange: 'transform'
+                    }}
+                  >
+                    <iframe
+                      key={shieldedEmbedUrl}
+                      ref={shieldedIframeRef}
+                      src={shieldedEmbedUrl}
+                      title={material.title}
+                      allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                      allowFullScreen
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full border-none block bg-black"
+                    />
+                  </div>
+
+                  {/* Permanent Top-Bar & Top-Right Pop-Out Shield: completely blocks & hides Drive's external pop-out icon and header UI while keeping single-tap playback instant on mobile */}
+                  {media.type === 'gdrive' && (
+                    <>
+                      <div
+                        aria-hidden="true"
+                        className="absolute top-0 inset-x-0 z-20 h-14 bg-gradient-to-b from-black/95 via-black/65 to-transparent pointer-events-auto"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute top-0 right-0 z-20 w-28 h-16 bg-black pointer-events-auto"
+                      />
+                    </>
+                  )}
+
+                  {/* Custom Responsive Overlay Controls (Top-Right Fullscreen & Close over Shielded Mask) */}
+                  <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5 pointer-events-auto">
+                    <button
+                      type="button"
+                      onClick={handleToggleFullscreen}
+                      aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      className="no-liquid w-9 h-9 rounded-full bg-black/80 hover:bg-sky-500/85 border border-white/15 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      {isFullscreen || isRotatedLandscape ? (
+                        <Minimize className="w-4 h-4" />
+                      ) : (
+                        <Maximize className="w-4 h-4" />
+                      )}
+                    </button>
+                    {(isFullscreen || isRotatedLandscape) && (
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        aria-label="Close"
+                        className="no-liquid w-9 h-9 rounded-full bg-black/80 hover:bg-rose-500/85 border border-white/15 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
+                  <AlertCircle className="w-9 h-9 text-amber-400" />
+                  <p className="text-sm font-bold text-white">Video source unavailable.</p>
+                </div>
+              )}
+            </div>
+          </div>
         ) : (
-          /* SIMPLE PDF / DOCUMENT READER LAYOUT: Google Drive Native PDF Reader + HD Canvas Fallback */
+          /* DOCUMENT / PDF / PHOTO VIEWER */
           <div className="flex-1 min-h-0 w-full h-full flex flex-col bg-[#111623]">
             <div className="h-13 px-4 sm:px-5 flex items-center justify-between gap-2.5 bg-[#0D111B] border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -1212,31 +1175,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {drivePdfProxyUrl && !isBlobOrDataPdf && (
-                  <button
-                    type="button"
-                    onClick={() => setPdfRenderMode((m) => (m === 'drive' ? 'canvas' : 'drive'))}
-                    className="no-liquid inline-flex items-center h-8 px-2.5 rounded-full bg-white/10 hover:bg-sky-500/80 text-white text-[11px] font-bold transition cursor-pointer shrink-0"
-                    title={
-                      pdfRenderMode === 'drive'
-                        ? 'Switch to HD Canvas Renderer if Google Drive preview is blank'
-                        : 'Switch back to Google Drive Native PDF Reader'
-                    }
-                  >
-                    {pdfRenderMode === 'drive' ? 'HD View' : 'Drive View'}
-                  </button>
-                )}
-
                 {nativeDriveReaderUrl && !isCloudUrl && (
                   <a
                     href={nativeDriveReaderUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    title="Open in Google Drive PDF Reader"
+                    title="Open External"
                     className="no-liquid inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-sky-500/20 hover:bg-sky-500/80 border border-sky-400/35 text-sky-200 hover:text-white text-[11px] font-bold transition shrink-0"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Drive</span>
+                    <span>Open External</span>
                   </a>
                 )}
 
@@ -1276,11 +1224,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     className="max-w-full max-h-full object-contain rounded-lg"
                   />
                 </div>
-              ) : pdfRenderMode === 'canvas' && canvasPdfSourceUrl ? (
+              ) : !pdfAutoFallbackToDrive && canvasPdfSourceUrl ? (
                 <MobilePdfCanvasViewer
                   src={canvasPdfSourceUrl}
                   title={material.title}
                   nativeDriveUrl={!isCloudUrl ? nativeDriveReaderUrl : undefined}
+                  onAutoFallback={embeddableDocumentUrl ? handlePdfCanvasFailure : undefined}
                 />
               ) : embeddableDocumentUrl ? (
                 <>
@@ -1288,7 +1237,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#111623] text-sky-400 space-y-3 pointer-events-none">
                       <div className="w-8 h-8 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
                       <p className="text-xs font-mono font-bold text-slate-300">
-                        Opening Google Drive PDF Reader...
+                        Opening Document...
                       </p>
                     </div>
                   )}
@@ -1299,9 +1248,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     title={material.title}
                     onLoad={() => setIframeLoaded(true)}
                     className="absolute inset-0 w-full h-full border-none block bg-[#141926]"
-                    allow="autoplay; fullscreen"
                     referrerPolicy="no-referrer-when-downgrade"
-                    allowFullScreen
                   />
                 </>
               ) : (

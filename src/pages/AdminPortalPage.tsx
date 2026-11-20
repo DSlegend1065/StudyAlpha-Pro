@@ -2,18 +2,11 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { StudyMaterial } from '../types';
-import {
-  getAutoLectureThumbnail,
-  isKnownVideoUrl,
-  extractGoogleDriveId,
-  extractGoogleDriveResourceKey,
-  normalizeMeshOrProxyUrl
-} from '../utils/driveUtils';
+import { getAutoLectureThumbnail } from '../utils/driveUtils';
 import {
   uploadFileToCloudFirestore,
   formatFileBytes
 } from '../utils/cloudFileStorage';
-import { shardVideoToMultiCloudMesh, shardLocalFileToMultiCloudMesh } from '../utils/driveMeshClient';
 import {
   UploadCloud,
   Download,
@@ -26,21 +19,18 @@ import {
   FileText,
   Save,
   GripVertical,
-  Video,
   Image as ImageIcon,
   Check,
   X,
   Database,
   Key,
   Search,
-  Film,
   Radio,
   LogOut,
   Upload,
   FolderOpen,
   SlidersHorizontal,
   MonitorSmartphone,
-  Server,
   Sparkles,
   RefreshCw,
   ShieldCheck
@@ -147,21 +137,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     lastSuccessAt: number | null;
     lastError: { code: string; message: string; statusCode: number; at: number } | null;
     recentEvents: Array<{ at: number; pipeline: string; detail: string; ok: boolean }>;
-    streamInfra?: {
-      gdriveCachedStreams: number;
-      externalCachedStreams: number;
-      streamAheadBytes: number;
-      activeOAuthSessions: number;
-      recentDriveFailures: Array<{ fileId: string; reason: string; at: number }>;
-    };
-    multiCloudPlatforms?: Array<{
-      id: string;
-      name: string;
-      freeTierSpec: string;
-      configured: boolean;
-      alwaysOn: boolean;
-      role: string;
-    }>;
   } | null>(null);
   const [isLoadingAiStatus, setIsLoadingAiStatus] = useState(false);
   const [isRunningAiAudit, setIsRunningAiAudit] = useState(false);
@@ -299,16 +274,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [newSubjectId, setNewSubjectId] = useState('physics');
   const [newSubFolderId, setNewSubFolderId] = useState('lecture');
   const [newCategoryFolderId, setNewCategoryFolderId] = useState<'corn' | 'leaks'>('corn');
-  const [newStreamingSite, setNewStreamingSite] = useState<
-    'auto' | 'multi_cloud' | 'cdn_hls' | 'archive_dropbox' | 'youtube_vimeo' | 'cloud_device' | 'gdrive'
-  >('auto');
   const [newUrl, setNewUrl] = useState('');
-  const [newBackupStreamUrl, setNewBackupStreamUrl] = useState('');
-  const [newMeshId, setNewMeshId] = useState('');
-  const [newMeshStreamUrl, setNewMeshStreamUrl] = useState('');
-  const [isShardingAdminVideo, setIsShardingAdminVideo] = useState(false);
-  const [adminShardPct, setAdminShardPct] = useState(0);
-  const [adminShardMsg, setAdminShardMsg] = useState('');
   const [newThumbnailUrl, setNewThumbnailUrl] = useState('');
   const [newChapter, setNewChapter] = useState('');
   const [newSize, setNewSize] = useState('');
@@ -321,66 +287,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
   const [editingStreamMatId, setEditingStreamMatId] = useState<string | null>(null);
   const [editPrimaryUrl, setEditPrimaryUrl] = useState('');
-  const [editBackupUrl, setEditBackupUrl] = useState('');
-  const [isShardingSavedMatId, setIsShardingSavedMatId] = useState<string | null>(null);
-  const [savedShardMsg, setSavedShardMsg] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const directFileUploadInputRef = useRef<HTMLInputElement>(null);
   const lectureDpInputRef = useRef<HTMLInputElement>(null);
   const editDpInputRef = useRef<HTMLInputElement>(null);
-  const exclusiveVideoInputRef = useRef<HTMLInputElement>(null);
   const [editingMaterialForDp, setEditingMaterialForDp] = useState<StudyMaterial | null>(null);
-  const [isExtractingFrame, setIsExtractingFrame] = useState(false);
-  const [extractedVideoName, setExtractedVideoName] = useState('');
-
-  const STREAMING_SITE_META: Record<
-    'auto' | 'multi_cloud' | 'cdn_hls' | 'archive_dropbox' | 'youtube_vimeo' | 'cloud_device' | 'gdrive',
-    { label: string; badge: string; placeholder: string; hint: string }
-  > = {
-    auto: {
-      label: 'Auto-Detect',
-      badge: 'Smart',
-      placeholder: 'Paste CDN MP4, HLS .m3u8, Internet Archive, Dropbox, Streamable, YouTube, Vimeo, or Drive link',
-      hint: 'Automatically selects the fastest custom HTML5 / HLS / Range proxy player with zero Google Drive quota limits.'
-    },
-    multi_cloud: {
-      label: 'Multi-Cloud Mesh',
-      badge: 'Piece-Slice',
-      placeholder: 'Paste Google Drive or MP4 URL, then click "Slice Link into Multi-Cloud Pieces"',
-      hint: 'Slices Drive MP4 videos into 337KB pieces managed by Dual-Gemini models across free-tier cloud platforms for HTTP 206 playback.'
-    },
-    cdn_hls: {
-      label: 'CDN MP4 / HLS',
-      badge: 'Zero Quota',
-      placeholder: 'https://cdn.yoursite.com/lecture.mp4 OR https://.../master.m3u8',
-      hint: 'Fastest option: Cloudflare R2, Bunny.net, Backblaze B2, AWS S3, or adaptive HLS (.m3u8) with adaptive bitrate.'
-    },
-    archive_dropbox: {
-      label: 'Archive / Dropbox',
-      badge: 'Free Host',
-      placeholder: 'https://archive.org/details/... OR dropbox.com/... OR streamable.com/...',
-      hint: 'Free third-party video hosts proxied cleanly with HTTP 206 seeking & no Drive rate limits.'
-    },
-    youtube_vimeo: {
-      label: 'YouTube / Vimeo',
-      badge: 'No Key',
-      placeholder: 'https://youtube.com/watch?v=... OR https://vimeo.com/...',
-      hint: 'Streams via YouTube / YouTube No-Cookie mirror or Vimeo without requiring an access key.'
-    },
-    cloud_device: {
-      label: 'App Cloud Upload',
-      badge: 'Direct',
-      placeholder: 'Click "Upload File from Device" to host video right inside App Cloud',
-      hint: 'Uploads your MP4/WebM directly into App Cloud storage & streams via HTTP 206 byte-ranges.'
-    },
-    gdrive: {
-      label: 'Google Drive Stream',
-      badge: 'Legacy',
-      placeholder: 'https://drive.google.com/file/d/.../view',
-      hint: 'Proxies Google Drive through our server engine without native Drive UI; add a Backup Mirror URL or Slice to Multi-Cloud below.'
-    }
-  };
 
   const [filterSubject, setFilterSubject] = useState<string>('physics');
   const [filterSubFolder, setFilterSubFolder] = useState<string>('lecture');
@@ -475,83 +387,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setNewSize(formatFileBytes(file.size));
     }
 
-    // Video frame extraction: Permanently capture the EXACT 50% middle frame (duration * 0.5) for all videos
-    if (file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name)) {
-      const tempObjUrl = URL.createObjectURL(file);
-      const tempVideo = document.createElement('video');
-      tempVideo.src = tempObjUrl;
-      tempVideo.muted = true;
-      tempVideo.playsInline = true;
-      const cleanupTemp = () => {
-        try {
-          URL.revokeObjectURL(tempObjUrl);
-        } catch {}
-      };
-      const safetyRevokeTimer = window.setTimeout(cleanupTemp, 12000);
-      tempVideo.onloadedmetadata = () => {
-        const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
-        tempVideo.currentTime = Number((dur * 0.5).toFixed(2));
-      };
-      tempVideo.onseeked = () => {
-        window.clearTimeout(safetyRevokeTimer);
-        const canvas = document.createElement('canvas');
-        const width = tempVideo.videoWidth || 640;
-        const height = tempVideo.videoHeight || 360;
-        const maxDim = 480;
-        let targetW = width;
-        let targetH = height;
-        if (targetW > maxDim || targetH > maxDim) {
-          if (targetW > targetH) {
-            targetH = Math.round((height * maxDim) / width);
-            targetW = maxDim;
-          } else {
-            targetW = Math.round((width * maxDim) / height);
-            targetH = maxDim;
-          }
-        }
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(tempVideo, 0, 0, targetW, targetH);
-          setNewThumbnailUrl(canvas.toDataURL('image/jpeg', 0.72));
-        }
-        cleanupTemp();
-      };
-      tempVideo.onerror = () => {
-        window.clearTimeout(safetyRevokeTimer);
-        cleanupTemp();
-      };
-    }
-
     try {
-      const isVideoUpload =
-        file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name);
-      const useMeshForDeviceUpload =
-        isVideoUpload && (file.size > 24 * 1024 * 1024 || newStreamingSite === 'multi_cloud');
-
-      if (useMeshForDeviceUpload) {
-        const sharded = await shardLocalFileToMultiCloudMesh({
-          file,
-          title: newTitle.trim() || file.name,
-          onProgress: (pct, msg) => {
-            setDeviceUploadPct(pct);
-            setDeviceUploadStatus(msg);
-          }
-        });
-        setNewUrl(sharded.streamUrl);
-        setNewMeshId(sharded.meshId);
-        setNewMeshStreamUrl(sharded.streamUrl);
-        setNewStreamingSite('multi_cloud');
-      } else {
-        const uploaded = await uploadFileToCloudFirestore(file, (pct, msg) => {
-          setDeviceUploadPct(pct);
-          setDeviceUploadStatus(msg);
-        });
-        setNewUrl(uploaded.cloudUrl);
-        if (uploaded.fileType === 'photo' && !newThumbnailUrl) {
-          setNewThumbnailUrl(uploaded.cloudUrl);
-        }
+      const uploaded = await uploadFileToCloudFirestore(file, (pct, msg) => {
+        setDeviceUploadPct(pct);
+        setDeviceUploadStatus(msg);
+      });
+      setNewUrl(uploaded.cloudUrl);
+      if (uploaded.fileType === 'photo' && !newThumbnailUrl) {
+        setNewThumbnailUrl(uploaded.cloudUrl);
       }
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
@@ -565,192 +408,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setDeviceUploadPct(0);
       e.target.value = '';
     }
-  };
-
-  const handleExclusiveVideoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('video/')) {
-      showToast('Please choose a video file (.mp4 or .webm)', 'error');
-      return;
-    }
-
-    setIsExtractingFrame(true);
-    setExtractedVideoName(file.name);
-    showToast('Capturing exact 50% middle-frame cover photo & preparing video...', 'info');
-
-    const videoUrl = URL.createObjectURL(file);
-    const tempVideo = document.createElement('video');
-    tempVideo.src = videoUrl;
-    tempVideo.muted = true;
-    tempVideo.playsInline = true;
-
-    tempVideo.onloadedmetadata = () => {
-      const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
-      tempVideo.currentTime = Number((dur * 0.5).toFixed(2));
-    };
-
-    tempVideo.onseeked = async () => {
-      const canvas = document.createElement('canvas');
-      const width = tempVideo.videoWidth || 640;
-      const height = tempVideo.videoHeight || 360;
-      const maxDim = 480;
-      let targetW = width;
-      let targetH = height;
-      if (targetW > maxDim || targetH > maxDim) {
-        if (targetW > targetH) {
-          targetH = Math.round((height * maxDim) / width);
-          targetW = maxDim;
-        } else {
-          targetW = Math.round((width * maxDim) / height);
-          targetH = maxDim;
-        }
-      }
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(tempVideo, 0, 0, targetW, targetH);
-        const thumb = canvas.toDataURL('image/jpeg', 0.72);
-        setNewThumbnailUrl(thumb);
-        if (!newTitle.trim()) {
-          setNewTitle(file.name.replace(/\.[^/.]+$/, ''));
-        }
-      }
-      URL.revokeObjectURL(videoUrl);
-
-      // If no video link was entered yet, upload the video file to Cloud (or Multi-Cloud Mesh if > 24 MB) so it goes live!
-      if (!newUrl.trim()) {
-        try {
-          setIsUploadingDeviceFile(true);
-          if (file.size > 24 * 1024 * 1024 || newStreamingSite === 'multi_cloud') {
-            const sharded = await shardLocalFileToMultiCloudMesh({
-              file,
-              title: newTitle.trim() || file.name,
-              onProgress: (pct, msg) => {
-                setDeviceUploadPct(pct);
-                setDeviceUploadStatus(msg);
-              }
-            });
-            setNewUrl(sharded.streamUrl);
-            setNewMeshId(sharded.meshId);
-            setNewMeshStreamUrl(sharded.streamUrl);
-            setNewStreamingSite('multi_cloud');
-            if (!newSize.trim()) setNewSize(formatFileBytes(file.size));
-            setUploadedDeviceFileName(file.name);
-          } else {
-            const uploaded = await uploadFileToCloudFirestore(file, (pct, msg) => {
-              setDeviceUploadPct(pct);
-              setDeviceUploadStatus(msg);
-            });
-            setNewUrl(uploaded.cloudUrl);
-            if (!newSize.trim()) setNewSize(uploaded.sizeFormatted);
-            setUploadedDeviceFileName(file.name);
-          }
-        } catch (err: any) {
-          console.warn('Video cloud upload note:', err?.message || err);
-        } finally {
-          setIsUploadingDeviceFile(false);
-          setDeviceUploadStatus('');
-          setDeviceUploadPct(0);
-        }
-      }
-
-      setIsExtractingFrame(false);
-      showToast('Exact 50% cover photo & video ready for live cloud sync!', 'success');
-      playSound('success', soundEnabled);
-      triggerHaptic('success', hapticsEnabled);
-    };
-
-    tempVideo.onerror = () => {
-      URL.revokeObjectURL(videoUrl);
-      setIsExtractingFrame(false);
-      showToast('Could not read that video file', 'error');
-    };
-    e.target.value = '';
-  };
-
-  const extractExactMiddleFrameFromUrl = (rawUrl: string) => {
-    const trimmed = rawUrl.trim();
-    if (!trimmed) return;
-    const driveId = extractGoogleDriveId(trimmed);
-    const isPlayableDirect =
-      /\.(mp4|webm|m4v|mov)(\?|$)/i.test(trimmed) ||
-      /^mesh:\/\//i.test(trimmed) ||
-      trimmed.includes('/api/media/mesh-stream/') ||
-      trimmed.includes('/api/media/cloud-stream/');
-
-    if (!driveId && !isPlayableDirect) return;
-
-    const tempVideo = document.createElement('video');
-    tempVideo.crossOrigin = 'anonymous';
-    tempVideo.muted = true;
-    tempVideo.playsInline = true;
-    tempVideo.preload = 'metadata';
-
-    if (driveId) {
-      const rk = extractGoogleDriveResourceKey(trimmed);
-      const rkParam = rk ? `&rk=${encodeURIComponent(rk)}` : '';
-      tempVideo.src = `/api/media/gdrive-stream/${encodeURIComponent(driveId)}?kind=video&mode=transcode&q=360p${rkParam}`;
-    } else {
-      tempVideo.src = normalizeMeshOrProxyUrl(trimmed);
-    }
-
-    const cleanup = () => {
-      try {
-        tempVideo.pause();
-        tempVideo.removeAttribute('src');
-        tempVideo.load();
-      } catch {}
-    };
-    const safetyTimer = window.setTimeout(cleanup, 12000);
-
-    tempVideo.onloadedmetadata = () => {
-      const dur = Number.isFinite(tempVideo.duration) && tempVideo.duration > 0 ? tempVideo.duration : 10;
-      tempVideo.currentTime = Number((dur * 0.5).toFixed(2));
-    };
-    tempVideo.onseeked = () => {
-      window.clearTimeout(safetyTimer);
-      try {
-        const vw = tempVideo.videoWidth || 480;
-        const vh = tempVideo.videoHeight || 270;
-        const maxDim = 480;
-        let tw = vw;
-        let th = vh;
-        if (tw > maxDim || th > maxDim) {
-          if (tw >= th) {
-            th = Math.max(1, Math.round((vh * maxDim) / vw));
-            tw = maxDim;
-          } else {
-            tw = Math.max(1, Math.round((vw * maxDim) / vh));
-            th = maxDim;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = tw;
-        canvas.height = th;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(tempVideo, 0, 0, tw, th);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
-          if (dataUrl && dataUrl.length > 120) {
-            setNewThumbnailUrl((prev) =>
-              !prev ||
-              prev.includes('drive.google.com/thumbnail') ||
-              prev.includes('lh3.googleusercontent.com/d/')
-                ? dataUrl
-                : prev
-            );
-          }
-        }
-      } catch {}
-      cleanup();
-    };
-    tempVideo.onerror = () => {
-      window.clearTimeout(safetyTimer);
-      cleanup();
-    };
   };
 
   const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>, isEditMode = false) => {
@@ -811,43 +468,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     e.target.value = '';
   };
 
-  const handleSliceNewUrlToMesh = async () => {
-    const targetUrl = newUrl.trim();
-    if (!targetUrl) {
-      showToast('Paste a Google Drive or MP4 URL first before slicing.', 'error');
-      return;
-    }
-    setIsShardingAdminVideo(true);
-    setAdminShardPct(5);
-    setAdminShardMsg('Initializing Dual-Gemini Multi-Cloud Mesh...');
-    playSound('click', soundEnabled);
-    try {
-      const res = await shardVideoToMultiCloudMesh({
-        url: targetUrl,
-        title: newTitle.trim() || undefined,
-        allowInteractiveAuth: true,
-        onProgress: (pct, msg) => {
-          setAdminShardPct(pct);
-          setAdminShardMsg(msg);
-        }
-      });
-      setNewMeshId(res.meshId);
-      setNewMeshStreamUrl(res.streamUrl);
-      setNewBackupStreamUrl(res.streamUrl);
-      setNewStreamingSite('multi_cloud');
-      playSound('success', soundEnabled);
-      triggerHaptic('success', hapticsEnabled);
-      showToast(
-        `Sliced into ${res.totalPieces} pieces across ${res.platformsUsed.length} free-tier clouds! Click Save Lesson to publish.`,
-        'success'
-      );
-    } catch (err: any) {
-      showToast(err?.message || 'Could not slice video into multi-cloud pieces.', 'error');
-    } finally {
-      setIsShardingAdminVideo(false);
-    }
-  };
-
   const handleAddMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
     const effectiveUrl = newUrl.trim() || (newSubFolderId === 'photos' ? newThumbnailUrl.trim() : '');
@@ -862,9 +482,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
     try {
       const isPhoto = newSubFolderId === 'photos';
-      const isVideo =
-        !isPhoto &&
-        (newSubFolderId === 'lecture' || isKnownVideoUrl(effectiveUrl));
 
       await createStudyMaterial({
         title: newTitle.trim(),
@@ -872,28 +489,17 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         subFolderId: newSubFolderId,
         categoryFolderId: newSubjectId === 'exclusive_content' ? newCategoryFolderId : undefined,
         driveUrl: effectiveUrl,
-        backupStreamUrl: newBackupStreamUrl.trim() || undefined,
-        streamingSite: newStreamingSite !== 'auto' ? newStreamingSite : undefined,
-        meshId: newMeshId.trim() || undefined,
-        meshStreamUrl: newMeshStreamUrl.trim() || undefined,
         thumbnailUrl: newThumbnailUrl.trim() || undefined,
-        type: isPhoto ? 'photo' : isVideo ? 'video' : 'pdf',
+        type: isPhoto ? 'photo' : 'pdf',
         chapter: newChapter.trim() || 'General',
-        size: newSize.trim() || (isPhoto ? 'Photo' : isVideo ? 'Video' : 'PDF')
+        size: newSize.trim() || (isPhoto ? 'Photo' : 'PDF')
       });
 
       setNewTitle('');
       setNewUrl('');
-      setNewBackupStreamUrl('');
-      setNewMeshId('');
-      setNewMeshStreamUrl('');
-      setAdminShardPct(0);
-      setAdminShardMsg('');
-      setNewStreamingSite('auto');
       setNewThumbnailUrl('');
       setNewChapter('');
       setNewSize('');
-      setExtractedVideoName('');
       setUploadedDeviceFileName('');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
@@ -1314,12 +920,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {sf.id === 'lecture' ? (
-                            <Video className="w-4 h-4 text-sky-500 shrink-0" />
+                            <FolderOpen className="w-4 h-4 text-sky-500 shrink-0" />
                           ) : (
                             <FileText className="w-4 h-4 text-rose-500 shrink-0" />
                           )}
                           <span className="text-xs font-bold truncate">
-                            {newSubjectId === 'exclusive_content' && sf.id === 'lecture' ? 'Videos' : sf.title}
+                            {newSubjectId === 'exclusive_content' && sf.id === 'lecture' ? 'Resources' : sf.title}
                           </span>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
@@ -1362,60 +968,15 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </div>
               )}
 
-              {/* Streaming Site / Area Selector */}
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
-                    <Server className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                    <span>Streaming Site / Area</span>
-                  </label>
-                  <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
-                    Bypass Google Drive Limits
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {(
-                    Object.keys(STREAMING_SITE_META) as Array<keyof typeof STREAMING_SITE_META>
-                  ).map((siteKey) => {
-                    const meta = STREAMING_SITE_META[siteKey];
-                    const active = newStreamingSite === siteKey;
-                    return (
-                      <button
-                        key={siteKey}
-                        type="button"
-                        onClick={() => {
-                          setNewStreamingSite(siteKey);
-                          playSound('pop', soundEnabled);
-                          triggerHaptic('light', hapticsEnabled);
-                        }}
-                        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-left transition cursor-pointer ${
-                          active
-                            ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
-                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
-                        }`}
-                      >
-                        <span className="text-xs font-bold truncate">{meta.label}</span>
-                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 shrink-0">
-                          {meta.badge}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] leading-relaxed">
-                  {STREAMING_SITE_META[newStreamingSite].hint}
-                </p>
-              </div>
-
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                    Primary Stream Link (or Upload File from Device) <span className="text-rose-500">*</span>
+                    Resource Link (or Upload File from Device) <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="file"
                     ref={directFileUploadInputRef}
-                    accept="video/*,image/*,application/pdf,.pdf,.mp4,.webm,.jpg,.jpeg,.png"
+                    accept="image/*,application/pdf,.pdf,.jpg,.jpeg,.png"
                     onChange={handleDirectDeviceFileSelect}
                     className="hidden"
                   />
@@ -1446,76 +1007,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       autoThumb &&
                       (!newThumbnailUrl ||
                         newThumbnailUrl.includes('drive.google.com/thumbnail') ||
-                        newThumbnailUrl.includes('img.youtube.com') ||
-                        newThumbnailUrl.includes('archive.org/services/img'))
+                        newThumbnailUrl.includes('img.youtube.com'))
                     ) {
                       setNewThumbnailUrl(autoThumb);
                     }
-                    extractExactMiddleFrameFromUrl(val);
                   }}
-                  placeholder={STREAMING_SITE_META[newStreamingSite].placeholder}
+                  placeholder="Paste Google Drive, PDF, or Image link"
                   className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                 />
-
-                {/* Backup Mirror Stream URL (Anti-Fallback Failover) */}
-                <div className="pt-1 space-y-1">
-                  <label className="text-[11px] font-bold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
-                    <Server className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Backup Mirror Stream URL (Optional Anti-Fallback Failover)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={newBackupStreamUrl}
-                    onChange={(e) => setNewBackupStreamUrl(e.target.value)}
-                    placeholder="Optional backup CDN MP4 / HLS .m3u8 / Archive / Dropbox / YouTube link"
-                    className="w-full rounded-full liquid-acrylic-input px-4 py-2.5 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-emerald-500/35 focus:outline-none min-h-[40px]"
-                  />
-                </div>
-
-                {/* Multi-Cloud Piece Slicing Action */}
-                {newSubFolderId !== 'photos' &&
-                  (newStreamingSite === 'multi_cloud' ||
-                    newUrl.toLowerCase().includes('drive.google.com') ||
-                    /\.mp4(\?|$)/i.test(newUrl)) && (
-                    <div className="pt-1 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleSliceNewUrlToMesh()}
-                          disabled={isShardingAdminVideo || !newUrl.trim()}
-                          className="liquid-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[38px]"
-                        >
-                          <Server className="w-3.5 h-3.5" />
-                          <span>
-                            {isShardingAdminVideo
-                              ? `Slicing (${adminShardPct}%)...`
-                              : newMeshId
-                                ? 'Re-Verify Multi-Cloud Pieces'
-                                : 'Slice Link into Multi-Cloud Pieces'}
-                          </span>
-                        </button>
-                        {newMeshId && !isShardingAdminVideo && (
-                          <span className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            ✓ Mesh Active: {newMeshId.slice(0, 14)}…
-                          </span>
-                        )}
-                      </div>
-                      {isShardingAdminVideo && (
-                        <div className="p-2.5 rounded-[14px] bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
-                          <div className="flex items-center justify-between text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                            <span className="truncate">{adminShardMsg}</span>
-                            <span className="shrink-0 ml-2">{adminShardPct}%</span>
-                          </div>
-                          <div className="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                            <div
-                              className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-200"
-                              style={{ width: `${Math.max(5, adminShardPct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
 
                 {isUploadingDeviceFile && deviceUploadStatus && (
                   <div className="p-3 rounded-[16px] bg-sky-500/12 border border-sky-500/30 space-y-1.5">
@@ -1604,71 +1103,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   </button>
                 )}
               </div>
-
-              {newSubFolderId !== 'photos' && (
-                <div
-                  className={`space-y-2.5 p-4 rounded-[18px] border ${
-                    newSubjectId === 'exclusive_content'
-                      ? 'border-pink-500/35 bg-pink-500/10'
-                      : 'border-sky-500/35 bg-sky-500/10'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-xs font-bold flex items-center gap-2 ${
-                        newSubjectId === 'exclusive_content'
-                          ? 'text-pink-700 dark:text-pink-200'
-                          : 'text-sky-700 dark:text-sky-200'
-                      }`}
-                    >
-                      <Film
-                        className={`w-4 h-4 ${
-                          newSubjectId === 'exclusive_content' ? 'text-pink-500' : 'text-sky-500'
-                        }`}
-                      />
-                      <span>Upload Video &amp; Auto-Capture 50% Cover DP</span>
-                    </span>
-                  </div>
-
-                  <input
-                    type="file"
-                    ref={exclusiveVideoInputRef}
-                    accept="video/*"
-                    onChange={handleExclusiveVideoSelect}
-                    className="hidden"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => exclusiveVideoInputRef.current?.click()}
-                    disabled={isExtractingFrame}
-                    className={`liquid-btn w-full flex items-center justify-center gap-2 py-3 px-4 rounded-full text-white text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px] ${
-                      newSubjectId === 'exclusive_content'
-                        ? 'bg-gradient-to-r from-rose-500 to-pink-500'
-                        : 'bg-gradient-to-r from-sky-500 to-cyan-500'
-                    }`}
-                  >
-                    <Video className={`w-4 h-4 ${isExtractingFrame ? 'animate-spin' : ''}`} />
-                    <span>
-                      {isExtractingFrame
-                        ? 'Capturing 50% cover & uploading...'
-                        : 'Select Video (Extracts 50% Cover + Cloud/Multi-Cloud Upload)'}
-                    </span>
-                  </button>
-
-                  {extractedVideoName && (
-                    <p
-                      className={`text-xs font-mono truncate ${
-                        newSubjectId === 'exclusive_content'
-                          ? 'text-pink-700 dark:text-pink-200'
-                          : 'text-sky-700 dark:text-sky-200'
-                      }`}
-                    >
-                      Selected: {extractedVideoName}
-                    </p>
-                  )}
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
@@ -1769,10 +1203,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                               alt={mat.title}
                               className="w-10 h-10 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
                             />
-                          ) : mat.type === 'video' ? (
-                            <div className="w-10 h-10 rounded-[12px] bg-sky-500/15 border border-sky-500/25 flex items-center justify-center shrink-0 text-sky-600 dark:text-sky-400">
-                              <Video className="w-4 h-4" />
-                            </div>
                           ) : (
                             <div className="w-10 h-10 rounded-[12px] bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0 text-rose-600 dark:text-rose-400">
                               <FileText className="w-4 h-4" />
@@ -1786,16 +1216,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                               <span>
                                 {mat.subjectId} / {mat.subFolderId || 'notes'}
                               </span>
-                              {(mat.meshId || mat.meshStreamUrl) && (
-                                <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400">
-                                  • Multi-Cloud Mesh
-                                </span>
-                              )}
-                              {mat.backupStreamUrl && (
-                                <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                                  • Mirror Set
-                                </span>
-                              )}
                             </p>
                           </div>
                         </div>
@@ -1809,7 +1229,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                               } else {
                                 setEditingStreamMatId(mat.id);
                                 setEditPrimaryUrl(mat.driveUrl || mat.pdfUrl || '');
-                                setEditBackupUrl(mat.backupStreamUrl || '');
                               }
                             }}
                             className={`liquid-btn p-2 rounded-full liquid-acrylic-tile cursor-pointer min-h-[36px] ${
@@ -1817,9 +1236,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                                 ? 'text-sky-600 dark:text-sky-300 ring-1 ring-sky-500/50'
                                 : 'text-sky-600 dark:text-sky-400'
                             }`}
-                            title="Edit streaming link or add backup mirror"
+                            title="Edit resource link"
                           >
-                            <Server className="w-4 h-4" />
+                            <SlidersHorizontal className="w-4 h-4" />
                           </button>
 
                           <button
@@ -1864,7 +1283,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         <div className="p-3 rounded-[16px] bg-black/[0.04] dark:bg-white/[0.04] border border-black/10 dark:border-white/10 space-y-2.5">
                           <div className="space-y-1">
                             <label className="text-[11px] font-bold text-[#14171F] dark:text-[#F2F4F8]">
-                              Primary Stream URL (CDN MP4, HLS .m3u8, Archive, Dropbox, YouTube, Drive)
+                              Resource URL (Google Drive, PDF, or Image)
                             </label>
                             <input
                               type="text"
@@ -1873,91 +1292,32 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                               className="w-full rounded-full liquid-acrylic-input px-3.5 py-2 text-xs font-mono text-[#14171F] dark:text-[#F2F4F8] focus:outline-none"
                             />
                           </div>
-                          <div className="space-y-1">
-                            <label className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                              Backup Mirror URL (Optional Anti-Fallback Failover)
-                            </label>
-                            <input
-                              type="text"
-                              value={editBackupUrl}
-                              onChange={(e) => setEditBackupUrl(e.target.value)}
-                              placeholder="Optional CDN / Dropbox / Archive / YouTube mirror"
-                              className="w-full rounded-full liquid-acrylic-input px-3.5 py-2 text-xs font-mono text-[#14171F] dark:text-[#F2F4F8] focus:outline-none"
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
                             <button
                               type="button"
-                              disabled={isShardingSavedMatId === mat.id || !editPrimaryUrl.trim()}
-                              onClick={async () => {
-                                const src = editPrimaryUrl.trim();
-                                if (!src) return;
-                                setIsShardingSavedMatId(mat.id);
-                                setSavedShardMsg('Slicing MP4 pieces...');
-                                try {
-                                  const res = await shardVideoToMultiCloudMesh({
-                                    url: src,
-                                    title: mat.title,
-                                    allowInteractiveAuth: true,
-                                    onProgress: (_pct, msg) => setSavedShardMsg(msg)
-                                  });
-                                  setEditBackupUrl(res.streamUrl);
-                                  await updateStudyMaterial(mat.id, {
-                                    driveUrl: src,
-                                    backupStreamUrl: res.streamUrl,
-                                    meshId: res.meshId,
-                                    meshStreamUrl: res.streamUrl,
-                                    streamingSite: 'multi_cloud'
-                                  });
-                                  playSound('success', soundEnabled);
-                                  showToast(
-                                    `"${mat.title}" sliced into ${res.totalPieces} pieces across ${res.platformsUsed.length} cloud hosts!`,
-                                    'success'
-                                  );
-                                } catch (err: any) {
-                                  showToast(err?.message || 'Could not slice into multi-cloud pieces.', 'error');
-                                } finally {
-                                  setIsShardingSavedMatId(null);
-                                  setSavedShardMsg('');
-                                }
-                              }}
-                              className="liquid-btn px-3.5 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                              onClick={() => setEditingStreamMatId(null)}
+                              className="liquid-btn px-3 py-1.5 rounded-full liquid-acrylic-tile text-xs font-bold cursor-pointer"
                             >
-                              <Server className="w-3.5 h-3.5" />
-                              <span>
-                                {isShardingSavedMatId === mat.id
-                                  ? savedShardMsg || 'Slicing...'
-                                  : 'Slice → Multi-Cloud'}
-                              </span>
+                              Cancel
                             </button>
-                            <div className="flex items-center gap-2 ml-auto">
-                              <button
-                                type="button"
-                                onClick={() => setEditingStreamMatId(null)}
-                                className="liquid-btn px-3 py-1.5 rounded-full liquid-acrylic-tile text-xs font-bold cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const trimmedPrimary = editPrimaryUrl.trim();
-                                  if (!trimmedPrimary) {
-                                    showToast('Primary stream URL cannot be empty.', 'error');
-                                    return;
-                                  }
-                                  await updateStudyMaterial(mat.id, {
-                                    driveUrl: trimmedPrimary,
-                                    backupStreamUrl: editBackupUrl.trim() || undefined
-                                  });
-                                  setEditingStreamMatId(null);
-                                }}
-                                className="liquid-btn px-4 py-1.5 rounded-full bg-sky-500 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1"
-                              >
-                                <Save className="w-3.5 h-3.5" />
-                                <span>Save Stream Links</span>
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const trimmedPrimary = editPrimaryUrl.trim();
+                                if (!trimmedPrimary) {
+                                  showToast('Resource URL cannot be empty.', 'error');
+                                  return;
+                                }
+                                await updateStudyMaterial(mat.id, {
+                                  driveUrl: trimmedPrimary
+                                });
+                                setEditingStreamMatId(null);
+                              }}
+                              className="liquid-btn px-4 py-1.5 rounded-full bg-sky-500 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              <span>Save Link</span>
+                            </button>
                           </div>
                         </div>
                       )}
@@ -2105,10 +1465,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           alt={mat.title}
                           className="w-10 h-10 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
                         />
-                      ) : mat.type === 'video' ? (
-                        <div className="w-10 h-10 rounded-[12px] bg-sky-500/15 border border-sky-500/25 flex items-center justify-center shrink-0 text-sky-600 dark:text-sky-400">
-                          <Video className="w-4 h-4" />
-                        </div>
                       ) : (
                         <div className="w-10 h-10 rounded-[12px] bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0 text-rose-600 dark:text-rose-400">
                           <FileText className="w-4 h-4" />
@@ -2184,10 +1540,10 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               <div>
                 <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-sky-500" />
-                  <span>Dual Gemini Orchestrator &amp; Drive Bypass Engine</span>
+                  <span>Dual Gemini System Manager</span>
                 </h2>
                 <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                  Coordinated server-side dual-model system managing stream failover, runtime tuning, and Drive security bypass.
+                  Coordinated server-side dual-model system managing runtime tuning, diagnostics, and catalog health.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -2225,7 +1581,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </div>
                 <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
                   {aiStatusData?.models.triage.role ||
-                    'Fast Stream Triage, Telemetry Classification & Anomaly Detection'}
+                    'Fast Triage, Telemetry Classification & Anomaly Detection'}
                 </p>
                 <div className="pt-1 flex items-center gap-4 text-xs font-mono font-bold text-[#14171F] dark:text-[#F2F4F8]">
                   <span>Calls: {aiStatusData?.models.triage.calls ?? 0}</span>
@@ -2244,7 +1600,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </div>
                 <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
                   {aiStatusData?.models.orchestrator.role ||
-                    'Deep Bypass Orchestration, Glitch Remediation & System Health Planning'}
+                    'Deep Runtime Orchestration, Glitch Remediation & System Health Planning'}
                 </p>
                 <div className="pt-1 flex items-center gap-4 text-xs font-mono font-bold text-[#14171F] dark:text-[#F2F4F8]">
                   <span>Calls: {aiStatusData?.models.orchestrator.calls ?? 0}</span>
@@ -2253,12 +1609,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               </div>
             </div>
 
-            {/* Stream Infrastructure & Google Drive Bypass Telemetry */}
+            {/* AI Runtime & Catalog Telemetry */}
             <div className="p-4 rounded-[20px] liquid-acrylic-tile space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                  <span>Google Drive Bypass &amp; Streaming Telemetry</span>
+                  <span>AI Runtime &amp; Catalog Telemetry</span>
                 </h3>
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
@@ -2273,21 +1629,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
-                  <p className="text-[10px] text-[#5A6275] dark:text-[#9AA3B8]">Drive Cached Streams</p>
+                  <p className="text-[10px] text-[#5A6275] dark:text-[#9AA3B8]">Total AI Calls</p>
                   <p className="font-mono font-extrabold text-sm text-[#14171F] dark:text-[#F2F4F8]">
-                    {aiStatusData?.streamInfra?.gdriveCachedStreams ?? 0}
-                  </p>
-                </div>
-                <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
-                  <p className="text-[10px] text-[#5A6275] dark:text-[#9AA3B8]">OAuth Active Sessions</p>
-                  <p className="font-mono font-extrabold text-sm text-[#14171F] dark:text-[#F2F4F8]">
-                    {aiStatusData?.streamInfra?.activeOAuthSessions ?? 0}
-                  </p>
-                </div>
-                <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
-                  <p className="text-[10px] text-[#5A6275] dark:text-[#9AA3B8]">Stream-Ahead Buffer</p>
-                  <p className="font-mono font-extrabold text-sm text-[#14171F] dark:text-[#F2F4F8]">
-                    {Math.round((aiStatusData?.streamInfra?.streamAheadBytes ?? 0) / (1024 * 1024))} MB
+                    {(aiStatusData?.models.triage.calls ?? 0) + (aiStatusData?.models.orchestrator.calls ?? 0)}
                   </p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
@@ -2296,73 +1640,20 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                     {aiStatusData?.cacheHits ?? 0}
                   </p>
                 </div>
+                <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
+                  <p className="text-[10px] text-[#5A6275] dark:text-[#9AA3B8]">Saved Materials</p>
+                  <p className="font-mono font-extrabold text-sm text-[#14171F] dark:text-[#F2F4F8]">
+                    {studyMaterials.length}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
+                  <p className="text-[10px] text-[#5A6275] dark:text-[#9AA3B8]">Total Failures</p>
+                  <p className="font-mono font-extrabold text-sm text-[#14171F] dark:text-[#F2F4F8]">
+                    {aiStatusData?.totalFailures ?? 0}
+                  </p>
+                </div>
               </div>
-
-              {aiStatusData?.streamInfra?.recentDriveFailures &&
-                aiStatusData.streamInfra.recentDriveFailures.length > 0 && (
-                  <div className="pt-1 space-y-1">
-                    <p className="text-[11px] font-bold text-[#5A6275] dark:text-[#9AA3B8]">
-                      Recent Intercepted Drive Blocks (Auto-Routed to Bypass):
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {aiStatusData.streamInfra.recentDriveFailures.slice(0, 6).map((f) => (
-                        <span
-                          key={`${f.fileId}-${f.at}`}
-                          className="px-2 py-0.5 rounded-md bg-rose-500/12 border border-rose-500/25 text-[10px] font-mono text-rose-700 dark:text-rose-300"
-                        >
-                          {f.fileId.slice(0, 10)}… · {f.reason}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
             </div>
-
-            {/* Connected Free-Tier Cloud Streaming Platforms (Read-Only Status) */}
-            {aiStatusData?.multiCloudPlatforms && aiStatusData.multiCloudPlatforms.length > 0 && (
-              <div className="p-4 rounded-[20px] liquid-acrylic-tile space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
-                    <Server className="w-4 h-4 text-sky-500" />
-                    <span>Connected Free-Tier Cloud Streaming Platforms</span>
-                  </h3>
-                  <span className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    {aiStatusData.multiCloudPlatforms.filter((p) => p.configured).length} /{' '}
-                    {aiStatusData.multiCloudPlatforms.length} Active
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                  {aiStatusData.multiCloudPlatforms.map((plat) => (
-                    <div
-                      key={plat.id}
-                      className={`p-3 rounded-[16px] border space-y-1 ${
-                        plat.configured
-                          ? 'bg-emerald-500/10 border-emerald-500/30'
-                          : 'bg-black/[0.03] dark:bg-white/[0.04] border-black/10 dark:border-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
-                          {plat.name}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
-                            plat.configured
-                              ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-black/10 dark:bg-white/10 text-[#5A6275] dark:text-[#9AA3B8]'
-                          }`}
-                        >
-                          {plat.configured ? (plat.alwaysOn ? 'ALWAYS ON' : 'ACTIVE') : 'OPTIONAL'}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-[#5A6275] dark:text-[#9AA3B8] leading-snug">
-                        {plat.freeTierSpec} · {plat.role}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Real Upstream / Config Error Propagation */}
             {(aiAuditError || aiStatusData?.lastError) && (
@@ -2394,7 +1685,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   <strong>Orchestrator:</strong> {aiAuditResult.orchestratorModelAnalysis}
                 </p>
                 <p className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                  <strong>Bypass Readiness:</strong> {aiAuditResult.driveBypassReadiness}
+                  <strong>Catalog Readiness:</strong> {aiAuditResult.driveBypassReadiness}
                 </p>
                 {aiAuditResult.recommendedActions.length > 0 && (
                   <ul className="list-disc pl-4 space-y-1 text-[#5A6275] dark:text-[#9AA3B8]">

@@ -97,28 +97,6 @@ export const setInMemoryAccessToken = (token: string | null, user?: User | null)
 };
 
 /**
- * Lightweight 1-tap Google Drive Readonly unlock for students streaming restricted/over-quota Drive lectures
- */
-export const unlockDriveAccessWithGoogle = async (): Promise<string | null> => {
-  try {
-    isSigningIn = true;
-    const driveProvider = new GoogleAuthProvider();
-    driveProvider.addScope('https://www.googleapis.com/auth/drive.readonly');
-    driveProvider.setCustomParameters({ prompt: 'select_account' });
-    const result = await signInWithPopup(auth, driveProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (credential?.accessToken) {
-      cachedAccessToken = credential.accessToken;
-      cachedUser = result.user;
-      return credential.accessToken;
-    }
-    return null;
-  } finally {
-    isSigningIn = false;
-  }
-};
-
-/**
  * Get cached in-memory access token
  */
 export const getAccessToken = async (): Promise<string | null> => {
@@ -244,7 +222,7 @@ export async function createGoogleClassroomCourse(
     body: JSON.stringify({
       name,
       section: section || 'Class 10th Live Batch',
-      descriptionHeading: descriptionHeading || 'Study Alpha pro Live Stream Classroom',
+      descriptionHeading: descriptionHeading || 'Study Alpha pro Classroom',
       ownerId: 'me',
       courseState: 'ACTIVE'
     })

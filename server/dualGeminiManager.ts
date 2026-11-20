@@ -17,53 +17,12 @@ export class GeminiManagerError extends Error {
   }
 }
 
-export interface StreamOrchestrationInput {
-  url?: string;
-  fileId?: string;
-  provider?: string;
-  errorReason?: string;
-  currentTier?: number;
-  hasOAuth?: boolean;
-  hasBackupMirror?: boolean;
-  effectiveNetwork?: string;
-  isTouchDevice?: boolean;
-}
-
-export interface StreamTriageResult {
-  failureCategory:
-    | 'quota_exceeded'
-    | 'permission_denied'
-    | 'login_wall'
-    | 'cors_or_range_block'
-    | 'slow_network_stall'
-    | 'upstream_timeout'
-    | 'healthy_or_unknown';
-  bypassRequired: boolean;
-  recommendedHostClass: 'oauth_drive_v3' | 'browser_cdn' | 'server_transcode' | 'backup_mirror' | 'multi_cloud_mesh';
-  severity: 'low' | 'medium' | 'high';
-  triageSummary: string;
-}
-
-export interface StreamOrchestrationResult {
-  triage: StreamTriageResult;
-  recommendedTierSequence: string[];
-  shouldEngageMaskedDriveBypass: boolean;
-  shouldPromptGoogleUnlock: boolean;
-  shouldSwitchToBackupMirror: boolean;
-  preferredQuality: 'auto' | '720p' | '480p' | '360p';
-  userNotice: string;
-  technicalSummary: string;
-  modelsUsed: [typeof GEMINI_TRIAGE_MODEL, typeof GEMINI_ORCHESTRATOR_MODEL];
-  cached?: boolean;
-}
-
 export interface DualRuntimeOptimizationResult {
   animationTier: 'full' | 'balanced' | 'calm';
   enableBackdropBlur: boolean;
   enableAmbientOrbs: boolean;
   viewportRootMargin: '60px 0px' | '140px 0px' | '240px 0px';
   prefetchBatchSize: number;
-  videoPreloadStrategy: 'none' | 'metadata' | 'auto';
   notesSyncDebounceMs: number;
   healingDirectives: Array<{
     target: 'media' | 'notes' | 'images' | 'cache' | 'ui';
@@ -94,26 +53,6 @@ export interface AdminSystemAuditResult {
   generatedAt: number;
 }
 
-export interface MultiCloudMeshPlanInput {
-  fileId?: string;
-  sourceUrl?: string;
-  estimatedBytes?: number;
-  activePlatforms: Array<{ id: string; label: string; freeTierLimit: string }>;
-  driveFailureReason?: string;
-  hasOAuth?: boolean;
-}
-
-export interface MultiCloudMeshPlanResult {
-  pieceBytes: number;
-  replicationFactor: number;
-  orderedPlatformIds: string[];
-  deliveryProtocol: 'multi_cloud_range_206' | 'hybrid_cloud_edge';
-  ingestStrategy: 'server_pull_slice' | 'browser_oauth_slice';
-  routingRationale: string;
-  modelsUsed: string[];
-  aiPowered: boolean;
-}
-
 export interface DualGeminiTelemetry {
   configured: boolean;
   models: {
@@ -139,8 +78,6 @@ interface CacheEntry<T> {
 
 const AI_CACHE_TTL_MS = 5 * 60 * 1000;
 const ADMIN_AUDIT_CACHE_TTL_MS = 45 * 1000;
-const ORCHESTRATION_CACHE = new Map<string, CacheEntry<StreamOrchestrationResult>>();
-const ORCHESTRATION_INFLIGHT = new Map<string, Promise<StreamOrchestrationResult>>();
 const RUNTIME_OPT_CACHE = new Map<string, CacheEntry<DualRuntimeOptimizationResult>>();
 const RUNTIME_OPT_INFLIGHT = new Map<string, Promise<DualRuntimeOptimizationResult>>();
 const ADMIN_AUDIT_CACHE = new Map<string, CacheEntry<AdminSystemAuditResult>>();
@@ -335,13 +272,13 @@ export function getDualGeminiManagerStatus(): DualGeminiTelemetry {
     models: {
       triage: {
         id: GEMINI_TRIAGE_MODEL,
-        role: 'Fast Stream Triage, Telemetry Classification & Anomaly Detection',
+        role: 'Fast Device Triage, Telemetry Classification & Anomaly Detection',
         calls: stats.triageCalls,
         avgLatencyMs: stats.triageCalls > 0 ? Math.round(stats.triageTotalMs / stats.triageCalls) : 0,
       },
       orchestrator: {
         id: GEMINI_ORCHESTRATOR_MODEL,
-        role: 'Deep Bypass Orchestration, Glitch Remediation & System Health Planning',
+        role: 'Glitch Remediation, Library Diagnostics & System Health Planning',
         calls: stats.orchestratorCalls,
         avgLatencyMs:
           stats.orchestratorCalls > 0 ? Math.round(stats.orchestratorTotalMs / stats.orchestratorCalls) : 0,
@@ -353,142 +290,6 @@ export function getDualGeminiManagerStatus(): DualGeminiTelemetry {
     lastError: stats.lastError,
     recentEvents: stats.recentEvents,
   };
-}
-
-/**
- * Dual-Gemini Stream & Drive Security Bypass Orchestrator:
- * Model A (gemini-3.1-flash-lite) triages the exact upstream block / stall signal.
- * Model B (gemini-4-hydrogen) builds the optimal multi-tier recovery plan.
- */
-export async function orchestrateStreamRecoveryDualGemini(
-  input: StreamOrchestrationInput
-): Promise<StreamOrchestrationResult> {
-  const cacheKey = JSON.stringify({
-    fid: input.fileId || '',
-    prov: input.provider || '',
-    err: (input.errorReason || '').slice(0, 120),
-    tier: input.currentTier ?? 0,
-    oauth: Boolean(input.hasOAuth),
-    backup: Boolean(input.hasBackupMirror),
-    net: input.effectiveNetwork || '4g',
-  });
-
-  const cached = ORCHESTRATION_CACHE.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    stats.cacheHits += 1;
-    return { ...cached.value, cached: true };
-  }
-
-  const inflight = ORCHESTRATION_INFLIGHT.get(cacheKey);
-  if (inflight) {
-    return inflight;
-  }
-
-  const task = (async (): Promise<StreamOrchestrationResult> => {
-    try {
-      // Stage 1: Model A fast structured failure classification
-      const triage = await runTriageModel<StreamTriageResult>(
-        'stream-orchestrate',
-        'You classify video streaming & Google Drive playback block telemetry quickly and accurately. Return concise JSON only.',
-        JSON.stringify(input),
-        {
-          type: Type.OBJECT,
-          properties: {
-            failureCategory: {
-              type: Type.STRING,
-              enum: [
-                'quota_exceeded',
-                'permission_denied',
-                'login_wall',
-                'cors_or_range_block',
-                'slow_network_stall',
-                'upstream_timeout',
-                'healthy_or_unknown',
-              ],
-            },
-            bypassRequired: { type: Type.BOOLEAN },
-            recommendedHostClass: {
-              type: Type.STRING,
-              enum: [
-                'oauth_drive_v3',
-                'browser_cdn',
-                'server_transcode',
-                'backup_mirror',
-                'multi_cloud_mesh',
-              ],
-            },
-            severity: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
-            triageSummary: { type: Type.STRING },
-          },
-          required: [
-            'failureCategory',
-            'bypassRequired',
-            'recommendedHostClass',
-            'severity',
-            'triageSummary',
-          ],
-        }
-      );
-
-      // Stage 2: Model B deep orchestration plan
-      const plan = await runOrchestratorModel<
-        Omit<StreamOrchestrationResult, 'triage' | 'modelsUsed' | 'cached'>
-      >(
-        'stream-orchestrate',
-        'You are StudyPulse Alpha Pro Dual-Engine Stream Orchestrator. Given telemetry + Stage-1 triage, select the exact ordered bypass tiers (from: multi_cloud_piece_mesh, oauth_v3, browser_direct_cdn, server_transcode_360p, backup_mirror) so lectures play cleanly inside our custom HTML5 player without ever opening Google Drive native video player. Always set shouldEngageMaskedDriveBypass to false. Keep userNotice under 14 words.',
-        JSON.stringify({ input, triage }),
-        {
-          type: Type.OBJECT,
-          properties: {
-            recommendedTierSequence: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-            shouldEngageMaskedDriveBypass: { type: Type.BOOLEAN },
-            shouldPromptGoogleUnlock: { type: Type.BOOLEAN },
-            shouldSwitchToBackupMirror: { type: Type.BOOLEAN },
-            preferredQuality: {
-              type: Type.STRING,
-              enum: ['auto', '720p', '480p', '360p'],
-            },
-            userNotice: { type: Type.STRING },
-            technicalSummary: { type: Type.STRING },
-          },
-          required: [
-            'recommendedTierSequence',
-            'shouldEngageMaskedDriveBypass',
-            'shouldPromptGoogleUnlock',
-            'shouldSwitchToBackupMirror',
-            'preferredQuality',
-            'userNotice',
-            'technicalSummary',
-          ],
-        }
-      );
-
-      const finalResult: StreamOrchestrationResult = {
-        triage,
-        ...plan,
-        shouldEngageMaskedDriveBypass: false,
-        modelsUsed: [GEMINI_TRIAGE_MODEL, GEMINI_ORCHESTRATOR_MODEL],
-        cached: false,
-      };
-
-      ORCHESTRATION_CACHE.set(cacheKey, {
-        expiresAt: Date.now() + AI_CACHE_TTL_MS,
-        value: finalResult,
-      });
-      return finalResult;
-    } catch (err) {
-      recordEvent('stream-orchestrate', (err as Error)?.message || 'Failed', false);
-      throw err;
-    } finally {
-      ORCHESTRATION_INFLIGHT.delete(cacheKey);
-    }
-  })();
-
-  ORCHESTRATION_INFLIGHT.set(cacheKey, task);
-  return task;
 }
 
 /**
@@ -566,7 +367,6 @@ export async function optimizeRuntimeDualGemini(
             ? '240px 0px'
             : '140px 0px',
         prefetchBatchSize: triage.networkClass === 'constrained' ? 2 : triage.hardwareClass === 'high_end' ? 5 : 3,
-        videoPreloadStrategy: triage.networkClass === 'constrained' ? 'none' : 'metadata',
         notesSyncDebounceMs: triage.hardwareClass === 'low_end' ? 320 : 180,
         healingDirectives: [],
         aiPowered: true,
@@ -597,7 +397,6 @@ export async function optimizeRuntimeDualGemini(
             enum: ['60px 0px', '140px 0px', '240px 0px'],
           },
           prefetchBatchSize: { type: Type.INTEGER },
-          videoPreloadStrategy: { type: Type.STRING, enum: ['none', 'metadata', 'auto'] },
           notesSyncDebounceMs: { type: Type.INTEGER },
           healingDirectives: {
             type: Type.ARRAY,
@@ -618,7 +417,6 @@ export async function optimizeRuntimeDualGemini(
           'enableAmbientOrbs',
           'viewportRootMargin',
           'prefetchBatchSize',
-          'videoPreloadStrategy',
           'notesSyncDebounceMs',
           'healingDirectives',
         ],
@@ -702,20 +500,18 @@ export async function diagnoseGlitchDualGemini(
 }
 
 /**
- * Dual-Gemini Admin Live Health Audit (runs live diagnostics across streaming, caches, and active failures)
+ * Dual-Gemini Admin Live Health Audit (runs live diagnostics across library catalog & runtime health)
  */
 export async function runAdminSystemAuditDualGemini(snapshot: {
   totalMaterials: number;
   driveMaterialsCount: number;
   nonDriveMaterialsCount: number;
   telemetry: DualGeminiTelemetry;
-  recentDriveFailures: Array<{ fileId: string; reason: string; at: number }>;
 }): Promise<AdminSystemAuditResult> {
   const auditKey = JSON.stringify({
     t: snapshot.totalMaterials,
     d: snapshot.driveMaterialsCount,
     n: snapshot.nonDriveMaterialsCount,
-    f: snapshot.recentDriveFailures.length,
     err: snapshot.telemetry.lastError?.at || 0
   });
 
@@ -736,7 +532,7 @@ export async function runAdminSystemAuditDualGemini(snapshot: {
       triageModelSummary: string;
     }>(
       'admin-audit',
-      'Inspect streaming library distribution and recent Drive bypass failures concisely.',
+      'Inspect study library distribution and document catalog health concisely.',
       JSON.stringify(snapshot),
       {
         type: Type.OBJECT,
@@ -755,7 +551,7 @@ export async function runAdminSystemAuditDualGemini(snapshot: {
       driveBypassReadiness: string;
     }>(
       'admin-audit',
-      'Act as Senior Streaming Infrastructure Architect for an educational app. Summarize streaming health, Drive bypass coverage (OAuth v3 + browser CDN + transcode + masked Drive preview shield), and concrete admin actions.',
+      'Act as Senior Study Library Architect for an educational app (documents, PDFs, notes, photos; streaming servers are permanently removed). Summarize catalog health, document readiness, and concrete admin actions.',
       JSON.stringify({ snapshot, triage }),
       {
         type: Type.OBJECT,
@@ -800,97 +596,4 @@ export async function runAdminSystemAuditDualGemini(snapshot: {
   return task;
 }
 
-const MESH_PLAN_CACHE = new Map<string, CacheEntry<MultiCloudMeshPlanResult>>();
-
-/**
- * Dual-Gemini Multi-Cloud Piece Planner:
- * Model A (gemini-3.1-flash-lite) classifies optimal ingest path & replication tier.
- * Model B (gemini-4-hydrogen) chooses ordered multi-platform piece routing.
- */
-export async function planMultiCloudMeshDualGemini(
-  input: MultiCloudMeshPlanInput
-): Promise<MultiCloudMeshPlanResult> {
-  const key = JSON.stringify({
-    fid: input.fileId || '',
-    sz: input.estimatedBytes || 0,
-    plats: input.activePlatforms.map((p) => p.id).sort(),
-    err: input.driveFailureReason || '',
-    oauth: Boolean(input.hasOAuth),
-  });
-  const cached = MESH_PLAN_CACHE.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
-    stats.cacheHits += 1;
-    return cached.value;
-  }
-
-  const triage = await runTriageModel<{
-    recommendedIngest: 'server_pull_slice' | 'browser_oauth_slice';
-    replicationFactor: number;
-    triageSummary: string;
-  }>(
-    'mesh-plan',
-    'Classify MP4 sharding strategy across free-tier cloud storage & streaming platforms concisely.',
-    JSON.stringify(input),
-    {
-      type: Type.OBJECT,
-      properties: {
-        recommendedIngest: {
-          type: Type.STRING,
-          enum: ['server_pull_slice', 'browser_oauth_slice'],
-        },
-        replicationFactor: { type: Type.INTEGER },
-        triageSummary: { type: Type.STRING },
-      },
-      required: ['recommendedIngest', 'replicationFactor', 'triageSummary'],
-    }
-  );
-
-  const orchestrator = await runOrchestratorModel<{
-    orderedPlatformIds: string[];
-    deliveryProtocol: 'multi_cloud_range_206' | 'hybrid_cloud_edge';
-    routingRationale: string;
-  }>(
-    'mesh-plan',
-    'Order connected free-tier cloud streaming/storage platform IDs for MP4 piece replication & HTTP 206 failover playback. Keep rationale concise.',
-    JSON.stringify({ input, triage }),
-    {
-      type: Type.OBJECT,
-      properties: {
-        orderedPlatformIds: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-        deliveryProtocol: {
-          type: Type.STRING,
-          enum: ['multi_cloud_range_206', 'hybrid_cloud_edge'],
-        },
-        routingRationale: { type: Type.STRING },
-      },
-      required: ['orderedPlatformIds', 'deliveryProtocol', 'routingRationale'],
-    }
-  );
-
-  const validIds = new Set(input.activePlatforms.map((p) => p.id));
-  const filteredOrder = orchestrator.orderedPlatformIds.filter((id) => validIds.has(id));
-  for (const p of input.activePlatforms) {
-    if (!filteredOrder.includes(p.id)) filteredOrder.push(p.id);
-  }
-
-  const result: MultiCloudMeshPlanResult = {
-    pieceBytes: 337500,
-    replicationFactor: Math.max(1, Math.min(input.activePlatforms.length, triage.replicationFactor || 2)),
-    orderedPlatformIds: filteredOrder,
-    deliveryProtocol: orchestrator.deliveryProtocol,
-    ingestStrategy: triage.recommendedIngest,
-    routingRationale: orchestrator.routingRationale || triage.triageSummary,
-    modelsUsed: [GEMINI_TRIAGE_MODEL, GEMINI_ORCHESTRATOR_MODEL],
-    aiPowered: true,
-  };
-
-  MESH_PLAN_CACHE.set(key, {
-    expiresAt: Date.now() + AI_CACHE_TTL_MS,
-    value: result,
-  });
-  return result;
-}
 

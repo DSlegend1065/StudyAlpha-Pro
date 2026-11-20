@@ -13,7 +13,6 @@ import {
   isExclusiveContentUnlocked
 } from '../components/ExclusiveSecretCodeModal';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
-import { VideoDp } from '../components/VideoDp';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
 import { useMotionBlur } from '../context/MotionBlurContext';
@@ -21,6 +20,8 @@ import { useMotionBlur } from '../context/MotionBlurContext';
 interface HomePageProps {
   onSelectSubject: (subjectId: string) => void;
   onOpenAdmin: () => void;
+  currentView?: 'root' | 'aarambh' | 'mps' | 'exclusive';
+  onViewChange?: (view: 'root' | 'aarambh' | 'mps' | 'exclusive') => void;
 }
 
 const CATEGORY_TABS = [
@@ -35,7 +36,9 @@ const CATEGORY_TABS = [
 const CARD_SPRING = { type: 'spring' as const, stiffness: 540, damping: 32, mass: 0.65 };
 
 export const HomePage: React.FC<HomePageProps> = ({
-  onSelectSubject
+  onSelectSubject,
+  currentView: controlledView,
+  onViewChange
 }) => {
   const { subjects, soundEnabled, hapticsEnabled, openFolderWithLoading, uiMode, isAdmin } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
@@ -43,7 +46,12 @@ export const HomePage: React.FC<HomePageProps> = ({
   const cardTransition = isLowEndDevice
     ? { duration: 0.14, ease: [0.2, 0, 0, 1] as const }
     : CARD_SPRING;
-  const [currentView, setCurrentView] = useState<'root' | 'aarambh' | 'mps' | 'exclusive'>('root');
+  const [internalView, setInternalView] = useState<'root' | 'aarambh' | 'mps' | 'exclusive'>('root');
+  const currentView = controlledView ?? internalView;
+  const setCurrentView = (next: 'root' | 'aarambh' | 'mps' | 'exclusive') => {
+    setInternalView(next);
+    onViewChange?.(next);
+  };
   const [selectedCategory, setSelectedCategory] = useState<string>('All (Class 10th)');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isExclusiveSecretModalOpen, setIsExclusiveSecretModalOpen] = useState<boolean>(false);
@@ -140,7 +148,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <span className="text-amber-400">pro</span>
                   </h1>
                   <p className="text-sm text-slate-300 leading-relaxed">
-                    Recorded lectures, curated PDF study notes, practice sheets, Q&amp;A banks, and sample papers in the classic dark interface.
+                    Direct HD video lectures, curated PDF study notes, practice sheets, Q&amp;A banks, and sample papers in the classic dark interface.
                   </p>
                 </div>
 
@@ -179,7 +187,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <span className="text-amber-600 dark:text-amber-400">pro</span>
                     </h1>
                     <p className="text-sm sm:text-[15px] text-[#5A6275] dark:text-[#9AA3B8] leading-relaxed max-w-xl">
-                      Recorded lectures, curated PDF study notes, practice sheets, Q&amp;A banks, and sample papers structured in a calm, distraction-free workspace.
+                      Direct HD video lectures, curated PDF study notes, practice sheets, Q&amp;A banks, and sample papers in a fluid, distraction-free workspace.
                     </p>
                   </div>
                 </div>
@@ -312,10 +320,11 @@ export const HomePage: React.FC<HomePageProps> = ({
               >
                 <div className="relative z-10">
                   <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
-                    <VideoDp
-                      src={subjects.find((s) => s.id === 'mps_works')?.avatarUrl || "/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4"}
-                      poster="/mps-poster.jpg"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    <ProgressiveFolderImage
+                      src="/mps-poster.jpg"
+                      alt="MPS Works"
+                      priority="high"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   </div>
                   <div className="pt-4">
@@ -366,7 +375,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       Exclusive Content
                     </h3>
                     <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] line-clamp-1 mt-1">
-                      Videos &amp; Photos Vault
+                      Videos, Documents &amp; Photos Vault
                     </p>
                   </div>
                 </div>
@@ -491,8 +500,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             {currentView !== 'exclusive' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-4">
                 {filteredSubjects.map((s, idx) => {
-                  const isVideoDp = Boolean(s.avatarUrl?.endsWith('.mp4') || s.avatarUrl?.endsWith('.webm') || s.id === 'mps_works' || s.id === 'mps');
-                  const dpImage = s.avatarUrl || '/mps-poster.jpg';
+                  const isVideoUrl = Boolean(s.avatarUrl?.endsWith('.mp4') || s.avatarUrl?.endsWith('.webm') || s.id === 'mps_works' || s.id === 'mps');
+                  const dpImage = isVideoUrl ? '/mps-poster.jpg' : (s.avatarUrl || '/mps-poster.jpg');
 
                   return (
                     <motion.div
@@ -505,21 +514,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                       className="group coloros-folder-card liquid-acrylic-card relative flex flex-col justify-between p-3 rounded-[24px] cursor-pointer overflow-hidden"
                     >
                       <div className="relative z-10 aspect-[16/11] w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08] flex items-center justify-center">
-                        {isVideoDp ? (
-                          <VideoDp
-                            src={s.avatarUrl || '/assets/aistudio/VID-20261106-WA0016_1__3ea47156.mp4'}
-                            poster="/mps-poster.jpg"
-                            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-                          />
-                        ) : (
-                          <ProgressiveFolderImage
-                            src={dpImage}
-                            fallbackSrc={s.id === 'marathon' ? '/marathon-cover.jpg' : '/mps-poster.jpg'}
-                            alt={s.title}
-                            priority="high"
-                            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
-                          />
-                        )}
+                        <ProgressiveFolderImage
+                          src={dpImage}
+                          fallbackSrc={s.id === 'marathon' ? '/marathon-cover.jpg' : '/mps-poster.jpg'}
+                          alt={s.title}
+                          priority="high"
+                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
+                        />
                       </div>
 
                       <div className="relative z-10 min-w-0 w-full pt-3 pb-0.5">
