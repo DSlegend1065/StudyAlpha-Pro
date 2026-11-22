@@ -63,7 +63,8 @@ export interface UserOnboardingResolution {
   mismatchDetails?: DeviceKeyMismatchDetails;
 }
 
-export const CURRENT_SETUP_EPOCH = 2;
+export const CURRENT_SETUP_EPOCH = 3;
+export const EPOCH_3_DEPLOY_MS = Date.UTC(2026, 10, 21, 4, 45, 0);
 export const PRIMARY_ADMIN_EMAIL = 'naikkabita40@gmail.com';
 
 export function isPrimaryAdminAuthenticated(): boolean {
@@ -76,24 +77,36 @@ export function isPrimaryAdminAuthenticated(): boolean {
 }
 
 const LEGACY_STORAGE_KEYS = [
+  'sapro_epoch_reset_v2_done',
   'sapro_recognized_device_id_v1',
+  'sapro_recognized_device_id_v2',
   'sapro_permanent_ui_mode_v1',
+  'sapro_permanent_ui_mode_v2',
   'sapro_permanent_ui_uid_v1',
+  'sapro_permanent_ui_uid_v2',
   'sapro_signin_deferred_v1',
+  'sapro_signin_deferred_v2',
+  'sapro_device_key_verification_v1',
+  'sapro_last_remote_reset_ts_v1',
+  'study_alpha_exclusive_unlocked_v2',
   'study_alpha_telegram_welcomed'
 ];
 
-const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v2_done';
-const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v2';
+const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v3_done';
+const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v3';
 const UNIQUE_DEVICE_KEY_STORAGE_KEY = 'sapro_unique_device_key_v1';
 const UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_';
-const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v2';
-const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v2';
-const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v2';
+const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v3';
+const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v3';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v3';
+const GLOBAL_RESTART_ACK_KEY = 'sapro_last_global_restart_ts_v1';
+
+let pendingLegacyDeviceIdsToRemove: string[] = [];
 
 /**
- * Clears pre-reset local onboarding, deferred sign-in, and UI choice locks once per browser
- * so every returning user experiences a completely fresh Study Alpha pro setup.
+ * Clears ALL pre-development local device IDs, UI locks, deferred sign-in flags,
+ * device verification keys, exclusive unlocks, and session caches once per browser
+ * so every device is removed from old state and restarted freshly for Epoch 3.
  * Returns true on the first run of this reset epoch.
  */
 export function runFreshEpochResetIfNeeded(): boolean {
@@ -101,6 +114,16 @@ export function runFreshEpochResetIfNeeded(): boolean {
     if (localStorage.getItem(EPOCH_RESET_DONE_KEY) === 'true') {
       return false;
     }
+
+    const oldIds: string[] = [];
+    for (const oldKey of ['sapro_recognized_device_id_v2', 'sapro_recognized_device_id_v1']) {
+      const val = localStorage.getItem(oldKey);
+      if (val && /^[a-zA-Z0-9_-]{8,120}$/.test(val)) {
+        oldIds.push(val);
+      }
+    }
+    pendingLegacyDeviceIdsToRemove = oldIds;
+
     for (const k of LEGACY_STORAGE_KEYS) {
       localStorage.removeItem(k);
     }
@@ -108,6 +131,12 @@ export function runFreshEpochResetIfNeeded(): boolean {
     localStorage.removeItem(LOCKED_UID_STORAGE_KEY);
     localStorage.removeItem(DEVICE_ID_STORAGE_KEY);
     localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+
+    try {
+      sessionStorage.removeItem('sapro_meta_cache_v1');
+      sessionStorage.removeItem('sapro_detected_device_name_v1');
+    } catch {}
+
     localStorage.setItem(EPOCH_RESET_DONE_KEY, 'true');
     return true;
   } catch {
@@ -1025,12 +1054,108 @@ export function clearLocalUiAndTempStateOnRemoteReset(resetTs: number): void {
     localStorage.removeItem(LOCKED_UI_STORAGE_KEY);
     localStorage.removeItem(LOCKED_UID_STORAGE_KEY);
     localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+    localStorage.removeItem('sapro_device_key_verification_v1');
+    localStorage.removeItem('study_alpha_exclusive_unlocked_v2');
     localStorage.removeItem('study_alpha_telegram_welcomed');
   } catch {}
 
   try {
     sessionStorage.removeItem('sapro_meta_cache_v1');
     sessionStorage.removeItem('sapro_detected_device_name_v1');
+  } catch {}
+}
+
+/**
+ * Clears local device ID, UI locks, verification state, and caches when a Global
+ * Remove & Restart All Devices command is broadcast.
+ */
+export function clearLocalStateForFullDeviceRestart(restartTs: number): void {
+  try {
+    localStorage.setItem(GLOBAL_RESTART_ACK_KEY, String(restartTs));
+    for (const k of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(k);
+    }
+    localStorage.removeItem(DEVICE_ID_STORAGE_KEY);
+    localStorage.removeItem(LOCKED_UI_STORAGE_KEY);
+    localStorage.removeItem(LOCKED_UID_STORAGE_KEY);
+    localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+  } catch {}
+
+  try {
+    sessionStorage.removeItem('sapro_meta_cache_v1');
+    sessionStorage.removeItem('sapro_detected_device_name_v1');
+  } catch {}
+}
+
+/**
+ * Removes this browser's pre-Epoch-3 liveSessions doc plus any stale pre-Epoch-3
+ * device records in Firestore so all old devices are wiped clean for new development.
+ */
+export async function purgeLegacyAndPreEpochDevicesOnBoot(): Promise<void> {
+  const legacyIds = [...pendingLegacyDeviceIdsToRemove];
+  pendingLegacyDeviceIdsToRemove = [];
+
+  for (const oldId of legacyIds) {
+    try {
+      await deleteDoc(doc(db, 'liveSessions', sanitizeFirestoreId(oldId)));
+    } catch {}
+  }
+
+  try {
+    const snap = await getDocs(query(collection(db, 'liveSessions'), limit(150)));
+    const staleDeletes: Promise<void>[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as Partial<LiveClientSessionRecord> | undefined;
+      const seen = typeof data?.lastSeenAt === 'number' ? data.lastSeenAt : 0;
+      if (seen < EPOCH_3_DEPLOY_MS) {
+        staleDeletes.push(deleteDoc(doc(db, 'liveSessions', docSnap.id)).catch(() => {}));
+      }
+    });
+    if (staleDeletes.length > 0) {
+      await Promise.all(staleDeletes);
+    }
+  } catch {}
+}
+
+/**
+ * Real-time listener on `liveMaterialsConfig/globalDeviceRestart`.
+ * Whenever Admin triggers "Remove & Restart All Devices", every open device
+ * removes its own session, signs out, clears local state, and reloads cleanly.
+ */
+export function subscribeToGlobalDeviceRestart(
+  onGlobalRestart: (triggeredAt: number, triggeredBy?: string) => void
+): () => void {
+  const ref = doc(db, 'liveMaterialsConfig', 'globalDeviceRestart');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as { triggeredAt?: number; triggeredBy?: string } | undefined;
+      const ts = typeof data?.triggeredAt === 'number' ? data.triggeredAt : 0;
+      if (!ts) return;
+
+      let lastAck = 0;
+      try {
+        const raw = localStorage.getItem(GLOBAL_RESTART_ACK_KEY);
+        const parsed = raw ? Number(raw) : 0;
+        lastAck = Number.isFinite(parsed) ? parsed : 0;
+      } catch {}
+
+      const isFreshUnseen =
+        lastAck > 0 ? ts > lastAck : ts > CLIENT_BOOT_TIMESTAMP_MS - 10000;
+
+      if (isFreshUnseen && ts > lastAck) {
+        onGlobalRestart(ts, data?.triggeredBy);
+      }
+    },
+    () => {}
+  );
+}
+
+export async function removeOwnLiveSessionDoc(): Promise<void> {
+  try {
+    const deviceId = sanitizeFirestoreId(getOrCreateRecognizedDeviceId());
+    await deleteDoc(doc(db, 'liveSessions', deviceId));
   } catch {}
 }
 
@@ -1287,4 +1412,58 @@ export async function sendRemoteResetToAllSessions(
   );
 
   return count;
+}
+
+/**
+ * Broadcasts a global restart signal to ALL connected devices and deletes all
+ * registered device session records from Firestore for a clean fresh launch.
+ */
+export async function removeAndRestartAllDevices(
+  adminLabel = 'Admin Portal'
+): Promise<{ removedSessions: number }> {
+  const now = Date.now();
+  const iso = new Date().toISOString();
+
+  // 1. Broadcast global restart signal for Epoch 3+ clients
+  try {
+    await setDoc(
+      doc(db, 'liveMaterialsConfig', 'globalDeviceRestart'),
+      {
+        restartEpoch: CURRENT_SETUP_EPOCH,
+        triggeredAt: now,
+        triggeredBy: adminLabel.slice(0, 110),
+        updatedAt: iso
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.debug('Global device restart broadcast notice:', err);
+  }
+
+  // 2. Push resetRequestedAt to any older liveSessions so open legacy tabs reset immediately
+  try {
+    const existingSnap = await getDocs(collection(db, 'liveSessions'));
+    if (!existingSnap.empty) {
+      await Promise.all(
+        existingSnap.docs.map((docSnap) =>
+          setDoc(
+            doc(db, 'liveSessions', docSnap.id),
+            {
+              sessionId: docSnap.id,
+              resetRequestedAt: now,
+              resetBy: adminLabel.slice(0, 110),
+              uiMode: 'pending',
+              updatedAt: iso
+            },
+            { merge: true }
+          ).catch(() => {})
+        )
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  } catch {}
+
+  // 3. Delete all liveSessions docs (and users/deviceDecisions if primary admin is authenticated)
+  const removedSessions = await clearAllLiveSessionsAndFalseDevices();
+  return { removedSessions };
 }

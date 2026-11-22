@@ -541,21 +541,6 @@ export const WelcomeBootOnboarding: React.FC = () => {
                         'radial-gradient(circle, rgba(217,70,239,0.85) 0%, rgba(34,211,238,0.52) 48%, transparent 72%)'
                     }}
                   />
-                  {BOOT_MINI_CIRCLES.map((spark, idx) => (
-                    <span
-                      key={spark.angleDeg}
-                      className="gemini-stardust-dot absolute rounded-full"
-                      style={{
-                        left: `${14 + idx * 14}%`,
-                        top: `${18 + ((idx * 23) % 64)}%`,
-                        width: '4px',
-                        height: '4px',
-                        backgroundColor: spark.color,
-                        boxShadow: `0 0 14px ${spark.glow}`,
-                        animationDelay: spark.delay
-                      }}
-                    />
-                  ))}
                 </div>
 
                 <motion.div
@@ -738,21 +723,6 @@ export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null 
                       'radial-gradient(circle, rgba(217,70,239,0.85) 0%, rgba(34,211,238,0.52) 48%, transparent 72%)'
                   }}
                 />
-                {BOOT_MINI_CIRCLES.map((spark, idx) => (
-                  <span
-                    key={spark.angleDeg}
-                    className="gemini-stardust-dot absolute rounded-full"
-                    style={{
-                      left: `${12 + idx * 14}%`,
-                      top: `${16 + ((idx * 25) % 66)}%`,
-                      width: '4px',
-                      height: '4px',
-                      backgroundColor: spark.color,
-                      boxShadow: `0 0 14px ${spark.glow}`,
-                      animationDelay: spark.delay
-                    }}
-                  />
-                ))}
               </div>
 
               <motion.div

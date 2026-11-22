@@ -75,10 +75,11 @@ function persistNotes(notes: StudentNote[]): boolean {
 }
 
 export const FloatingNotepad: React.FC = () => {
-  const { soundEnabled, hapticsEnabled, showToast, activePreviewMaterial, uiMode } = useStudy();
+  const { soundEnabled, hapticsEnabled, showToast, uiMode } = useStudy();
   const { notesSyncDebounceMs, isLowEndDevice } = useMotionBlur();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [notes, setNotes] = useState<StudentNote[]>(() => loadSavedNotes());
   const [activeNoteId, setActiveNoteId] = useState<string>(() => {
     const initial = loadSavedNotes();
@@ -89,6 +90,35 @@ export const FloatingNotepad: React.FC = () => {
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
 
   const fileImportRef = useRef<HTMLInputElement>(null);
+
+  // Auto-hide the floating Notes button strictly during fullscreen video mode
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const docAny = document as Document & { webkitFullscreenElement?: Element | null };
+      const nativeFs = Boolean(document.fullscreenElement || docAny.webkitFullscreenElement);
+      const videoFsClass = document.body.classList.contains('video-fullscreen-active');
+      setIsVideoFullscreen(nativeFs || videoFsClass);
+    };
+
+    const onCustomVideoFs = (e: Event) => {
+      const detail = (e as CustomEvent<{ active?: boolean }>).detail;
+      if (typeof detail?.active === 'boolean') {
+        setIsVideoFullscreen(detail.active);
+      } else {
+        syncFullscreen();
+      }
+    };
+
+    syncFullscreen();
+    window.addEventListener('sapro:video-fullscreen', onCustomVideoFs);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+    return () => {
+      window.removeEventListener('sapro:video-fullscreen', onCustomVideoFs);
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+    };
+  }, []);
 
   useEffect(() => {
     setSaveState('saving');
@@ -333,8 +363,8 @@ export const FloatingNotepad: React.FC = () => {
 
   return createPortal(
     <>
-      {/* Persistent Floating Bottom-Right Notes Action Button (Hidden during fullscreen video/PDF playback) */}
-      {!activePreviewMaterial && (
+      {/* Persistent Floating Bottom-Right Notes Action Button (Auto-hidden in fullscreen video mode) */}
+      {!isVideoFullscreen && (
         <button
           type="button"
           onClick={handleOpen}

@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import {
   ExclusiveSecretCodeModal,
+  EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED,
   isExclusiveContentUnlocked
 } from '../components/ExclusiveSecretCodeModal';
+import { ExclusiveMaintenanceModal } from '../components/ExclusiveMaintenanceModal';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
@@ -33,7 +35,7 @@ const CATEGORY_TABS = [
   'Social Science & IT'
 ];
 
-const CARD_SPRING = { type: 'spring' as const, stiffness: 540, damping: 32, mass: 0.65 };
+const CARD_SPRING = { type: 'spring' as const, stiffness: 620, damping: 36, mass: 0.52 };
 
 export const HomePage: React.FC<HomePageProps> = ({
   onSelectSubject,
@@ -55,10 +57,17 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('All (Class 10th)');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isExclusiveSecretModalOpen, setIsExclusiveSecretModalOpen] = useState<boolean>(false);
+  const [isExclusiveMaintenanceOpen, setIsExclusiveMaintenanceOpen] = useState<boolean>(false);
 
   const handleOpenBatch = (batch: 'aarambh' | 'mps' | 'exclusive') => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     if (batch === 'exclusive') {
+      if (EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED) {
+        playSound('pop', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        setIsExclusiveMaintenanceOpen(true);
+        return;
+      }
       if (!isAdmin && !isExclusiveContentUnlocked()) {
         playSound('pop', soundEnabled);
         triggerHaptic('light', hapticsEnabled);
@@ -80,11 +89,19 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const handleSelectSubject = (subjectId: string) => {
-    if (subjectId.startsWith('exclusive_') && !isAdmin && !isExclusiveContentUnlocked()) {
-      playSound('pop', soundEnabled);
-      triggerHaptic('light', hapticsEnabled);
-      setIsExclusiveSecretModalOpen(true);
-      return;
+    if (subjectId.startsWith('exclusive_')) {
+      if (EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED) {
+        playSound('pop', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        setIsExclusiveMaintenanceOpen(true);
+        return;
+      }
+      if (!isAdmin && !isExclusiveContentUnlocked()) {
+        playSound('pop', soundEnabled);
+        triggerHaptic('light', hapticsEnabled);
+        setIsExclusiveSecretModalOpen(true);
+        return;
+      }
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     openFolderWithLoading(() => {
@@ -382,10 +399,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 <div className="relative z-10 flex items-center justify-between pt-3.5 mt-4 border-t border-black/[0.06] dark:border-white/[0.08]">
                   <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
-                    Protected Vault
+                    {EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED ? 'Under Maintenance' : 'Protected Vault'}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/12 border border-amber-500/25 px-3.5 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                    <span>Open</span>
+                    <span>{EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED ? 'Repair Notice' : 'Open'}</span>
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </span>
                 </div>
@@ -540,6 +557,12 @@ export const HomePage: React.FC<HomePageProps> = ({
           </motion.div>
         )}
       </div>
+
+      {/* Under Construction / Maintenance Notice Modal for Temporarily Blocked Exclusive Content */}
+      <ExclusiveMaintenanceModal
+        isOpen={isExclusiveMaintenanceOpen}
+        onClose={() => setIsExclusiveMaintenanceOpen(false)}
+      />
 
       {/* Secret Code Verification Modal for Exclusive Content Folder */}
       <ExclusiveSecretCodeModal

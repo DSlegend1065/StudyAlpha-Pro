@@ -1,3 +1,8 @@
+import {
+  getStoredWorkerBaseUrl,
+  normalizeAndValidateWorkerUrl
+} from '../services/streamingConfigService';
+
 export type ResolvedMediaType =
   | 'gdrive'
   | 'cloudfile'
@@ -34,50 +39,75 @@ function sanitizeInputUrl(input: string): string {
 }
 
 /**
- * Constructs the zero-cost HTTP Range (`bytes=0-`) chunked streaming endpoint URL
- * for a Google Drive file ID. Uses optional `VITE_FREE_STREAM_WORKER_URL` (e.g. Cloudflare
- * Workers Free Tier) if configured, otherwise same-origin `/api/stream/drive/:fileId`
- * backed by Netlify Edge Functions (production) or Express (development).
+ * Builds the zero-limit Cloudflare Worker streaming URL for a Google Drive file ID.
+ * Uses the configured runtime Worker base URL (synced via Firebase/localStorage) — zero .env variables.
  */
-export function getFreeRangeStreamUrl(
+export function buildWorkerStreamUrl(
+  workerBaseUrl: string | undefined | null,
   fileId: string,
   resourceKey?: string
 ): string {
-  const cleanId = encodeURIComponent(fileId.trim());
-  const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  const workerBase = (viteEnv?.VITE_FREE_STREAM_WORKER_URL || '').trim().replace(/\/+$/, '');
-  const rkQuery = resourceKey ? `?rk=${encodeURIComponent(resourceKey.trim())}` : '';
-  if (workerBase) {
-    return `${workerBase}/api/stream/drive/${cleanId}${rkQuery}`;
-  }
-  return `/api/stream/drive/${cleanId}${rkQuery}`;
+  const cleanId = (fileId || '').trim();
+  if (!cleanId) return '';
+  const check = normalizeAndValidateWorkerUrl(workerBaseUrl || '');
+  if (!check.valid || !check.normalized) return '';
+  const rkParam = resourceKey ? `&rk=${encodeURIComponent(resourceKey.trim())}` : '';
+  return `${check.normalized}/?id=${encodeURIComponent(cleanId)}${rkParam}`;
 }
 
 /**
- * Returns the HTTP 200 JSON pre-flight probe endpoint for a Google Drive file ID.
- * Prevents browsers from logging red 422 network errors when Drive requires embed playback.
+ * Direct Google Drive download URL used by the VLC external media player bridge.
  */
-export function getFreeRangeProbeUrl(
+export function buildDirectDriveDownloadUrl(
   fileId: string,
   resourceKey?: string
 ): string {
-  const base = getFreeRangeStreamUrl(fileId, resourceKey);
-  return `${base}${base.includes('?') ? '&' : '?'}probe=1`;
+  const cleanId = encodeURIComponent((fileId || '').trim());
+  const rkParam = resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey.trim())}` : '';
+  return `https://drive.usercontent.google.com/download?id=${cleanId}&export=download&confirm=t${rkParam}`;
+}
+
+/**
+ * One-tap Android Intent URI that launches VLC directly with the Google Drive video stream.
+ */
+export function buildAndroidVlcIntentUrl(
+  fileId: string,
+  resourceKey?: string
+): string {
+  const cleanId = encodeURIComponent((fileId || '').trim());
+  const rkParam = resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey.trim())}` : '';
+  return `intent://drive.usercontent.google.com/download?id=${cleanId}&export=download&confirm=t${rkParam}#Intent;scheme=https;package=org.videolan.vlc;type=video/*;end`;
+}
+
+/**
+ * One-tap Desktop VLC protocol URL (`vlc://https://...`).
+ */
+export function buildDesktopVlcProtocolUrl(
+  fileId: string,
+  resourceKey?: string
+): string {
+  return `vlc://${buildDirectDriveDownloadUrl(fileId, resourceKey)}`;
 }
 
 export function buildDirectGoogleDriveMediaUrl(
   fileId: string,
   resourceKey?: string
 ): string {
-  return getFreeRangeStreamUrl(fileId, resourceKey);
+  const storedWorker = getStoredWorkerBaseUrl();
+  return storedWorker ? buildWorkerStreamUrl(storedWorker, fileId, resourceKey) : '';
 }
 
-export function getDirectGoogleDriveStreamUrl(url: string | undefined | null): string | null {
+export function getDirectGoogleDriveStreamUrl(
+  url: string | undefined | null,
+  workerBaseUrl?: string
+): string | null {
   if (!url) return null;
-  const fileId = extractGoogleDriveId(url);
+  const fileId = extractDriveFileId(url);
   if (!fileId) return null;
   const rk = extractGoogleDriveResourceKey(url) || undefined;
-  return getFreeRangeStreamUrl(fileId, rk);
+  const resolvedBase = workerBaseUrl ?? getStoredWorkerBaseUrl();
+  const streamUrl = buildWorkerStreamUrl(resolvedBase, fileId, rk);
+  return streamUrl || null;
 }
 
 export function isDirectVideoFileUrl(url: string | undefined | null): boolean {
@@ -307,13 +337,35 @@ export function extractYouTubeId(url: string | undefined | null): string | null 
   return ytMatch && ytMatch[1] ? ytMatch[1] : null;
 }
 
-export function extractGoogleDriveId(url: string | undefined | null): string | null {
+/**
+ * Cleanly extracts a Google Drive FILE_ID from any URL format:
+ * - /file/d/ID/view or /preview
+ * - /open?id=ID or /uc?id=ID
+ * - googleapis.com/drive/v3/files/ID
+ * - Standalone raw Google Drive ID string
+ */
+export function extractDriveFileId(url: string | undefined | null): string | null {
   if (!url) return null;
-  const resolved = resolveMediaUrl(url);
+  const raw = sanitizeInputUrl(url);
+  if (!raw) return null;
+
+  if (/^[a-zA-Z0-9_-]{20,60}$/.test(raw)) {
+    return raw;
+  }
+
+  const resolved = resolveMediaUrl(raw);
   if (resolved.type === 'gdrive' && !resolved.isFolder && resolved.fileId) {
     return resolved.fileId;
   }
+
+  const openIdMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]{10,80})/i);
+  if (openIdMatch?.[1]) return openIdMatch[1];
+
   return null;
+}
+
+export function extractGoogleDriveId(url: string | undefined | null): string | null {
+  return extractDriveFileId(url);
 }
 
 export function getYouTubeThumbnail(

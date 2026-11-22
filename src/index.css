@@ -191,8 +191,17 @@
 .varom-ui-active .varom-water-lens-pill,
 .varom-ui-active .liquid-acrylic-card,
 .varom-ui-active .premium-glass-card {
-  backdrop-filter: blur(18px) saturate(185%);
-  -webkit-backdrop-filter: blur(18px) saturate(185%);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+}
+
+/* Lighter GPU blur budget on high-refresh touch screens to lock 120fps scrolling */
+@media (hover: none) and (pointer: coarse) {
+  .varom-ui-active .liquid-acrylic-card,
+  .varom-ui-active .premium-glass-card {
+    backdrop-filter: blur(10px) saturate(155%);
+    -webkit-backdrop-filter: blur(10px) saturate(155%);
+  }
 }
 
 .dark.varom-ui-active .liquid-acrylic-card,
@@ -253,14 +262,15 @@
   position: relative;
   overflow: hidden;
   border-radius: 24px;
+  contain: layout style paint;
   transform: translate3d(0, 0, 0);
   will-change: transform;
   backface-visibility: hidden;
   /* Animate ONLY GPU-composited transform & opacity — never backdrop-filter or box-shadow */
   transition:
-    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
-    opacity 0.22s ease,
-    border-color 0.22s ease;
+    transform 0.22s cubic-bezier(0.22, 1.24, 0.36, 1),
+    opacity 0.16s ease,
+    border-color 0.16s ease;
 }
 
 /* Hardware-Accelerated Radial Water Caustic Light Dispersion (::before) */
@@ -405,17 +415,6 @@
   }
 }
 
-@keyframes geminiStardustFloat {
-  0%, 100% {
-    transform: translate3d(0px, 0px, 0) scale(0.88);
-    opacity: 0.25;
-  }
-  50% {
-    transform: translate3d(8px, -16px, 0) scale(1.22);
-    opacity: 0.72;
-  }
-}
-
 .gemini-dust-a {
   animation: geminiDustDriftA 22s ease-in-out infinite;
   will-change: transform;
@@ -429,11 +428,6 @@
 .gemini-dust-c {
   animation: geminiDustDriftC 31s ease-in-out infinite;
   will-change: transform;
-}
-
-.gemini-stardust-dot {
-  animation: geminiStardustFloat 9s ease-in-out infinite;
-  will-change: transform, opacity;
 }
 
 /* =====================================================================
@@ -859,13 +853,12 @@ body.modal-open {
   contain: strict;
 }
 
-/* Pause Gemini Color Dust & stardust GPU animations automatically during active video playback */
+/* Pause Gemini Color Dust GPU animations automatically during active video playback */
 .gemini-dust-paused,
 .gemini-dust-paused *,
 [data-animations-paused="true"] .gemini-dust-a,
 [data-animations-paused="true"] .gemini-dust-b,
-[data-animations-paused="true"] .gemini-dust-c,
-[data-animations-paused="true"] .gemini-stardust-dot {
+[data-animations-paused="true"] .gemini-dust-c {
   animation-play-state: paused !important;
   will-change: auto !important;
 }
@@ -938,6 +931,33 @@ body.modal-open {
 .low-end-device .animate-blur-transition {
   animation-duration: 0.14s !important;
   animation-timing-function: cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+/* =====================================================================
+   120 FPS HIGH-REFRESH GPU COMPOSITOR LOCK (.mode-120hz)
+   ===================================================================== */
+.mode-120hz .coloros-folder-card,
+.mode-120hz .coloros17-note-card,
+.mode-120hz .varom-os-note-card,
+.mode-120hz .liquid-acrylic-dock,
+.mode-120hz .premium-glass-header,
+.mode-120hz .liquid-acrylic-bar {
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  perspective: 1000px;
+}
+
+.mode-120hz .coloros-folder-card,
+.mode-120hz .coloros17-note-card,
+.mode-120hz .varom-os-note-card {
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+.mode-120hz .animate-fadeIn,
+.mode-120hz .animate-blur-transition {
+  animation-duration: 0.14s;
+  animation-timing-function: cubic-bezier(0.2, 1.15, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {

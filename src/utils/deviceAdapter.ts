@@ -81,7 +81,7 @@ function computeRawHardwareProfile(): DeviceProfile {
   const dpr = window.devicePixelRatio || 1;
 
   const isSlowNetwork =
-    saveData || effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g';
+    saveData || effectiveType === 'slow-2g' || effectiveType === '2g';
 
   const isLowMemory = deviceMemoryGb !== null && deviceMemoryGb <= 2;
   const isLowConcurrency = cores <= 2;
@@ -94,11 +94,8 @@ function computeRawHardwareProfile(): DeviceProfile {
     effectiveType === '2g' ||
     effectiveType === 'slow-2g';
 
-  const isHighEnd =
-    !isLowEnd &&
-    !isSlowNetwork &&
-    cores >= 6 &&
-    (deviceMemoryGb === null || deviceMemoryGb >= 4);
+  // Enable full 120Hz GPU-composited smoothness on all modern mobile & desktop devices
+  const isHighEnd = !isLowEnd && !isSlowNetwork && cores >= 4;
 
   const animationTier: AnimationTier = isLowEnd ? 'calm' : isHighEnd ? 'full' : 'balanced';
 
@@ -113,7 +110,7 @@ function computeRawHardwareProfile(): DeviceProfile {
     saveData,
     supportsTouch: isTouchDevice,
     hasReducedMotion,
-    targetRefreshRate: isHighEnd ? 120 : 60,
+    targetRefreshRate: isLowEnd ? 60 : 120,
     animationTier,
     enableBackdropBlur: !hasReducedMotion,
     enableAmbientOrbs: !hasReducedMotion
@@ -138,13 +135,15 @@ export function applyAdaptiveDeviceMode(overrides?: AdaptiveDeviceOverrides): De
       ? overrides.enableAmbientOrbs && !base.hasReducedMotion
       : !base.hasReducedMotion;
 
+  const targetFps = effectiveIsLowEnd ? 60 : 120;
+
   const nextProfile: DeviceProfile = {
     ...base,
     isLowEnd: effectiveIsLowEnd,
-    animationTier: mergedTier,
+    animationTier: effectiveIsLowEnd ? 'calm' : mergedTier === 'calm' ? 'balanced' : 'full',
     enableBackdropBlur,
     enableAmbientOrbs,
-    targetRefreshRate: mergedTier === 'full' ? 120 : 60
+    targetRefreshRate: targetFps
   };
 
   currentProfile = nextProfile;
@@ -155,20 +154,21 @@ export function applyAdaptiveDeviceMode(overrides?: AdaptiveDeviceOverrides): De
     root.style.setProperty('--frame-time-ms', effectiveIsLowEnd ? '16.67ms' : '8.33ms');
     root.style.setProperty(
       '--spring-ease',
-      effectiveIsLowEnd ? 'cubic-bezier(0.2, 0, 0, 1)' : 'cubic-bezier(0.22, 1.32, 0.36, 1)'
+      effectiveIsLowEnd ? 'cubic-bezier(0.2, 0, 0, 1)' : 'cubic-bezier(0.22, 1.24, 0.36, 1)'
     );
     root.style.setProperty(
       '--liquid-ease',
-      effectiveIsLowEnd ? 'cubic-bezier(0.2, 0, 0, 1)' : 'cubic-bezier(0.34, 1.56, 0.64, 1)'
+      effectiveIsLowEnd ? 'cubic-bezier(0.2, 0, 0, 1)' : 'cubic-bezier(0.28, 1.38, 0.54, 1)'
     );
     root.style.setProperty('touch-action', 'pan-y manipulation');
     root.style.setProperty('-webkit-tap-highlight-color', 'transparent');
 
     root.classList.toggle('low-end-device', effectiveIsLowEnd);
-    root.classList.toggle('high-performance-gpu', mergedTier === 'full');
-    root.classList.toggle('mode-120hz', mergedTier === 'full');
+    root.classList.toggle('high-performance-gpu', !effectiveIsLowEnd);
+    root.classList.toggle('mode-120hz', !effectiveIsLowEnd);
     root.classList.toggle('no-backdrop-blur', !enableBackdropBlur);
-    root.setAttribute('data-animation-tier', mergedTier);
+    root.setAttribute('data-animation-tier', nextProfile.animationTier);
+    root.setAttribute('data-target-fps', String(nextProfile.targetRefreshRate));
 
     if (nextProfile.isTouchDevice) {
       root.classList.add('touch-device');
@@ -184,7 +184,7 @@ export function applyAdaptiveDeviceMode(overrides?: AdaptiveDeviceOverrides): De
         html, body {
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
-          text-rendering: optimizeLegibility;
+          text-rendering: optimizeSpeed;
         }
       `;
       document.head.appendChild(styleEl);
@@ -200,6 +200,34 @@ export function getCachedDeviceProfile(): DeviceProfile {
   return currentProfile || computeRawHardwareProfile();
 }
 
+function probeDisplayRefreshRate120Hz(): void {
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+  let frames = 0;
+  let start = 0;
+  const step = (ts: number) => {
+    if (!start) {
+      start = ts;
+    } else {
+      frames += 1;
+    }
+    if (frames < 12) {
+      window.requestAnimationFrame(step);
+      return;
+    }
+    const elapsed = Math.max(1, ts - start);
+    const measuredFps = Math.round((frames * 1000) / elapsed);
+    const clampedFps = measuredFps >= 100 ? 120 : measuredFps >= 80 ? 90 : 60;
+    const root = document.documentElement;
+    root.setAttribute('data-measured-hz', String(clampedFps));
+    if (clampedFps >= 90) {
+      root.classList.add('mode-120hz', 'high-performance-gpu');
+      root.style.setProperty('--target-fps', String(clampedFps));
+      root.style.setProperty('--frame-time-ms', clampedFps >= 115 ? '8.33ms' : '11.11ms');
+    }
+  };
+  window.requestAnimationFrame(step);
+}
+
 export function detectAndApplyDeviceOptimizations(): DeviceProfile {
   const profile = applyAdaptiveDeviceMode();
 
@@ -211,6 +239,7 @@ export function detectAndApplyDeviceOptimizations(): DeviceProfile {
       root.style.setProperty('--vh', `${dvh}px`);
     };
     setDvh();
+    probeDisplayRefreshRate120Hz();
     window.addEventListener('resize', setDvh, { passive: true });
     window.addEventListener('orientationchange', setDvh, { passive: true });
   }

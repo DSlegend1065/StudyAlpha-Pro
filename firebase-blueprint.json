@@ -75,7 +75,7 @@
         },
         "setupEpoch": {
           "type": "integer",
-          "description": "Fresh launch epoch version (currently 2)."
+          "description": "Fresh launch epoch version (currently 3)."
         }
       },
       "required": ["uid", "email", "displayName", "role", "deviceId", "deviceName", "uiChoice", "uiLocked", "createdAt", "updatedAt", "lastLoginAt"]
@@ -129,7 +129,7 @@
         },
         "setupEpoch": {
           "type": "integer",
-          "description": "Fresh launch epoch version (currently 2)."
+          "description": "Fresh launch epoch version (currently 3)."
         }
       },
       "required": ["deviceId", "deviceName", "hardwareSignature", "uid", "email", "uiChoice", "locked", "selectedAt"]
@@ -294,6 +294,27 @@
         }
       },
       "required": ["sessionId", "deviceId", "identityLabel", "deviceName", "uiMode", "isActive", "lastSeenAt"]
+    },
+    "StreamingEngineConfig": {
+      "title": "StreamingEngineConfig",
+      "description": "Runtime Cloudflare Worker video streaming endpoint synced in real time across all clients.",
+      "type": "object",
+      "properties": {
+        "workerBaseUrl": {
+          "type": "string",
+          "description": "Validated HTTPS base URL of the StudyAlpha PRO Cloudflare Worker.",
+          "maxLength": 320
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["workerBaseUrl"]
     }
   },
   "firestore": {
@@ -312,6 +333,10 @@
     "/permanentCloudVault/{materialId}": {
       "schema": { "$ref": "#/entities/StudyMaterial" },
       "description": "Permanent cloud backup vault for study materials."
+    },
+    "/liveMaterialsConfig/{docId}": {
+      "schema": { "$ref": "#/entities/StreamingEngineConfig" },
+      "description": "Runtime configuration documents including Cloudflare Worker streaming engine settings and global device restart signals."
     },
     "/live_classes/{classId}": {
       "schema": { "$ref": "#/entities/LiveClassSession" },

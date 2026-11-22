@@ -6,9 +6,16 @@ import {
   toEmbeddableDriveUrl,
   toNativeGoogleDriveReaderUrl,
   isDirectVideoFileUrl,
-  getFreeRangeStreamUrl,
-  getFreeRangeProbeUrl
+  extractDriveFileId,
+  buildWorkerStreamUrl,
+  buildDirectDriveDownloadUrl,
+  buildAndroidVlcIntentUrl,
+  buildDesktopVlcProtocolUrl
 } from '../utils/driveUtils';
+import {
+  DEFAULT_WORKER_EXAMPLE_URL,
+  normalizeAndValidateWorkerUrl
+} from '../services/streamingConfigService';
 import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
 import { useStudy } from '../context/StudyContext';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
@@ -27,7 +34,13 @@ import {
   PictureInPicture2,
   RotateCcw,
   RotateCw,
-  Film
+  RefreshCw,
+  Film,
+  ZoomIn,
+  ZoomOut,
+  Tv,
+  CloudLightning,
+  Save
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -54,9 +67,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   onClose,
   initialFullscreen = false
 }) => {
-  const { soundEnabled, hapticsEnabled } = useStudy();
+  const {
+    soundEnabled,
+    hapticsEnabled,
+    showToast,
+    streamWorkerBaseUrl,
+    updateStreamWorkerBaseUrl
+  } = useStudy();
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(false);
+  const [pdfZoom, setPdfZoom] = useState<number>(1);
 
   const subFolderLower = (material.subFolderId || '').trim().toLowerCase();
   const subjectLower = (material.subjectId || '').trim().toLowerCase();
@@ -68,11 +88,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [cloudLoadPct, setCloudLoadPct] = useState<number>(0);
   const [cloudLoadError, setCloudLoadError] = useState<string>('');
 
-  // Zero-cost hybrid streaming state:
-  // 'native' = HTTP Range chunked edge stream / Direct MP4 / CloudFile inside native HTML5 <video>
-  // 'shielded_embed' = Seamless shielded Google Drive / YouTube Unlisted embed with pop-out masking
-  const [playbackEngine, setPlaybackEngine] = useState<'probing' | 'native' | 'shielded_embed'>('probing');
+  // 100% Native HTML5 <video> streaming state via Cloudflare Worker (Zero Drive /preview iframes)
   const [directVideoSrc, setDirectVideoSrc] = useState<string>('');
+  const [videoError, setVideoError] = useState<string>('');
+  const [streamReloadNonce, setStreamReloadNonce] = useState<number>(0);
+  const [inlineWorkerInput, setInlineWorkerInput] = useState<string>(streamWorkerBaseUrl);
+  const [inlineWorkerError, setInlineWorkerError] = useState<string>('');
+  const [isSavingWorkerInline, setIsSavingWorkerInline] = useState<boolean>(false);
 
   // Native HTML5 <video> controls state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -83,9 +105,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [volume, setVolume] = useState<number>(1);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [showSpeedMenu, setShowSpeedMenu] = useState<boolean>(false);
   const [controlsVisible, setControlsVisible] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(initialFullscreen);
   const [isRotatedLandscape, setIsRotatedLandscape] = useState<boolean>(false);
+  const [seekFeedback, setSeekFeedback] = useState<{
+    side: 'left' | 'right';
+    amount: number;
+    key: number;
+  } | null>(null);
   const [viewportDims, setViewportDims] = useState<{ w: number; h: number }>(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 720
@@ -95,8 +123,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const videoWrapperRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const pdfIframeRef = useRef<HTMLIFrameElement>(null);
-  const shieldedIframeRef = useRef<HTMLIFrameElement>(null);
   const controlsTimeoutRef = useRef<number | null>(null);
+  const seekFeedbackTimerRef = useRef<number | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ time: number; side: 'left' | 'right' | 'center' }>({
+    time: 0,
+    side: 'center'
+  });
   const playerInitializedRef = useRef<boolean>(false);
 
   const isCloudUrl = isCloudFileUrl(rawMaterialUrl);
@@ -162,10 +195,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       media.type === 'gdrive' ||
       media.type === 'document');
 
-  const shieldedEmbedUrl =
-    media.type === 'youtube'
-      ? media.viewerUrl || ''
-      : media.viewerUrl || toEmbeddableDriveUrl(rawMaterialUrl, false);
+  const youtubeEmbedUrl = media.type === 'youtube' ? media.viewerUrl || '' : '';
 
   // Track viewport dimensions cleanly for rotated mobile landscape fullscreen
   useEffect(() => {
@@ -217,107 +247,192 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     };
   }, [isCloudUrl, rawMaterialUrl]);
 
-  // Zero-Cost Chunked HTTP Range Stream Probe -> Instant Seamless Shielded Embed Fallback
-  useEffect(() => {
-    let active = true;
-    const abortCtrl = new AbortController();
+  const extractedDriveFileId = extractDriveFileId(rawMaterialUrl) || media.fileId || '';
+  const isDriveVideo = isVideoLecture && !isCloudUrl && media.type === 'gdrive' && Boolean(extractedDriveFileId);
+  const needsWorkerSetup = isDriveVideo && !streamWorkerBaseUrl;
 
+  useEffect(() => {
+    setInlineWorkerInput(streamWorkerBaseUrl);
+  }, [streamWorkerBaseUrl]);
+
+  // Direct Cloudflare Worker HTML5 <video> Stream Resolution (Zero Netlify Proxy, Zero Drive Iframes)
+  useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(0);
     setBufferedPct(0);
+    setVideoError('');
+    setShowSpeedMenu(false);
     playerInitializedRef.current = false;
 
     if (!isVideoLecture) {
       setDirectVideoSrc('');
-      setPlaybackEngine('probing');
       return;
     }
 
-    // 1. YouTube / YouTube Unlisted embeds -> instant clean nocookie player
+    // 1. YouTube links (non-Drive)
     if (media.type === 'youtube') {
       setDirectVideoSrc('');
-      setPlaybackEngine('shielded_embed');
       return;
     }
 
     // 2. Cloud-uploaded video blob -> native HTML5 <video>
     if (isCloudUrl) {
-      if (resolvedCloudObjectUrl) {
-        setDirectVideoSrc(resolvedCloudObjectUrl);
-        setPlaybackEngine('native');
+      setDirectVideoSrc(resolvedCloudObjectUrl || '');
+      return;
+    }
+
+    // 3. Direct MP4 / WebM / MOV / Blob URL -> native HTML5 <video>
+    if (media.type === 'video' && media.directStreamUrl) {
+      setDirectVideoSrc(media.directStreamUrl);
+      return;
+    }
+
+    // 4. Google Drive Video -> Cloudflare Worker Range Stream (`${workerBaseUrl}/?id=${fileId}`)
+    if (media.type === 'gdrive' && extractedDriveFileId) {
+      const workerStream = buildWorkerStreamUrl(
+        streamWorkerBaseUrl,
+        extractedDriveFileId,
+        media.resourceKey
+      );
+      if (workerStream) {
+        setDirectVideoSrc(
+          streamReloadNonce > 0 ? `${workerStream}&retry=${streamReloadNonce}` : workerStream
+        );
       } else {
         setDirectVideoSrc('');
-        setPlaybackEngine('probing');
       }
       return;
     }
 
-    // 3. Direct MP4 / WebM / MOV / HLS (.m3u8) / Blob URL -> native HTML5 <video>
-    if (media.type === 'video' && media.directStreamUrl) {
-      setDirectVideoSrc(media.directStreamUrl);
-      setPlaybackEngine('native');
-      return;
-    }
-
-    // 4. Google Drive Lecture: Probe zero-cost HTTP 200 JSON pre-flight endpoint (?probe=1).
-    // Returns `{ streamable: true }` -> stream via HTTP Range (`bytes=0-`) in native HTML5 <video>.
-    // Returns `{ streamable: false }` -> switch silently in <200ms to Shielded Drive Embed (ZERO red 422 console errors).
-    if (media.type === 'gdrive' && media.fileId) {
-      const rangeStreamUrl = getFreeRangeStreamUrl(media.fileId, media.resourceKey);
-      const probeUrl = getFreeRangeProbeUrl(media.fileId, media.resourceKey);
-      setPlaybackEngine('probing');
-      setDirectVideoSrc('');
-
-      const timeoutId = window.setTimeout(() => abortCtrl.abort(), 1800);
-
-      fetch(probeUrl, {
-        method: 'GET',
-        signal: abortCtrl.signal
-      })
-        .then(async (resp) => {
-          window.clearTimeout(timeoutId);
-          if (!active) return;
-          const payload = (await resp.json().catch(() => null)) as { streamable?: boolean } | null;
-
-          if (resp.ok && payload?.streamable === true) {
-            setDirectVideoSrc(rangeStreamUrl);
-            setPlaybackEngine('native');
-          } else {
-            setDirectVideoSrc('');
-            setPlaybackEngine('shielded_embed');
-          }
-        })
-        .catch(() => {
-          window.clearTimeout(timeoutId);
-          if (!active) return;
-          setDirectVideoSrc('');
-          setPlaybackEngine('shielded_embed');
-        });
-
-      return () => {
-        active = false;
-        window.clearTimeout(timeoutId);
-        abortCtrl.abort();
-      };
-    }
-
     setDirectVideoSrc('');
-    setPlaybackEngine('shielded_embed');
-    return () => {
-      active = false;
-      abortCtrl.abort();
-    };
   }, [
     isVideoLecture,
     isCloudUrl,
     resolvedCloudObjectUrl,
     media.type,
-    media.fileId,
+    extractedDriveFileId,
     media.resourceKey,
     media.directStreamUrl,
-    material.id
+    streamWorkerBaseUrl,
+    material.id,
+    streamReloadNonce
   ]);
+
+  const handleSaveInlineWorker = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      setInlineWorkerError('');
+      const check = normalizeAndValidateWorkerUrl(inlineWorkerInput);
+      if (!check.valid || !check.normalized) {
+        setInlineWorkerError(
+          check.error || `Enter a valid HTTPS Worker URL (e.g. ${DEFAULT_WORKER_EXAMPLE_URL}).`
+        );
+        return;
+      }
+
+      setIsSavingWorkerInline(true);
+      try {
+        const res = await updateStreamWorkerBaseUrl(check.normalized);
+        if (!res.ok) {
+          setInlineWorkerError(res.error || 'Could not save Worker URL.');
+          return;
+        }
+        setVideoError('');
+        playSound('success', soundEnabled);
+        triggerHaptic('success', hapticsEnabled);
+        showToast('Cloudflare Worker connected — starting stream!', 'success');
+      } finally {
+        setIsSavingWorkerInline(false);
+      }
+    },
+    [hapticsEnabled, inlineWorkerInput, showToast, soundEnabled, updateStreamWorkerBaseUrl]
+  );
+
+  // One-Tap External VLC Media Player Launcher (Android Intent + Desktop vlc:// Protocol + Clipboard Copy)
+  const handleStreamInVlc = useCallback(async () => {
+    const directUrl = extractedDriveFileId
+      ? buildDirectDriveDownloadUrl(extractedDriveFileId, media.resourceKey)
+      : directVideoSrc || rawMaterialUrl;
+
+    if (!directUrl) {
+      showToast('Direct video stream URL is unavailable.', 'error');
+      return;
+    }
+
+    playSound('click', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+
+    const isAndroid =
+      typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || '');
+
+    // Always copy direct URL to clipboard so desktop/mobile students can also paste into VLC Network Stream
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(directUrl);
+      }
+    } catch {
+      // Clipboard may be blocked in restricted contexts; proceed cleanly with protocol launch
+    }
+
+    const launchUrl = isAndroid && extractedDriveFileId
+      ? buildAndroidVlcIntentUrl(extractedDriveFileId, media.resourceKey)
+      : extractedDriveFileId
+      ? buildDesktopVlcProtocolUrl(extractedDriveFileId, media.resourceKey)
+      : `vlc://${directUrl}`;
+
+    // Trigger protocol / Android intent safely via hidden anchor click (works cleanly inside iframes)
+    try {
+      const a = document.createElement('a');
+      a.href = launchUrl;
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      // Ignore unsupported protocol handler errors cleanly
+    }
+
+    showToast('Direct stream URL copied for VLC Network Stream', 'success');
+  }, [
+    directVideoSrc,
+    extractedDriveFileId,
+    hapticsEnabled,
+    media.resourceKey,
+    rawMaterialUrl,
+    showToast,
+    soundEnabled
+  ]);
+
+  // Notify AmbientSmokeBackground & FloatingNotepad about fullscreen video & active playback state
+  useEffect(() => {
+    const isVideoFs = isVideoLecture && (isFullscreen || isRotatedLandscape);
+    document.body.classList.toggle('video-fullscreen-active', isVideoFs);
+    window.dispatchEvent(
+      new CustomEvent('sapro:video-fullscreen', { detail: { active: isVideoFs } })
+    );
+    return () => {
+      document.body.classList.remove('video-fullscreen-active');
+      window.dispatchEvent(
+        new CustomEvent('sapro:video-fullscreen', { detail: { active: false } })
+      );
+    };
+  }, [isVideoLecture, isFullscreen, isRotatedLandscape]);
+
+  useEffect(() => {
+    const activelyPlaying = isVideoLecture && isPlaying;
+    document.body.classList.toggle('video-playing-active', activelyPlaying);
+    window.dispatchEvent(
+      new CustomEvent('sapro:video-playing', { detail: { playing: activelyPlaying } })
+    );
+    return () => {
+      document.body.classList.remove('video-playing-active');
+      window.dispatchEvent(
+        new CustomEvent('sapro:video-playing', { detail: { playing: false } })
+      );
+    };
+  }, [isVideoLecture, isPlaying]);
 
   // Bind webkit-playsinline & PiP attributes cleanly on native <video>
   useEffect(() => {
@@ -326,7 +441,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     vid.setAttribute('playsinline', '');
     vid.setAttribute('webkit-playsinline', 'true');
     vid.disablePictureInPicture = false;
-  }, [directVideoSrc, playbackEngine]);
+    vid.playbackRate = playbackRate;
+  }, [directVideoSrc, playbackRate]);
 
   // Mobile first-click playback fix: synchronously compute Standard Fit dimensions BEFORE first click
   const ensurePlayerDimensionsAndStandardFit = useCallback(() => {
@@ -346,11 +462,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     playerInitializedRef.current = true;
   }, []);
 
-  // Synchronously initialize Standard Fit dimensions on mount / engine switch so mobile never needs a second tap or Desktop mode
+  // Synchronously initialize Standard Fit dimensions on mount / source change so mobile works on first tap
   useLayoutEffect(() => {
     if (!isVideoLecture) return;
     ensurePlayerDimensionsAndStandardFit();
-  }, [isVideoLecture, playbackEngine, directVideoSrc, ensurePlayerDimensionsAndStandardFit]);
+  }, [isVideoLecture, directVideoSrc, ensurePlayerDimensionsAndStandardFit]);
 
   const scheduleHideControls = useCallback(() => {
     if (controlsTimeoutRef.current) {
@@ -360,15 +476,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     controlsTimeoutRef.current = window.setTimeout(() => {
       if (videoRef.current && !videoRef.current.paused) {
         setControlsVisible(false);
+        setShowSpeedMenu(false);
       }
     }, 3200);
   }, []);
 
   useEffect(() => {
     return () => {
-      if (controlsTimeoutRef.current) {
-        window.clearTimeout(controlsTimeoutRef.current);
-      }
+      if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
+      if (seekFeedbackTimerRef.current) window.clearTimeout(seekFeedbackTimerRef.current);
+      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
     };
   }, []);
 
@@ -399,12 +516,65 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     (deltaSeconds: number) => {
       const vid = videoRef.current;
       if (!vid) return;
-      const target = Math.max(0, Math.min(vid.duration || 0, vid.currentTime + deltaSeconds));
+      const maxDur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : Infinity;
+      const target = Math.max(0, Math.min(maxDur, (vid.currentTime || 0) + deltaSeconds));
       vid.currentTime = target;
       setCurrentTime(target);
+
+      const side: 'left' | 'right' = deltaSeconds < 0 ? 'left' : 'right';
+      setSeekFeedback({ side, amount: Math.abs(deltaSeconds), key: Date.now() });
+      if (seekFeedbackTimerRef.current) {
+        window.clearTimeout(seekFeedbackTimerRef.current);
+      }
+      seekFeedbackTimerRef.current = window.setTimeout(() => {
+        setSeekFeedback(null);
+      }, 650);
+
+      triggerHaptic('light', hapticsEnabled);
       scheduleHideControls();
     },
-    [scheduleHideControls]
+    [hapticsEnabled, scheduleHideControls]
+  );
+
+  // Mobile double-tap left (-10s) / right (+10s) & single-tap center play/pause gesture handler
+  const handleVideoSurfaceClick = useCallback(
+    (e: React.MouseEvent<HTMLVideoElement>) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+      const side: 'left' | 'right' | 'center' =
+        relX < 0.34 ? 'left' : relX > 0.66 ? 'right' : 'center';
+
+      const now = Date.now();
+      const isDoubleTap =
+        side !== 'center' &&
+        lastTapRef.current.side === side &&
+        now - lastTapRef.current.time < 300;
+
+      if (isDoubleTap) {
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        lastTapRef.current = { time: 0, side: 'center' };
+        handleSeekBy(side === 'left' ? -10 : 10);
+        return;
+      }
+
+      lastTapRef.current = { time: now, side };
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+
+      if (side === 'center') {
+        handleTogglePlay();
+      } else {
+        singleTapTimerRef.current = window.setTimeout(() => {
+          singleTapTimerRef.current = null;
+          handleTogglePlay();
+        }, 230);
+      }
+    },
+    [handleSeekBy, handleTogglePlay]
   );
 
   const handleSeekBarChange = useCallback(
@@ -449,14 +619,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     scheduleHideControls();
   }, [scheduleHideControls]);
 
-  const handleCycleRate = useCallback(() => {
-    const vid = videoRef.current;
-    const idx = PLAYBACK_RATES.indexOf(playbackRate as (typeof PLAYBACK_RATES)[number]);
-    const nextRate = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
-    setPlaybackRate(nextRate);
-    if (vid) vid.playbackRate = nextRate;
-    scheduleHideControls();
-  }, [playbackRate, scheduleHideControls]);
+  const handleSelectRate = useCallback(
+    (nextRate: number) => {
+      const vid = videoRef.current;
+      setPlaybackRate(nextRate);
+      if (vid) vid.playbackRate = nextRate;
+      setShowSpeedMenu(false);
+      triggerHaptic('light', hapticsEnabled);
+      scheduleHideControls();
+    },
+    [hapticsEnabled, scheduleHideControls]
+  );
 
   const handleTogglePiP = useCallback(async () => {
     const vid = videoRef.current;
@@ -531,7 +704,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       }
     }
 
-    if (vid && playbackEngine === 'native' && typeof vid.webkitEnterFullscreen === 'function') {
+    if (vid && directVideoSrc && typeof vid.webkitEnterFullscreen === 'function') {
       try {
         vid.webkitEnterFullscreen();
         return;
@@ -541,7 +714,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     if (isMobilePortrait) {
       setIsRotatedLandscape(true);
     }
-  }, [ensurePlayerDimensionsAndStandardFit, isFullscreen, isRotatedLandscape, playbackEngine]);
+  }, [directVideoSrc, ensurePlayerDimensionsAndStandardFit, isFullscreen, isRotatedLandscape]);
 
   // Sync native fullscreen exit (e.g., Esc or hardware back button)
   useEffect(() => {
@@ -570,23 +743,39 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     ? resolvedCloudObjectUrl
     : toNativeGoogleDriveReaderUrl(rawMaterialUrl);
 
-  const isDirectHttpPdf =
-    !isPhotoMaterial &&
-    !isVideoLecture &&
-    !isCloudUrl &&
-    media.type !== 'gdrive' &&
-    /\.pdf(?:$|[?#&%])/i.test(rawMaterialUrl);
-
+  // Only local cloudfile:// blob PDFs (unreachable by Google Drive servers) use canvas rendering;
+  // all normal Google Drive & HTTP PDF documents open directly via Google Drive native PDF reader.
   const canvasPdfSourceUrl =
-    isDocumentMaterial && isCloudUrl
-      ? resolvedCloudObjectUrl
-      : isDirectHttpPdf
-      ? rawMaterialUrl
-      : '';
+    isDocumentMaterial && isCloudUrl ? resolvedCloudObjectUrl : '';
 
   useEffect(() => {
     setPdfAutoFallbackToDrive(false);
+    setPdfZoom(1);
   }, [material.id, rawMaterialUrl]);
+
+  const handlePdfZoomIn = useCallback(() => {
+    setPdfZoom((prev) => {
+      const next = Math.min(2.6, Math.round((prev + 0.2) * 100) / 100);
+      return next;
+    });
+    playSound('click', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+  }, [hapticsEnabled, soundEnabled]);
+
+  const handlePdfZoomOut = useCallback(() => {
+    setPdfZoom((prev) => {
+      const next = Math.max(0.6, Math.round((prev - 0.2) * 100) / 100);
+      return next;
+    });
+    playSound('click', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+  }, [hapticsEnabled, soundEnabled]);
+
+  const handlePdfZoomReset = useCallback(() => {
+    setPdfZoom(1);
+    playSound('click', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+  }, [hapticsEnabled, soundEnabled]);
 
   const handlePdfCanvasFailure = useCallback(() => {
     if (embeddableDocumentUrl) {
@@ -632,11 +821,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         pdfIframeRef.current.src = 'about:blank';
       } catch {}
     }
-    if (shieldedIframeRef.current) {
-      try {
-        shieldedIframeRef.current.src = 'about:blank';
-      } catch {}
-    }
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
     onClose();
@@ -650,7 +834,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         } else {
           handleClose();
         }
-      } else if (isVideoLecture && playbackEngine === 'native') {
+      } else if (isVideoLecture && Boolean(directVideoSrc)) {
         if (e.key === ' ' || e.key.toLowerCase() === 'k') {
           e.preventDefault();
           handleTogglePlay();
@@ -667,20 +851,36 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           e.preventDefault();
           handleToggleMute();
         }
+      } else if (!isVideoLecture && !isPhotoMaterial && !media.isFolder) {
+        if (e.key === '+' || e.key === '=') {
+          e.preventDefault();
+          handlePdfZoomIn();
+        } else if (e.key === '-' || e.key === '_') {
+          e.preventDefault();
+          handlePdfZoomOut();
+        } else if (e.key === '0') {
+          e.preventDefault();
+          handlePdfZoomReset();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    directVideoSrc,
     handleClose,
+    handlePdfZoomIn,
+    handlePdfZoomOut,
+    handlePdfZoomReset,
     handleSeekBy,
     handleToggleFullscreen,
     handleToggleMute,
     handleTogglePlay,
     isFullscreen,
+    isPhotoMaterial,
     isRotatedLandscape,
     isVideoLecture,
-    playbackEngine
+    media.isFolder
   ]);
 
   const rotatedBoxStyle: React.CSSProperties = isRotatedLandscape
@@ -748,7 +948,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         right: 0,
         bottom: 0,
         left: 0,
-        zIndex: 2147483647,
+        zIndex: isFullscreen || isRotatedLandscape ? 2147483647 : 2147483600,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -801,24 +1001,37 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         ) : isVideoLecture ? (
           /* ZERO-BUFFER, ZERO-COST STREAMING & SHIELDED CUSTOM PLAYER ENGINE */
           <div className="flex-1 min-h-0 w-full h-full flex flex-col bg-black text-white">
-            {/* Compact Header Bar (Hidden cleanly during Fullscreen) */}
+            {/* Compact Header Bar with One-Tap Stream in VLC Button (Hidden cleanly during Fullscreen) */}
             {!(isFullscreen || isRotatedLandscape) && (
-              <div className="h-12 px-4 sm:px-5 flex items-center justify-between gap-2.5 bg-[#090D16] border-b border-white/10 shrink-0">
+              <div className="h-12 px-3 sm:px-5 flex items-center justify-between gap-2 bg-[#090D16] border-b border-white/10 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Film className="w-4 h-4 text-sky-400 shrink-0" />
                   <h2 className="text-xs sm:text-sm font-bold text-white truncate">
                     {material.title}
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  aria-label="Close Player"
-                  title="Close (Esc)"
-                  className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {(extractedDriveFileId || directVideoSrc) && !isCloudUrl && (
+                    <button
+                      type="button"
+                      onClick={handleStreamInVlc}
+                      title="Open direct video stream in VLC Media Player"
+                      className="no-liquid inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-500/20 hover:bg-orange-500 border border-orange-400/45 text-orange-200 hover:text-white text-[11px] font-extrabold cursor-pointer transition-colors active:scale-95"
+                    >
+                      <Tv className="w-3.5 h-3.5 shrink-0" />
+                      <span>Stream in VLC</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    aria-label="Close Player"
+                    title="Close (Esc)"
+                    className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer active:scale-90 transition-transform shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             )}
 
@@ -857,34 +1070,94 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   <AlertCircle className="w-9 h-9 text-rose-400" />
                   <p className="text-sm font-bold text-white">{cloudLoadError}</p>
                 </div>
-              ) : playbackEngine === 'probing' ? (
-                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black text-sky-400 space-y-3">
-                  <div className="w-9 h-9 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
-                  <p className="text-xs font-mono font-bold text-slate-300">
-                    Starting Instant Stream...
-                  </p>
+              ) : needsWorkerSetup ? (
+                /* Non-Blocking Inline Cloudflare Worker Setup + Instant VLC Launch */
+                <div className="w-full h-full flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-[#070B14] via-[#0B1222] to-[#050811] overflow-y-auto">
+                  <div className="w-full max-w-lg rounded-3xl bg-white/[0.06] backdrop-blur-xl border border-white/15 p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-2xl bg-sky-500/20 border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
+                        <CloudLightning className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm sm:text-base font-extrabold text-white">
+                          Connect Your Cloudflare Streaming Worker
+                        </h3>
+                        <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                          Paste your free Cloudflare Worker URL below to stream 1GB+ lectures inside the in-app HTML5 player, or launch instantly in VLC.
+                        </p>
+                      </div>
+                    </div>
+
+                    <form onSubmit={handleSaveInlineWorker} className="space-y-2.5">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="url"
+                          value={inlineWorkerInput}
+                          onChange={(e) => {
+                            setInlineWorkerInput(e.target.value);
+                            setInlineWorkerError('');
+                          }}
+                          placeholder={DEFAULT_WORKER_EXAMPLE_URL}
+                          aria-label="Cloudflare Worker URL"
+                          className="flex-1 rounded-full bg-black/55 border border-white/20 px-4 py-2.5 text-xs font-mono text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 min-h-[42px]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={isSavingWorkerInline}
+                          className="no-liquid inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-transform active:scale-95 min-h-[42px] disabled:opacity-60"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>{isSavingWorkerInline ? 'Saving...' : 'Save & Play'}</span>
+                        </button>
+                      </div>
+                      {inlineWorkerError && (
+                        <p className="text-[11px] font-semibold text-rose-400">{inlineWorkerError}</p>
+                      )}
+                    </form>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                      <span className="text-[11px] text-slate-400">
+                        Or play immediately without backend setup:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleStreamInVlc}
+                        className="no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-400 text-white text-xs font-extrabold cursor-pointer transition-transform active:scale-95 shadow-md"
+                      >
+                        <Tv className="w-3.5 h-3.5" />
+                        <span>Stream in VLC</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              ) : playbackEngine === 'native' && directVideoSrc ? (
+              ) : directVideoSrc ? (
                 <>
-                  {/* Native GPU-Accelerated HTML5 <video> with HTTP Range Chunked Streaming */}
+                  {/* 100% Custom GPU-Accelerated HTML5 <video> streaming via Cloudflare Worker */}
                   <video
                     key={directVideoSrc}
                     ref={videoRef}
                     src={directVideoSrc}
+                    crossOrigin={!isCloudUrl && !directVideoSrc.startsWith('blob:') ? 'anonymous' : undefined}
                     playsInline
                     preload="metadata"
                     disablePictureInPicture={false}
-                    onClick={handleTogglePlay}
+                    onClick={handleVideoSurfaceClick}
                     onLoadedMetadata={(e) => {
                       const vid = e.currentTarget;
                       ensurePlayerDimensionsAndStandardFit();
+                      vid.playbackRate = playbackRate;
                       setDuration(Number.isFinite(vid.duration) ? vid.duration : 0);
+                      setVideoError('');
                       setIsBuffering(false);
                     }}
-                    onCanPlay={() => setIsBuffering(false)}
+                    onCanPlay={() => {
+                      setVideoError('');
+                      setIsBuffering(false);
+                    }}
                     onWaiting={() => setIsBuffering(true)}
                     onPlaying={() => {
                       setIsPlaying(true);
+                      setVideoError('');
                       setIsBuffering(false);
                       scheduleHideControls();
                     }}
@@ -905,11 +1178,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       }
                     }}
                     onError={() => {
-                      // Seamlessly pivot to shielded Google Drive embed if Range chunk decoding fails
-                      if (shieldedEmbedUrl) {
-                        setIsBuffering(false);
-                        setPlaybackEngine('shielded_embed');
-                      }
+                      setIsPlaying(false);
+                      setIsBuffering(false);
+                      setControlsVisible(true);
+                      setVideoError(
+                        'Stream interrupted or Drive permission restricted. Verify your Cloudflare Worker URL and public Drive sharing, or launch directly in VLC.'
+                      );
                     }}
                     style={{
                       width: '100%',
@@ -922,238 +1196,306 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }}
                   />
 
-                  {/* Subtle Buffering Spinner */}
-                  {isBuffering && (
-                    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-                      <div className="w-10 h-10 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+                  {/* Mobile Double-Tap ±10s Visual Ripple Feedback */}
+                  {seekFeedback && (
+                    <div
+                      key={seekFeedback.key}
+                      className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 flex flex-col items-center justify-center w-20 h-20 rounded-full bg-slate-950/65 backdrop-blur-md border border-white/20 text-white shadow-[0_10px_28px_rgba(0,0,0,0.45)] ${
+                        seekFeedback.side === 'left' ? 'left-[14%]' : 'right-[14%]'
+                      }`}
+                      style={{
+                        transform: 'translate3d(0, -50%, 0)',
+                        willChange: 'transform, opacity'
+                      }}
+                    >
+                      {seekFeedback.side === 'left' ? (
+                        <RotateCcw className="w-5 h-5 text-sky-400 mb-0.5" />
+                      ) : (
+                        <RotateCw className="w-5 h-5 text-sky-400 mb-0.5" />
+                      )}
+                      <span className="text-[11px] font-mono font-bold tabular-nums">
+                        {seekFeedback.side === 'left' ? `-${seekFeedback.amount}s` : `+${seekFeedback.amount}s`}
+                      </span>
                     </div>
                   )}
 
-                  {/* Center First-Click Play Trigger */}
-                  {!isPlaying && !isBuffering && (
+                  {/* Subtle Buffering Spinner */}
+                  {isBuffering && !videoError && (
+                    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                      <div className="w-11 h-11 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+                    </div>
+                  )}
+
+                  {/* Stream Error Overlay with Instant Retry + One-Tap VLC Bridge (Zero Drive iframe fallback) */}
+                  {videoError && (
+                    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/90 backdrop-blur-md p-6 text-center space-y-3.5">
+                      <AlertCircle className="w-9 h-9 text-amber-400" />
+                      <p className="text-xs sm:text-sm font-semibold text-slate-200 max-w-md leading-relaxed">
+                        {videoError}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVideoError('');
+                            setIsBuffering(true);
+                            setStreamReloadNonce((n) => n + 1);
+                          }}
+                          className="no-liquid inline-flex items-center gap-2 px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-transform active:scale-95"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Retry Stream</span>
+                        </button>
+                        {extractedDriveFileId && (
+                          <button
+                            type="button"
+                            onClick={handleStreamInVlc}
+                            className="no-liquid inline-flex items-center gap-2 px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-400 text-white text-xs font-extrabold cursor-pointer transition-transform active:scale-95"
+                          >
+                            <Tv className="w-3.5 h-3.5" />
+                            <span>Stream in VLC</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Center First-Click Play Trigger (Glassmorphic) */}
+                  {!isPlaying && !isBuffering && !videoError && (
                     <button
                       type="button"
                       onClick={handleTogglePlay}
                       aria-label="Play Video"
-                      className="no-liquid absolute z-20 w-16 h-16 rounded-full bg-sky-500/90 hover:bg-sky-400 text-white flex items-center justify-center shadow-[0_0_32px_rgba(14,165,233,0.55)] cursor-pointer transition-transform active:scale-90"
+                      className="no-liquid absolute z-20 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-sky-500/85 hover:bg-sky-400 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-[0_0_36px_rgba(14,165,233,0.55)] cursor-pointer transition-transform duration-150 active:scale-90"
+                      style={{ willChange: 'transform' }}
                     >
                       <Play className="w-7 h-7 fill-white ml-0.5" />
                     </button>
                   )}
 
-                  {/* Fullscreen Top Close/Title Bar */}
+                  {/* Fullscreen Top Close/Title/VLC Bar */}
                   {(isFullscreen || isRotatedLandscape) && (
                     <div
-                      className={`absolute top-0 inset-x-0 z-30 flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/80 to-transparent transition-opacity duration-200 ${
+                      className={`absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-2 px-4 py-3 bg-gradient-to-b from-black/85 via-black/45 to-transparent transition-opacity duration-200 ${
                         controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
                       }`}
+                      style={{ willChange: 'opacity' }}
                     >
-                      <span className="text-xs sm:text-sm font-bold text-white truncate pr-4">
+                      <span className="text-xs sm:text-sm font-bold text-white truncate pr-2 drop-shadow">
                         {material.title}
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleClose}
-                        aria-label="Close Player"
-                        className="no-liquid w-9 h-9 rounded-full bg-black/60 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {(extractedDriveFileId || directVideoSrc) && !isCloudUrl && (
+                          <button
+                            type="button"
+                            onClick={handleStreamInVlc}
+                            className="no-liquid inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-500/30 hover:bg-orange-500 backdrop-blur-md border border-orange-400/45 text-white text-[11px] font-extrabold cursor-pointer transition-colors"
+                          >
+                            <Tv className="w-3.5 h-3.5" />
+                            <span>Stream in VLC</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleClose}
+                          aria-label="Close Player"
+                          className="no-liquid w-9 h-9 rounded-full bg-slate-950/65 backdrop-blur-md border border-white/20 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   )}
 
-                  {/* Custom Responsive Overlay Controls (Play/Pause, ±10s, Scrubber, Speed, Volume, Fullscreen) */}
+                  {/* Glassmorphic Custom Controls Overlay */}
                   <div
-                    className={`absolute bottom-0 inset-x-0 z-30 px-3 sm:px-5 pt-8 pb-3 bg-gradient-to-t from-black/90 via-black/55 to-transparent transition-opacity duration-200 pointer-events-auto ${
+                    className={`absolute bottom-0 inset-x-0 z-30 px-2.5 sm:px-4 pb-2.5 sm:pb-4 pt-10 bg-gradient-to-t from-black/90 via-black/45 to-transparent transition-opacity duration-200 pointer-events-auto ${
                       controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
                     }`}
+                    style={{ willChange: 'opacity' }}
                   >
-                    {/* Custom Timeline Scrubber */}
-                    <div className="relative w-full h-5 flex items-center mb-1.5">
-                      <div className="absolute inset-x-0 h-1 rounded-full bg-white/20 overflow-hidden">
-                        <div
-                          className="h-full bg-white/35"
-                          style={{ width: `${bufferedPct}%` }}
-                        />
-                        <div
-                          className="absolute inset-y-0 left-0 bg-sky-400"
-                          style={{ width: `${progressPct}%` }}
-                        />
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={duration || 100}
-                        step={0.1}
-                        value={currentTime}
-                        onChange={handleSeekBarChange}
-                        aria-label="Seek timeline"
-                        className="relative z-10 w-full h-5 opacity-0 cursor-pointer"
-                      />
-                    </div>
-
-                    {/* Controls Row */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 sm:gap-2">
-                        <button
-                          type="button"
-                          onClick={handleTogglePlay}
-                          aria-label={isPlaying ? 'Pause' : 'Play'}
-                          className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
-                        >
-                          {isPlaying ? (
-                            <Pause className="w-4 h-4 fill-white" />
-                          ) : (
-                            <Play className="w-4 h-4 fill-white ml-0.5" />
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleSeekBy(-10)}
-                          aria-label="Rewind 10 seconds"
-                          className="no-liquid w-8 h-8 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleSeekBy(10)}
-                          aria-label="Forward 10 seconds"
-                          className="no-liquid w-8 h-8 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
-                        >
-                          <RotateCw className="w-4 h-4" />
-                        </button>
-
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={handleToggleMute}
-                            aria-label={isMuted ? 'Unmute' : 'Mute'}
-                            className="no-liquid w-8 h-8 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
-                          >
-                            {isMuted || volume === 0 ? (
-                              <VolumeX className="w-4 h-4 text-rose-400" />
-                            ) : (
-                              <Volume2 className="w-4 h-4" />
-                            )}
-                          </button>
-                          <input
-                            type="range"
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={isMuted ? 0 : volume}
-                            onChange={handleVolumeChange}
-                            aria-label="Volume"
-                            className="hidden sm:block w-16 accent-sky-400 cursor-pointer h-1"
+                    <div className="w-full rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/15 px-3 sm:px-4 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+                      {/* GPU-Only Draggable Timeline Progress Scrubber (transform: scaleX — zero width animations) */}
+                      <div className="relative w-full h-5 flex items-center mb-1.5 group">
+                        <div className="absolute inset-x-0 h-1.5 rounded-full bg-white/20 overflow-hidden">
+                          <div
+                            className="absolute inset-0 bg-white/35"
+                            style={{
+                              transformOrigin: 'left center',
+                              transform: `scaleX(${Math.max(0, Math.min(1, bufferedPct / 100))})`,
+                              willChange: 'transform'
+                            }}
+                          />
+                          <div
+                            className="absolute inset-0 bg-gradient-to-r from-sky-400 to-cyan-300"
+                            style={{
+                              transformOrigin: 'left center',
+                              transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})`,
+                              willChange: 'transform'
+                            }}
                           />
                         </div>
-
-                        <span className="text-[11px] font-mono text-slate-200 tabular-nums pl-1">
-                          {formatTime(currentTime)} / {formatTime(duration)}
-                        </span>
+                        <div
+                          className="pointer-events-none absolute top-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_10px_rgba(56,189,248,0.85)] border-2 border-sky-400"
+                          style={{
+                            left: `${progressPct}%`,
+                            transform: 'translate3d(-50%, -50%, 0)',
+                            willChange: 'transform'
+                          }}
+                        />
+                        <input
+                          type="range"
+                          min={0}
+                          max={duration || 100}
+                          step={0.1}
+                          value={currentTime}
+                          onChange={handleSeekBarChange}
+                          aria-label="Seek timeline"
+                          className="relative z-10 w-full h-6 opacity-0 cursor-pointer"
+                        />
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={handleCycleRate}
-                          aria-label="Playback speed"
-                          className="no-liquid px-2.5 h-8 rounded-full bg-white/12 hover:bg-white/22 text-[11px] font-mono font-bold text-white cursor-pointer"
-                        >
-                          {playbackRate}x
-                        </button>
-
-                        {typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && (
+                      {/* Controls Row */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
                           <button
                             type="button"
-                            onClick={handleTogglePiP}
-                            aria-label="Picture in Picture"
-                            className="no-liquid hidden sm:flex w-8 h-8 rounded-full hover:bg-white/15 text-white items-center justify-center cursor-pointer"
+                            onClick={handleTogglePlay}
+                            aria-label={isPlaying ? 'Pause' : 'Play'}
+                            className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-sky-500/80 text-white flex items-center justify-center cursor-pointer transition shrink-0"
                           >
-                            <PictureInPicture2 className="w-4 h-4" />
+                            {isPlaying ? (
+                              <Pause className="w-4 h-4 fill-white" />
+                            ) : (
+                              <Play className="w-4 h-4 fill-white ml-0.5" />
+                            )}
                           </button>
-                        )}
 
-                        <button
-                          type="button"
-                          onClick={handleToggleFullscreen}
-                          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                          className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
-                        >
-                          {isFullscreen || isRotatedLandscape ? (
-                            <Minimize className="w-4 h-4" />
-                          ) : (
-                            <Maximize className="w-4 h-4" />
+                          <button
+                            type="button"
+                            onClick={() => handleSeekBy(-10)}
+                            aria-label="Rewind 10 seconds"
+                            title="Rewind 10s (←)"
+                            className="no-liquid h-8 px-1.5 sm:px-2 rounded-full hover:bg-white/15 text-white flex items-center gap-0.5 cursor-pointer transition shrink-0"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span className="text-[10px] font-mono font-bold">10</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSeekBy(10)}
+                            aria-label="Forward 10 seconds"
+                            title="Forward 10s (→)"
+                            className="no-liquid h-8 px-1.5 sm:px-2 rounded-full hover:bg-white/15 text-white flex items-center gap-0.5 cursor-pointer transition shrink-0"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                            <span className="text-[10px] font-mono font-bold">10</span>
+                          </button>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={handleToggleMute}
+                              aria-label={isMuted ? 'Unmute' : 'Mute'}
+                              className="no-liquid w-8 h-8 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                            >
+                              {isMuted || volume === 0 ? (
+                                <VolumeX className="w-4 h-4 text-rose-400" />
+                              ) : (
+                                <Volume2 className="w-4 h-4" />
+                              )}
+                            </button>
+                            <input
+                              type="range"
+                              min={0}
+                              max={1}
+                              step={0.05}
+                              value={isMuted ? 0 : volume}
+                              onChange={handleVolumeChange}
+                              aria-label="Volume"
+                              className="hidden sm:block w-16 accent-sky-400 cursor-pointer h-1"
+                            />
+                          </div>
+
+                          <span className="text-[11px] font-mono text-slate-200 tabular-nums pl-1 truncate">
+                            {formatTime(currentTime)} / {formatTime(duration)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {/* Playback Speed Selector (0.75x - 2x) */}
+                          <div className="relative">
+                            {showSpeedMenu && (
+                              <div className="absolute bottom-11 right-0 z-40 flex flex-col gap-0.5 p-1.5 rounded-xl bg-slate-950/92 backdrop-blur-xl border border-white/20 shadow-[0_12px_32px_rgba(0,0,0,0.65)] min-w-[74px]">
+                                {PLAYBACK_RATES.map((rate) => (
+                                  <button
+                                    key={rate}
+                                    type="button"
+                                    onClick={() => handleSelectRate(rate)}
+                                    className={`no-liquid px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-bold text-left cursor-pointer transition ${
+                                      playbackRate === rate
+                                        ? 'bg-sky-500 text-slate-950'
+                                        : 'text-slate-200 hover:bg-white/15'
+                                    }`}
+                                  >
+                                    {rate}x
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSpeedMenu((prev) => !prev);
+                                scheduleHideControls();
+                              }}
+                              aria-label="Playback speed"
+                              className="no-liquid px-2.5 h-8 rounded-full bg-white/12 hover:bg-white/22 border border-white/10 text-[11px] font-mono font-bold text-white cursor-pointer transition"
+                            >
+                              {playbackRate}x
+                            </button>
+                          </div>
+
+                          {typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && (
+                            <button
+                              type="button"
+                              onClick={handleTogglePiP}
+                              aria-label="Picture in Picture"
+                              className="no-liquid hidden sm:flex w-8 h-8 rounded-full hover:bg-white/15 text-white items-center justify-center cursor-pointer transition"
+                            >
+                              <PictureInPicture2 className="w-4 h-4" />
+                            </button>
                           )}
-                        </button>
+
+                          <button
+                            type="button"
+                            onClick={handleToggleFullscreen}
+                            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                            className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-sky-500/80 text-white flex items-center justify-center cursor-pointer transition"
+                          >
+                            {isFullscreen || isRotatedLandscape ? (
+                              <Minimize className="w-4 h-4" />
+                            ) : (
+                              <Maximize className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </>
-              ) : shieldedEmbedUrl ? (
-                /* COMPLETE UI-SHIELDED GOOGLE DRIVE / YOUTUBE UNLISTED EMBED CONTAINER */
+              ) : youtubeEmbedUrl ? (
                 <div className="relative w-full h-full bg-black overflow-hidden">
-                  <div
-                    className="w-full h-full overflow-hidden"
-                    style={{
-                      transform: media.type === 'gdrive' ? 'translate3d(0,0,0) scale(1.02)' : 'translate3d(0,0,0)',
-                      willChange: 'transform'
-                    }}
-                  >
-                    <iframe
-                      key={shieldedEmbedUrl}
-                      ref={shieldedIframeRef}
-                      src={shieldedEmbedUrl}
-                      title={material.title}
-                      allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                      allowFullScreen
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full border-none block bg-black"
-                    />
-                  </div>
-
-                  {/* Permanent Top-Bar & Top-Right Pop-Out Shield: completely blocks & hides Drive's external pop-out icon and header UI while keeping single-tap playback instant on mobile */}
-                  {media.type === 'gdrive' && (
-                    <>
-                      <div
-                        aria-hidden="true"
-                        className="absolute top-0 inset-x-0 z-20 h-14 bg-gradient-to-b from-black/95 via-black/65 to-transparent pointer-events-auto"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute top-0 right-0 z-20 w-28 h-16 bg-black pointer-events-auto"
-                      />
-                    </>
-                  )}
-
-                  {/* Custom Responsive Overlay Controls (Top-Right Fullscreen & Close over Shielded Mask) */}
-                  <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5 pointer-events-auto">
-                    <button
-                      type="button"
-                      onClick={handleToggleFullscreen}
-                      aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                      className="no-liquid w-9 h-9 rounded-full bg-black/80 hover:bg-sky-500/85 border border-white/15 text-white flex items-center justify-center cursor-pointer"
-                    >
-                      {isFullscreen || isRotatedLandscape ? (
-                        <Minimize className="w-4 h-4" />
-                      ) : (
-                        <Maximize className="w-4 h-4" />
-                      )}
-                    </button>
-                    {(isFullscreen || isRotatedLandscape) && (
-                      <button
-                        type="button"
-                        onClick={handleClose}
-                        aria-label="Close"
-                        className="no-liquid w-9 h-9 rounded-full bg-black/80 hover:bg-rose-500/85 border border-white/15 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
+                  <iframe
+                    key={youtubeEmbedUrl}
+                    src={youtubeEmbedUrl}
+                    title={material.title}
+                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full border-none block bg-black"
+                  />
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
@@ -1164,41 +1506,28 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </div>
           </div>
         ) : (
-          /* DOCUMENT / PDF / PHOTO VIEWER */
-          <div className="flex-1 min-h-0 w-full h-full flex flex-col bg-[#111623]">
-            <div className="h-13 px-4 sm:px-5 flex items-center justify-between gap-2.5 bg-[#0D111B] border-b border-white/10 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <FileText className="w-4 h-4 text-sky-400 shrink-0" />
-                <h2 className="text-xs sm:text-sm font-bold text-white truncate">
+          /* GOOGLE DRIVE NATIVE PDF READER WITH FLOATING TOP-RIGHT CLOSE & BOTTOM-CENTER ZOOM CONTROLS */
+          <div className="relative flex-1 min-h-0 w-full h-full flex flex-col bg-[#111623]">
+            {/* Subtle Floating Document Title Pill (Top-Left, Non-Blocking) */}
+            <div className="pointer-events-none absolute top-3 left-3 z-30 max-w-[calc(100%-5.25rem)]">
+              <div className="inline-flex items-center gap-2 max-w-full px-3.5 py-2 rounded-full bg-slate-950/80 border border-white/15 shadow-[0_8px_22px_rgba(0,0,0,0.4)]">
+                <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <h2 className="text-xs font-bold text-white truncate">
                   {material.title}
                 </h2>
               </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {nativeDriveReaderUrl && !isCloudUrl && (
-                  <a
-                    href={nativeDriveReaderUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="Open External"
-                    className="no-liquid inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-sky-500/20 hover:bg-sky-500/80 border border-sky-400/35 text-sky-200 hover:text-white text-[11px] font-bold transition shrink-0"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open External</span>
-                  </a>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  aria-label="Close"
-                  title="Close (Esc)"
-                  className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
             </div>
+
+            {/* Floating Top-Right Cross Button to Cancel / Minimize PDF */}
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Close or minimize PDF"
+              title="Close / Minimize PDF (Esc)"
+              className="no-liquid absolute top-3 right-3 z-40 w-11 h-11 rounded-full bg-slate-950/90 hover:bg-rose-500 text-white border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.55)] flex items-center justify-center cursor-pointer active:scale-90 transition-transform duration-150"
+            >
+              <X className="w-5 h-5 stroke-[2.5]" />
+            </button>
 
             <div
               className="study-pdf-wrapper relative flex-1 min-h-0 w-full bg-[#141926] overflow-hidden"
@@ -1222,6 +1551,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     src={isCloudUrl ? resolvedCloudObjectUrl : rawMaterialUrl}
                     alt={material.title}
                     className="max-w-full max-h-full object-contain rounded-lg"
+                    style={{
+                      transform: `scale(${pdfZoom})`,
+                      transformOrigin: 'center center',
+                      transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      willChange: 'transform'
+                    }}
                   />
                 </div>
               ) : !pdfAutoFallbackToDrive && canvasPdfSourceUrl ? (
@@ -1237,24 +1572,136 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#111623] text-sky-400 space-y-3 pointer-events-none">
                       <div className="w-8 h-8 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
                       <p className="text-xs font-mono font-bold text-slate-300">
-                        Opening Document...
+                        Opening in Google Drive PDF Reader...
                       </p>
                     </div>
                   )}
-                  <iframe
-                    key={embeddableDocumentUrl}
-                    ref={pdfIframeRef}
-                    src={embeddableDocumentUrl}
-                    title={material.title}
-                    onLoad={() => setIframeLoaded(true)}
-                    className="absolute inset-0 w-full h-full border-none block bg-[#141926]"
-                    referrerPolicy="no-referrer-when-downgrade"
-                  />
+
+                  {/* Scrollable 120fps GPU-Scaled Viewport for Google Drive Native PDF Reader */}
+                  <div
+                    className="w-full h-full overflow-auto bg-[#141926]"
+                    style={{ WebkitOverflowScrolling: 'touch' }}
+                  >
+                    <div
+                      style={
+                        pdfZoom >= 1
+                          ? {
+                              position: 'relative',
+                              width: `${pdfZoom * 100}%`,
+                              height: `${pdfZoom * 100}%`,
+                              minWidth: '100%',
+                              minHeight: '100%'
+                            }
+                          : {
+                              position: 'relative',
+                              width: '100%',
+                              height: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }
+                      }
+                    >
+                      <div
+                        style={
+                          pdfZoom >= 1
+                            ? {
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                width: `${100 / pdfZoom}%`,
+                                height: `${100 / pdfZoom}%`,
+                                transform: `translate3d(0, 0, 0) scale(${pdfZoom})`,
+                                transformOrigin: 'top left',
+                                transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                                willChange: 'transform'
+                              }
+                            : {
+                                width: '100%',
+                                height: '100%',
+                                transform: `translate3d(0, 0, 0) scale(${pdfZoom})`,
+                                transformOrigin: 'center center',
+                                transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                                willChange: 'transform'
+                              }
+                        }
+                      >
+                        <iframe
+                          key={embeddableDocumentUrl}
+                          ref={pdfIframeRef}
+                          src={embeddableDocumentUrl}
+                          title={material.title}
+                          onLoad={() => setIframeLoaded(true)}
+                          className="w-full h-full border-none block bg-[#141926]"
+                          allow="fullscreen"
+                          referrerPolicy="no-referrer-when-downgrade"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </>
               ) : (
                 <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
                   <AlertCircle className="w-9 h-9 text-rose-400" />
                   <p className="text-sm font-bold text-white">Document preview unavailable.</p>
+                </div>
+              )}
+
+              {/* Floating Middle-Bottom Zoom In & Zoom Out Control Pill */}
+              {(embeddableDocumentUrl || isPhotoMaterial) && !canvasPdfSourceUrl && !cloudLoadError && (
+                <div
+                  style={{
+                    bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)'
+                  }}
+                  className="pointer-events-auto absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full bg-slate-950/92 border border-white/20 shadow-[0_12px_34px_rgba(0,0,0,0.6)]"
+                >
+                  <button
+                    type="button"
+                    onClick={handlePdfZoomOut}
+                    disabled={pdfZoom <= 0.6}
+                    aria-label="Zoom out PDF"
+                    title="Zoom Out (-)"
+                    className="no-liquid w-10 h-10 rounded-full bg-white/10 hover:bg-sky-500/85 disabled:opacity-35 disabled:hover:bg-white/10 text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handlePdfZoomReset}
+                    aria-label="Reset zoom to 100%"
+                    title="Reset Zoom (0)"
+                    className="no-liquid min-w-[54px] h-10 px-2.5 rounded-full hover:bg-white/10 text-xs font-mono font-bold text-white tabular-nums flex items-center justify-center cursor-pointer transition"
+                  >
+                    {Math.round(pdfZoom * 100)}%
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handlePdfZoomIn}
+                    disabled={pdfZoom >= 2.6}
+                    aria-label="Zoom in PDF"
+                    title="Zoom In (+)"
+                    className="no-liquid w-10 h-10 rounded-full bg-white/10 hover:bg-sky-500/85 disabled:opacity-35 disabled:hover:bg-white/10 text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+
+                  {nativeDriveReaderUrl && !isCloudUrl && (
+                    <>
+                      <span className="h-5 w-px bg-white/15 mx-0.5" aria-hidden="true" />
+                      <a
+                        href={nativeDriveReaderUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Open in Google Drive"
+                        title="Open directly in Google Drive"
+                        className="no-liquid w-10 h-10 rounded-full bg-sky-500/20 hover:bg-sky-500 text-sky-200 hover:text-white flex items-center justify-center cursor-pointer transition"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                    </>
+                  )}
                 </div>
               )}
             </div>

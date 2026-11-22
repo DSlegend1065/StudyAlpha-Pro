@@ -1,8 +1,6 @@
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
-import { Readable } from 'node:stream';
-import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { fileURLToPath } from 'node:url';
 import {
   GeminiManagerError,
@@ -50,7 +48,6 @@ function computeDeterministicRuntimeProfile(
   const cores = typeof device.hardwareConcurrency === 'number' ? device.hardwareConcurrency : 4;
   const effectiveType = String(device.effectiveType || '4g').toLowerCase();
   const saveData = Boolean(device.saveData);
-  const isTouch = Boolean(device.isTouchDevice);
   const prefersReducedMotion = Boolean(device.prefersReducedMotion);
   const slowNet = effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g';
 
@@ -58,15 +55,13 @@ function computeDeterministicRuntimeProfile(
     prefersReducedMotion ||
     saveData ||
     slowNet ||
-    (mem !== null && mem <= 3) ||
-    (isTouch && cores <= 4);
+    (mem !== null && mem <= 2) ||
+    cores <= 2;
 
   const isFull =
     !isCalm &&
-    !isTouch &&
-    cores >= 6 &&
-    (mem === null || mem >= 6) &&
-    effectiveType === '4g';
+    cores >= 4 &&
+    (mem === null || mem >= 4);
 
   const animationTier: 'full' | 'balanced' | 'calm' = isCalm
     ? 'calm'
@@ -149,116 +144,6 @@ app.use(express.json({ limit: '64kb' }));
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, status: 'healthy', timestamp: Date.now() });
-});
-
-// ============================================================================
-// ZERO-COST HTTP RANGE (bytes=0-) CHUNKED GOOGLE DRIVE VIDEO STREAMER
-// Streams large 900MB-1GB public Drive MP4/WebM files in instant byte chunks
-// without buffering in RAM. Supports ?probe=1 returning HTTP 200 JSON so the
-// client checks streamability with ZERO red 4xx/5xx browser console errors.
-// ============================================================================
-app.get('/api/stream/drive/:fileId', async (req, res) => {
-  const fileId = String(req.params.fileId || '').trim();
-  const resourceKey = typeof req.query.rk === 'string' ? req.query.rk.trim() : '';
-  const isProbe = req.query.probe === '1' || req.query.probe === 'true';
-
-  if (!/^[a-zA-Z0-9_-]{10,80}$/.test(fileId)) {
-    if (isProbe) {
-      res.status(200).json({ streamable: false, fallback: 'embed', reason: 'INVALID_FILE_ID' });
-    } else {
-      res.status(400).json({ error: 'INVALID_FILE_ID', fallback: 'embed' });
-    }
-    return;
-  }
-
-  const ctrl = new AbortController();
-  req.on('close', () => ctrl.abort());
-
-  const rkQuery = resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey)}` : '';
-  const targetUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(
-    fileId
-  )}&export=download&confirm=t${rkQuery}`;
-
-  const rangeHeader = isProbe
-    ? 'bytes=0-1'
-    : typeof req.headers.range === 'string'
-    ? req.headers.range
-    : 'bytes=0-';
-
-  try {
-    const upstream = await fetch(targetUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: ctrl.signal,
-      headers: {
-        Range: rangeHeader,
-        'User-Agent': 'Mozilla/5.0 (compatible; StudyAlphaPro-Stream/2.0)'
-      }
-    });
-
-    const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-    const isBinaryMedia =
-      upstream.ok &&
-      (contentType.startsWith('video/') ||
-        contentType.includes('octet-stream') ||
-        contentType.startsWith('audio/'));
-
-    if (isProbe) {
-      try {
-        await upstream.body?.cancel();
-      } catch {}
-      res.status(200).setHeader('Cache-Control', 'public, max-age=300').json({
-        streamable: Boolean(isBinaryMedia),
-        contentType: isBinaryMedia
-          ? contentType.includes('octet-stream')
-            ? 'video/mp4'
-            : contentType
-          : undefined,
-        fallback: isBinaryMedia ? undefined : 'embed'
-      });
-      return;
-    }
-
-    if (!isBinaryMedia || !upstream.body) {
-      try {
-        await upstream.body?.cancel();
-      } catch {}
-      res.status(422).json({
-        error: 'DRIVE_NON_MEDIA_RESPONSE',
-        fallback: 'embed',
-        upstreamStatus: upstream.status,
-        contentType
-      });
-      return;
-    }
-
-    const status = upstream.status === 206 ? 206 : 200;
-    res.status(status);
-    res.setHeader('Content-Type', contentType.includes('octet-stream') ? 'video/mp4' : contentType);
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-
-    const contentLength = upstream.headers.get('content-length');
-    const contentRange = upstream.headers.get('content-range');
-    if (contentLength) res.setHeader('Content-Length', contentLength);
-    if (contentRange) res.setHeader('Content-Range', contentRange);
-
-    const nodeStream = Readable.fromWeb(upstream.body as unknown as NodeWebReadableStream);
-    nodeStream.on('error', () => {
-      if (!res.headersSent) res.status(502).end();
-      else res.end();
-    });
-    nodeStream.pipe(res);
-  } catch {
-    if (!res.headersSent) {
-      if (isProbe) {
-        res.status(200).json({ streamable: false, fallback: 'embed' });
-      } else {
-        res.status(422).json({ error: 'STREAM_UNAVAILABLE', fallback: 'embed' });
-      }
-    }
-  }
 });
 
 // ============================================================================

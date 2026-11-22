@@ -33,11 +33,13 @@ import {
   MonitorSmartphone,
   Sparkles,
   RefreshCw,
-  ShieldCheck
+  ShieldCheck,
+  CloudLightning
 } from 'lucide-react';
 import { AdminLiveClassesManager } from '../components/AdminLiveClassesManager';
 import { AdminKeysPanel } from '../components/AdminKeysPanel';
 import { AdminLiveSessionsPanel } from '../components/AdminLiveSessionsPanel';
+import { AdminStreamingSettingsPanel } from '../components/AdminStreamingSettingsPanel';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import {
   AdminCustomAvatar,
@@ -91,7 +93,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   );
 
   const [activeAdminTab, setActiveAdminTab] = useState<
-    'materials' | 'live_classes' | 'live_sessions' | 'ai_manager' | 'reorder' | 'keys' | 'backup'
+    'materials' | 'live_classes' | 'live_sessions' | 'streaming' | 'ai_manager' | 'reorder' | 'keys' | 'backup'
   >('materials');
 
   const [avatarVariant, setAvatarVariant] = useState<AdminAvatarVariant>(() => {
@@ -650,13 +652,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   }, [newSubjectId]);
 
   const adminTabs: {
-    id: 'materials' | 'live_classes' | 'live_sessions' | 'ai_manager' | 'reorder' | 'keys' | 'backup';
+    id: 'materials' | 'live_classes' | 'live_sessions' | 'streaming' | 'ai_manager' | 'reorder' | 'keys' | 'backup';
     label: string;
     icon: React.ReactNode;
   }[] = [
     { id: 'materials', label: 'Add Material', icon: <Plus className="w-4 h-4" /> },
-    { id: 'live_classes', label: 'Live Classes', icon: <Radio className="w-4 h-4" /> },
+    { id: 'streaming', label: 'Streaming Engine', icon: <CloudLightning className="w-4 h-4" /> },
     { id: 'live_sessions', label: 'Live Devices', icon: <MonitorSmartphone className="w-4 h-4" /> },
+    { id: 'live_classes', label: 'Live Classes', icon: <Radio className="w-4 h-4" /> },
     { id: 'ai_manager', label: 'AI Manager', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'reorder', label: 'Manage & Sort', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'keys', label: 'Access Codes', icon: <Key className="w-4 h-4" /> },
@@ -1342,6 +1345,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
       {/* TAB 2B: LIVE USER SESSIONS & DEVICES MONITOR */}
       {activeAdminTab === 'live_sessions' && <AdminLiveSessionsPanel />}
+
+      {/* TAB 2C: STREAMING ENGINE (CLOUDFLARE WORKER URL & SETUP GUIDE) */}
+      {activeAdminTab === 'streaming' && <AdminStreamingSettingsPanel />}
 
       {/* TAB 3: MANAGE & SORT */}
       {activeAdminTab === 'reorder' && (

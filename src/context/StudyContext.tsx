@@ -40,7 +40,11 @@ import {
   subscribeToUserDeviceKeyGuard,
   upsertLiveSessionHeartbeat,
   subscribeToOwnLiveSessionReset,
-  clearLocalUiAndTempStateOnRemoteReset
+  clearLocalUiAndTempStateOnRemoteReset,
+  purgeLegacyAndPreEpochDevicesOnBoot,
+  subscribeToGlobalDeviceRestart,
+  clearLocalStateForFullDeviceRestart,
+  removeOwnLiveSessionDoc
 } from '../services/authAndDeviceService';
 import { getYouTubeThumbnail, getAutoLectureThumbnail } from '../utils/driveUtils';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
@@ -49,6 +53,11 @@ import {
   saveMaterialsToIndexedDB
 } from '../utils/indexedDbCache';
 import { detectUserDeviceName } from '../utils/deviceKeyVerification';
+import {
+  getStoredWorkerBaseUrl,
+  subscribeToWorkerBaseUrl,
+  saveWorkerBaseUrlToCloudAndLocal
+} from '../services/streamingConfigService';
 
 export interface ToastMessage {
   id: string;
@@ -118,6 +127,8 @@ interface StudyContextType {
   openSignInGate: () => void;
   signOutUser: () => Promise<void>;
   completeOnboardingChoice: (choice: UiExperienceMode) => Promise<void>;
+  streamWorkerBaseUrl: string;
+  updateStreamWorkerBaseUrl: (url: string) => Promise<{ ok: boolean; normalized: string; syncedCloud: boolean; error?: string }>;
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
@@ -125,14 +136,18 @@ const StudyContext = createContext<StudyContextType | undefined>(undefined);
 const SYNCED_MATERIALS_KEY = 'study_alpha_synced_materials_v3';
 const PERMANENT_VAULT_KEY = 'study_alpha_permanent_vault_v4';
 const SESSION_META_CACHE_KEY = 'sapro_meta_cache_v1';
+const SESSION_DIR_TREE_CACHE_KEY = 'sapro_dir_tree_v1';
 const DELETED_IDS_KEY = 'study_alpha_deleted_ids_v1';
 const MANUALLY_DELETED_KEY = 'study_alpha_manually_deleted_ids_v1';
+
+// Module-level RAM cache for 0ms synchronous folder & tab switching across re-mounts
+let RAM_DIRECTORY_TREE_CACHE: Record<string, StudyMaterial[]> | null = null;
 const SOUND_KEY = 'study_alpha_sound_enabled';
 const HAPTICS_KEY = 'study_alpha_haptics_enabled';
 const THEME_KEY = 'study_alpha_theme';
 const ADMIN_PIN_KEY = 'study_alpha_admin_pin_unlocked';
 const ADMIN_DEVICE_CLAIMED_KEY = 'study_alpha_admin_device_claimed_v1';
-const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v2';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v3';
 
 function isAdminDeviceClaimed(): boolean {
   try {
@@ -581,6 +596,14 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedSubFolderId, setSelectedSubFolderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activePreviewMaterial, setActivePreviewMaterial] = useState<StudyMaterial | null>(null);
+  const [streamWorkerBaseUrl, setStreamWorkerBaseUrl] = useState<string>(() => getStoredWorkerBaseUrl());
+
+  useEffect(() => {
+    const unsub = subscribeToWorkerBaseUrl((nextUrl) => {
+      setStreamWorkerBaseUrl(nextUrl);
+    });
+    return () => unsub();
+  }, []);
 
   const [isAdmin, setIsAdmin] = useState<boolean>(() => isAdminDeviceClaimed());
 
@@ -1066,6 +1089,29 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('pagehide', handlePageHide);
 
+    // Automatically purge stale pre-Epoch-3 devices from Firestore on startup
+    void purgeLegacyAndPreEpochDevicesOnBoot();
+
+    const unsubGlobalRestart = subscribeToGlobalDeviceRestart((triggeredAt, triggeredBy) => {
+      if (!active) return;
+      void removeOwnLiveSessionDoc();
+      clearLocalStateForFullDeviceRestart(triggeredAt);
+      void signOutGoogleAccount().catch(() => {});
+      setActivePreviewMaterial(null);
+      setSelectedSubjectId(null);
+      setSelectedSubFolderId(null);
+      setSearchQuery('');
+      setIsSignInDeferred(true);
+      setOnboardingRequired(true);
+      showToast(
+        `App updated & restarting device${triggeredBy ? ` (${triggeredBy})` : ''}...`,
+        'info'
+      );
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 450);
+    });
+
     const unsubRemoteReset = subscribeToOwnLiveSessionReset((resetRequestedAt, resetBy) => {
       if (!active) return;
       clearLocalUiAndTempStateOnRemoteReset(resetRequestedAt);
@@ -1094,6 +1140,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.clearInterval(heartbeatTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handlePageHide);
+      unsubGlobalRestart();
       unsubRemoteReset();
     };
   }, [
@@ -2076,14 +2123,54 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [showToast, soundEnabled, hapticsEnabled]);
 
   const materialsBySubject = useMemo(() => {
+    if (materials.length === 0) {
+      if (RAM_DIRECTORY_TREE_CACHE) return RAM_DIRECTORY_TREE_CACHE;
+      try {
+        const raw = sessionStorage.getItem(SESSION_DIR_TREE_CACHE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, StudyMaterial[]>;
+          if (parsed && typeof parsed === 'object') {
+            RAM_DIRECTORY_TREE_CACHE = parsed;
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+
     const index: Record<string, StudyMaterial[]> = {};
     for (const m of materials) {
       const key = normalizeContextSubjectId(m.subjectId);
       if (!index[key]) index[key] = [];
       index[key].push(m);
     }
+    RAM_DIRECTORY_TREE_CACHE = index;
+    try {
+      const compactIndex: Record<string, StudyMaterial[]> = {};
+      for (const [k, list] of Object.entries(index)) {
+        compactIndex[k] = list.slice(0, 120).map((item) => ({
+          ...item,
+          thumbnailUrl:
+            item.thumbnailUrl && item.thumbnailUrl.startsWith('data:') && item.thumbnailUrl.length > 8000
+              ? undefined
+              : item.thumbnailUrl
+        }));
+      }
+      sessionStorage.setItem(SESSION_DIR_TREE_CACHE_KEY, JSON.stringify(compactIndex));
+    } catch {}
     return index;
   }, [materials]);
+
+  const updateStreamWorkerBaseUrl = useCallback(
+    async (rawUrl: string) => {
+      const updatedBy = authUser?.email || recognizedDeviceName || 'admin';
+      const result = await saveWorkerBaseUrlToCloudAndLocal(rawUrl, updatedBy);
+      if (result.ok) {
+        setStreamWorkerBaseUrl(result.normalized);
+      }
+      return result;
+    },
+    [authUser?.email, recognizedDeviceName]
+  );
 
   const value = useMemo(
     () => ({
@@ -2147,7 +2234,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deferSignIn,
       openSignInGate,
       signOutUser,
-      completeOnboardingChoice
+      completeOnboardingChoice,
+      streamWorkerBaseUrl,
+      updateStreamWorkerBaseUrl
     }),
     [
       subjects,
@@ -2203,7 +2292,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deferSignIn,
       openSignInGate,
       signOutUser,
-      completeOnboardingChoice
+      completeOnboardingChoice,
+      streamWorkerBaseUrl,
+      updateStreamWorkerBaseUrl
     ]
   );
 

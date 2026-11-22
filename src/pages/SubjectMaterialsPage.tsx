@@ -24,8 +24,10 @@ import { DeviceAccessKeyModal } from '../components/DeviceAccessKeyModal';
 import { ExclusiveVideoUploadModal } from '../components/ExclusiveVideoUploadModal';
 import {
   ExclusiveSecretCodeModal,
+  EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED,
   isExclusiveContentUnlocked
 } from '../components/ExclusiveSecretCodeModal';
+import { ExclusiveMaintenanceModal } from '../components/ExclusiveMaintenanceModal';
 import { isDeviceVerified } from '../utils/deviceKeyVerification';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
@@ -52,7 +54,7 @@ const MPS_GLASS_DPS: Record<string, string> = {
   sample_papers: MPS_GLASS_SOURCES.sample_papers.fallback
 };
 
-const FLUID_SPRING = { type: 'spring' as const, stiffness: 540, damping: 32, mass: 0.65 };
+const FLUID_SPRING = { type: 'spring' as const, stiffness: 620, damping: 36, mass: 0.52 };
 
 interface SubjectMaterialsPageProps {
   onBack: () => void;
@@ -316,6 +318,15 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   const isLectureFolder = selectedSubFolderId === 'lecture';
   const isPhotosFolder = selectedSubFolderId === 'photos';
+
+  if (isExclusiveSubject && EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED) {
+    return (
+      <ExclusiveMaintenanceModal
+        isOpen={true}
+        onClose={onBack}
+      />
+    );
+  }
 
   if (isExclusiveSubject && isExclusiveLocked) {
     return (

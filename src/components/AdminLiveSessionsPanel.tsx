@@ -17,7 +17,7 @@ import {
   subscribeToAllLiveSessions,
   sendRemoteResetToSession,
   sendRemoteResetToAllSessions,
-  clearAllLiveSessionsAndFalseDevices,
+  removeAndRestartAllDevices,
   maskUniqueDeviceKey
 } from '../services/authAndDeviceService';
 import { useStudy } from '../context/StudyContext';
@@ -113,12 +113,16 @@ export const AdminLiveSessionsPanel: React.FC = () => {
     playSound('click', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);
     try {
-      await clearAllLiveSessionsAndFalseDevices();
+      const { removedSessions } = await removeAndRestartAllDevices(adminLabel);
       setSessions([]);
       playSound('success', soundEnabled);
-      showToast('All extra users and device sessions cleared!', 'success');
+      triggerHaptic('success', hapticsEnabled);
+      showToast(
+        `Removed ${removedSessions} device session(s) and triggered fresh restart across all devices!`,
+        'success'
+      );
     } catch (err: any) {
-      showToast(err?.message || 'Could not clear device sessions', 'error');
+      showToast(err?.message || 'Could not remove & restart devices', 'error');
     } finally {
       setClearingAll(false);
     }
@@ -164,7 +168,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
               ) : (
                 <Trash2 className="w-3.5 h-3.5" />
               )}
-              <span>{clearingAll ? 'Clearing...' : 'Clear All / Make Empty'}</span>
+              <span>{clearingAll ? 'Removing & Restarting...' : 'Remove & Restart All Devices'}</span>
             </button>
 
             {sessions.length > 0 && (

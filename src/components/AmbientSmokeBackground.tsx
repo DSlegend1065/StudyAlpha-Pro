@@ -1,41 +1,33 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useStudy } from '../context/StudyContext';
 
 interface AmbientSmokeBackgroundProps {
   subjectId?: string | null;
 }
 
-const STARDUST_PARTICLES = [
-  { id: 1, x: '8%', y: '14%', size: 3, color: '#38bdf8', delay: '0s', dur: '8.5s' },
-  { id: 2, x: '22%', y: '28%', size: 2.5, color: '#818cf8', delay: '1.2s', dur: '10s' },
-  { id: 3, x: '37%', y: '12%', size: 3.5, color: '#c084fc', delay: '2.4s', dur: '9.2s' },
-  { id: 4, x: '54%', y: '22%', size: 2.5, color: '#22d3ee', delay: '0.6s', dur: '11s' },
-  { id: 5, x: '71%', y: '16%', size: 3, color: '#e879f9', delay: '3.1s', dur: '8.8s' },
-  { id: 6, x: '88%', y: '26%', size: 2.5, color: '#60a5fa', delay: '1.7s', dur: '9.8s' },
-  { id: 7, x: '14%', y: '52%', size: 3, color: '#a78bfa', delay: '2.8s', dur: '10.5s' },
-  { id: 8, x: '31%', y: '64%', size: 2.5, color: '#06b6d4', delay: '0.9s', dur: '8.2s' },
-  { id: 9, x: '48%', y: '48%', size: 3.5, color: '#6366f1', delay: '3.8s', dur: '11.4s' },
-  { id: 10, x: '66%', y: '58%', size: 2.5, color: '#d946ef', delay: '1.5s', dur: '9.5s' },
-  { id: 11, x: '83%', y: '50%', size: 3, color: '#38bdf8', delay: '2.1s', dur: '10.2s' },
-  { id: 12, x: '19%', y: '84%', size: 2.5, color: '#818cf8', delay: '0.4s', dur: '9.1s' },
-  { id: 13, x: '43%', y: '80%', size: 3, color: '#22d3ee', delay: '2.9s', dur: '8.9s' },
-  { id: 14, x: '62%', y: '86%', size: 2.5, color: '#c084fc', delay: '1.1s', dur: '10.8s' },
-  { id: 15, x: '79%', y: '78%', size: 3.5, color: '#3b82f6', delay: '3.4s', dur: '9.6s' },
-  { id: 16, x: '92%', y: '72%', size: 2.5, color: '#e879f9', delay: '0.7s', dur: '8.4s' }
-];
-
 /**
- * Immersive "Gemini-Style Color Dust" Shifting Background Layer
+ * Immersive "Gemini-Style Color Dust" Shifting Background Layer (Clean — Zero Dots)
  * - Varom UI: Fluid GPU-composited sapphire blue, galactic purple, electric indigo, magenta & cyan
- *   color dust mesh gradients (opacity 0.12 - 0.24) + subtle organic stardust reacting to scroll.
+ *   color dust mesh gradients (opacity 0.15 - 0.23) with zero background dots/particles.
+ * - Automatically pauses all GPU drift animations whenever a video player modal is open or playing.
  * - Old UI: Classic calm deep obsidian backdrop (#050811) with zero color-dust overhead.
  */
 export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () => {
   const { uiMode, theme, activePreviewMaterial } = useStudy();
+  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const isOldUi = uiMode === 'old';
-  const isMediaActive = Boolean(activePreviewMaterial);
+  const isMediaActive = Boolean(activePreviewMaterial) || isVideoPlaying;
   const isDarkVarom = !isOldUi && (theme === 'dark' || theme === 'amoled');
   const parallaxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onVideoPlaying = (e: Event) => {
+      const detail = (e as CustomEvent<{ playing?: boolean }>).detail;
+      setIsVideoPlaying(Boolean(detail?.playing));
+    };
+    window.addEventListener('sapro:video-playing', onVideoPlaying);
+    return () => window.removeEventListener('sapro:video-playing', onVideoPlaying);
+  }, []);
 
   useEffect(() => {
     if (isOldUi || isMediaActive || typeof window === 'undefined') return;
@@ -121,24 +113,6 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
               'radial-gradient(circle at 48% 52%, rgba(217, 70, 239, 0.72) 0%, rgba(6, 182, 212, 0.50) 48%, transparent 74%)'
           }}
         />
-
-        {/* Organic Drifting Stardust Particles */}
-        {STARDUST_PARTICLES.map((p) => (
-          <span
-            key={p.id}
-            className="gemini-stardust-dot absolute rounded-full"
-            style={{
-              left: p.x,
-              top: p.y,
-              width: `${p.size}px`,
-              height: `${p.size}px`,
-              backgroundColor: p.color,
-              animationDelay: p.delay,
-              animationDuration: p.dur,
-              boxShadow: `0 0 ${p.size * 3}px ${p.color}`
-            }}
-          />
-        ))}
       </div>
     </div>
   );

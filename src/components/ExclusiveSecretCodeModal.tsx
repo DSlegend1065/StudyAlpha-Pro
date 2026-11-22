@@ -79,7 +79,12 @@ export async function saveCustomExclusiveKey(rawCode: string): Promise<string> {
   return clean;
 }
 
+export const EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED = true;
+
 export function isExclusiveContentUnlocked(): boolean {
+  if (EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED) {
+    return false;
+  }
   try {
     if (localStorage.getItem('study_alpha_admin_device_claimed_v1') === 'true') {
       return true;

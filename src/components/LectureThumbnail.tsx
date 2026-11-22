@@ -2,11 +2,9 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   extractYouTubeId,
   extractGoogleDriveId,
-  extractGoogleDriveResourceKey,
   getGoogleDriveThumbnail,
   getGoogleDriveAltThumbnail,
   getDirectGoogleDriveStreamUrl,
-  getFreeRangeProbeUrl,
   isDirectVideoFileUrl
 } from '../utils/driveUtils';
 import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
@@ -25,7 +23,6 @@ interface LectureThumbnailProps {
 const WARM_IMAGE_URL_CACHE = new Set<string>();
 const EXTRACTED_FRAME_CACHE = new Map<string, string>();
 const INFLIGHT_EXTRACTIONS = new Map<string, Promise<string | null>>();
-const DRIVE_STREAMABLE_PROBE_CACHE = new Map<string, boolean>();
 
 interface ObserverPoolEntry {
   observer: IntersectionObserver;
@@ -123,23 +120,9 @@ async function resolveExtractableVideoSource(rawUrl: string): Promise<{ src: str
 
   const driveId = extractGoogleDriveId(clean);
   if (driveId) {
-    let streamable = DRIVE_STREAMABLE_PROBE_CACHE.get(driveId);
-    if (streamable === undefined) {
-      try {
-        const rk = extractGoogleDriveResourceKey(clean) || undefined;
-        const probeResp = await fetch(getFreeRangeProbeUrl(driveId, rk));
-        const data = (await probeResp.json().catch(() => null)) as { streamable?: boolean } | null;
-        streamable = Boolean(probeResp.ok && data?.streamable === true);
-      } catch {
-        streamable = false;
-      }
-      DRIVE_STREAMABLE_PROBE_CACHE.set(driveId, streamable);
-    }
-    if (streamable) {
-      const driveStream = getDirectGoogleDriveStreamUrl(clean);
-      if (driveStream) {
-        return { src: driveStream, revoke: false };
-      }
+    const driveStream = getDirectGoogleDriveStreamUrl(clean);
+    if (driveStream) {
+      return { src: driveStream, revoke: false };
     }
   }
 

@@ -228,9 +228,9 @@ const MainAppContent: React.FC = () => {
         >
           <motion.div
             key={viewKey}
-            initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: 4 }}
             animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0 }}
-            transition={isOldUi ? { duration: 0.12, ease: 'linear' } : { duration: 0.18, ease: [0.2, 0, 0, 1] }}
+            transition={isOldUi ? { duration: 0.1, ease: 'linear' } : { duration: 0.14, ease: [0.2, 0, 0, 1] }}
             className="w-full"
           >
             {isAdminPortalOpen && isAdmin ? (
