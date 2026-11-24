@@ -1811,7 +1811,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { success: true, count: restored.length };
     } catch (err: any) {
       console.warn('Google Drive restore notice (offline/empty):', err);
-      return { success: false, count: 0, error: err?.message || 'Error restoring from Google Drive backup.' };
+      return { success: false, count: 0, error: err?.message || 'Error restoring from cloud backup.' };
     }
   }, []);
 
@@ -2205,7 +2205,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         playSound('success', soundEnabled);
         triggerHaptic('medium', hapticsEnabled);
         showToast(
-          `Google Drive connected (${res.user.email || preferredEmail})`,
+          `Cloud account connected (${res.user.email || preferredEmail})`,
           'success'
         );
         return true;
@@ -2213,10 +2213,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const code = err?.code || '';
         const msg =
           code === 'auth/popup-closed-by-user'
-            ? 'Google Sign-In popup was closed before completing.'
+            ? 'Sign-in popup was closed before completing.'
             : code === 'auth/popup-blocked'
-            ? 'Popup blocked by browser. Allow popups to sign in for Google Drive access.'
-            : err?.message || 'Could not connect Google Drive account.';
+            ? 'Popup blocked by browser. Allow popups to complete sign-in.'
+            : err?.message || 'Could not connect cloud account.';
         showToast(msg, 'error');
         return false;
       } finally {
@@ -2231,9 +2231,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       await logoutGoogle();
       setDriveAccessToken(null);
       setDriveConnectedEmail(null);
-      showToast('Google Drive disconnected', 'info');
+      showToast('Cloud account disconnected', 'info');
     } catch {
-      showToast('Could not disconnect Google Drive cleanly', 'error');
+      showToast('Could not disconnect cloud account cleanly', 'error');
     }
   }, [showToast]);
 

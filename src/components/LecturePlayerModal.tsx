@@ -4,7 +4,6 @@ import { StudyMaterial } from '../types';
 import {
   resolveMediaUrl,
   toEmbeddableDriveUrl,
-  toNativeGoogleDriveReaderUrl,
   isDirectVideoFileUrl,
   extractDriveFileId,
   buildWorkerStreamUrl,
@@ -15,11 +14,6 @@ import {
   buildOnlinePlayerDriveUrl
 } from '../utils/driveUtils';
 import {
-  DEFAULT_WORKER_EXAMPLE_URL,
-  normalizeAndValidateWorkerUrl
-} from '../services/streamingConfigService';
-import {
-  DEFAULT_DRIVE_GMAIL,
   GoogleDriveVideoFile,
   BackendDriveResolveResult,
   fetchGoogleDriveFileMeta,
@@ -30,7 +24,6 @@ import {
 import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
 import { useStudy } from '../context/StudyContext';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
-import { GoogleSignInButton } from './GoogleSignInButton';
 import {
   X,
   AlertCircle,
@@ -51,10 +44,7 @@ import {
   ZoomIn,
   ZoomOut,
   Tv,
-  CloudLightning,
-  Save,
   Globe,
-  CheckCircle2,
   Copy,
   HardDrive
 } from 'lucide-react';
@@ -88,11 +78,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     hapticsEnabled,
     showToast,
     streamWorkerBaseUrl,
-    updateStreamWorkerBaseUrl,
-    driveAccessToken,
-    driveConnectedEmail,
-    isDriveSigningIn,
-    connectGoogleDriveAccount
+    driveAccessToken
   } = useStudy();
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(false);
@@ -122,13 +108,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [driveDirectLoading, setDriveDirectLoading] = useState<boolean>(false);
   const [driveDirectError, setDriveDirectError] = useState<string>('');
 
-  // 100% Native HTML5 <video> streaming state via Cloudflare Worker or Signed-In Google Drive
+  // Native HTML5 <video> streaming state
   const [directVideoSrc, setDirectVideoSrc] = useState<string>('');
   const [videoError, setVideoError] = useState<string>('');
   const [streamReloadNonce, setStreamReloadNonce] = useState<number>(0);
-  const [inlineWorkerInput, setInlineWorkerInput] = useState<string>(streamWorkerBaseUrl);
-  const [inlineWorkerError, setInlineWorkerError] = useState<string>('');
-  const [isSavingWorkerInline, setIsSavingWorkerInline] = useState<boolean>(false);
 
   // Native HTML5 <video> controls state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -302,17 +285,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     : ONLINE_PLAYER_CLOUD_URL;
 
   const hasBackendStream = Boolean(backendResolved?.streamUrl);
-  const needsDriveOrWorkerSetup =
+  const useDirectEmbedFallback =
     isDriveVideo &&
     drivePlayerMode === 'drive-direct' &&
     !isResolvingBackend &&
     !hasBackendStream &&
     !streamWorkerBaseUrl &&
-    !driveAccessToken;
-
-  useEffect(() => {
-    setInlineWorkerInput(streamWorkerBaseUrl);
-  }, [streamWorkerBaseUrl]);
+    !driveAccessToken &&
+    Boolean(media.viewerUrl);
 
   // Reset OnlinePlayer loading spinner when switching lecture or mode
   useEffect(() => {
@@ -387,7 +367,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       .catch((err: unknown) => {
         if (active) {
           setDriveMetaError(
-            (err as { message?: string })?.message || 'Could not read Google Drive metadata.'
+            (err as { message?: string })?.message || 'Could not read video metadata.'
           );
         }
       });
@@ -455,7 +435,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         setDriveDirectLoading(false);
         setDriveDirectError(
           (err as { message?: string })?.message ||
-            'Could not stream directly from Google Drive.'
+            'Could not stream video directly.'
         );
       });
 
@@ -578,41 +558,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       await navigator.clipboard.writeText(shareUrl);
       playSound('success', soundEnabled);
       triggerHaptic('light', hapticsEnabled);
-      showToast('Google Drive video link copied!', 'success');
+      showToast('Video link copied!', 'success');
     } catch {
       showToast('Could not copy link automatically.', 'error');
     }
   }, [extractedDriveFileId, hapticsEnabled, rawMaterialUrl, showToast, soundEnabled]);
-
-  const handleSaveInlineWorker = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      setInlineWorkerError('');
-      const check = normalizeAndValidateWorkerUrl(inlineWorkerInput);
-      if (!check.valid || !check.normalized) {
-        setInlineWorkerError(
-          check.error || `Enter a valid HTTPS Worker URL (e.g. ${DEFAULT_WORKER_EXAMPLE_URL}).`
-        );
-        return;
-      }
-
-      setIsSavingWorkerInline(true);
-      try {
-        const res = await updateStreamWorkerBaseUrl(check.normalized);
-        if (!res.ok) {
-          setInlineWorkerError(res.error || 'Could not save Worker URL.');
-          return;
-        }
-        setVideoError('');
-        playSound('success', soundEnabled);
-        triggerHaptic('success', hapticsEnabled);
-        showToast('Cloudflare Worker connected — starting stream!', 'success');
-      } finally {
-        setIsSavingWorkerInline(false);
-      }
-    },
-    [hapticsEnabled, inlineWorkerInput, showToast, soundEnabled, updateStreamWorkerBaseUrl]
-  );
 
   // One-Tap External VLC Media Player Launcher (Android Intent + Desktop vlc:// Protocol + Clipboard Copy)
   const handleStreamInVlc = useCallback(async () => {
@@ -1004,12 +954,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const embeddableDocumentUrl = isCloudUrl
     ? resolvedCloudObjectUrl
     : toEmbeddableDriveUrl(rawMaterialUrl, true);
-  const nativeDriveReaderUrl = isCloudUrl
-    ? resolvedCloudObjectUrl
-    : toNativeGoogleDriveReaderUrl(rawMaterialUrl);
 
-  // Only local cloudfile:// blob PDFs (unreachable by Google Drive servers) use canvas rendering;
-  // all normal Google Drive & HTTP PDF documents open directly via Google Drive native PDF reader.
+  // Local cloudfile:// blob PDFs use canvas rendering; external PDF documents open in the embedded reader.
   const canvasPdfSourceUrl =
     isDocumentMaterial && isCloudUrl ? resolvedCloudObjectUrl : '';
 
@@ -1250,7 +1196,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </div>
             <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4">
               <p className="text-xs text-slate-300 max-w-md">
-                This item links to a Google Drive folder. Open it directly in Google Drive to browse all files.
+                This item links to an external folder. Open it to browse all files.
               </p>
               <a
                 href={media.openInNativeUrl || material.driveUrl}
@@ -1264,9 +1210,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </div>
           </div>
         ) : isVideoLecture ? (
-          /* ONLINEPLAYER CLOUD + GOOGLE DRIVE AUTHENTICATED + CUSTOM HTML5 STREAMING ENGINE */
+          /* CLOUD STREAMING + ONLINEPLAYER + CUSTOM HTML5 VIDEO ENGINE */
           <div className="flex-1 min-h-0 w-full h-full flex flex-col bg-black text-white">
-            {/* Compact Header Bar with Cloud Stream / OnlinePlayer Switcher, Google Drive Sign-In, Fullscreen & VLC (Hidden in Fullscreen) */}
+            {/* Compact Header Bar with Cloud Stream / OnlinePlayer Switcher, Fullscreen & VLC (Hidden in Fullscreen) */}
             {!(isFullscreen || isRotatedLandscape) && (
               <div className="px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 bg-[#090D16] border-b border-white/10 shrink-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1275,30 +1221,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     <h2 className="text-xs sm:text-sm font-bold text-white truncate">
                       {driveFileMeta?.name || material.title}
                     </h2>
-                    {isDriveVideo && (
+                    {isDriveVideo && (driveFileMeta?.size || backendResolved?.file?.height) && (
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
-                        {driveConnectedEmail || backendResolved?.accountEmail ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold truncate">
-                            <CheckCircle2 className="w-3 h-3 shrink-0" />
-                            <span className="truncate">
-                              Drive Cloud: {driveConnectedEmail || backendResolved?.accountEmail}
-                            </span>
-                          </span>
-                        ) : hasBackendStream ? (
-                          <span className="text-sky-300 font-semibold">
-                            Cloud API Extracted • Sign in with {DEFAULT_DRIVE_GMAIL} for private Drive videos
-                          </span>
-                        ) : (
-                          <span>Sign in with {DEFAULT_DRIVE_GMAIL} for Google Drive access</span>
-                        )}
                         {driveFileMeta?.size && (
                           <span className="font-mono text-sky-300 shrink-0">
-                            • {formatDriveFileSize(driveFileMeta.size)}
+                            {formatDriveFileSize(driveFileMeta.size)}
                           </span>
                         )}
                         {backendResolved?.file?.height && (
                           <span className="font-mono text-indigo-300 shrink-0">
-                            • {backendResolved.file.height}p
+                            {driveFileMeta?.size ? '• ' : ''}{backendResolved.file.height}p
                           </span>
                         )}
                       </div>
@@ -1352,19 +1284,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         Cloud Player
                       </button>
                     </div>
-                  )}
-
-                  {isDriveVideo && !driveAccessToken && (
-                    <GoogleSignInButton
-                      compact
-                      variant="light"
-                      loading={isDriveSigningIn}
-                      label="Sign in Drive"
-                      loadingLabel="Connecting..."
-                      onClick={() => {
-                        void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
-                      }}
-                    />
                   )}
 
                   {(extractedDriveFileId || directVideoSrc) && !isCloudUrl && (
@@ -1495,15 +1414,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     />
                   </div>
 
-                  {/* Slim Action Bar beneath OnlinePlayer: Copy Drive Link, Sign in with Gmail, Open OnlinePlayer Tab */}
+                  {/* Slim Action Bar beneath OnlinePlayer */}
                   {!(isFullscreen || isRotatedLandscape) && (
                     <div className="px-3 sm:px-4 py-2 bg-[#090D16] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
                       <div className="flex items-center gap-2 min-w-0 text-slate-300">
                         <Globe className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                         <span className="truncate">
                           {drivePlayerMode === 'onlineplayer-cloud'
-                            ? 'onlineplayer.app/en/cloud-player — connect Google Drive or switch to Cloud Stream.'
-                            : 'OnlinePlayer streaming the API-extracted Google Drive video.'}
+                            ? 'Cloud Video Player — switch to Cloud Stream anytime.'
+                            : 'OnlinePlayer streaming HD lecture video.'}
                         </span>
                         {driveMetaError && (
                           <span className="text-amber-300 truncate hidden md:inline">
@@ -1519,7 +1438,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           className="no-liquid inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white font-semibold cursor-pointer transition"
                         >
                           <Copy className="w-3 h-3" />
-                          <span>Copy Drive Link</span>
+                          <span>Copy Link</span>
                         </button>
 
                         <button
@@ -1549,12 +1468,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   <div className="w-10 h-10 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
                   <div className="space-y-1">
                     <p className="text-sm font-bold text-white">
-                      Extracting &amp; Verifying on Google Drive Cloud...
+                      Preparing HD Video Stream...
                     </p>
                     <p className="text-xs text-slate-400">
-                      {driveConnectedEmail
-                        ? `Authenticated via ${driveConnectedEmail} • Launching HTTP 206 stream`
-                        : 'Extracting Drive link format & preparing instant stream'}
+                      Connecting to video stream server
                     </p>
                   </div>
                 </div>
@@ -1563,12 +1480,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   <div className="w-10 h-10 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
                   <div className="space-y-1">
                     <p className="text-sm font-bold text-white">
-                      Streaming from Google Drive ({driveDirectPct}%)
+                      Loading Video Stream ({driveDirectPct}%)
                     </p>
-                    <p className="text-xs text-slate-400">
-                      Signed in as {driveConnectedEmail || DEFAULT_DRIVE_GMAIL}
-                      {driveFileMeta?.size ? ` • ${formatDriveFileSize(driveFileMeta.size)}` : ''}
-                    </p>
+                    {driveFileMeta?.size && (
+                      <p className="text-xs text-slate-400">
+                        {formatDriveFileSize(driveFileMeta.size)}
+                      </p>
+                    )}
                   </div>
                   <div className="w-56 h-1.5 rounded-full bg-white/15 overflow-hidden">
                     <div
@@ -1595,15 +1513,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       <Globe className="w-3.5 h-3.5" />
                       <span>Open OnlinePlayer Cloud</span>
                     </button>
-                    <GoogleSignInButton
-                      compact
-                      variant="light"
-                      loading={isDriveSigningIn}
-                      label={`Reconnect ${DEFAULT_DRIVE_GMAIL}`}
-                      onClick={() => {
-                        void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
-                      }}
-                    />
                     <button
                       type="button"
                       onClick={handleStreamInVlc}
@@ -1614,80 +1523,47 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     </button>
                   </div>
                 </div>
-              ) : needsDriveOrWorkerSetup ? (
-                /* Sign in with Google (naikkabita40@gmail.com) OR Cloudflare Worker URL Setup */
-                <div className="w-full h-full flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-[#070B14] via-[#0B1222] to-[#050811] overflow-y-auto">
-                  <div className="w-full max-w-lg rounded-3xl bg-white/[0.06] backdrop-blur-xl border border-white/15 p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
-                    <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
-                        <HardDrive className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm sm:text-base font-extrabold text-white">
-                          Sign in with Google for Direct Drive Access
-                        </h3>
-                        <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-                          Sign in with <span className="font-mono text-sky-300">{DEFAULT_DRIVE_GMAIL}</span> to stream authorized Google Drive videos directly in the custom HTML5 player.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <GoogleSignInButton
-                        variant="light"
-                        loading={isDriveSigningIn}
-                        label={`Sign in with Google (${DEFAULT_DRIVE_GMAIL})`}
-                        loadingLabel="Connecting Google Drive..."
-                        onClick={() => {
-                          void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
-                        }}
-                        className="w-full sm:w-auto"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setDrivePlayerMode('onlineplayer-cloud')}
-                        className="no-liquid inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-sky-500/20 hover:bg-sky-500 border border-sky-400/40 text-sky-200 hover:text-slate-950 text-xs font-extrabold cursor-pointer min-h-[42px]"
-                      >
-                        <Globe className="w-3.5 h-3.5" />
-                        <span>Use OnlinePlayer Cloud</span>
-                      </button>
-                    </div>
-
-                    <form onSubmit={handleSaveInlineWorker} className="space-y-2 pt-3 border-t border-white/10">
-                      <label className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
-                        <CloudLightning className="w-3.5 h-3.5 text-sky-400" />
-                        <span>Optional: Cloudflare Worker URL for 1GB+ byte-range scrubbing</span>
-                      </label>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="url"
-                          value={inlineWorkerInput}
-                          onChange={(e) => {
-                            setInlineWorkerInput(e.target.value);
-                            setInlineWorkerError('');
-                          }}
-                          placeholder={DEFAULT_WORKER_EXAMPLE_URL}
-                          aria-label="Cloudflare Worker URL"
-                          className="flex-1 rounded-full bg-black/55 border border-white/20 px-4 py-2 text-xs font-mono text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 min-h-[40px]"
-                        />
+              ) : useDirectEmbedFallback ? (
+                /* Instant Embedded Video Player fallback when static host has no backend stream server or Worker */
+                <div className="relative w-full h-full bg-black">
+                  {(isFullscreen || isRotatedLandscape) && (
+                    <div className="absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-2 px-3 py-2 bg-gradient-to-b from-black/85 to-transparent">
+                      <span className="text-xs font-bold text-white truncate">
+                        {material.title}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
-                          type="submit"
-                          disabled={isSavingWorkerInline}
-                          className="no-liquid inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-transform active:scale-95 min-h-[40px] disabled:opacity-60"
+                          type="button"
+                          onClick={handleToggleFullscreen}
+                          aria-label="Exit Fullscreen"
+                          className="no-liquid w-8 h-8 rounded-full bg-black/60 hover:bg-sky-500 text-white flex items-center justify-center cursor-pointer"
                         >
-                          <Save className="w-3.5 h-3.5" />
-                          <span>{isSavingWorkerInline ? 'Saving...' : 'Save & Play'}</span>
+                          <Minimize className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClose}
+                          aria-label="Close Player"
+                          className="no-liquid w-8 h-8 rounded-full bg-black/60 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
                         </button>
                       </div>
-                      {inlineWorkerError && (
-                        <p className="text-[11px] font-semibold text-rose-400">{inlineWorkerError}</p>
-                      )}
-                    </form>
-                  </div>
+                    </div>
+                  )}
+                  <iframe
+                    key={media.viewerUrl}
+                    src={media.viewerUrl}
+                    title={material.title}
+                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="no-referrer-when-downgrade"
+                    className="w-full h-full border-none block bg-black"
+                  />
                 </div>
               ) : directVideoSrc ? (
                 <>
-                  {/* 100% Custom GPU-Accelerated HTML5 <video> streaming via Google Drive OAuth or Cloudflare Worker */}
+                  {/* 100% Custom GPU-Accelerated HTML5 <video> streaming */}
                   <video
                     key={directVideoSrc}
                     ref={videoRef}
@@ -1743,9 +1619,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       setIsBuffering(false);
                       setControlsVisible(true);
                       setVideoError(
-                        driveAccessToken
-                          ? 'Google Drive stream could not play directly. Retry the stream, open in OnlinePlayer Cloud, or launch in VLC.'
-                          : `This Google Drive video requires sign-in (${DEFAULT_DRIVE_GMAIL}) or public sharing. Sign in with Google below, or open in OnlinePlayer Cloud.`
+                        'Video stream could not play directly. Retry the stream, open in OnlinePlayer Cloud, or launch in VLC.'
                       );
                     }}
                     style={{
@@ -1789,7 +1663,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     </div>
                   )}
 
-                  {/* Stream Error Overlay with Google Drive Sign-In + OnlinePlayer Cloud + Retry + VLC */}
+                  {/* Stream Error Overlay with OnlinePlayer Cloud + Retry + VLC */}
                   {videoError && (
                     <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/90 backdrop-blur-md p-6 text-center space-y-3.5">
                       <AlertCircle className="w-9 h-9 text-amber-400" />
@@ -1797,19 +1671,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         {videoError}
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
-                        {isDriveVideo && !driveAccessToken && (
-                          <GoogleSignInButton
-                            compact
-                            variant="light"
-                            loading={isDriveSigningIn}
-                            label={`Sign in with Google (${DEFAULT_DRIVE_GMAIL})`}
-                            loadingLabel="Connecting..."
-                            onClick={() => {
-                              setVideoError('');
-                              void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
-                            }}
-                          />
-                        )}
                         {isDriveVideo && (
                           <button
                             type="button"
@@ -2152,7 +2013,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 <MobilePdfCanvasViewer
                   src={canvasPdfSourceUrl}
                   title={material.title}
-                  nativeDriveUrl={!isCloudUrl ? nativeDriveReaderUrl : undefined}
                   onAutoFallback={embeddableDocumentUrl ? handlePdfCanvasFailure : undefined}
                 />
               ) : embeddableDocumentUrl ? (
@@ -2161,12 +2021,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#111623] text-sky-400 space-y-3 pointer-events-none">
                       <div className="w-8 h-8 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
                       <p className="text-xs font-mono font-bold text-slate-300">
-                        Opening in Google Drive PDF Reader...
+                        Opening PDF Document...
                       </p>
                     </div>
                   )}
 
-                  {/* Scrollable 120fps GPU-Scaled Viewport for Google Drive Native PDF Reader */}
+                  {/* Scrollable 120fps GPU-Scaled Viewport for Embedded PDF Reader */}
                   <div
                     className="w-full h-full overflow-auto bg-[#141926]"
                     style={{ WebkitOverflowScrolling: 'touch' }}
@@ -2237,7 +2097,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               )}
 
               {/* Floating Middle-Bottom Zoom In & Zoom Out Control Pill */}
-              {(embeddableDocumentUrl || isPhotoMaterial) && !canvasPdfSourceUrl && !cloudLoadError && (
+              {((embeddableDocumentUrl && (pdfAutoFallbackToDrive || !canvasPdfSourceUrl)) || isPhotoMaterial) && !cloudLoadError && (
                 <div
                   style={{
                     bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)'
@@ -2275,22 +2135,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   >
                     <ZoomIn className="w-4 h-4" />
                   </button>
-
-                  {nativeDriveReaderUrl && !isCloudUrl && (
-                    <>
-                      <span className="h-5 w-px bg-white/15 mx-0.5" aria-hidden="true" />
-                      <a
-                        href={nativeDriveReaderUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label="Open in Google Drive"
-                        title="Open directly in Google Drive"
-                        className="no-liquid w-10 h-10 rounded-full bg-sky-500/20 hover:bg-sky-500 text-sky-200 hover:text-white flex items-center justify-center cursor-pointer transition"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                      </a>
-                    </>
-                  )}
                 </div>
               )}
             </div>

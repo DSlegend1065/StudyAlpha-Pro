@@ -178,7 +178,7 @@ export async function uploadFileToCloudFirestore(
   const MAX_BYTES = 26 * 1024 * 1024;
   if (file.size > MAX_BYTES) {
     throw new Error(
-      `File is ${sizeFormatted} (over 25 MB direct cloud limit). For large full-length videos, please upload to Google Drive and paste the Drive link.`
+      `File is ${sizeFormatted} (over 25 MB direct cloud limit). For large full-length videos, please host the video externally and paste the link.`
     );
   }
 

@@ -79,7 +79,7 @@ export async function saveCustomExclusiveKey(rawCode: string): Promise<string> {
   return clean;
 }
 
-export const EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED = true;
+export const EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED = false;
 
 export function isExclusiveContentUnlocked(): boolean {
   if (EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED) {

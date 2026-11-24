@@ -185,7 +185,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       viewerUrl: `https://drive.google.com/file/d/${raw}/preview`,
       openInNativeUrl: `https://drive.google.com/file/d/${raw}/view`,
       originalUrl: raw,
-      providerLabel: 'Google Drive',
+      providerLabel: 'Cloud Media',
       canEmbed: true
     };
   }
@@ -200,7 +200,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       viewerUrl: '',
       openInNativeUrl: `https://drive.google.com/drive/folders/${folderId}`,
       originalUrl: raw,
-      providerLabel: 'Google Drive Folder',
+      providerLabel: 'Cloud Folder',
       canEmbed: false,
       isFolder: true
     };
@@ -220,7 +220,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       viewerUrl: `https://drive.google.com/file/d/${id}/preview`,
       openInNativeUrl: `https://drive.google.com/file/d/${id}/view`,
       originalUrl: raw,
-      providerLabel: 'Google Drive Direct',
+      providerLabel: 'Cloud Stream',
       canEmbed: true
     };
   }
@@ -281,7 +281,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       viewerUrl: previewUrl,
       openInNativeUrl: openNativeUrl,
       originalUrl: raw,
-      providerLabel: 'Google Drive',
+      providerLabel: 'Cloud Media',
       canEmbed: true
     };
   }

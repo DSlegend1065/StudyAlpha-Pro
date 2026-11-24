@@ -590,12 +590,12 @@ export async function fetchGoogleDriveFileMeta(
 ): Promise<GoogleDriveVideoFile> {
   const token = await getAccessToken();
   if (!token) {
-    throw new Error('Sign in with Google to access Google Drive files.');
+    throw new Error('Sign in required to access private cloud files.');
   }
 
   const cleanId = (fileId || '').trim();
   if (!/^[a-zA-Z0-9_-]{10,80}$/.test(cleanId)) {
-    throw new Error('Invalid Google Drive file ID.');
+    throw new Error('Invalid cloud file ID.');
   }
 
   const headers: Record<string, string> = {
@@ -615,15 +615,15 @@ export async function fetchGoogleDriveFileMeta(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     if (res.status === 401) {
-      throw new Error('Google Drive session expired. Please sign in again.');
+      throw new Error('Cloud session expired. Please sign in again.');
     }
     if (res.status === 403 || res.status === 404) {
       throw new Error(
         err.error?.message ||
-          'This Google Drive file is not accessible with the signed-in Google account.'
+          'This file is not accessible with the current account.'
       );
     }
-    throw new Error(err.error?.message || `Google Drive metadata error (${res.status})`);
+    throw new Error(err.error?.message || `Cloud metadata error (${res.status})`);
   }
 
   return (await res.json()) as GoogleDriveVideoFile;
@@ -644,12 +644,12 @@ export async function fetchGoogleDriveVideoBlobUrl(
 ): Promise<{ objectUrl: string; mimeType: string; bytesLoaded: number }> {
   const token = await getAccessToken();
   if (!token) {
-    throw new Error('Sign in with Google to stream directly from Google Drive.');
+    throw new Error('Sign in required for direct cloud streaming.');
   }
 
   const cleanId = (fileId || '').trim();
   if (!/^[a-zA-Z0-9_-]{10,80}$/.test(cleanId)) {
-    throw new Error('Invalid Google Drive file ID.');
+    throw new Error('Invalid cloud file ID.');
   }
 
   if (
@@ -683,9 +683,9 @@ export async function fetchGoogleDriveVideoBlobUrl(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     if (res.status === 401) {
-      throw new Error('Google Drive session expired. Please sign in with Google again.');
+      throw new Error('Cloud session expired. Please sign in again.');
     }
-    throw new Error(err.error?.message || `Google Drive stream failed (${res.status})`);
+    throw new Error(err.error?.message || `Cloud stream failed (${res.status})`);
   }
 
   const contentType = res.headers.get('content-type') || 'video/mp4';
@@ -751,7 +751,7 @@ export async function fetchGoogleDriveVideoBlobUrl(
 export async function listGoogleDriveVideos(searchTerm?: string): Promise<GoogleDriveVideoFile[]> {
   const token = await getAccessToken();
   if (!token) {
-    throw new Error('Sign in with Google to view your Google Drive videos.');
+    throw new Error('Sign in required to view cloud videos.');
   }
 
   const sanitizedSearch = (searchTerm || '').replace(/['\\]/g, '').trim().slice(0, 80);
@@ -776,9 +776,9 @@ export async function listGoogleDriveVideos(searchTerm?: string): Promise<Google
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     if (res.status === 401) {
-      throw new Error('Google Drive session expired. Please sign in again.');
+      throw new Error('Cloud session expired. Please sign in again.');
     }
-    throw new Error(err.error?.message || `Failed to list Google Drive videos (${res.status})`);
+    throw new Error(err.error?.message || `Failed to list cloud videos (${res.status})`);
   }
 
   const data = await res.json();

@@ -5,14 +5,6 @@ import {
   DEFAULT_WORKER_EXAMPLE_URL,
   normalizeAndValidateWorkerUrl
 } from '../services/streamingConfigService';
-import {
-  DEFAULT_DRIVE_GMAIL,
-  GoogleDriveVideoFile,
-  listGoogleDriveVideos,
-  formatDriveFileSize
-} from '../services/googleWorkspaceService';
-import { ONLINE_PLAYER_CLOUD_URL } from '../utils/driveUtils';
-import { GoogleSignInButton } from './GoogleSignInButton';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   CloudLightning,
@@ -24,11 +16,7 @@ import {
   AlertCircle,
   ExternalLink,
   Code2,
-  Trash2,
-  Globe,
-  HardDrive,
-  Play,
-  LogOut
+  Trash2
 } from 'lucide-react';
 
 export const AdminStreamingSettingsPanel: React.FC = () => {
@@ -38,13 +26,7 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
     showToast,
     soundEnabled,
     hapticsEnabled,
-    isFirebaseConnected,
-    driveAccessToken,
-    driveConnectedEmail,
-    isDriveSigningIn,
-    connectGoogleDriveAccount,
-    disconnectGoogleDriveAccount,
-    setActivePreviewMaterial
+    isFirebaseConnected
   } = useStudy();
 
   const [workerInput, setWorkerInput] = useState<string>(streamWorkerBaseUrl);
@@ -56,29 +38,6 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
   } | null>(null);
   const [copiedScript, setCopiedScript] = useState<boolean>(false);
   const [showScriptCode, setShowScriptCode] = useState<boolean>(true);
-  const [driveVideos, setDriveVideos] = useState<GoogleDriveVideoFile[]>([]);
-  const [isLoadingDriveVideos, setIsLoadingDriveVideos] = useState<boolean>(false);
-  const [driveVideosError, setDriveVideosError] = useState<string>('');
-
-  const handleLoadDriveVideos = async () => {
-    setIsLoadingDriveVideos(true);
-    setDriveVideosError('');
-    try {
-      const files = await listGoogleDriveVideos();
-      setDriveVideos(files);
-      if (files.length === 0) {
-        showToast('No video files found in this Google Drive account.', 'info');
-      } else {
-        showToast(`Loaded ${files.length} video(s) from Google Drive`, 'success');
-      }
-    } catch (err: unknown) {
-      const msg = (err as { message?: string })?.message || 'Failed to read Google Drive videos.';
-      setDriveVideosError(msg);
-      showToast(msg, 'error');
-    } finally {
-      setIsLoadingDriveVideos(false);
-    }
-  };
 
   useEffect(() => {
     setWorkerInput(streamWorkerBaseUrl);
@@ -189,150 +148,6 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* 0. OnlinePlayer Cloud Video Player & Google Drive Account Card */}
-      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-[16px] bg-gradient-to-br from-emerald-500 to-teal-500 text-white flex items-center justify-center shrink-0 shadow-md">
-              <Globe className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
-                OnlinePlayer Cloud Video Player &amp; Google Drive Access
-              </h2>
-              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                All Google Drive video lectures now integrate{' '}
-                <a
-                  href={ONLINE_PLAYER_CLOUD_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-sky-600 dark:text-sky-400 underline underline-offset-2 font-semibold"
-                >
-                  onlineplayer.app/en/cloud-player
-                </a>{' '}
-                alongside direct Google Drive sign-in for{' '}
-                <span className="font-mono font-semibold">{DEFAULT_DRIVE_GMAIL}</span>.
-              </p>
-            </div>
-          </div>
-
-          <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold self-start sm:self-center ${
-              driveAccessToken
-                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                : 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30'
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                driveAccessToken ? 'bg-emerald-500' : 'bg-sky-500'
-              }`}
-            />
-            {driveAccessToken ? `Connected: ${driveConnectedEmail || DEFAULT_DRIVE_GMAIL}` : 'Not Signed In'}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {!driveAccessToken ? (
-            <GoogleSignInButton
-              variant="light"
-              loading={isDriveSigningIn}
-              label={`Sign in with Google (${DEFAULT_DRIVE_GMAIL})`}
-              loadingLabel="Signing in to Google Drive..."
-              onClick={() => {
-                void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
-              }}
-            />
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={handleLoadDriveVideos}
-                disabled={isLoadingDriveVideos}
-                className="liquid-btn px-4 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer min-h-[40px] shadow-md disabled:opacity-60"
-              >
-                <HardDrive className="w-3.5 h-3.5" />
-                <span>{isLoadingDriveVideos ? 'Loading Drive Videos...' : 'Load My Google Drive Videos'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  void disconnectGoogleDriveAccount();
-                  setDriveVideos([]);
-                }}
-                className="liquid-btn px-3.5 py-2 rounded-full liquid-acrylic-tile text-xs font-bold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5 cursor-pointer min-h-[40px]"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out Drive</span>
-              </button>
-            </>
-          )}
-
-          <a
-            href={ONLINE_PLAYER_CLOUD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="liquid-btn px-4 py-2 rounded-full liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] inline-flex items-center gap-1.5 cursor-pointer min-h-[40px]"
-          >
-            <Globe className="w-3.5 h-3.5 text-sky-500" />
-            <span>Open OnlinePlayer Cloud</span>
-            <ExternalLink className="w-3.5 h-3.5 text-sky-500" />
-          </a>
-        </div>
-
-        {driveVideosError && (
-          <div className="rounded-2xl p-3 border bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{driveVideosError}</span>
-          </div>
-        )}
-
-        {driveVideos.length > 0 && (
-          <div className="space-y-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
-            <p className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
-              Recent Google Drive Videos ({driveVideos.length})
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-              {driveVideos.map((file) => (
-                <div
-                  key={file.id}
-                  className="rounded-2xl liquid-acrylic-tile p-3 flex items-center justify-between gap-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
-                      {file.name}
-                    </p>
-                    <p className="text-[10px] text-[#5A6275] dark:text-[#9AA3B8] font-mono">
-                      {formatDriveFileSize(file.size) || file.mimeType}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActivePreviewMaterial({
-                        id: `gdrive_${file.id}`,
-                        title: file.name,
-                        subjectId: 'physics',
-                        subFolderId: 'lecture',
-                        type: 'video',
-                        driveUrl: `https://drive.google.com/file/d/${file.id}/view`,
-                        thumbnailUrl: file.thumbnailLink,
-                        createdAt: file.modifiedTime || new Date().toISOString()
-                      });
-                    }}
-                    className="no-liquid shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-bold cursor-pointer"
-                  >
-                    <Play className="w-3 h-3 fill-white" />
-                    <span>Stream</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* 1. Live Cloudflare Worker URL Card */}
       <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -345,7 +160,7 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
                 Streaming Engine (Cloudflare Worker)
               </h2>
               <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                Zero-limit 206 Partial Content streaming for 1GB+ Google Drive lectures. Syncs live via{' '}
+                Zero-limit 206 Partial Content streaming for 1GB+ HD video lectures. Syncs live via{' '}
                 {isFirebaseConnected ? 'Firebase + localStorage' : 'localStorage'} with zero `.env` setup.
               </p>
             </div>

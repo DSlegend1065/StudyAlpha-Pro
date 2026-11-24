@@ -157,7 +157,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     setIsLoadingAiStatus(true);
     try {
       const resp = await fetch('/api/ai/manager-status');
-      if (resp.ok) {
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.ok && ct.includes('application/json')) {
         const data = await resp.json();
         setAiStatusData(data);
       }
@@ -190,10 +191,16 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           nonDriveMaterialsCount: Math.max(0, studyMaterials.length - driveCount)
         })
       });
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok) {
-        setAiAuditError(data?.message || `Gemini API returned status ${resp.status}.`);
-        showToast(data?.message || 'Dual Gemini audit error', 'error');
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      const data = ct.includes('application/json') ? await resp.json().catch(() => null) : null;
+      if (!resp.ok || !data) {
+        const msg =
+          data?.message ||
+          (!ct.includes('application/json')
+            ? 'AI audit requires the backend API server (unavailable on static hosting).'
+            : `API returned status ${resp.status}.`);
+        setAiAuditError(msg);
+        showToast(msg, 'error');
         return;
       }
       setAiAuditResult(data);
@@ -201,7 +208,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       triggerHaptic('success', hapticsEnabled);
       void fetchAiManagerStatus();
     } catch (err: any) {
-      setAiAuditError(err?.message || 'Failed to contact Dual Gemini backend.');
+      setAiAuditError(err?.message || 'Failed to contact backend.');
     } finally {
       setIsRunningAiAudit(false);
     }
@@ -1015,7 +1022,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       setNewThumbnailUrl(autoThumb);
                     }
                   }}
-                  placeholder="Paste Google Drive, PDF, or Image link"
+                  placeholder="Paste Video, PDF, or Image link"
                   className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                 />
 
@@ -1286,7 +1293,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         <div className="p-3 rounded-[16px] bg-black/[0.04] dark:bg-white/[0.04] border border-black/10 dark:border-white/10 space-y-2.5">
                           <div className="space-y-1">
                             <label className="text-[11px] font-bold text-[#14171F] dark:text-[#F2F4F8]">
-                              Resource URL (Google Drive, PDF, or Image)
+                              Resource URL (Video, PDF, or Image)
                             </label>
                             <input
                               type="text"

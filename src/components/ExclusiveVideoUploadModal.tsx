@@ -65,9 +65,11 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   const [uploadStatusText, setUploadStatusText] = useState<string>('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef<boolean>(false);
 
+  // Reset form fields ONLY when the modal transitions from closed -> open (never mid-submit)
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setSelectedFile(null);
       setResourceUrlInput('');
       setTitle('');
@@ -88,15 +90,20 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       if (initialCategoryFolderId) {
         setTargetCategoryFolderId(initialCategoryFolderId);
       }
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape' && !isSubmitting) {
-          onClose();
-        }
-      };
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
     }
-  }, [isOpen, currentSubFolderId, initialCategoryFolderId, isExclusive, isSubmitting, onClose]);
+    wasOpenRef.current = isOpen;
+  }, [isOpen, currentSubFolderId, initialCategoryFolderId, isExclusive]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -156,7 +163,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     const driveThumb = getGoogleDriveThumbnail(trimmed, 'w800');
     if (driveId && driveThumb) {
       setRecognizedThumbnail(driveThumb);
-      setRecognitionStatus('Google Drive preview thumbnail ready.');
+      setRecognitionStatus('Preview thumbnail ready.');
       playSound('pop', soundEnabled);
     } else {
       setRecognitionStatus('');
@@ -303,7 +310,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 </span>
               </div>
               <h2 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
-                Add Study Material (PDF / Photo / Drive Link)
+                Add Study Material (PDF / Photo / Link)
               </h2>
             </div>
           </div>
@@ -351,7 +358,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               }`}
             >
               <Link2 className="w-4 h-4" />
-              <span>Document / Drive Link</span>
+              <span>Resource Link</span>
             </button>
           </div>
 
@@ -399,14 +406,14 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-black text-slate-300 uppercase tracking-wider">
-                  Resource URL (Google Drive, PDF, or Image Link)
+                  Resource URL (Video, PDF, or Image Link)
                 </label>
                 <input
                   type="url"
                   required
                   value={resourceUrlInput}
                   onChange={(e) => handleUrlInputChange(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/... or direct PDF link"
+                  placeholder="Paste video, PDF, or image URL"
                   className={`w-full rounded-xl border bg-slate-950/80 px-4 py-3 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none font-mono ${
                     isExclusive
                       ? 'border-pink-500/35 focus:border-pink-400'

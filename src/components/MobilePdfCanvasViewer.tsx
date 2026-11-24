@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { AlertCircle, RefreshCw, ZoomIn, ZoomOut, ExternalLink } from 'lucide-react';
+import { AlertCircle, RefreshCw, ZoomIn, ZoomOut } from 'lucide-react';
 
 // Bundle worker cleanly via Vite same-origin URL (zero external CDN failures on mobile)
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -9,7 +9,6 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 interface MobilePdfCanvasViewerProps {
   src: string;
   title?: string;
-  nativeDriveUrl?: string;
   onAutoFallback?: () => void;
 }
 
@@ -126,7 +125,6 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
 export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
   src,
   title,
-  nativeDriveUrl,
   onAutoFallback
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -182,7 +180,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       if (onAutoFallbackRef.current) {
         onAutoFallbackRef.current();
       } else {
-        setError('Document took too long to load directly. Open in Google Drive instead.');
+        setError('Document took too long to load directly. Tap Retry to try again.');
         setLoading(false);
       }
     }, 4500);
@@ -204,14 +202,13 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         if (!active || settled) return;
         settled = true;
         window.clearTimeout(timeoutId);
-        // Seamless automatic fallback (e.g., private Drive file needing browser cookies) without forcing user refresh
         if (onAutoFallbackRef.current) {
           onAutoFallbackRef.current();
           return;
         }
         const msg =
           (err as { message?: string })?.message ||
-          'Could not render this PDF directly. Open in Google Drive instead.';
+          'Could not render this PDF directly. Tap Retry to try again.';
         setError(msg);
         setLoading(false);
       });
@@ -284,17 +281,6 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Retry</span>
               </button>
-              {nativeDriveUrl && (
-                <a
-                  href={nativeDriveUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold text-xs"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open in Google Drive</span>
-                </a>
-              )}
             </div>
           </div>
         )}

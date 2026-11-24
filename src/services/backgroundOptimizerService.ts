@@ -21,6 +21,7 @@ const recentErrorBuffer: string[] = [];
 const diagnosedSignatures = new Map<string, number>();
 
 let initialized = false;
+let bgApiUnavailable = false;
 let lastOptimizeKey = '';
 let state: RuntimeOptimizationState = buildInitialState();
 
@@ -89,7 +90,7 @@ export async function runSilentRuntimeOptimization(context?: {
   activeMaterialType?: string | null;
   notesCount?: number;
 }): Promise<void> {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || bgApiUnavailable) return;
 
   const profile = getCachedDeviceProfile();
   const key = JSON.stringify({
@@ -132,7 +133,11 @@ export async function runSilentRuntimeOptimization(context?: {
     });
 
     window.clearTimeout(timeoutId);
-    if (!res.ok) return;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !ct.includes('application/json')) {
+      bgApiUnavailable = true;
+      return;
+    }
 
     const data = await res.json();
     if (!data || typeof data !== 'object') return;
@@ -190,7 +195,7 @@ export async function reportSilentGlitch(
   shouldDowngradeEffects?: boolean;
   retryDelayMs?: number;
 } | null> {
-  if (typeof window === 'undefined' || !message) return null;
+  if (typeof window === 'undefined' || !message || bgApiUnavailable) return null;
 
   const signature = `${category}:${message.slice(0, 120)}`;
   const lastSeen = diagnosedSignatures.get(signature) || 0;
@@ -207,7 +212,11 @@ export async function reportSilentGlitch(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ category, message: message.slice(0, 400), metadata: metadata || {} })
     });
-    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !ct.includes('application/json')) {
+      bgApiUnavailable = true;
+      return null;
+    }
     const diagnosis = await res.json();
     if (diagnosis?.shouldDowngradeEffects) {
       applyAdaptiveDeviceMode({
