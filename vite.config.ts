@@ -35,6 +35,22 @@ export default defineConfig({
     }
   ],
   assetsInclude: ['**/*.zip', '**/*.php', '**/*.webp', '**/*.avif'],
+  build: {
+    outDir: 'dist',
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('firebase')) return 'vendor-firebase';
+          if (id.includes('pdfjs-dist')) return 'vendor-pdfjs';
+          if (id.includes('framer-motion')) return 'vendor-motion';
+          if (id.includes('lucide-react')) return 'vendor-icons';
+          if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
+        }
+      }
+    }
+  },
   server: {
     port: 3000,
     host: true,

@@ -58,6 +58,13 @@ import {
   subscribeToWorkerBaseUrl,
   saveWorkerBaseUrlToCloudAndLocal
 } from '../services/streamingConfigService';
+import {
+  DEFAULT_DRIVE_GMAIL,
+  getAccessTokenSync,
+  subscribeToDriveTokenState,
+  signInForGoogleDrive,
+  logoutGoogle
+} from '../services/googleWorkspaceService';
 
 export interface ToastMessage {
   id: string;
@@ -129,6 +136,11 @@ interface StudyContextType {
   completeOnboardingChoice: (choice: UiExperienceMode) => Promise<void>;
   streamWorkerBaseUrl: string;
   updateStreamWorkerBaseUrl: (url: string) => Promise<{ ok: boolean; normalized: string; syncedCloud: boolean; error?: string }>;
+  driveAccessToken: string | null;
+  driveConnectedEmail: string | null;
+  isDriveSigningIn: boolean;
+  connectGoogleDriveAccount: (preferredEmail?: string) => Promise<boolean>;
+  disconnectGoogleDriveAccount: () => Promise<void>;
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
@@ -597,10 +609,21 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activePreviewMaterial, setActivePreviewMaterial] = useState<StudyMaterial | null>(null);
   const [streamWorkerBaseUrl, setStreamWorkerBaseUrl] = useState<string>(() => getStoredWorkerBaseUrl());
+  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(() => getAccessTokenSync());
+  const [driveConnectedEmail, setDriveConnectedEmail] = useState<string | null>(null);
+  const [isDriveSigningIn, setIsDriveSigningIn] = useState<boolean>(false);
 
   useEffect(() => {
     const unsub = subscribeToWorkerBaseUrl((nextUrl) => {
       setStreamWorkerBaseUrl(nextUrl);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeToDriveTokenState(({ token, user }) => {
+      setDriveAccessToken(token);
+      setDriveConnectedEmail(token && user?.email ? user.email : null);
     });
     return () => unsub();
   }, []);
@@ -2172,6 +2195,48 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [authUser?.email, recognizedDeviceName]
   );
 
+  const connectGoogleDriveAccount = useCallback(
+    async (preferredEmail: string = DEFAULT_DRIVE_GMAIL): Promise<boolean> => {
+      setIsDriveSigningIn(true);
+      try {
+        const res = await signInForGoogleDrive(preferredEmail);
+        setDriveAccessToken(res.accessToken);
+        setDriveConnectedEmail(res.user.email || preferredEmail);
+        playSound('success', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        showToast(
+          `Google Drive connected (${res.user.email || preferredEmail})`,
+          'success'
+        );
+        return true;
+      } catch (err: any) {
+        const code = err?.code || '';
+        const msg =
+          code === 'auth/popup-closed-by-user'
+            ? 'Google Sign-In popup was closed before completing.'
+            : code === 'auth/popup-blocked'
+            ? 'Popup blocked by browser. Allow popups to sign in for Google Drive access.'
+            : err?.message || 'Could not connect Google Drive account.';
+        showToast(msg, 'error');
+        return false;
+      } finally {
+        setIsDriveSigningIn(false);
+      }
+    },
+    [hapticsEnabled, showToast, soundEnabled]
+  );
+
+  const disconnectGoogleDriveAccount = useCallback(async () => {
+    try {
+      await logoutGoogle();
+      setDriveAccessToken(null);
+      setDriveConnectedEmail(null);
+      showToast('Google Drive disconnected', 'info');
+    } catch {
+      showToast('Could not disconnect Google Drive cleanly', 'error');
+    }
+  }, [showToast]);
+
   const value = useMemo(
     () => ({
       subjects,
@@ -2236,7 +2301,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       signOutUser,
       completeOnboardingChoice,
       streamWorkerBaseUrl,
-      updateStreamWorkerBaseUrl
+      updateStreamWorkerBaseUrl,
+      driveAccessToken,
+      driveConnectedEmail,
+      isDriveSigningIn,
+      connectGoogleDriveAccount,
+      disconnectGoogleDriveAccount
     }),
     [
       subjects,
@@ -2294,7 +2364,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       signOutUser,
       completeOnboardingChoice,
       streamWorkerBaseUrl,
-      updateStreamWorkerBaseUrl
+      updateStreamWorkerBaseUrl,
+      driveAccessToken,
+      driveConnectedEmail,
+      isDriveSigningIn,
+      connectGoogleDriveAccount,
+      disconnectGoogleDriveAccount
     ]
   );
 

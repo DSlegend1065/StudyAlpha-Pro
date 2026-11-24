@@ -89,6 +89,52 @@ export function buildDesktopVlcProtocolUrl(
   return `vlc://${buildDirectDriveDownloadUrl(fileId, resourceKey)}`;
 }
 
+export const ONLINE_PLAYER_CLOUD_URL = 'https://onlineplayer.app/en/cloud-player';
+
+/**
+ * Builds an embeddable OnlinePlayer URL (`https://onlineplayer.app/en/player?autoload=...&theme=dark`)
+ * for a direct media URL (never pass OAuth tokens in third-party query strings).
+ */
+export function buildOnlinePlayerEmbedUrl(
+  mediaUrl: string,
+  theme: 'dark' | 'light' = 'dark'
+): string {
+  const cleanUrl = (mediaUrl || '').trim();
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+    return ONLINE_PLAYER_CLOUD_URL;
+  }
+  const params = new URLSearchParams();
+  params.set('autoload', cleanUrl);
+  params.set('theme', theme);
+  return `https://onlineplayer.app/en/player?${params.toString()}`;
+}
+
+/**
+ * Builds the OnlinePlayer URL for a Google Drive file:
+ * - mode 'cloud': embeds `https://onlineplayer.app/en/cloud-video-player` directly
+ * - mode 'autoload': embeds `https://onlineplayer.app/en/player?autoload=<streamUrl>&theme=dark`
+ */
+export function buildOnlinePlayerDriveUrl(
+  fileId: string,
+  options?: {
+    workerBaseUrl?: string | null;
+    resourceKey?: string;
+    mode?: 'cloud' | 'autoload';
+    theme?: 'dark' | 'light';
+  }
+): string {
+  if (options?.mode === 'cloud') {
+    return ONLINE_PLAYER_CLOUD_URL;
+  }
+  const cleanId = (fileId || '').trim();
+  if (!cleanId) return ONLINE_PLAYER_CLOUD_URL;
+  const workerStream = options?.workerBaseUrl
+    ? buildWorkerStreamUrl(options.workerBaseUrl, cleanId, options.resourceKey)
+    : '';
+  const targetMediaUrl = workerStream || buildDirectDriveDownloadUrl(cleanId, options?.resourceKey);
+  return buildOnlinePlayerEmbedUrl(targetMediaUrl, options?.theme || 'dark');
+}
+
 export function buildDirectGoogleDriveMediaUrl(
   fileId: string,
   resourceKey?: string

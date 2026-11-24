@@ -7,7 +7,9 @@ import {
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
 
-// Primary Workspace Scopes configured via OAuth (Google Classroom & Education)
+export const DEFAULT_DRIVE_GMAIL = 'naikkabita40@gmail.com';
+
+// Primary Workspace Scopes configured via OAuth (Google Classroom, Drive & Education)
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/classroom.courses.readonly',
   'https://www.googleapis.com/auth/classroom.courses',
@@ -34,10 +36,57 @@ provider.setCustomParameters({
   prompt: 'consent'
 });
 
-// In-Memory Token Cache (MANDATORY: Never store access token in localStorage/sessionStorage)
+// Dedicated Google Drive read-only provider for fast Drive video access sign-in
+function createDriveAuthProvider(loginHint?: string): GoogleAuthProvider {
+  const driveProvider = new GoogleAuthProvider();
+  driveProvider.addScope('https://www.googleapis.com/auth/drive.readonly');
+  const params: Record<string, string> = {
+    prompt: 'select_account'
+  };
+  const cleanHint = (loginHint || '').trim();
+  if (cleanHint && cleanHint.includes('@')) {
+    params.login_hint = cleanHint;
+  }
+  driveProvider.setCustomParameters(params);
+  return driveProvider;
+}
+
+// In-Memory Token & Stream Ticket Cache (MANDATORY: Never store in localStorage/sessionStorage)
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
 let cachedUser: User | null = null;
+let cachedBackendStreamTicket: string | null = null;
+
+type DriveTokenListener = (state: { token: string | null; user: User | null }) => void;
+const driveTokenListeners = new Set<DriveTokenListener>();
+
+function notifyDriveTokenListeners() {
+  const snapshot = { token: cachedAccessToken, user: cachedUser || auth.currentUser };
+  driveTokenListeners.forEach((listener) => {
+    try {
+      listener(snapshot);
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+// Clear in-memory token automatically whenever Firebase Auth signs out
+onAuthStateChanged(auth, (user) => {
+  cachedUser = user;
+  if (!user && !isSigningIn) {
+    cachedAccessToken = null;
+  }
+  notifyDriveTokenListeners();
+});
+
+export const subscribeToDriveTokenState = (listener: DriveTokenListener): (() => void) => {
+  driveTokenListeners.add(listener);
+  listener({ token: cachedAccessToken, user: cachedUser || auth.currentUser });
+  return () => {
+    driveTokenListeners.delete(listener);
+  };
+};
 
 /**
  * Initialize Google Auth state listener
@@ -58,11 +107,12 @@ export const initWorkspaceAuth = (
       cachedAccessToken = null;
       if (onAuthFailure) onAuthFailure();
     }
+    notifyDriveTokenListeners();
   });
 };
 
 /**
- * Sign in with Google Popup and obtain OAuth Access Token
+ * Sign in with Google Popup and obtain full Workspace OAuth Access Token
  */
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
   try {
@@ -75,6 +125,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 
     cachedAccessToken = credential.accessToken;
     cachedUser = result.user;
+    notifyDriveTokenListeners();
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error) {
     console.error('Google Sign-in error:', error);
@@ -85,21 +136,52 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 };
 
 /**
+ * Sign in with Google specifically for Google Drive video streaming access,
+ * pre-filling the user's provided Gmail via login_hint.
+ */
+export const signInForGoogleDrive = async (
+  loginHint: string = DEFAULT_DRIVE_GMAIL
+): Promise<{ user: User; accessToken: string }> => {
+  try {
+    isSigningIn = true;
+    const driveProvider = createDriveAuthProvider(loginHint);
+    const result = await signInWithPopup(auth, driveProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error('Google Sign-In completed, but Drive access token was not granted.');
+    }
+
+    cachedAccessToken = credential.accessToken;
+    cachedUser = result.user;
+    notifyDriveTokenListeners();
+    return { user: result.user, accessToken: cachedAccessToken };
+  } finally {
+    isSigningIn = false;
+  }
+};
+
+/**
  * Share an in-memory Google OAuth access token obtained from Firebase Auth sign-in
  */
 export const setInMemoryAccessToken = (token: string | null, user?: User | null) => {
-  if (token) {
-    cachedAccessToken = token;
-  }
-  if (user) {
+  cachedAccessToken = token || null;
+  if (user !== undefined) {
     cachedUser = user;
   }
+  notifyDriveTokenListeners();
 };
 
 /**
  * Get cached in-memory access token
  */
 export const getAccessToken = async (): Promise<string | null> => {
+  return cachedAccessToken;
+};
+
+/**
+ * Synchronous read of cached in-memory access token
+ */
+export const getAccessTokenSync = (): string | null => {
   return cachedAccessToken;
 };
 
@@ -111,14 +193,22 @@ export const getGoogleUser = (): User | null => {
 };
 
 /**
- * Sign out of Google
+ * Sign out of Google and clear in-memory access token
  */
 export const logoutGoogle = async () => {
+  const ticketToRevoke = cachedBackendStreamTicket;
+  cachedBackendStreamTicket = null;
+  if (ticketToRevoke) {
+    void fetch(`/api/drive/stream-session?ticket=${encodeURIComponent(ticketToRevoke)}`, {
+      method: 'DELETE'
+    }).catch(() => {});
+  }
   try {
     await signOut(auth);
   } finally {
     cachedAccessToken = null;
     cachedUser = null;
+    notifyDriveTokenListeners();
   }
 };
 
@@ -463,4 +553,308 @@ export async function listGoogleSlidePresentations(): Promise<GoogleSlideFile[]>
 
   const data = await res.json();
   return data.files || [];
+}
+
+// ============================================================================
+// 6. GOOGLE DRIVE VIDEO ACCESS & AUTHENTICATED STREAMING API
+// ============================================================================
+
+export interface GoogleDriveVideoFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  thumbnailLink?: string;
+  webViewLink?: string;
+  webContentLink?: string;
+  modifiedTime?: string;
+}
+
+const MAX_IN_MEMORY_DRIVE_VIDEO_BYTES = 350 * 1024 * 1024; // 350 MB safe browser RAM ceiling
+
+export function formatDriveFileSize(sizeBytes?: string | number): string {
+  const num = typeof sizeBytes === 'number' ? sizeBytes : Number(sizeBytes || 0);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  if (num >= 1024 * 1024 * 1024) return `${(num / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (num >= 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+  if (num >= 1024) return `${Math.round(num / 1024)} KB`;
+  return `${num} B`;
+}
+
+/**
+ * Fetches real Google Drive metadata for a file using the in-memory OAuth access token.
+ */
+export async function fetchGoogleDriveFileMeta(
+  fileId: string,
+  resourceKey?: string
+): Promise<GoogleDriveVideoFile> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error('Sign in with Google to access Google Drive files.');
+  }
+
+  const cleanId = (fileId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{10,80}$/.test(cleanId)) {
+    throw new Error('Invalid Google Drive file ID.');
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`
+  };
+  if (resourceKey && /^[a-zA-Z0-9_-]{1,80}$/.test(resourceKey.trim())) {
+    headers['X-Goog-Drive-Resource-Keys'] = `${cleanId}/${resourceKey.trim()}`;
+  }
+
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      cleanId
+    )}?fields=id,name,mimeType,size,thumbnailLink,webViewLink,webContentLink,modifiedTime&supportsAllDrives=true`,
+    { headers }
+  );
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      throw new Error('Google Drive session expired. Please sign in again.');
+    }
+    if (res.status === 403 || res.status === 404) {
+      throw new Error(
+        err.error?.message ||
+          'This Google Drive file is not accessible with the signed-in Google account.'
+      );
+    }
+    throw new Error(err.error?.message || `Google Drive metadata error (${res.status})`);
+  }
+
+  return (await res.json()) as GoogleDriveVideoFile;
+}
+
+/**
+ * Streams a Google Drive video directly using the signed-in user's in-memory OAuth token
+ * into a local Blob URL for native HTML5 <video> playback with live progress updates.
+ */
+export async function fetchGoogleDriveVideoBlobUrl(
+  fileId: string,
+  options?: {
+    resourceKey?: string;
+    knownSizeBytes?: number;
+    onProgress?: (percent: number) => void;
+    signal?: AbortSignal;
+  }
+): Promise<{ objectUrl: string; mimeType: string; bytesLoaded: number }> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error('Sign in with Google to stream directly from Google Drive.');
+  }
+
+  const cleanId = (fileId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{10,80}$/.test(cleanId)) {
+    throw new Error('Invalid Google Drive file ID.');
+  }
+
+  if (
+    options?.knownSizeBytes &&
+    options.knownSizeBytes > MAX_IN_MEMORY_DRIVE_VIDEO_BYTES
+  ) {
+    throw new Error(
+      `This video is ${formatDriveFileSize(
+        options.knownSizeBytes
+      )}, which is too large for in-browser RAM buffering. Stream it via OnlinePlayer Cloud, Cloudflare Worker, or VLC instead.`
+    );
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`
+  };
+  if (options?.resourceKey && /^[a-zA-Z0-9_-]{1,80}$/.test(options.resourceKey.trim())) {
+    headers['X-Goog-Drive-Resource-Keys'] = `${cleanId}/${options.resourceKey.trim()}`;
+  }
+
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      cleanId
+    )}?alt=media&supportsAllDrives=true`,
+    {
+      headers,
+      signal: options?.signal
+    }
+  );
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      throw new Error('Google Drive session expired. Please sign in with Google again.');
+    }
+    throw new Error(err.error?.message || `Google Drive stream failed (${res.status})`);
+  }
+
+  const contentType = res.headers.get('content-type') || 'video/mp4';
+  const totalBytes = Number(res.headers.get('content-length') || options?.knownSizeBytes || 0);
+
+  if (totalBytes > MAX_IN_MEMORY_DRIVE_VIDEO_BYTES) {
+    try {
+      await res.body?.cancel();
+    } catch {}
+    throw new Error(
+      `This video is ${formatDriveFileSize(
+        totalBytes
+      )}, which exceeds in-browser RAM buffering. Stream it via OnlinePlayer Cloud, Cloudflare Worker, or VLC instead.`
+    );
+  }
+
+  if (!res.body) {
+    const blob = await res.blob();
+    options?.onProgress?.(100);
+    return {
+      objectUrl: URL.createObjectURL(blob),
+      mimeType: contentType,
+      bytesLoaded: blob.size
+    };
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      loaded += value.byteLength;
+      if (loaded > MAX_IN_MEMORY_DRIVE_VIDEO_BYTES) {
+        try {
+          await reader.cancel();
+        } catch {}
+        throw new Error(
+          'Video exceeds 350 MB in-memory browser limit. Use OnlinePlayer Cloud, Cloudflare Worker, or VLC for instant streaming.'
+        );
+      }
+      chunks.push(value);
+      if (totalBytes > 0) {
+        options?.onProgress?.(Math.min(99, Math.round((loaded / totalBytes) * 100)));
+      }
+    }
+  }
+
+  const blob = new Blob(chunks as BlobPart[], { type: contentType.startsWith('video/') ? contentType : 'video/mp4' });
+  options?.onProgress?.(100);
+  return {
+    objectUrl: URL.createObjectURL(blob),
+    mimeType: blob.type,
+    bytesLoaded: loaded
+  };
+}
+
+/**
+ * Lists videos accessible in the signed-in user's Google Drive account.
+ */
+export async function listGoogleDriveVideos(searchTerm?: string): Promise<GoogleDriveVideoFile[]> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error('Sign in with Google to view your Google Drive videos.');
+  }
+
+  const sanitizedSearch = (searchTerm || '').replace(/['\\]/g, '').trim().slice(0, 80);
+  const queryParts = ["mimeType contains 'video/'", 'trashed = false'];
+  if (sanitizedSearch) {
+    queryParts.push(`name contains '${sanitizedSearch}'`);
+  }
+
+  const params = new URLSearchParams({
+    q: queryParts.join(' and '),
+    fields: 'files(id,name,mimeType,size,thumbnailLink,webViewLink,webContentLink,modifiedTime)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '25',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true'
+  });
+
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      throw new Error('Google Drive session expired. Please sign in again.');
+    }
+    throw new Error(err.error?.message || `Failed to list Google Drive videos (${res.status})`);
+  }
+
+  const data = await res.json();
+  return (data.files || []) as GoogleDriveVideoFile[];
+}
+
+export interface BackendDriveResolveResult {
+  ok: boolean;
+  fileId: string;
+  resourceKey?: string;
+  authenticated: boolean;
+  accountEmail?: string;
+  ticket?: string;
+  file?: {
+    id: string;
+    name: string;
+    mimeType: string;
+    size?: string;
+    thumbnailLink?: string;
+    width?: number;
+    height?: number;
+    durationMillis?: string;
+  } | null;
+  warning?: string;
+  streamUrl: string;
+  absoluteStreamUrl: string;
+  onlinePlayerCloudUrl: string;
+  onlinePlayerAutoloadUrl: string;
+}
+
+/**
+ * Backend API pipeline:
+ * 1. Sends clicked link (any Drive format) + optional in-memory Google Drive OAuth Bearer token
+ * 2. Backend extracts fileId/resourceKey and verifies video on Google Drive Cloud API
+ * 3. Returns ready HTTP 206 byte-range streamUrl + OnlinePlayer embed URLs
+ */
+export async function resolveDriveVideoViaBackend(
+  rawUrl: string
+): Promise<BackendDriveResolveResult | null> {
+  const cleanUrl = (rawUrl || '').trim();
+  if (!cleanUrl) return null;
+
+  const token = await getAccessToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json'
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  try {
+    const resp = await fetch('/api/drive/resolve', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        url: cleanUrl,
+        ticket: cachedBackendStreamTicket || undefined
+      })
+    });
+
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) {
+      return null;
+    }
+
+    const data = (await resp.json()) as BackendDriveResolveResult;
+    if (!resp.ok || !data?.ok || !data.streamUrl) {
+      return null;
+    }
+
+    if (data.ticket && data.authenticated) {
+      cachedBackendStreamTicket = data.ticket;
+    }
+
+    return data;
+  } catch {
+    return null;
+  }
 }

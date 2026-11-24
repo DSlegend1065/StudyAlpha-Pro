@@ -3,6 +3,7 @@ import {
   initializeFirestore,
   getFirestore,
   memoryLocalCache,
+  enableNetwork,
   setLogLevel,
   doc,
   getDocFromServer,
@@ -44,14 +45,21 @@ export const app: FirebaseApp =
   getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
 // Enterprise Firestore using provisioned firestoreDatabaseId.
-// Uses experimentalAutoDetectLongPolling + memoryLocalCache() to prevent both
-// forced-long-polling boot stalls on mobile networks and IndexedDB cross-tab assertion crashes.
+// Uses experimentalForceLongPolling + memoryLocalCache() so embedded iframes, mobile carriers,
+// and strict proxies never drop Firestore's WebChannel stream with false "client is offline" errors.
 let dbInstance: Firestore;
 try {
-  dbInstance = initializeFirestore(app, {
-    experimentalAutoDetectLongPolling: true,
-    localCache: memoryLocalCache()
-  }, firebaseAppletConfig.firestoreDatabaseId);
+  dbInstance = initializeFirestore(
+    app,
+    {
+      experimentalForceLongPolling: true,
+      experimentalLongPollingOptions: {
+        timeoutSeconds: 15
+      },
+      localCache: memoryLocalCache()
+    },
+    firebaseAppletConfig.firestoreDatabaseId
+  );
 } catch {
   dbInstance = getFirestore(app, firebaseAppletConfig.firestoreDatabaseId);
 }
@@ -158,37 +166,73 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Startup Firestore connection validation with transient-boot retry
+// Direct Firestore REST probe to distinguish a real Firebase configuration error
+// from a transient WebChannel/iframe network settle delay
+async function verifyFirestoreConfigReachable(): Promise<boolean> {
+  if (!firebaseAppletConfig.projectId || !firebaseAppletConfig.firestoreDatabaseId || !firebaseAppletConfig.apiKey) {
+    return false;
+  }
+  try {
+    const restUrl =
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseAppletConfig.projectId)}` +
+      `/databases/${encodeURIComponent(firebaseAppletConfig.firestoreDatabaseId)}` +
+      `/documents/test/connection?key=${encodeURIComponent(firebaseAppletConfig.apiKey)}`;
+    const res = await fetch(restUrl, { method: 'GET', cache: 'no-store' });
+    // 200 (doc exists) or 404 (doc absent, rules allowed get) confirms projectId, apiKey, databaseId, and rules are valid
+    return res.status === 200 || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+// Startup Firestore connection validation with enableNetwork recovery & progressive backoff
 export async function testFirestoreConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
   }
+
   const probe = async () => {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   };
-  try {
-    return await probe();
-  } catch (firstError) {
-    const isOfflineErr =
-      firstError instanceof Error && firstError.message.includes('the client is offline');
-    if (isOfflineErr && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-      // Retry once after brief settle delay in case mobile network or dev server just reconnected
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      try {
-        return await probe();
-      } catch (retryError) {
-        if (
-          retryError instanceof Error &&
-          retryError.message.includes('the client is offline') &&
-          (typeof navigator === 'undefined' || navigator.onLine !== false)
-        ) {
-          console.error('Please check your Firebase configuration.');
-        }
+
+  const retryDelaysMs = [1200, 2800];
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+    try {
+      return await probe();
+    } catch (err) {
+      lastError = err;
+      const isOfflineErr =
+        err instanceof Error && err.message.includes('the client is offline');
+      if (!isOfflineErr) {
+        return false;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return false;
+      }
+      if (attempt < retryDelaysMs.length) {
+        await enableNetwork(db).catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
       }
     }
-    return false;
   }
+
+  if (
+    lastError instanceof Error &&
+    lastError.message.includes('the client is offline') &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false)
+  ) {
+    const configValid = await verifyFirestoreConfigReachable();
+    if (!configValid) {
+      console.error('Please check your Firebase configuration.');
+    } else {
+      await enableNetwork(db).catch(() => {});
+      return true;
+    }
+  }
+  return false;
 }
 
 if (typeof window !== 'undefined') {

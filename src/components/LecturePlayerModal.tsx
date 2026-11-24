@@ -10,15 +10,27 @@ import {
   buildWorkerStreamUrl,
   buildDirectDriveDownloadUrl,
   buildAndroidVlcIntentUrl,
-  buildDesktopVlcProtocolUrl
+  buildDesktopVlcProtocolUrl,
+  ONLINE_PLAYER_CLOUD_URL,
+  buildOnlinePlayerDriveUrl
 } from '../utils/driveUtils';
 import {
   DEFAULT_WORKER_EXAMPLE_URL,
   normalizeAndValidateWorkerUrl
 } from '../services/streamingConfigService';
+import {
+  DEFAULT_DRIVE_GMAIL,
+  GoogleDriveVideoFile,
+  BackendDriveResolveResult,
+  fetchGoogleDriveFileMeta,
+  fetchGoogleDriveVideoBlobUrl,
+  formatDriveFileSize,
+  resolveDriveVideoViaBackend
+} from '../services/googleWorkspaceService';
 import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
 import { useStudy } from '../context/StudyContext';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import {
   X,
   AlertCircle,
@@ -40,7 +52,11 @@ import {
   ZoomOut,
   Tv,
   CloudLightning,
-  Save
+  Save,
+  Globe,
+  CheckCircle2,
+  Copy,
+  HardDrive
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -72,7 +88,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     hapticsEnabled,
     showToast,
     streamWorkerBaseUrl,
-    updateStreamWorkerBaseUrl
+    updateStreamWorkerBaseUrl,
+    driveAccessToken,
+    driveConnectedEmail,
+    isDriveSigningIn,
+    connectGoogleDriveAccount
   } = useStudy();
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(false);
@@ -88,7 +108,21 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [cloudLoadPct, setCloudLoadPct] = useState<number>(0);
   const [cloudLoadError, setCloudLoadError] = useState<string>('');
 
-  // 100% Native HTML5 <video> streaming state via Cloudflare Worker (Zero Drive /preview iframes)
+  // OnlinePlayer Cloud Video Player + Backend Drive Extraction & Direct Streaming state
+  const [drivePlayerMode, setDrivePlayerMode] = useState<
+    'drive-direct' | 'onlineplayer-auto' | 'onlineplayer-cloud'
+  >('drive-direct');
+  const [backendResolved, setBackendResolved] = useState<BackendDriveResolveResult | null>(null);
+  const [isResolvingBackend, setIsResolvingBackend] = useState<boolean>(false);
+  const [onlinePlayerLoaded, setOnlinePlayerLoaded] = useState<boolean>(false);
+  const [driveFileMeta, setDriveFileMeta] = useState<GoogleDriveVideoFile | null>(null);
+  const [driveMetaError, setDriveMetaError] = useState<string>('');
+  const [driveDirectBlobUrl, setDriveDirectBlobUrl] = useState<string>('');
+  const [driveDirectPct, setDriveDirectPct] = useState<number>(0);
+  const [driveDirectLoading, setDriveDirectLoading] = useState<boolean>(false);
+  const [driveDirectError, setDriveDirectError] = useState<string>('');
+
+  // 100% Native HTML5 <video> streaming state via Cloudflare Worker or Signed-In Google Drive
   const [directVideoSrc, setDirectVideoSrc] = useState<string>('');
   const [videoError, setVideoError] = useState<string>('');
   const [streamReloadNonce, setStreamReloadNonce] = useState<number>(0);
@@ -247,15 +281,205 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     };
   }, [isCloudUrl, rawMaterialUrl]);
 
-  const extractedDriveFileId = extractDriveFileId(rawMaterialUrl) || media.fileId || '';
-  const isDriveVideo = isVideoLecture && !isCloudUrl && media.type === 'gdrive' && Boolean(extractedDriveFileId);
-  const needsWorkerSetup = isDriveVideo && !streamWorkerBaseUrl;
+  const extractedDriveFileId =
+    backendResolved?.fileId || extractDriveFileId(rawMaterialUrl) || media.fileId || '';
+  const isDriveVideo =
+    isVideoLecture && !isCloudUrl && media.type === 'gdrive' && Boolean(extractedDriveFileId);
+  const isUsingOnlinePlayer =
+    isDriveVideo &&
+    (drivePlayerMode === 'onlineplayer-cloud' || drivePlayerMode === 'onlineplayer-auto');
+
+  const onlinePlayerIframeUrl = isDriveVideo
+    ? drivePlayerMode === 'onlineplayer-auto'
+      ? backendResolved?.onlinePlayerAutoloadUrl ||
+        buildOnlinePlayerDriveUrl(extractedDriveFileId, {
+          workerBaseUrl: streamWorkerBaseUrl,
+          resourceKey: backendResolved?.resourceKey || media.resourceKey,
+          mode: 'autoload',
+          theme: 'dark'
+        })
+      : backendResolved?.onlinePlayerCloudUrl || ONLINE_PLAYER_CLOUD_URL
+    : ONLINE_PLAYER_CLOUD_URL;
+
+  const hasBackendStream = Boolean(backendResolved?.streamUrl);
+  const needsDriveOrWorkerSetup =
+    isDriveVideo &&
+    drivePlayerMode === 'drive-direct' &&
+    !isResolvingBackend &&
+    !hasBackendStream &&
+    !streamWorkerBaseUrl &&
+    !driveAccessToken;
 
   useEffect(() => {
     setInlineWorkerInput(streamWorkerBaseUrl);
   }, [streamWorkerBaseUrl]);
 
-  // Direct Cloudflare Worker HTML5 <video> Stream Resolution (Zero Netlify Proxy, Zero Drive Iframes)
+  // Reset OnlinePlayer loading spinner when switching lecture or mode
+  useEffect(() => {
+    setOnlinePlayerLoaded(false);
+  }, [material.id, drivePlayerMode, onlinePlayerIframeUrl]);
+
+  // Step 1-3 Backend API Pipeline: Extract any Drive link -> Verify on Google Drive Cloud -> Mint HTTP 206 streamUrl
+  useEffect(() => {
+    let active = true;
+    setBackendResolved(null);
+    setDriveFileMeta(null);
+
+    if (!isDriveVideo || !rawMaterialUrl) {
+      setIsResolvingBackend(false);
+      return;
+    }
+
+    setIsResolvingBackend(true);
+    setDriveMetaError('');
+
+    resolveDriveVideoViaBackend(rawMaterialUrl)
+      .then((res) => {
+        if (!active) return;
+        setBackendResolved(res);
+        if (res?.file) {
+          setDriveFileMeta({
+            id: res.file.id,
+            name: res.file.name,
+            mimeType: res.file.mimeType,
+            size: res.file.size,
+            thumbnailLink: res.file.thumbnailLink
+          });
+        }
+        if (res?.warning) {
+          setDriveMetaError(res.warning);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setBackendResolved(null);
+      })
+      .finally(() => {
+        if (active) setIsResolvingBackend(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isDriveVideo, rawMaterialUrl, driveAccessToken, streamReloadNonce]);
+
+  // Fallback client-side Google Drive metadata check when backend resolver is unavailable (e.g. static host)
+  useEffect(() => {
+    let active = true;
+
+    if (
+      !isDriveVideo ||
+      !extractedDriveFileId ||
+      !driveAccessToken ||
+      isResolvingBackend ||
+      backendResolved?.file
+    ) {
+      return;
+    }
+
+    fetchGoogleDriveFileMeta(extractedDriveFileId, media.resourceKey)
+      .then((meta) => {
+        if (active) {
+          setDriveFileMeta(meta);
+          setDriveMetaError('');
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setDriveMetaError(
+            (err as { message?: string })?.message || 'Could not read Google Drive metadata.'
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    isDriveVideo,
+    extractedDriveFileId,
+    media.resourceKey,
+    driveAccessToken,
+    isResolvingBackend,
+    backendResolved?.file
+  ]);
+
+  // Client-side Google Drive Blob fallback ONLY when backend range streamer AND Worker are both unavailable
+  useEffect(() => {
+    let active = true;
+    let createdObjectUrl = '';
+    const abortCtrl = new AbortController();
+
+    setDriveDirectError('');
+    setDriveDirectPct(0);
+
+    if (
+      !isDriveVideo ||
+      drivePlayerMode !== 'drive-direct' ||
+      isResolvingBackend ||
+      hasBackendStream ||
+      streamWorkerBaseUrl ||
+      !driveAccessToken ||
+      !extractedDriveFileId
+    ) {
+      setDriveDirectLoading(false);
+      setDriveDirectBlobUrl('');
+      return () => {
+        abortCtrl.abort();
+      };
+    }
+
+    setDriveDirectLoading(true);
+    setDriveDirectBlobUrl('');
+
+    const knownSize = driveFileMeta?.size ? Number(driveFileMeta.size) : undefined;
+    fetchGoogleDriveVideoBlobUrl(extractedDriveFileId, {
+      resourceKey: media.resourceKey,
+      knownSizeBytes: Number.isFinite(knownSize) ? knownSize : undefined,
+      onProgress: (pct) => {
+        if (active) setDriveDirectPct(pct);
+      },
+      signal: abortCtrl.signal
+    })
+      .then((res) => {
+        if (!active) {
+          URL.revokeObjectURL(res.objectUrl);
+          return;
+        }
+        createdObjectUrl = res.objectUrl;
+        setDriveDirectBlobUrl(res.objectUrl);
+        setDriveDirectLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!active || abortCtrl.signal.aborted) return;
+        setDriveDirectLoading(false);
+        setDriveDirectError(
+          (err as { message?: string })?.message ||
+            'Could not stream directly from Google Drive.'
+        );
+      });
+
+    return () => {
+      active = false;
+      abortCtrl.abort();
+      if (createdObjectUrl) {
+        URL.revokeObjectURL(createdObjectUrl);
+      }
+    };
+  }, [
+    isDriveVideo,
+    drivePlayerMode,
+    isResolvingBackend,
+    hasBackendStream,
+    streamWorkerBaseUrl,
+    driveAccessToken,
+    extractedDriveFileId,
+    media.resourceKey,
+    driveFileMeta?.size,
+    streamReloadNonce
+  ]);
+
+  // Direct HTML5 <video> Stream Resolution (Backend Range Stream -> Cloudflare Worker -> Drive Blob -> Cloudfile -> Direct Video)
   useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
@@ -288,8 +512,28 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       return;
     }
 
-    // 4. Google Drive Video -> Cloudflare Worker Range Stream (`${workerBaseUrl}/?id=${fileId}`)
+    // 4. Google Drive Video in 'drive-direct' mode -> Backend HTTP 206 Stream -> Cloudflare Worker -> Drive Blob
     if (media.type === 'gdrive' && extractedDriveFileId) {
+      if (drivePlayerMode !== 'drive-direct') {
+        setDirectVideoSrc('');
+        return;
+      }
+
+      if (backendResolved?.streamUrl) {
+        const sep = backendResolved.streamUrl.includes('?') ? '&' : '?';
+        setDirectVideoSrc(
+          streamReloadNonce > 0
+            ? `${backendResolved.streamUrl}${sep}retry=${streamReloadNonce}`
+            : backendResolved.streamUrl
+        );
+        return;
+      }
+
+      if (isResolvingBackend) {
+        setDirectVideoSrc('');
+        return;
+      }
+
       const workerStream = buildWorkerStreamUrl(
         streamWorkerBaseUrl,
         extractedDriveFileId,
@@ -299,6 +543,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         setDirectVideoSrc(
           streamReloadNonce > 0 ? `${workerStream}&retry=${streamReloadNonce}` : workerStream
         );
+      } else if (driveDirectBlobUrl) {
+        setDirectVideoSrc(driveDirectBlobUrl);
       } else {
         setDirectVideoSrc('');
       }
@@ -314,10 +560,29 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     extractedDriveFileId,
     media.resourceKey,
     media.directStreamUrl,
+    backendResolved?.streamUrl,
+    isResolvingBackend,
     streamWorkerBaseUrl,
+    drivePlayerMode,
+    driveDirectBlobUrl,
     material.id,
     streamReloadNonce
   ]);
+
+  const handleCopyDriveShareLink = useCallback(async () => {
+    const shareUrl = extractedDriveFileId
+      ? `https://drive.google.com/file/d/${extractedDriveFileId}/view`
+      : rawMaterialUrl;
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      playSound('success', soundEnabled);
+      triggerHaptic('light', hapticsEnabled);
+      showToast('Google Drive video link copied!', 'success');
+    } catch {
+      showToast('Could not copy link automatically.', 'error');
+    }
+  }, [extractedDriveFileId, hapticsEnabled, rawMaterialUrl, showToast, soundEnabled]);
 
   const handleSaveInlineWorker = useCallback(
     async (e: React.FormEvent) => {
@@ -999,29 +1264,131 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </div>
           </div>
         ) : isVideoLecture ? (
-          /* ZERO-BUFFER, ZERO-COST STREAMING & SHIELDED CUSTOM PLAYER ENGINE */
+          /* ONLINEPLAYER CLOUD + GOOGLE DRIVE AUTHENTICATED + CUSTOM HTML5 STREAMING ENGINE */
           <div className="flex-1 min-h-0 w-full h-full flex flex-col bg-black text-white">
-            {/* Compact Header Bar with One-Tap Stream in VLC Button (Hidden cleanly during Fullscreen) */}
+            {/* Compact Header Bar with Cloud Stream / OnlinePlayer Switcher, Google Drive Sign-In, Fullscreen & VLC (Hidden in Fullscreen) */}
             {!(isFullscreen || isRotatedLandscape) && (
-              <div className="h-12 px-3 sm:px-5 flex items-center justify-between gap-2 bg-[#090D16] border-b border-white/10 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 bg-[#090D16] border-b border-white/10 shrink-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <Film className="w-4 h-4 text-sky-400 shrink-0" />
-                  <h2 className="text-xs sm:text-sm font-bold text-white truncate">
-                    {material.title}
-                  </h2>
+                  <div className="min-w-0">
+                    <h2 className="text-xs sm:text-sm font-bold text-white truncate">
+                      {driveFileMeta?.name || material.title}
+                    </h2>
+                    {isDriveVideo && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
+                        {driveConnectedEmail || backendResolved?.accountEmail ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold truncate">
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              Drive Cloud: {driveConnectedEmail || backendResolved?.accountEmail}
+                            </span>
+                          </span>
+                        ) : hasBackendStream ? (
+                          <span className="text-sky-300 font-semibold">
+                            Cloud API Extracted • Sign in with {DEFAULT_DRIVE_GMAIL} for private Drive videos
+                          </span>
+                        ) : (
+                          <span>Sign in with {DEFAULT_DRIVE_GMAIL} for Google Drive access</span>
+                        )}
+                        {driveFileMeta?.size && (
+                          <span className="font-mono text-sky-300 shrink-0">
+                            • {formatDriveFileSize(driveFileMeta.size)}
+                          </span>
+                        )}
+                        {backendResolved?.file?.height && (
+                          <span className="font-mono text-indigo-300 shrink-0">
+                            • {backendResolved.file.height}p
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {isDriveVideo && (
+                    <div className="inline-flex items-center rounded-full bg-white/[0.06] border border-white/12 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrivePlayerMode('drive-direct');
+                          playSound('click', soundEnabled);
+                        }}
+                        className={`no-liquid px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
+                          drivePlayerMode === 'drive-direct'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Cloud Stream
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrivePlayerMode('onlineplayer-auto');
+                          playSound('click', soundEnabled);
+                        }}
+                        className={`no-liquid px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
+                          drivePlayerMode === 'onlineplayer-auto'
+                            ? 'bg-sky-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        OnlinePlayer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrivePlayerMode('onlineplayer-cloud');
+                          playSound('click', soundEnabled);
+                        }}
+                        className={`no-liquid px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
+                          drivePlayerMode === 'onlineplayer-cloud'
+                            ? 'bg-sky-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Cloud Player
+                      </button>
+                    </div>
+                  )}
+
+                  {isDriveVideo && !driveAccessToken && (
+                    <GoogleSignInButton
+                      compact
+                      variant="light"
+                      loading={isDriveSigningIn}
+                      label="Sign in Drive"
+                      loadingLabel="Connecting..."
+                      onClick={() => {
+                        void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
+                      }}
+                    />
+                  )}
+
                   {(extractedDriveFileId || directVideoSrc) && !isCloudUrl && (
                     <button
                       type="button"
                       onClick={handleStreamInVlc}
                       title="Open direct video stream in VLC Media Player"
-                      className="no-liquid inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-500/20 hover:bg-orange-500 border border-orange-400/45 text-orange-200 hover:text-white text-[11px] font-extrabold cursor-pointer transition-colors active:scale-95"
+                      className="no-liquid inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-orange-500/20 hover:bg-orange-500 border border-orange-400/45 text-orange-200 hover:text-white text-[11px] font-extrabold cursor-pointer transition-colors active:scale-95"
                     >
                       <Tv className="w-3.5 h-3.5 shrink-0" />
-                      <span>Stream in VLC</span>
+                      <span className="hidden sm:inline">VLC</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    aria-label="Fullscreen Player"
+                    title="Fullscreen (F)"
+                    className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-sky-500/80 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                  >
+                    <Maximize className="w-4 h-4" />
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleClose}
@@ -1050,6 +1417,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       flex: '1 1 0%',
                       backgroundColor: '#000000'
                     }
+                  : isUsingOnlinePlayer
+                  ? {
+                      width: '100%',
+                      height: '72dvh',
+                      minHeight: '420px',
+                      maxHeight: '80dvh',
+                      backgroundColor: '#000000'
+                    }
                   : {
                       width: '100%',
                       aspectRatio: '16 / 9',
@@ -1070,25 +1445,219 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   <AlertCircle className="w-9 h-9 text-rose-400" />
                   <p className="text-sm font-bold text-white">{cloudLoadError}</p>
                 </div>
-              ) : needsWorkerSetup ? (
-                /* Non-Blocking Inline Cloudflare Worker Setup + Instant VLC Launch */
+              ) : isUsingOnlinePlayer ? (
+                /* INTEGRATED ONLINEPLAYER CLOUD VIDEO PLAYER (https://onlineplayer.app/en/cloud-video-player) */
+                <div className="relative w-full h-full flex flex-col bg-[#070B14]">
+                  {(isFullscreen || isRotatedLandscape) && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#090D16]/95 border-b border-white/10 shrink-0 z-30">
+                      <span className="text-xs font-bold text-white truncate">
+                        {driveFileMeta?.name || material.title} — OnlinePlayer
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleToggleFullscreen}
+                          aria-label="Exit Fullscreen"
+                          className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-sky-500 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <Minimize className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClose}
+                          aria-label="Close Player"
+                          className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="relative flex-1 min-h-0 w-full bg-black">
+                    {!onlinePlayerLoaded && (
+                      <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#070B14] text-sky-400 space-y-2.5">
+                        <div className="w-9 h-9 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+                        <p className="text-xs font-semibold text-slate-300">
+                          Loading OnlinePlayer Cloud Video Player...
+                        </p>
+                      </div>
+                    )}
+                    <iframe
+                      key={onlinePlayerIframeUrl}
+                      src={onlinePlayerIframeUrl}
+                      title={`${material.title} — OnlinePlayer`}
+                      onLoad={() => setOnlinePlayerLoaded(true)}
+                      allow="autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-read; clipboard-write"
+                      allowFullScreen
+                      referrerPolicy="no-referrer-when-downgrade"
+                      className="w-full h-full border-none block bg-black"
+                    />
+                  </div>
+
+                  {/* Slim Action Bar beneath OnlinePlayer: Copy Drive Link, Sign in with Gmail, Open OnlinePlayer Tab */}
+                  {!(isFullscreen || isRotatedLandscape) && (
+                    <div className="px-3 sm:px-4 py-2 bg-[#090D16] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+                      <div className="flex items-center gap-2 min-w-0 text-slate-300">
+                        <Globe className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        <span className="truncate">
+                          {drivePlayerMode === 'onlineplayer-cloud'
+                            ? 'onlineplayer.app/en/cloud-player — connect Google Drive or switch to Cloud Stream.'
+                            : 'OnlinePlayer streaming the API-extracted Google Drive video.'}
+                        </span>
+                        {driveMetaError && (
+                          <span className="text-amber-300 truncate hidden md:inline">
+                            ({driveMetaError})
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleCopyDriveShareLink}
+                          className="no-liquid inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white font-semibold cursor-pointer transition"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Copy Drive Link</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDrivePlayerMode('drive-direct')}
+                          className="no-liquid inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500 border border-emerald-400/35 text-emerald-200 hover:text-slate-950 font-bold cursor-pointer transition"
+                        >
+                          <HardDrive className="w-3 h-3" />
+                          <span>Switch to Cloud Stream</span>
+                        </button>
+
+                        <a
+                          href={onlinePlayerIframeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="no-liquid inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500 border border-sky-400/35 text-sky-200 hover:text-slate-950 font-bold cursor-pointer transition"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Open OnlinePlayer</span>
+                        </a>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : isResolvingBackend && !directVideoSrc ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 bg-[#070B14] text-center space-y-3">
+                  <div className="w-10 h-10 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-white">
+                      Extracting &amp; Verifying on Google Drive Cloud...
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {driveConnectedEmail
+                        ? `Authenticated via ${driveConnectedEmail} • Launching HTTP 206 stream`
+                        : 'Extracting Drive link format & preparing instant stream'}
+                    </p>
+                  </div>
+                </div>
+              ) : driveDirectLoading ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 bg-[#070B14] text-center space-y-3">
+                  <div className="w-10 h-10 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-white">
+                      Streaming from Google Drive ({driveDirectPct}%)
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Signed in as {driveConnectedEmail || DEFAULT_DRIVE_GMAIL}
+                      {driveFileMeta?.size ? ` • ${formatDriveFileSize(driveFileMeta.size)}` : ''}
+                    </p>
+                  </div>
+                  <div className="w-56 h-1.5 rounded-full bg-white/15 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-emerald-400 to-sky-400 transition-transform duration-150"
+                      style={{
+                        transformOrigin: 'left center',
+                        transform: `scaleX(${Math.max(0.04, driveDirectPct / 100)})`
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : driveDirectError && !directVideoSrc ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 bg-[#070B14] text-center space-y-4">
+                  <AlertCircle className="w-9 h-9 text-amber-400" />
+                  <p className="text-xs sm:text-sm font-semibold text-slate-200 max-w-md leading-relaxed">
+                    {driveDirectError}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDrivePlayerMode('onlineplayer-cloud')}
+                      className="no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>Open OnlinePlayer Cloud</span>
+                    </button>
+                    <GoogleSignInButton
+                      compact
+                      variant="light"
+                      loading={isDriveSigningIn}
+                      label={`Reconnect ${DEFAULT_DRIVE_GMAIL}`}
+                      onClick={() => {
+                        void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleStreamInVlc}
+                      className="no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-400 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      <Tv className="w-3.5 h-3.5" />
+                      <span>Stream in VLC</span>
+                    </button>
+                  </div>
+                </div>
+              ) : needsDriveOrWorkerSetup ? (
+                /* Sign in with Google (naikkabita40@gmail.com) OR Cloudflare Worker URL Setup */
                 <div className="w-full h-full flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-[#070B14] via-[#0B1222] to-[#050811] overflow-y-auto">
                   <div className="w-full max-w-lg rounded-3xl bg-white/[0.06] backdrop-blur-xl border border-white/15 p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
                     <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-sky-500/20 border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
-                        <CloudLightning className="w-5 h-5" />
+                      <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+                        <HardDrive className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
                         <h3 className="text-sm sm:text-base font-extrabold text-white">
-                          Connect Your Cloudflare Streaming Worker
+                          Sign in with Google for Direct Drive Access
                         </h3>
                         <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-                          Paste your free Cloudflare Worker URL below to stream 1GB+ lectures inside the in-app HTML5 player, or launch instantly in VLC.
+                          Sign in with <span className="font-mono text-sky-300">{DEFAULT_DRIVE_GMAIL}</span> to stream authorized Google Drive videos directly in the custom HTML5 player.
                         </p>
                       </div>
                     </div>
 
-                    <form onSubmit={handleSaveInlineWorker} className="space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <GoogleSignInButton
+                        variant="light"
+                        loading={isDriveSigningIn}
+                        label={`Sign in with Google (${DEFAULT_DRIVE_GMAIL})`}
+                        loadingLabel="Connecting Google Drive..."
+                        onClick={() => {
+                          void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
+                        }}
+                        className="w-full sm:w-auto"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setDrivePlayerMode('onlineplayer-cloud')}
+                        className="no-liquid inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-sky-500/20 hover:bg-sky-500 border border-sky-400/40 text-sky-200 hover:text-slate-950 text-xs font-extrabold cursor-pointer min-h-[42px]"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>Use OnlinePlayer Cloud</span>
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleSaveInlineWorker} className="space-y-2 pt-3 border-t border-white/10">
+                      <label className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
+                        <CloudLightning className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Optional: Cloudflare Worker URL for 1GB+ byte-range scrubbing</span>
+                      </label>
                       <div className="flex flex-col sm:flex-row gap-2">
                         <input
                           type="url"
@@ -1099,12 +1668,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           }}
                           placeholder={DEFAULT_WORKER_EXAMPLE_URL}
                           aria-label="Cloudflare Worker URL"
-                          className="flex-1 rounded-full bg-black/55 border border-white/20 px-4 py-2.5 text-xs font-mono text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 min-h-[42px]"
+                          className="flex-1 rounded-full bg-black/55 border border-white/20 px-4 py-2 text-xs font-mono text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 min-h-[40px]"
                         />
                         <button
                           type="submit"
                           disabled={isSavingWorkerInline}
-                          className="no-liquid inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-transform active:scale-95 min-h-[42px] disabled:opacity-60"
+                          className="no-liquid inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-transform active:scale-95 min-h-[40px] disabled:opacity-60"
                         >
                           <Save className="w-3.5 h-3.5" />
                           <span>{isSavingWorkerInline ? 'Saving...' : 'Save & Play'}</span>
@@ -1114,30 +1683,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         <p className="text-[11px] font-semibold text-rose-400">{inlineWorkerError}</p>
                       )}
                     </form>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-                      <span className="text-[11px] text-slate-400">
-                        Or play immediately without backend setup:
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleStreamInVlc}
-                        className="no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-400 text-white text-xs font-extrabold cursor-pointer transition-transform active:scale-95 shadow-md"
-                      >
-                        <Tv className="w-3.5 h-3.5" />
-                        <span>Stream in VLC</span>
-                      </button>
-                    </div>
                   </div>
                 </div>
               ) : directVideoSrc ? (
                 <>
-                  {/* 100% Custom GPU-Accelerated HTML5 <video> streaming via Cloudflare Worker */}
+                  {/* 100% Custom GPU-Accelerated HTML5 <video> streaming via Google Drive OAuth or Cloudflare Worker */}
                   <video
                     key={directVideoSrc}
                     ref={videoRef}
                     src={directVideoSrc}
-                    crossOrigin={!isCloudUrl && !directVideoSrc.startsWith('blob:') ? 'anonymous' : undefined}
+                    crossOrigin={
+                      !isCloudUrl &&
+                      !directVideoSrc.startsWith('blob:') &&
+                      !directVideoSrc.startsWith('/api/')
+                        ? 'anonymous'
+                        : undefined
+                    }
                     playsInline
                     preload="metadata"
                     disablePictureInPicture={false}
@@ -1182,7 +1743,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       setIsBuffering(false);
                       setControlsVisible(true);
                       setVideoError(
-                        'Stream interrupted or Drive permission restricted. Verify your Cloudflare Worker URL and public Drive sharing, or launch directly in VLC.'
+                        driveAccessToken
+                          ? 'Google Drive stream could not play directly. Retry the stream, open in OnlinePlayer Cloud, or launch in VLC.'
+                          : `This Google Drive video requires sign-in (${DEFAULT_DRIVE_GMAIL}) or public sharing. Sign in with Google below, or open in OnlinePlayer Cloud.`
                       );
                     }}
                     style={{
@@ -1226,7 +1789,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     </div>
                   )}
 
-                  {/* Stream Error Overlay with Instant Retry + One-Tap VLC Bridge (Zero Drive iframe fallback) */}
+                  {/* Stream Error Overlay with Google Drive Sign-In + OnlinePlayer Cloud + Retry + VLC */}
                   {videoError && (
                     <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/90 backdrop-blur-md p-6 text-center space-y-3.5">
                       <AlertCircle className="w-9 h-9 text-amber-400" />
@@ -1234,6 +1797,32 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         {videoError}
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        {isDriveVideo && !driveAccessToken && (
+                          <GoogleSignInButton
+                            compact
+                            variant="light"
+                            loading={isDriveSigningIn}
+                            label={`Sign in with Google (${DEFAULT_DRIVE_GMAIL})`}
+                            loadingLabel="Connecting..."
+                            onClick={() => {
+                              setVideoError('');
+                              void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
+                            }}
+                          />
+                        )}
+                        {isDriveVideo && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVideoError('');
+                              setDrivePlayerMode('onlineplayer-cloud');
+                            }}
+                            className="no-liquid inline-flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold cursor-pointer transition-transform active:scale-95"
+                          >
+                            <Globe className="w-3.5 h-3.5" />
+                            <span>Open OnlinePlayer Cloud</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {

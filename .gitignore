@@ -11,6 +11,10 @@ dist/
 
 # Local & AI Studio workspace artifacts
 .aistudio/
+.wrangler/
+public/assets/aistudio/
+bun.lock
+bun.lockb
 odoo_module/*.zip
 *.log
 .DS_Store
