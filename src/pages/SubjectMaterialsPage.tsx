@@ -6,6 +6,7 @@ import { FolderIcon } from '../components/FolderIcon';
 import { LectureThumbnail } from '../components/LectureThumbnail';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import { resolveMediaUrl } from '../utils/driveUtils';
+import { prefetchPdfMaterial } from '../utils/pdfCacheService';
 import {
   ArrowLeft,
   ArrowRight,
@@ -247,6 +248,18 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     return /(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(rawUrl);
   };
 
+  const canAccessMaterialWithoutGate = (mat: StudyMaterial): boolean => {
+    if (isAdmin || isExclusiveMaterial(mat)) return true;
+    return isDeviceVerified();
+  };
+
+  const handlePrefetchPdf = (mat: StudyMaterial, priority: 'hover' | 'idle') => {
+    if (!canAccessMaterialWithoutGate(mat)) return;
+    const rawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
+    if (!rawUrl || isYouTubeMaterial(mat)) return;
+    prefetchPdfMaterial(rawUrl, priority);
+  };
+
   const handleOpenMaterial = (mat: StudyMaterial) => {
     const normalizedMat = prepareMaterialForPreview(mat);
     if (
@@ -318,6 +331,24 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   const isLectureFolder = selectedSubFolderId === 'lecture';
   const isPhotosFolder = selectedSubFolderId === 'photos';
+
+  // Background pre-warm the top 2 visible PDFs when a Notes / DPP / Module / Test folder opens
+  useEffect(() => {
+    if (!selectedSubFolderId || isLectureFolder || isPhotosFolder) return;
+    if (!isAdmin && !isExclusiveSubject && !isDeviceVerified()) return;
+    if (visibleMaterials.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      visibleMaterials.slice(0, 2).forEach((mat) => {
+        const rawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
+        if (rawUrl && !/(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(rawUrl)) {
+          prefetchPdfMaterial(rawUrl, 'idle');
+        }
+      });
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [selectedSubFolderId, isLectureFolder, isPhotosFolder, isAdmin, isExclusiveSubject, visibleMaterials]);
 
   if (isExclusiveSubject && EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED) {
     return (
@@ -938,6 +969,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0 }}
                       transition={isOldUi || isLowEndDevice ? { duration: 0.08 } : { ...CARD_SPRING_DELAY(idx) }}
                       whileTap={isOldUi || isLowEndDevice ? undefined : { scale: 0.975 }}
+                      onMouseEnter={() => handlePrefetchPdf(mat, 'hover')}
+                      onTouchStart={() => handlePrefetchPdf(mat, 'hover')}
                       onClick={() => handleOpenMaterial(mat)}
                       className={`group relative flex flex-col justify-between rounded-[26px] p-5 cursor-pointer overflow-hidden ${
                         isOldUi

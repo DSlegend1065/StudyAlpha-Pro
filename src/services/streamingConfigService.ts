@@ -121,6 +121,70 @@ export function subscribeToWorkerBaseUrl(
   );
 }
 
+const WORKER_HEALTH_CACHE = new Map<
+  string,
+  { ok: boolean; checkedAt: number; reason?: string }
+>();
+const WORKER_HEALTH_OK_TTL_MS = 5 * 60 * 1000;
+const WORKER_HEALTH_FAIL_TTL_MS = 60 * 1000;
+
+/**
+ * Verifies that a saved Worker base URL actually points to a live StudyAlpha Cloudflare Worker
+ * returning CORS-enabled JSON `{ ok: true }` (rejecting arbitrary HTML sites like moviplayer.com).
+ */
+export async function probeWorkerHealth(
+  rawUrl: string
+): Promise<{ ok: boolean; reason?: string }> {
+  const check = normalizeAndValidateWorkerUrl(rawUrl);
+  if (!check.valid || !check.normalized) {
+    return { ok: false, reason: check.error || 'Invalid Worker URL' };
+  }
+
+  const normalized = check.normalized;
+  const now = Date.now();
+  const cached = WORKER_HEALTH_CACHE.get(normalized);
+  if (cached) {
+    const ttl = cached.ok ? WORKER_HEALTH_OK_TTL_MS : WORKER_HEALTH_FAIL_TTL_MS;
+    if (now - cached.checkedAt < ttl) {
+      return { ok: cached.ok, reason: cached.reason };
+    }
+  }
+
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const resp = await fetch(`${normalized}/health`, {
+      method: 'GET',
+      mode: 'cors',
+      cache: 'no-store',
+      signal: ctrl.signal
+    });
+    window.clearTimeout(timer);
+
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!resp.ok || !ct.includes('application/json')) {
+      const reason = `Endpoint returned HTTP ${resp.status} (${ct || 'unknown'}) instead of Worker JSON.`;
+      WORKER_HEALTH_CACHE.set(normalized, { ok: false, checkedAt: now, reason });
+      return { ok: false, reason };
+    }
+
+    const payload = (await resp.json().catch(() => null)) as { ok?: unknown } | null;
+    if (payload?.ok === true) {
+      WORKER_HEALTH_CACHE.set(normalized, { ok: true, checkedAt: now });
+      return { ok: true };
+    }
+
+    const reason = 'Worker JSON response missing ok: true.';
+    WORKER_HEALTH_CACHE.set(normalized, { ok: false, checkedAt: now, reason });
+    return { ok: false, reason };
+  } catch {
+    window.clearTimeout(timer);
+    const reason = 'Worker did not pass CORS health check.';
+    WORKER_HEALTH_CACHE.set(normalized, { ok: false, checkedAt: now, reason });
+    return { ok: false, reason };
+  }
+}
+
 export async function saveWorkerBaseUrlToCloudAndLocal(
   rawUrl: string,
   updatedBy: string = 'admin'
@@ -163,6 +227,20 @@ const RANGE_HEADER_PATTERN = /^bytes=\\d*-\\d*(?:,\\s*\\d*-\\d*)*$/i;
 const SAFE_TOKEN_PATTERN = /^[a-zA-Z0-9_.-]{1,128}$/;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_CONFIRM_HTML_BYTES = 256 * 1024;
+const CHUNK_SIZE_BYTES = 6 * 1024 * 1024;
+
+function clampRangeHeader(rawRange, method) {
+  const trimmed = (rawRange || '').trim();
+  if (!trimmed || !RANGE_HEADER_PATTERN.test(trimmed)) return method === 'GET' ? \`bytes=0-\${CHUNK_SIZE_BYTES - 1}\` : 'bytes=0-';
+  const m = trimmed.match(/^bytes=(\\d+)-(\\d*)$/i);
+  if (!m) return trimmed;
+  const start = Number(m[1]);
+  if (!Number.isFinite(start) || start < 0) return method === 'GET' ? \`bytes=0-\${CHUNK_SIZE_BYTES - 1}\` : 'bytes=0-';
+  if (!m[2]) return method !== 'GET' ? \`bytes=\${start}-\` : \`bytes=\${start}-\${start + CHUNK_SIZE_BYTES - 1}\`;
+  const reqEnd = Number(m[2]);
+  if (!Number.isFinite(reqEnd) || reqEnd < start) return \`bytes=\${start}-\${start + CHUNK_SIZE_BYTES - 1}\`;
+  return \`bytes=\${start}-\${Math.min(reqEnd, start + CHUNK_SIZE_BYTES - 1)}\`;
+}
 
 function buildCorsHeaders(extra = {}) {
   return {
@@ -186,7 +264,7 @@ function isBinaryMediaResponse(res) {
   if (!res.ok) return false;
   const ct = (res.headers.get('content-type') || '').toLowerCase();
   if (!ct || ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain')) return false;
-  return ct.startsWith('video/') || ct.startsWith('audio/') || ct.includes('octet-stream') || ct.includes('mp4') || ct.includes('webm');
+  return ct.startsWith('video/') || ct.startsWith('audio/') || ct.includes('octet-stream') || ct.includes('mp4') || ct.includes('webm') || ct.includes('matroska') || ct.includes('quicktime');
 }
 
 function extractCookies(headers) {
@@ -217,6 +295,21 @@ function extractHtmlToken(html, name) {
   return SAFE_TOKEN_PATTERN.test(raw) ? raw : '';
 }
 
+function extractFormHiddenInputs(html) {
+  const params = {};
+  const inputRegex = /<input\\b[^>]*>/gi;
+  let tagMatch;
+  while ((tagMatch = inputRegex.exec(html)) !== null) {
+    const tag = tagMatch[0];
+    const nameMatch = tag.match(/\\bname=["']([a-zA-Z0-9_.-]{1,40})["']/i);
+    const valMatch = tag.match(/\\bvalue=["']([^"']{1,128})["']/i);
+    if (nameMatch?.[1] && valMatch?.[1] && SAFE_TOKEN_PATTERN.test(valMatch[1])) {
+      params[nameMatch[1]] = valMatch[1];
+    }
+  }
+  return params;
+}
+
 async function readBoundedHtml(res, maxBytes) {
   if (!res.body) return '';
   const reader = res.body.getReader();
@@ -240,62 +333,82 @@ function buildDriveUrl(host, params) {
   return \`\${base}?\${q.toString()}\`;
 }
 
-async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
-  const baseHeaders = { 'User-Agent': USER_AGENT, Accept: '*/*', Range: rangeHeader };
-  const firstResp = await fetch(buildDriveUrl('usercontent', { id: fileId, export: 'download', confirm: 't', resourcekey: resourceKey }), { method, redirect: 'follow', headers: baseHeaders });
-  if (isBinaryMediaResponse(firstResp)) return firstResp;
+async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method, apiKey) {
+  const effectiveMethod = method === 'HEAD' ? 'GET' : method;
+  const effectiveRange = method === 'HEAD' ? 'bytes=0-0' : rangeHeader;
+  const baseHeaders = { 'User-Agent': USER_AGENT, Accept: '*/*', Range: effectiveRange };
+  if (apiKey) {
+    const apiUrl = \`https://www.googleapis.com/drive/v3/files/\${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true&key=\${encodeURIComponent(apiKey)}\`;
+    const apiHeaders = resourceKey ? { ...baseHeaders, 'X-Goog-Drive-Resource-Keys': \`\${fileId}/\${resourceKey}\` } : baseHeaders;
+    const apiResp = await fetch(apiUrl, { method: effectiveMethod, redirect: 'follow', headers: apiHeaders });
+    if (isBinaryMediaResponse(apiResp)) return apiResp;
+    try { await apiResp.body?.cancel(); } catch {}
+  }
 
-  let confirm = 't', uuid = '', at = '';
+  const primaryUrl = buildDriveUrl('usercontent', { id: fileId, export: 'download', confirm: 't', resourcekey: resourceKey });
+  const firstResp = await fetch(primaryUrl, { method: effectiveMethod, redirect: 'follow', headers: baseHeaders });
+  if (isBinaryMediaResponse(firstResp)) return firstResp;
+  if (firstResp.status === 416 && method === 'GET') {
+    try { await firstResp.body?.cancel(); } catch {}
+    const openResp = await fetch(primaryUrl, { method: 'GET', redirect: 'follow', headers: { ...baseHeaders, Range: 'bytes=0-' } });
+    if (isBinaryMediaResponse(openResp)) return openResp;
+    try { await openResp.body?.cancel(); } catch {}
+  }
+
+  let confirm = 't', uuid = '', at = '', extra = {};
   const cookies = extractCookies(firstResp.headers);
   const ct = (firstResp.headers.get('content-type') || '').toLowerCase();
-  if (ct.includes('text/html') && method === 'GET') {
+  if (ct.includes('text/html')) {
     const html = await readBoundedHtml(firstResp, MAX_CONFIRM_HTML_BYTES);
-    confirm = extractHtmlToken(html, 'confirm') || 't';
-    uuid = extractHtmlToken(html, 'uuid');
-    at = extractHtmlToken(html, 'at');
+    extra = extractFormHiddenInputs(html);
+    confirm = extra.confirm || extractHtmlToken(html, 'confirm') || 't';
+    uuid = extra.uuid || extractHtmlToken(html, 'uuid');
+    at = extra.at || extractHtmlToken(html, 'at');
   } else { try { await firstResp.body?.cancel(); } catch {} }
 
   if (uuid || at || cookies || confirm !== 't') {
     const retryHeaders = cookies ? { ...baseHeaders, Cookie: cookies } : baseHeaders;
-    const confirmedResp = await fetch(buildDriveUrl('usercontent', { id: fileId, export: 'download', confirm, uuid, at, resourcekey: resourceKey }), { method, redirect: 'follow', headers: retryHeaders });
+    const confirmedResp = await fetch(buildDriveUrl('usercontent', { ...extra, id: fileId, export: 'download', confirm, uuid, at, resourcekey: resourceKey }), { method: effectiveMethod, redirect: 'follow', headers: retryHeaders });
     if (isBinaryMediaResponse(confirmedResp)) return confirmedResp;
     try { await confirmedResp.body?.cancel(); } catch {}
   }
 
   const fbHeaders = cookies ? { ...baseHeaders, Cookie: cookies } : baseHeaders;
-  const fbResp = await fetch(buildDriveUrl('docs', { export: 'download', confirm, id: fileId, resourcekey: resourceKey }), { method, redirect: 'follow', headers: fbHeaders });
+  const fbResp = await fetch(buildDriveUrl('docs', { export: 'download', confirm, id: fileId, resourcekey: resourceKey }), { method: effectiveMethod, redirect: 'follow', headers: fbHeaders });
   if (isBinaryMediaResponse(fbResp)) return fbResp;
 
   const fbCt = (fbResp.headers.get('content-type') || '').toLowerCase();
   const merged = [cookies, extractCookies(fbResp.headers)].filter(Boolean).join('; ');
-  if (fbCt.includes('text/html') && method === 'GET') {
+  if (fbCt.includes('text/html')) {
     const html = await readBoundedHtml(fbResp, MAX_CONFIRM_HTML_BYTES);
-    const nextConfirm = extractHtmlToken(html, 'confirm') || 't';
-    const nextUuid = extractHtmlToken(html, 'uuid');
-    const nextAt = extractHtmlToken(html, 'at');
+    const nextExtra = extractFormHiddenInputs(html);
+    const nextConfirm = nextExtra.confirm || extractHtmlToken(html, 'confirm') || 't';
+    const nextUuid = nextExtra.uuid || extractHtmlToken(html, 'uuid');
+    const nextAt = nextExtra.at || extractHtmlToken(html, 'at');
     const finalHeaders = merged ? { ...baseHeaders, Cookie: merged } : baseHeaders;
-    return fetch(buildDriveUrl(nextUuid ? 'usercontent' : 'docs', { id: fileId, export: 'download', confirm: nextConfirm, uuid: nextUuid, at: nextAt, resourcekey: resourceKey }), { method, redirect: 'follow', headers: finalHeaders });
+    return fetch(buildDriveUrl(nextUuid ? 'usercontent' : 'docs', { ...nextExtra, id: fileId, export: 'download', confirm: nextConfirm, uuid: nextUuid, at: nextAt, resourcekey: resourceKey }), { method: effectiveMethod, redirect: 'follow', headers: finalHeaders });
   }
   return fbResp;
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: buildCorsHeaders({ 'Access-Control-Max-Age': '86400' }) });
     if (request.method !== 'GET' && request.method !== 'HEAD') return jsonResponse(405, { error: 'METHOD_NOT_ALLOWED' });
 
     const url = new URL(request.url);
     const fileId = (url.searchParams.get('id') || '').trim();
     const rk = (url.searchParams.get('rk') || '').trim();
-    if (!fileId && (url.pathname === '/' || url.pathname === '/health')) return jsonResponse(200, { ok: true, service: 'StudyAlpha PRO Cloudflare Video Streamer' });
+    if (!fileId && (url.pathname === '/' || url.pathname === '/health')) return jsonResponse(200, { ok: true, service: 'StudyAlpha PRO Cloudflare Video Streamer', chunkSizeBytes: CHUNK_SIZE_BYTES });
     if (!FILE_ID_PATTERN.test(fileId)) return jsonResponse(400, { error: 'INVALID_FILE_ID' });
     if (rk && !RESOURCE_KEY_PATTERN.test(rk)) return jsonResponse(400, { error: 'INVALID_RESOURCE_KEY' });
 
-    const incomingRange = (request.headers.get('Range') || '').trim();
-    const safeRange = incomingRange && RANGE_HEADER_PATTERN.test(incomingRange) ? incomingRange : 'bytes=0-';
+    const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
+    const safeRange = clampRangeHeader(request.headers.get('Range') || '', method);
+    const apiKey = String(env?.GOOGLE_DRIVE_API_KEY || env?.DRIVE_API_KEY || '').trim();
 
     try {
-      const driveResponse = await fetchDriveVideo(fileId, rk, safeRange, request.method === 'HEAD' ? 'HEAD' : 'GET');
+      const driveResponse = await fetchDriveVideo(fileId, rk, safeRange, method, apiKey);
       if (!isBinaryMediaResponse(driveResponse)) {
         try { await driveResponse.body?.cancel(); } catch {}
         return jsonResponse(driveResponse.status === 404 ? 404 : 422, { error: 'DRIVE_STREAM_UNAVAILABLE' });
@@ -309,9 +422,16 @@ export default {
       });
       const cr = driveResponse.headers.get('content-range');
       const cl = driveResponse.headers.get('content-length');
+      if (method === 'HEAD') {
+        try { await driveResponse.body?.cancel(); } catch {}
+        const totalMatch = cr ? cr.match(/\\/(\\d+)$/) : null;
+        if (totalMatch?.[1]) headers['Content-Length'] = totalMatch[1];
+        else if (cl) headers['Content-Length'] = cl;
+        return new Response(null, { status: 200, headers });
+      }
       if (cr) headers['Content-Range'] = cr;
       if (cl) headers['Content-Length'] = cl;
-      return new Response(request.method === 'HEAD' ? null : driveResponse.body, { status: driveResponse.status === 206 || Boolean(cr) ? 206 : 200, headers });
+      return new Response(driveResponse.body, { status: driveResponse.status === 206 || Boolean(cr) ? 206 : 200, headers });
     } catch {
       return jsonResponse(502, { error: 'UPSTREAM_STREAM_FAILED' });
     }

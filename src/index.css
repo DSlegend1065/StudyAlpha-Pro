@@ -762,6 +762,13 @@ body.modal-open {
   box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.65) !important;
 }
 
+.study-modal-box[data-mode="video"]:not([data-fullscreen="true"]) {
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  background-color: #000000 !important;
+}
+
 .study-modal-box[data-mode="pdf"] {
   height: 92dvh !important;
   max-height: 94dvh !important;
@@ -968,3 +975,42 @@ body.modal-open {
   }
 }
 
+/* =====================================================================
+   BOX-FREE FLOATING VIDEO PLAYER HUD (ZERO CONTAINERS / FLOATING ICONS)
+   ===================================================================== */
+html [data-video-modal="true"] .originos-glass-pill,
+html [data-video-modal="true"] .originos-glass-dock,
+html [data-video-modal="true"] .originos-glass-popover {
+  background: transparent !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  transition:
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes originosRippleInward {
+  0% {
+    opacity: 0;
+    transform: scale3d(0.86, 0.86, 1);
+  }
+  30% {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale3d(1.04, 1.04, 1);
+  }
+}
+
+.originos-seek-arc {
+  animation: originosRippleInward 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}

@@ -116,13 +116,35 @@ const OldUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
 };
 
 export const WelcomeBootOnboarding: React.FC = () => {
-  const { authUser, completeOnboardingChoice, uiMode } = useStudy();
+  const { authUser, completeOnboardingChoice } = useStudy();
   const [step, setStep] = useState<'booting' | 'welcome' | 'select' | 'mode_welcome'>('booting');
   const [bootCaptionIndex, setBootCaptionIndex] = useState<number>(0);
   const [selectedChoice, setSelectedChoice] = useState<UiExperienceMode | null>(null);
   const [flashCardChoice, setFlashCardChoice] = useState<UiExperienceMode | null>(null);
   const [isLocking, setIsLocking] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const flashTimerRef = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleSelectModeCard = (choice: UiExperienceMode) => {
+    setSelectedChoice(choice);
+    setFlashCardChoice(choice);
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    flashTimerRef.current = window.setTimeout(() => {
+      flashTimerRef.current = null;
+      setFlashCardChoice((c) => (c === choice ? null : c));
+    }, 520);
+  };
 
   const userName = authUser?.displayName || authUser?.email?.split('@')[0] || 'Student';
 
@@ -356,11 +378,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                 {/* Option 1: Old UI (dark) */}
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedChoice('old');
-                    setFlashCardChoice('old');
-                    window.setTimeout(() => setFlashCardChoice((c) => (c === 'old' ? null : c)), 520);
-                  }}
+                  onClick={() => handleSelectModeCard('old')}
                   disabled={isLocking}
                   className={`no-liquid relative overflow-hidden group text-left rounded-[28px] p-6 sm:p-7 transition-all duration-300 cursor-pointer flex flex-col justify-between gap-6 border-2 ${
                     selectedChoice === 'old'
@@ -410,11 +428,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                 {/* Option 2: Varom UI (beta) */}
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedChoice('varom');
-                    setFlashCardChoice('varom');
-                    window.setTimeout(() => setFlashCardChoice((c) => (c === 'varom' ? null : c)), 520);
-                  }}
+                  onClick={() => handleSelectModeCard('varom')}
                   disabled={isLocking}
                   className={`no-liquid relative overflow-hidden group text-left rounded-[28px] p-6 sm:p-7 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-6 border-2 ${
                     selectedChoice === 'varom'

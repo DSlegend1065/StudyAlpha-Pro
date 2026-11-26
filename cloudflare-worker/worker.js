@@ -2,13 +2,14 @@
  * StudyAlpha PRO — Zero-Limit Cloudflare Worker Video Streaming Proxy
  * File: cloudflare-worker/worker.js
  *
- * Deploy free on Cloudflare Workers (100,000 req/day free tier, zero 6MB/10s limits).
+ * Deploy free on Cloudflare Workers (100,000 req/day free tier).
  * Endpoint: https://<your-worker>.workers.dev/?id=<GOOGLE_DRIVE_FILE_ID>[&rk=<RESOURCE_KEY>]
+ * Optional Worker Env Var: GOOGLE_DRIVE_API_KEY (for Drive v3 API alt=media streaming)
  *
  * Features:
  * - Full CORS & OPTIONS preflight support for cross-origin HTML5 <video> playback
- * - Byte-Range chunked streaming (HTTP 206 Partial Content) for instant scrubbing on 1GB+ lectures
- * - Automatic Google Drive large-file virus-scan HTML confirmation bypass (confirm / uuid / cookies)
+ * - 6 MB chunked HTTP 206 Partial Content byte-range responses for instant scrubbing on 1GB+ lectures
+ * - Drive v3 API alt=media support (when GOOGLE_DRIVE_API_KEY is configured) + automatic >100MB virus-scan HTML bypass
  * - Direct ReadableStream piping with zero RAM buffering
  */
 
@@ -21,6 +22,30 @@ const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const MAX_CONFIRM_HTML_BYTES = 256 * 1024;
+const CHUNK_SIZE_BYTES = 6 * 1024 * 1024; // 6 MB byte-range chunk cap
+
+function clampRangeHeader(rawRange, method) {
+  const trimmed = (rawRange || '').trim();
+  if (!trimmed || !RANGE_HEADER_PATTERN.test(trimmed)) {
+    return method === 'GET' ? `bytes=0-${CHUNK_SIZE_BYTES - 1}` : 'bytes=0-';
+  }
+  const singleMatch = trimmed.match(/^bytes=(\d+)-(\d*)$/i);
+  if (!singleMatch) return trimmed;
+  const start = Number(singleMatch[1]);
+  if (!Number.isFinite(start) || start < 0) {
+    return method === 'GET' ? `bytes=0-${CHUNK_SIZE_BYTES - 1}` : 'bytes=0-';
+  }
+  if (!singleMatch[2]) {
+    if (method !== 'GET') return `bytes=${start}-`;
+    return `bytes=${start}-${start + CHUNK_SIZE_BYTES - 1}`;
+  }
+  const requestedEnd = Number(singleMatch[2]);
+  if (!Number.isFinite(requestedEnd) || requestedEnd < start) {
+    return `bytes=${start}-${start + CHUNK_SIZE_BYTES - 1}`;
+  }
+  const cappedEnd = Math.min(requestedEnd, start + CHUNK_SIZE_BYTES - 1);
+  return `bytes=${start}-${cappedEnd}`;
+}
 
 function buildCorsHeaders(extra = {}) {
   return {
@@ -97,6 +122,21 @@ function extractHtmlToken(html, name) {
   return SAFE_TOKEN_PATTERN.test(raw) ? raw : '';
 }
 
+function extractFormHiddenInputs(html) {
+  const params = {};
+  const inputRegex = /<input\b[^>]*>/gi;
+  let tagMatch;
+  while ((tagMatch = inputRegex.exec(html)) !== null) {
+    const tag = tagMatch[0];
+    const nameMatch = tag.match(/\bname=["']([a-zA-Z0-9_.-]{1,40})["']/i);
+    const valMatch = tag.match(/\bvalue=["']([^"']{1,128})["']/i);
+    if (nameMatch?.[1] && valMatch?.[1] && SAFE_TOKEN_PATTERN.test(valMatch[1])) {
+      params[nameMatch[1]] = valMatch[1];
+    }
+  }
+  return params;
+}
+
 async function readBoundedHtml(response, maxBytes) {
   if (!response.body) return '';
   const reader = response.body.getReader();
@@ -137,12 +177,38 @@ function buildDriveUrl(host, params) {
   return `${base}?${query.toString()}`;
 }
 
-async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
+async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method, apiKey) {
+  const effectiveMethod = method === 'HEAD' ? 'GET' : method;
+  const effectiveRange = method === 'HEAD' ? 'bytes=0-0' : rangeHeader;
   const baseHeaders = {
     'User-Agent': USER_AGENT,
     Accept: '*/*',
-    Range: rangeHeader
+    Range: effectiveRange
   };
+
+  // Attempt 0: Direct Google Drive v3 API alt=media when GOOGLE_DRIVE_API_KEY is configured in Worker env
+  if (apiKey) {
+    const apiUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      fileId
+    )}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(apiKey)}`;
+    const apiHeaders = { ...baseHeaders };
+    if (resourceKey) {
+      apiHeaders['X-Goog-Drive-Resource-Keys'] = `${fileId}/${resourceKey}`;
+    }
+    const apiResp = await fetch(apiUrl, {
+      method: effectiveMethod,
+      redirect: 'follow',
+      headers: apiHeaders
+    });
+    if (isBinaryMediaResponse(apiResp)) {
+      return apiResp;
+    }
+    try {
+      await apiResp.body?.cancel();
+    } catch {
+      // Fall through cleanly to public download endpoint bypass
+    }
+  }
 
   // Attempt 1: Primary direct endpoint
   const primaryUrl = buildDriveUrl('usercontent', {
@@ -153,7 +219,7 @@ async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
   });
 
   const firstResp = await fetch(primaryUrl, {
-    method,
+    method: effectiveMethod,
     redirect: 'follow',
     headers: baseHeaders
   });
@@ -162,17 +228,36 @@ async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
     return firstResp;
   }
 
+  if (firstResp.status === 416 && method === 'GET') {
+    try {
+      await firstResp.body?.cancel();
+    } catch {}
+    const openResp = await fetch(primaryUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: { ...baseHeaders, Range: 'bytes=0-' }
+    });
+    if (isBinaryMediaResponse(openResp)) {
+      return openResp;
+    }
+    try {
+      await openResp.body?.cancel();
+    } catch {}
+  }
+
   let confirmToken = 't';
   let uuidToken = '';
   let atToken = '';
+  let extraFormParams = {};
   const firstCookies = extractCookies(firstResp.headers);
   const firstCt = (firstResp.headers.get('content-type') || '').toLowerCase();
 
-  if (firstCt.includes('text/html') && method === 'GET') {
+  if (firstCt.includes('text/html')) {
     const html = await readBoundedHtml(firstResp, MAX_CONFIRM_HTML_BYTES);
-    confirmToken = extractHtmlToken(html, 'confirm') || 't';
-    uuidToken = extractHtmlToken(html, 'uuid');
-    atToken = extractHtmlToken(html, 'at');
+    extraFormParams = extractFormHiddenInputs(html);
+    confirmToken = extraFormParams.confirm || extractHtmlToken(html, 'confirm') || 't';
+    uuidToken = extraFormParams.uuid || extractHtmlToken(html, 'uuid');
+    atToken = extraFormParams.at || extractHtmlToken(html, 'at');
   } else {
     try {
       await firstResp.body?.cancel();
@@ -181,9 +266,10 @@ async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
     }
   }
 
-  // Attempt 2: Retry drive.usercontent.google.com with virus-scan confirmation token + uuid + cookies
+  // Attempt 2: Retry drive.usercontent.google.com with >100MB virus-scan confirm + uuid + cookies
   if (uuidToken || atToken || firstCookies || confirmToken !== 't') {
     const confirmedUrl = buildDriveUrl('usercontent', {
+      ...extraFormParams,
       id: fileId,
       export: 'download',
       confirm: confirmToken || 't',
@@ -196,7 +282,7 @@ async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
     if (firstCookies) retryHeaders.Cookie = firstCookies;
 
     const confirmedResp = await fetch(confirmedUrl, {
-      method,
+      method: effectiveMethod,
       redirect: 'follow',
       headers: retryHeaders
     });
@@ -224,7 +310,7 @@ async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
   if (firstCookies) fallbackHeaders.Cookie = firstCookies;
 
   const fallbackResp = await fetch(fallbackUrl, {
-    method,
+    method: effectiveMethod,
     redirect: 'follow',
     headers: fallbackHeaders
   });
@@ -238,13 +324,15 @@ async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
     .filter(Boolean)
     .join('; ');
 
-  if (fallbackCt.includes('text/html') && method === 'GET') {
+  if (fallbackCt.includes('text/html')) {
     const html = await readBoundedHtml(fallbackResp, MAX_CONFIRM_HTML_BYTES);
-    const nextConfirm = extractHtmlToken(html, 'confirm') || 't';
-    const nextUuid = extractHtmlToken(html, 'uuid');
-    const nextAt = extractHtmlToken(html, 'at');
+    const nextExtra = extractFormHiddenInputs(html);
+    const nextConfirm = nextExtra.confirm || extractHtmlToken(html, 'confirm') || 't';
+    const nextUuid = nextExtra.uuid || extractHtmlToken(html, 'uuid');
+    const nextAt = nextExtra.at || extractHtmlToken(html, 'at');
 
     const finalUrl = buildDriveUrl(nextUuid ? 'usercontent' : 'docs', {
+      ...nextExtra,
       id: fileId,
       export: 'download',
       confirm: nextConfirm,
@@ -257,7 +345,7 @@ async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
     if (mergedCookies) finalHeaders.Cookie = mergedCookies;
 
     return fetch(finalUrl, {
-      method,
+      method: effectiveMethod,
       redirect: 'follow',
       headers: finalHeaders
     });
@@ -267,7 +355,7 @@ async function fetchDriveVideo(fileId, resourceKey, rangeHeader, method) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
@@ -283,11 +371,11 @@ export default {
     const fileId = (url.searchParams.get('id') || '').trim();
     const resourceKey = (url.searchParams.get('rk') || '').trim();
 
-    // Health check when visiting root without ?id
     if (!fileId && (url.pathname === '/' || url.pathname === '/health')) {
       return jsonResponse(200, {
         ok: true,
         service: 'StudyAlpha PRO Cloudflare Video Streamer',
+        chunkSizeBytes: CHUNK_SIZE_BYTES,
         usage: '/?id=GOOGLE_DRIVE_FILE_ID'
       });
     }
@@ -306,18 +394,17 @@ export default {
       });
     }
 
-    const incomingRange = (request.headers.get('Range') || '').trim();
-    const safeRange =
-      incomingRange && RANGE_HEADER_PATTERN.test(incomingRange)
-        ? incomingRange
-        : 'bytes=0-';
+    const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
+    const safeRange = clampRangeHeader(request.headers.get('Range') || '', method);
+    const apiKey = String(env?.GOOGLE_DRIVE_API_KEY || env?.DRIVE_API_KEY || '').trim();
 
     try {
       const driveResponse = await fetchDriveVideo(
         fileId,
         resourceKey,
         safeRange,
-        request.method === 'HEAD' ? 'HEAD' : 'GET'
+        method,
+        apiKey
       );
 
       if (!isBinaryMediaResponse(driveResponse)) {
@@ -351,6 +438,19 @@ export default {
       const etag = driveResponse.headers.get('etag');
       const lastModified = driveResponse.headers.get('last-modified');
 
+      if (method === 'HEAD') {
+        try {
+          await driveResponse.body?.cancel();
+        } catch {}
+        const totalMatch = contentRange ? contentRange.match(/\/(\d+)$/) : null;
+        if (totalMatch?.[1]) {
+          responseHeaders['Content-Length'] = totalMatch[1];
+        } else if (contentLength) {
+          responseHeaders['Content-Length'] = contentLength;
+        }
+        return new Response(null, { status: 200, headers: responseHeaders });
+      }
+
       if (contentRange) responseHeaders['Content-Range'] = contentRange;
       if (contentLength) responseHeaders['Content-Length'] = contentLength;
       if (etag) responseHeaders.ETag = etag;
@@ -358,7 +458,7 @@ export default {
 
       const status = driveResponse.status === 206 || Boolean(contentRange) ? 206 : 200;
 
-      return new Response(request.method === 'HEAD' ? null : driveResponse.body, {
+      return new Response(driveResponse.body, {
         status,
         headers: responseHeaders
       });

@@ -135,12 +135,32 @@ export function buildOnlinePlayerDriveUrl(
   return buildOnlinePlayerEmbedUrl(targetMediaUrl, options?.theme || 'dark');
 }
 
+export function buildDriveProxyStreamUrl(
+  fileId: string,
+  resourceKey?: string,
+  ticket?: string
+): string {
+  const cleanId = (fileId || '').trim();
+  if (!cleanId) return '';
+  const params = new URLSearchParams({ id: cleanId });
+  if (resourceKey && resourceKey.trim()) {
+    params.set('rk', resourceKey.trim());
+  }
+  if (ticket && ticket.trim()) {
+    params.set('ticket', ticket.trim());
+  }
+  return `/api/drive/stream?${params.toString()}`;
+}
+
 export function buildDirectGoogleDriveMediaUrl(
   fileId: string,
   resourceKey?: string
 ): string {
   const storedWorker = getStoredWorkerBaseUrl();
-  return storedWorker ? buildWorkerStreamUrl(storedWorker, fileId, resourceKey) : '';
+  if (storedWorker) {
+    return buildWorkerStreamUrl(storedWorker, fileId, resourceKey);
+  }
+  return buildDriveProxyStreamUrl(fileId, resourceKey);
 }
 
 export function getDirectGoogleDriveStreamUrl(
@@ -152,8 +172,11 @@ export function getDirectGoogleDriveStreamUrl(
   if (!fileId) return null;
   const rk = extractGoogleDriveResourceKey(url) || undefined;
   const resolvedBase = workerBaseUrl ?? getStoredWorkerBaseUrl();
-  const streamUrl = buildWorkerStreamUrl(resolvedBase, fileId, rk);
-  return streamUrl || null;
+  if (resolvedBase) {
+    const streamUrl = buildWorkerStreamUrl(resolvedBase, fileId, rk);
+    return streamUrl || null;
+  }
+  return buildDriveProxyStreamUrl(fileId, rk);
 }
 
 export function isDirectVideoFileUrl(url: string | undefined | null): boolean {
@@ -176,8 +199,8 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
 
   const raw = sanitizeInputUrl(url);
 
-  // Standalone Google Drive ID match (e.g. 1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr)
-  if (/^[a-zA-Z0-9_-]{25,50}$/.test(raw)) {
+  // Standalone Google Drive ID match (25-80 chars)
+  if (/^[a-zA-Z0-9_-]{25,80}$/.test(raw)) {
     return {
       type: 'gdrive',
       fileId: raw,
@@ -191,7 +214,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   }
 
   // Google Drive Folder matcher
-  const driveFolderMatch = raw.match(/\/folders\/([a-zA-Z0-9_-]+)/i);
+  const driveFolderMatch = raw.match(/\/folders\/([a-zA-Z0-9_-]{10,80})/i);
   if (driveFolderMatch && driveFolderMatch[1]) {
     const folderId = driveFolderMatch[1];
     return {
@@ -207,7 +230,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   }
 
   // Direct Google Drive v3 API alt=media URL
-  const driveApiMatch = raw.match(/googleapis\.com\/drive\/v3\/files\/([a-zA-Z0-9_-]+)/i);
+  const driveApiMatch = raw.match(/googleapis\.com\/drive\/v3\/files\/([a-zA-Z0-9_-]{10,80})/i);
   if (driveApiMatch && driveApiMatch[1]) {
     const id = driveApiMatch[1];
     const rkMatch = raw.match(/[?&]resourcekey=([a-zA-Z0-9_-]+)/i);
@@ -229,7 +252,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   let driveId: string | null = null;
   let googleDocKind: 'file' | 'document' | 'spreadsheets' | 'presentation' = 'file';
   const driveFileMatch = raw.match(
-    /\/(file|document|spreadsheets|presentation)\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/i
+    /\/(file|document|spreadsheets|presentation)\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]{10,80})/i
   );
   if (driveFileMatch && driveFileMatch[2]) {
     const matchedKind = driveFileMatch[1].toLowerCase();
@@ -242,19 +265,24 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     }
     driveId = driveFileMatch[2];
   } else {
-    const driveMobileMatch = raw.match(/\/drive\/(?:u\/\d+\/)?mobile\/files\/([a-zA-Z0-9_-]+)/i);
+    const driveMobileMatch = raw.match(/\/drive\/(?:u\/\d+\/)?mobile\/files\/([a-zA-Z0-9_-]{10,80})/i);
     if (driveMobileMatch && driveMobileMatch[1]) {
       driveId = driveMobileMatch[1];
     } else {
-      const driveQueryMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]+)/i);
-      if (
-        driveQueryMatch &&
-        driveQueryMatch[1] &&
-        (raw.toLowerCase().includes('google.com') ||
-          raw.toLowerCase().includes('googleusercontent.com') ||
-          raw.toLowerCase().includes('drive'))
-      ) {
-        driveId = driveQueryMatch[1];
+      const genericSlashDMatch = raw.match(/\/d\/([a-zA-Z0-9_-]{25,80})/i);
+      if (genericSlashDMatch?.[1] && !raw.toLowerCase().includes('/folders/')) {
+        driveId = genericSlashDMatch[1];
+      } else {
+        const driveQueryMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]{10,80})/i);
+        if (
+          driveQueryMatch &&
+          driveQueryMatch[1] &&
+          (raw.toLowerCase().includes('google.com') ||
+            raw.toLowerCase().includes('googleusercontent.com') ||
+            raw.toLowerCase().includes('drive'))
+        ) {
+          driveId = driveQueryMatch[1];
+        }
       }
     }
   }
@@ -395,7 +423,7 @@ export function extractDriveFileId(url: string | undefined | null): string | nul
   const raw = sanitizeInputUrl(url);
   if (!raw) return null;
 
-  if (/^[a-zA-Z0-9_-]{20,60}$/.test(raw)) {
+  if (/^[a-zA-Z0-9_-]{25,80}$/.test(raw)) {
     return raw;
   }
 
@@ -403,6 +431,13 @@ export function extractDriveFileId(url: string | undefined | null): string | nul
   if (resolved.type === 'gdrive' && !resolved.isFolder && resolved.fileId) {
     return resolved.fileId;
   }
+
+  if (/\/folders\//i.test(raw)) {
+    return null;
+  }
+
+  const standardPattern = raw.match(/(?:\/d\/|id=|files\/)([a-zA-Z0-9_-]{25,})/i);
+  if (standardPattern?.[1]) return standardPattern[1];
 
   const openIdMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]{10,80})/i);
   if (openIdMatch?.[1]) return openIdMatch[1];

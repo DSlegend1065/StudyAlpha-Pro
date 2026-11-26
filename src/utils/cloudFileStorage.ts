@@ -7,6 +7,60 @@ const IDB_STORE = 'files';
 
 const memoryObjectUrlCache = new Map<string, string>();
 const memoryBlobCache = new Map<string, Blob>();
+const inflightResolves = new Map<
+  string,
+  Promise<{ objectUrl: string; mimeType: string; fileType: 'video' | 'photo' | 'pdf' }>
+>();
+
+function parseCloudFileDescriptor(cloudUrl: string): {
+  fileId: string;
+  mimeType: string;
+  totalChunks: number;
+  rawType: string;
+} {
+  const clean = cloudUrl.trim();
+  const withoutScheme = clean.replace(/^cloudfile:\/\//i, '');
+  const [rawFileId, queryString = ''] = withoutScheme.split('?');
+  const fileId = rawFileId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const params = new URLSearchParams(queryString);
+  return {
+    fileId,
+    mimeType: params.get('mime') || 'application/pdf',
+    totalChunks: parseInt(params.get('chunks') || '0', 10),
+    rawType: params.get('type') || ''
+  };
+}
+
+export function getCloudFileObjectUrlSync(cloudUrl?: string | null): {
+  objectUrl: string;
+  mimeType: string;
+  fileType: 'video' | 'photo' | 'pdf';
+} | null {
+  if (!cloudUrl || !isCloudFileUrl(cloudUrl)) return null;
+  const { fileId, mimeType, rawType } = parseCloudFileDescriptor(cloudUrl);
+  const inferType = (mime: string): 'video' | 'photo' | 'pdf' => {
+    if (rawType === 'video' || mime.startsWith('video/')) return 'video';
+    if (rawType === 'photo' || mime.startsWith('image/')) return 'photo';
+    return 'pdf';
+  };
+
+  const cachedUrl = memoryObjectUrlCache.get(fileId);
+  if (cachedUrl) {
+    const cachedBlob = memoryBlobCache.get(fileId);
+    const finalMime = cachedBlob?.type || mimeType;
+    return { objectUrl: cachedUrl, mimeType: finalMime, fileType: inferType(finalMime) };
+  }
+
+  const cachedBlob = memoryBlobCache.get(fileId);
+  if (cachedBlob) {
+    const finalMime = cachedBlob.type || mimeType;
+    const objUrl = URL.createObjectURL(cachedBlob);
+    memoryObjectUrlCache.set(fileId, objUrl);
+    return { objectUrl: objUrl, mimeType: finalMime, fileType: inferType(finalMime) };
+  }
+
+  return null;
+}
 
 function openCloudFilesIdb(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
@@ -258,15 +312,10 @@ export async function resolveCloudFileToObjectUrl(
   onProgress?: (percent: number) => void,
   forceNewObjectUrl: boolean = false
 ): Promise<{ objectUrl: string; mimeType: string; fileType: 'video' | 'photo' | 'pdf' }> {
-  const clean = cloudUrl.trim();
-  const withoutScheme = clean.replace(/^cloudfile:\/\//i, '');
-  const [rawFileId, queryString = ''] = withoutScheme.split('?');
-  const fileId = rawFileId.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const params = new URLSearchParams(queryString);
+  const descriptor = parseCloudFileDescriptor(cloudUrl);
+  const { fileId, rawType } = descriptor;
+  let { mimeType, totalChunks } = descriptor;
 
-  let mimeType = params.get('mime') || 'application/pdf';
-  let totalChunks = parseInt(params.get('chunks') || '0', 10);
-  const rawType = params.get('type') || '';
   const inferType = (mime: string): 'video' | 'photo' | 'pdf' => {
     if (rawType === 'video' || mime.startsWith('video/')) return 'video';
     if (rawType === 'photo' || mime.startsWith('image/')) return 'photo';
@@ -277,78 +326,114 @@ export async function resolveCloudFileToObjectUrl(
     memoryObjectUrlCache.delete(fileId);
   }
 
-  // 1. Check in-memory ObjectURL cache
+  // 1. Check in-memory ObjectURL / Blob cache synchronously
   if (!forceNewObjectUrl) {
-    const memUrl = memoryObjectUrlCache.get(fileId);
-    if (memUrl) {
+    const syncHit = getCloudFileObjectUrlSync(cloudUrl);
+    if (syncHit) {
       onProgress?.(100);
-      return { objectUrl: memUrl, mimeType, fileType: inferType(mimeType) };
+      return syncHit;
+    }
+  } else {
+    const memBlob = memoryBlobCache.get(fileId);
+    if (memBlob) {
+      const finalMime = memBlob.type || mimeType;
+      const objUrl = URL.createObjectURL(memBlob);
+      memoryObjectUrlCache.set(fileId, objUrl);
+      onProgress?.(100);
+      return { objectUrl: objUrl, mimeType: finalMime, fileType: inferType(finalMime) };
     }
   }
 
-  // 1b. Check in-memory Blob cache (can mint a fresh ObjectURL synchronously)
-  const memBlob = memoryBlobCache.get(fileId);
-  if (memBlob) {
-    const finalMime = memBlob.type || mimeType;
-    const objUrl = URL.createObjectURL(memBlob);
-    memoryObjectUrlCache.set(fileId, objUrl);
-    onProgress?.(100);
-    return { objectUrl: objUrl, mimeType: finalMime, fileType: inferType(finalMime) };
+  // Share an existing inflight download between prefetch and user tap
+  const existingPromise = inflightResolves.get(fileId);
+  if (existingPromise) {
+    return existingPromise;
   }
 
-  // 2. Check device IndexedDB cache
-  const cachedBlob = await getBlobFromIdb(fileId);
-  if (cachedBlob) {
-    const finalMime = cachedBlob.type || mimeType;
-    memoryBlobCache.set(fileId, cachedBlob);
-    const objUrl = URL.createObjectURL(cachedBlob);
-    memoryObjectUrlCache.set(fileId, objUrl);
-    onProgress?.(100);
-    return { objectUrl: objUrl, mimeType: finalMime, fileType: inferType(finalMime) };
-  }
-
-  // 3. Fetch metadata from Firestore if totalChunks wasn't in query string
-  if (!totalChunks || isNaN(totalChunks) || totalChunks <= 0) {
-    const metaSnap = await getDoc(doc(db, 'cloudFiles', `${fileId}_meta`));
-    if (!metaSnap.exists()) {
-      throw new Error('Cloud file metadata not found.');
+  const resolvePromise = (async (): Promise<{
+    objectUrl: string;
+    mimeType: string;
+    fileType: 'video' | 'photo' | 'pdf';
+  }> => {
+    // 2. Check device IndexedDB cache
+    const cachedBlob = await getBlobFromIdb(fileId);
+    if (cachedBlob) {
+      const finalMime = cachedBlob.type || mimeType;
+      memoryBlobCache.set(fileId, cachedBlob);
+      const objUrl = URL.createObjectURL(cachedBlob);
+      memoryObjectUrlCache.set(fileId, objUrl);
+      onProgress?.(100);
+      return { objectUrl: objUrl, mimeType: finalMime, fileType: inferType(finalMime) };
     }
-    const metaData = metaSnap.data() as any;
-    totalChunks = Number(metaData.totalChunks || 1);
-    if (metaData.mimeType) mimeType = String(metaData.mimeType);
-  }
 
-  // 4. Download chunks from Firestore in batches of 4
-  const chunkParts: string[] = new Array(totalChunks).fill('');
-  const batchSize = 4;
-  for (let i = 0; i < totalChunks; i += batchSize) {
-    const batchPromises: Promise<void>[] = [];
-    for (let j = i; j < Math.min(i + batchSize, totalChunks); j++) {
-      const idx = j;
-      batchPromises.push(
-        getDoc(doc(db, 'cloudFiles', `${fileId}_chunk_${idx}`)).then((snap) => {
-          if (!snap.exists()) {
-            throw new Error(`Missing cloud file chunk ${idx + 1}/${totalChunks}`);
-          }
-          chunkParts[idx] = String((snap.data() as any)?.data || '');
-        })
-      );
+    // 3. Fetch metadata from Firestore if totalChunks wasn't in query string
+    if (!totalChunks || isNaN(totalChunks) || totalChunks <= 0) {
+      const metaSnap = await getDoc(doc(db, 'cloudFiles', `${fileId}_meta`));
+      if (!metaSnap.exists()) {
+        throw new Error('Cloud file metadata not found.');
+      }
+      const metaData = metaSnap.data() as Record<string, unknown>;
+      totalChunks = Number(metaData.totalChunks || 1);
+      if (metaData.mimeType) mimeType = String(metaData.mimeType);
     }
-    await Promise.all(batchPromises);
-    const done = Math.min(i + batchSize, totalChunks);
-    onProgress?.(Math.round((done / totalChunks) * 100));
+
+    // 4. Download chunks from Firestore in parallel batches of 8
+    const chunkParts: string[] = new Array(totalChunks).fill('');
+    const batchSize = 8;
+    for (let i = 0; i < totalChunks; i += batchSize) {
+      const batchPromises: Promise<void>[] = [];
+      for (let j = i; j < Math.min(i + batchSize, totalChunks); j++) {
+        const idx = j;
+        batchPromises.push(
+          getDoc(doc(db, 'cloudFiles', `${fileId}_chunk_${idx}`)).then((snap) => {
+            if (!snap.exists()) {
+              throw new Error(`Missing cloud file chunk ${idx + 1}/${totalChunks}`);
+            }
+            chunkParts[idx] = String((snap.data() as Record<string, unknown>)?.data || '');
+          })
+        );
+      }
+      await Promise.all(batchPromises);
+      const done = Math.min(i + batchSize, totalChunks);
+      onProgress?.(Math.round((done / totalChunks) * 100));
+    }
+
+    // Decode aligned chunks directly into Uint8Array slices to avoid multi-MB base64 string concat overhead
+    let blob: Blob;
+    const allIntermediateAligned = chunkParts
+      .slice(0, -1)
+      .every((part) => part.length > 0 && part.length % 4 === 0);
+
+    if (allIntermediateAligned && chunkParts.length > 0) {
+      const byteSlices: BlobPart[] = chunkParts.map((part) => {
+        const bin = window.atob(part);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          arr[i] = bin.charCodeAt(i);
+        }
+        return arr;
+      });
+      blob = new Blob(byteSlices, { type: mimeType || 'application/octet-stream' });
+    } else {
+      blob = base64ToBlob(chunkParts.join(''), mimeType);
+    }
+
+    memoryBlobCache.set(fileId, blob);
+    void saveBlobToIdb(fileId, blob).catch(() => {});
+    const objectUrl = URL.createObjectURL(blob);
+    memoryObjectUrlCache.set(fileId, objectUrl);
+
+    return {
+      objectUrl,
+      mimeType,
+      fileType: inferType(mimeType)
+    };
+  })();
+
+  inflightResolves.set(fileId, resolvePromise);
+  try {
+    return await resolvePromise;
+  } finally {
+    inflightResolves.delete(fileId);
   }
-
-  const fullBase64 = chunkParts.join('');
-  const blob = base64ToBlob(fullBase64, mimeType);
-  memoryBlobCache.set(fileId, blob);
-  await saveBlobToIdb(fileId, blob).catch(() => {});
-  const objectUrl = URL.createObjectURL(blob);
-  memoryObjectUrlCache.set(fileId, objectUrl);
-
-  return {
-    objectUrl,
-    mimeType,
-    fileType: inferType(mimeType)
-  };
 }

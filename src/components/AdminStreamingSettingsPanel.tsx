@@ -3,7 +3,8 @@ import { useStudy } from '../context/StudyContext';
 import {
   CLOUDFLARE_WORKER_SOURCE,
   DEFAULT_WORKER_EXAMPLE_URL,
-  normalizeAndValidateWorkerUrl
+  normalizeAndValidateWorkerUrl,
+  probeWorkerHealth
 } from '../services/streamingConfigService';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
@@ -55,6 +56,18 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
     setIsSaving(true);
     playSound('click', soundEnabled);
     try {
+      if (check.normalized) {
+        const probe = await probeWorkerHealth(check.normalized);
+        if (!probe.ok) {
+          const msg =
+            probe.reason ||
+            'URL did not respond as a StudyAlpha Cloudflare Worker (expected CORS JSON { ok: true }).';
+          setTestResult({ ok: false, message: msg });
+          showToast('Invalid Worker endpoint: deploy cloudflare-worker/worker.js first.', 'error');
+          return;
+        }
+      }
+
       const res = await updateStreamWorkerBaseUrl(check.normalized);
       if (!res.ok) {
         showToast(res.error || 'Could not save Worker URL.', 'error');
@@ -66,8 +79,8 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
       showToast(
         res.normalized
           ? res.syncedCloud
-            ? 'Cloudflare Worker URL saved & synced live to all devices!'
-            : 'Cloudflare Worker URL saved locally.'
+            ? 'Cloudflare Worker URL verified & synced live to all devices!'
+            : 'Cloudflare Worker URL verified & saved locally.'
           : 'Cloudflare Worker URL cleared.',
         'success'
       );
@@ -102,32 +115,23 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
     setIsTesting(true);
     setTestResult(null);
     playSound('click', soundEnabled);
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => ctrl.abort(), 6000);
     try {
-      const resp = await fetch(check.normalized, {
-        method: 'GET',
-        signal: ctrl.signal
-      });
-      window.clearTimeout(timer);
-      if (resp.ok) {
+      const probe = await probeWorkerHealth(check.normalized);
+      if (probe.ok) {
         setTestResult({
           ok: true,
-          message: `Worker responded HTTP ${resp.status} — Ready for zero-limit 206 Range video streaming!`
+          message:
+            'Worker verified (CORS JSON ok: true) — Ready for 6 MB chunked 206 Range video streaming!'
         });
         playSound('success', soundEnabled);
       } else {
         setTestResult({
           ok: false,
-          message: `Worker responded HTTP ${resp.status}. Make sure cloudflare-worker/worker.js is deployed.`
+          message:
+            probe.reason ||
+            'Endpoint is not returning Worker JSON. Deploy cloudflare-worker/worker.js and retry.'
         });
       }
-    } catch {
-      window.clearTimeout(timer);
-      setTestResult({
-        ok: false,
-        message: 'Could not reach Worker URL. Verify it is deployed on Cloudflare Workers and allows CORS.'
-      });
     } finally {
       setIsTesting(false);
     }

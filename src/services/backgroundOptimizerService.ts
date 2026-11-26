@@ -282,6 +282,7 @@ export function initSilentBackgroundOptimizer(uiMode: string = 'varom'): () => v
   }
 
   return () => {
+    initialized = false;
     window.removeEventListener('error', onWindowError);
     window.removeEventListener('unhandledrejection', onUnhandledRejection);
   };

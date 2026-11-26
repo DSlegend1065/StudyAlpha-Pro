@@ -1,13 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { AlertCircle, RefreshCw, ZoomIn, ZoomOut } from 'lucide-react';
+import { cachePdfFromUrl } from '../utils/pdfCacheService';
 
 // Bundle worker cleanly via Vite same-origin URL (zero external CDN failures on mobile)
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface MobilePdfCanvasViewerProps {
   src: string;
+  cacheKey?: string;
   title?: string;
   onAutoFallback?: () => void;
 }
@@ -17,17 +19,20 @@ interface PdfPageCanvasProps {
   pageNumber: number;
   containerWidth: number;
   zoom: number;
+  canRender: boolean;
+  onPageRendered?: (pageNumber: number) => void;
 }
 
 const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
   pdfDoc,
   pageNumber,
   containerWidth,
-  zoom
+  zoom,
+  canRender,
+  onPageRendered
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Render Page 1 immediately without fighting Pages 2-3 for CPU; lazy-load remaining pages ahead of scroll
   const [isVisible, setIsVisible] = useState(pageNumber === 1);
   const [pageRatio, setPageRatio] = useState<number>(1.414);
   const [rendered, setRendered] = useState(false);
@@ -46,14 +51,14 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
           observer.disconnect();
         }
       },
-      { rootMargin: '900px 0px' }
+      { rootMargin: '650px 0px' }
     );
     observer.observe(el);
     return () => observer.disconnect();
   }, [pageNumber]);
 
   useEffect(() => {
-    if (!isVisible) return;
+    if (!isVisible || !canRender) return;
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
 
@@ -66,8 +71,8 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
 
         const targetCssWidth = Math.max(240, (containerWidth - 16) * zoom);
         const cssScale = targetCssWidth / Math.max(1, baseViewport.width);
-        // Cap DPR at 1.75: crisp Retina sharpness while 2-3x faster to rasterize on 3x phones
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+        // Cap DPR at 1.5 for crisp text while rasterizing up to 2x faster on mobile GPUs
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         const renderViewport = page.getViewport({ scale: cssScale * dpr });
 
         const canvas = canvasRef.current;
@@ -90,7 +95,10 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
         }) as unknown as { cancel: () => void; promise: Promise<void> };
 
         return renderTask.promise.then(() => {
-          if (!cancelled) setRendered(true);
+          if (!cancelled) {
+            setRendered(true);
+            onPageRendered?.(pageNumber);
+          }
         });
       })
       .catch(() => {});
@@ -101,7 +109,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
         renderTask?.cancel();
       } catch {}
     };
-  }, [containerWidth, isVisible, pageNumber, pdfDoc, zoom]);
+  }, [canRender, containerWidth, isVisible, onPageRendered, pageNumber, pdfDoc, zoom]);
 
   const targetW = Math.max(240, (containerWidth - 16) * zoom);
   const placeholderH = Math.floor(targetW * pageRatio);
@@ -124,6 +132,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
 
 export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
   src,
+  cacheKey,
   title,
   onAutoFallback
 }) => {
@@ -133,6 +142,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
 
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState<number>(0);
+  const [page1Rendered, setPage1Rendered] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1);
@@ -146,7 +156,8 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     if (!el) return;
     const measure = () => {
       const w = el.clientWidth || window.innerWidth || 360;
-      setContainerWidth(Math.max(280, Math.min(w, 960)));
+      const clamped = Math.max(280, Math.min(w, 960));
+      setContainerWidth((prev) => (Math.abs(prev - clamped) >= 10 ? clamped : prev));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -162,6 +173,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     setError(null);
     setPdfDoc(null);
     setNumPages(0);
+    setPage1Rendered(false);
 
     const loadingTask = pdfjsLib.getDocument({
       url: src,
@@ -169,7 +181,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       disableRange: false,
       disableStream: false,
       disableAutoFetch: true,
-      rangeChunkSize: 65536
+      rangeChunkSize: 262144 // 256 KB chunks load xref + Page 1 in 1-2 roundtrips
     });
 
     let settled = false;
@@ -183,7 +195,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         setError('Document took too long to load directly. Tap Retry to try again.');
         setLoading(false);
       }
-    }, 4500);
+    }, 9500);
 
     loadingTask.promise
       .then((doc) => {
@@ -221,6 +233,28 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       loadingTask.destroy().catch(() => {});
     };
   }, [src, retrySeed]);
+
+  // Safety release: if Page 1 hasn't fired within 1200ms after pdfDoc loads, unblock remaining pages cleanly
+  useEffect(() => {
+    if (!pdfDoc || page1Rendered) return;
+    const timer = window.setTimeout(() => setPage1Rendered(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [pdfDoc, page1Rendered]);
+
+  // Once Page 1 has painted, persist the full PDF cleanly into IndexedDB + RAM cache in background
+  useEffect(() => {
+    if (!page1Rendered || !cacheKey || !src.startsWith('/api/pdf/stream')) return;
+    const timer = window.setTimeout(() => {
+      void cachePdfFromUrl(cacheKey, src, 25000);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [cacheKey, page1Rendered, src]);
+
+  const handlePageRendered = useCallback((pageNum: number) => {
+    if (pageNum === 1) {
+      setPage1Rendered(true);
+    }
+  }, []);
 
   return (
     <div className="relative w-full h-full flex flex-col bg-[#141824] overflow-hidden">
@@ -295,6 +329,8 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
               pageNumber={idx + 1}
               containerWidth={containerWidth}
               zoom={zoom}
+              canRender={idx === 0 || page1Rendered}
+              onPageRendered={handlePageRendered}
             />
           ))}
       </div>

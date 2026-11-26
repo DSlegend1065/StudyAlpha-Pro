@@ -26,7 +26,11 @@ try {
 const canPreferSameOriginAuthHost = (): boolean => {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
-  return host.endsWith('.run.app') || host === 'studyalphapro1065.netlify.app';
+  return (
+    host.endsWith('.run.app') ||
+    host === 'studyalphapro.netlify.app' ||
+    host === 'studyalphapro1065.netlify.app'
+  );
 };
 
 export const defaultAuthDomain = firebaseAppletConfig.authDomain;

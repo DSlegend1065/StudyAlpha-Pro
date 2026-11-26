@@ -86,7 +86,8 @@ export function isExclusiveContentUnlocked(): boolean {
     return false;
   }
   try {
-    if (localStorage.getItem('study_alpha_admin_device_claimed_v1') === 'true') {
+    const claimedAdminDevice = localStorage.getItem('study_alpha_admin_device_claimed_v1');
+    if (claimedAdminDevice && claimedAdminDevice.trim().length > 0) {
       return true;
     }
     const raw = localStorage.getItem(EXCLUSIVE_UNLOCK_STORAGE_KEY);
@@ -139,6 +140,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const successTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -146,18 +148,33 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
       setError('');
       setIsVerifying(false);
       setIsSuccess(false);
-      const timer = setTimeout(() => {
+      const timer = window.setTimeout(() => {
         inputRef.current?.focus();
       }, 80);
-      return () => clearTimeout(timer);
+      return () => window.clearTimeout(timer);
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+        successTimerRef.current = null;
+      }
+    };
+  }, []);
+
   if (!isOpen) return null;
 
-  const fireSuccessCallback = () => {
-    if (onSuccess) onSuccess();
-    if (onUnlockSuccess) onUnlockSuccess();
+  const scheduleSuccessCallback = () => {
+    if (successTimerRef.current !== null) {
+      window.clearTimeout(successTimerRef.current);
+    }
+    successTimerRef.current = window.setTimeout(() => {
+      successTimerRef.current = null;
+      if (onSuccess) onSuccess();
+      if (onUnlockSuccess) onUnlockSuccess();
+    }, 380);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -182,7 +199,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
         playSound('success', soundEnabled);
         triggerHaptic('success', hapticsEnabled);
         showToast('Exclusive Content unlocked!', 'success');
-        setTimeout(fireSuccessCallback, 380);
+        scheduleSuccessCallback();
         return;
       }
 
@@ -239,7 +256,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
         playSound('success', soundEnabled);
         triggerHaptic('success', hapticsEnabled);
         showToast('Exclusive Content unlocked for 3 hours!', 'success');
-        setTimeout(fireSuccessCallback, 380);
+        scheduleSuccessCallback();
         return;
       }
 
@@ -252,7 +269,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
         playSound('success', soundEnabled);
         triggerHaptic('success', hapticsEnabled);
         showToast('Exclusive Content unlocked!', 'success');
-        setTimeout(fireSuccessCallback, 380);
+        scheduleSuccessCallback();
         return;
       }
 

@@ -491,6 +491,21 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
     try {
       const isPhoto = newSubFolderId === 'photos';
+      const isExplicitPdfUrl = /\.pdf(?:$|[?#&%])/i.test(effectiveUrl);
+      const isLectureFolder =
+        newSubFolderId === 'lecture' ||
+        newSubFolderId === 'corn' ||
+        newSubFolderId === 'leaks' ||
+        newSubjectId === 'marathon';
+      const inferredType: StudyMaterial['type'] = isPhoto
+        ? 'photo'
+        : isExplicitPdfUrl
+        ? 'pdf'
+        : isLectureFolder
+        ? 'video'
+        : ['dpp', 'test', 'qna', 'sample_papers'].includes(newSubFolderId)
+        ? 'questions'
+        : 'notes';
 
       await createStudyMaterial({
         title: newTitle.trim(),
@@ -499,9 +514,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         categoryFolderId: newSubjectId === 'exclusive_content' ? newCategoryFolderId : undefined,
         driveUrl: effectiveUrl,
         thumbnailUrl: newThumbnailUrl.trim() || undefined,
-        type: isPhoto ? 'photo' : 'pdf',
+        type: inferredType,
         chapter: newChapter.trim() || 'General',
-        size: newSize.trim() || (isPhoto ? 'Photo' : 'PDF')
+        size:
+          newSize.trim() ||
+          (isPhoto ? 'Photo' : inferredType === 'video' ? 'HD Video' : 'PDF')
       });
 
       setNewTitle('');
@@ -986,7 +1003,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   <input
                     type="file"
                     ref={directFileUploadInputRef}
-                    accept="image/*,application/pdf,.pdf,.jpg,.jpeg,.png"
+                    accept="video/*,image/*,application/pdf,.mp4,.webm,.mov,.pdf,.jpg,.jpeg,.png"
                     onChange={handleDirectDeviceFileSelect}
                     className="hidden"
                   />

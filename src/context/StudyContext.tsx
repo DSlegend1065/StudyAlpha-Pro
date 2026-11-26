@@ -681,6 +681,16 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const pendingEpochSignOutRef = useRef<boolean>(DID_EPOCH_RESET_ON_BOOT);
   const authSeqRef = useRef<number>(0);
+  const didBootPurgeRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    return () => {
+      if (modeSwitchTimerRef.current) {
+        window.clearTimeout(modeSwitchTimerRef.current);
+        modeSwitchTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -974,7 +984,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setThemeState('dark');
         applyThemeToDom('dark', 'old');
       } else {
-        applyThemeToDom(theme, 'varom');
+        setThemeState('light');
+        applyThemeToDom('light', 'varom');
       }
     } else {
       setOnboardingRequired(true);
@@ -1112,8 +1123,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('pagehide', handlePageHide);
 
-    // Automatically purge stale pre-Epoch-3 devices from Firestore on startup
-    void purgeLegacyAndPreEpochDevicesOnBoot();
+    // Automatically purge stale pre-Epoch-3 devices from Firestore once on startup
+    if (!didBootPurgeRef.current) {
+      didBootPurgeRef.current = true;
+      void purgeLegacyAndPreEpochDevicesOnBoot();
+    }
 
     const unsubGlobalRestart = subscribeToGlobalDeviceRestart((triggeredAt, triggeredBy) => {
       if (!active) return;

@@ -7,13 +7,17 @@
       window.__vite_plugin_react_preamble_installed__ = true;
       (function () {
         try {
-          var mode = localStorage.getItem('sapro_permanent_ui_mode_v2');
+          var mode =
+            localStorage.getItem('sapro_permanent_ui_mode_v3') ||
+            localStorage.getItem('sapro_permanent_ui_mode_v2');
           var theme = localStorage.getItem('study_alpha_theme') || 'light';
           var root = document.documentElement;
           if (mode === 'old' || mode === 'varom') {
             root.setAttribute('data-ui-mode', mode);
+            root.classList.toggle('old-ui-active', mode === 'old');
+            root.classList.toggle('varom-ui-active', mode === 'varom');
           }
-          var effective = mode === 'old' ? 'dark' : theme;
+          var effective = mode === 'old' ? 'dark' : mode === 'varom' ? 'light' : theme;
           if (effective === 'dark' || effective === 'amoled') {
             root.classList.add('dark');
             if (effective === 'amoled') root.classList.add('amoled');

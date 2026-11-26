@@ -75,7 +75,7 @@ function persistNotes(notes: StudentNote[]): boolean {
 }
 
 export const FloatingNotepad: React.FC = () => {
-  const { soundEnabled, hapticsEnabled, showToast, uiMode } = useStudy();
+  const { soundEnabled, hapticsEnabled, showToast, uiMode, activePreviewMaterial } = useStudy();
   const { notesSyncDebounceMs, isLowEndDevice } = useMotionBlur();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -363,8 +363,8 @@ export const FloatingNotepad: React.FC = () => {
 
   return createPortal(
     <>
-      {/* Persistent Floating Bottom-Right Notes Action Button (Auto-hidden in fullscreen video mode) */}
-      {!isVideoFullscreen && (
+      {/* Persistent Floating Bottom-Right Notes Action Button (Auto-hidden during video/PDF modal or fullscreen) */}
+      {!isVideoFullscreen && !activePreviewMaterial && (
         <button
           type="button"
           onClick={handleOpen}

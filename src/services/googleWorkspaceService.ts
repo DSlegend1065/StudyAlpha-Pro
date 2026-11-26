@@ -802,11 +802,46 @@ export interface BackendDriveResolveResult {
     height?: number;
     durationMillis?: string;
   } | null;
+  containerFormat?: 'mpegts' | 'mp4' | 'webm' | 'unknown';
+  sizeBytes?: number;
+  durationSec?: number;
+  firstPtsSec?: number;
   warning?: string;
   streamUrl: string;
   absoluteStreamUrl: string;
   onlinePlayerCloudUrl: string;
   onlinePlayerAutoloadUrl: string;
+}
+
+export interface TsSeekPointResult {
+  ok: boolean;
+  startByte: number;
+  actualStartSec: number;
+  durationSec: number;
+}
+
+export async function resolveTsSeekPoint(
+  fileId: string,
+  targetSec: number,
+  options?: { resourceKey?: string; ticket?: string }
+): Promise<TsSeekPointResult | null> {
+  const cleanId = (fileId || '').trim();
+  if (!cleanId) return null;
+  const params = new URLSearchParams({
+    id: cleanId,
+    targetSec: String(Math.max(0, targetSec))
+  });
+  if (options?.resourceKey) params.set('rk', options.resourceKey);
+  if (options?.ticket) params.set('ticket', options.ticket);
+
+  try {
+    const resp = await fetch(`/api/drive/ts-seek?${params.toString()}`);
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as TsSeekPointResult;
+    return data?.ok ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -857,4 +892,46 @@ export async function resolveDriveVideoViaBackend(
   } catch {
     return null;
   }
+}
+
+export function getCachedBackendDriveStreamTicketSync(): string {
+  return cachedBackendStreamTicket || '';
+}
+
+let inflightTicketPromise: Promise<string | null> | null = null;
+
+/**
+ * Mints or reuses a short-lived opaque backend stream ticket for authenticated Drive PDF/video streaming.
+ */
+export async function ensureBackendDriveStreamTicket(): Promise<string | null> {
+  if (cachedBackendStreamTicket) {
+    return cachedBackendStreamTicket;
+  }
+  if (inflightTicketPromise) {
+    return inflightTicketPromise;
+  }
+
+  inflightTicketPromise = (async () => {
+    try {
+      const token = await getAccessToken();
+      if (!token) return null;
+      const resp = await fetch('/api/drive/stream-session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resp.ok) return null;
+      const data = (await resp.json()) as { ok?: boolean; ticket?: string };
+      if (data?.ok && data.ticket) {
+        cachedBackendStreamTicket = data.ticket;
+        return data.ticket;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inflightTicketPromise = null;
+    }
+  })();
+
+  return inflightTicketPromise;
 }

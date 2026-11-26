@@ -23,6 +23,7 @@
     "firebase": "^10.12.0",
     "framer-motion": "^14.3.0",
     "lucide-react": "^0.380.0",
+    "mpegts.js": "^1.8.2",
     "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
