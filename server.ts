@@ -1095,6 +1095,7 @@ app.post('/api/drive/resolve', async (req, res) => {
     fileId,
     resourceKey: resourceKey || undefined,
     authenticated,
+    supportsTranscode: true,
     accountEmail: accountEmail || undefined,
     ticket: authenticated ? activeTicket : undefined,
     file: fileMeta,

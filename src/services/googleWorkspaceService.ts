@@ -6,6 +6,7 @@ import {
   signOut
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
+import { getStoredWorkerBaseUrl } from './streamingConfigService';
 
 export const DEFAULT_DRIVE_GMAIL = 'naikkabita40@gmail.com';
 
@@ -790,6 +791,7 @@ export interface BackendDriveResolveResult {
   fileId: string;
   resourceKey?: string;
   authenticated: boolean;
+  supportsTranscode?: boolean;
   accountEmail?: string;
   ticket?: string;
   file?: {
@@ -823,7 +825,7 @@ export interface TsSeekPointResult {
 export async function resolveTsSeekPoint(
   fileId: string,
   targetSec: number,
-  options?: { resourceKey?: string; ticket?: string }
+  options?: { resourceKey?: string; ticket?: string; workerBaseUrl?: string }
 ): Promise<TsSeekPointResult | null> {
   const cleanId = (fileId || '').trim();
   if (!cleanId) return null;
@@ -836,22 +838,52 @@ export async function resolveTsSeekPoint(
 
   try {
     const resp = await fetch(`/api/drive/ts-seek?${params.toString()}`);
-    if (!resp.ok) return null;
-    const data = (await resp.json()) as TsSeekPointResult;
-    return data?.ok ? data : null;
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (resp.ok && ct.includes('application/json')) {
+      const data = (await resp.json()) as TsSeekPointResult;
+      if (data?.ok) return data;
+    }
   } catch {
-    return null;
+    // Fall through to configured Worker endpoint if available
   }
+
+  const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
+  if (workerBase) {
+    try {
+      const workerParams = new URLSearchParams({
+        id: cleanId,
+        targetSec: String(Math.max(0, targetSec))
+      });
+      if (options?.resourceKey) workerParams.set('rk', options.resourceKey);
+      const token = await getAccessToken();
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const resp = await fetch(`${workerBase}/api/drive/ts-seek?${workerParams.toString()}`, {
+        mode: 'cors',
+        headers
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.ok && ct.includes('application/json')) {
+        const data = (await resp.json()) as TsSeekPointResult;
+        return data?.ok ? data : null;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 /**
  * Backend API pipeline:
  * 1. Sends clicked link (any Drive format) + optional in-memory Google Drive OAuth Bearer token
- * 2. Backend extracts fileId/resourceKey and verifies video on Google Drive Cloud API
+ * 2. Backend (or configured Cloudflare Worker fallback) extracts fileId/resourceKey and verifies video
  * 3. Returns ready HTTP 206 byte-range streamUrl + OnlinePlayer embed URLs
  */
 export async function resolveDriveVideoViaBackend(
-  rawUrl: string
+  rawUrl: string,
+  options?: { workerBaseUrl?: string }
 ): Promise<BackendDriveResolveResult | null> {
   const cleanUrl = (rawUrl || '').trim();
   if (!cleanUrl) return null;
@@ -875,23 +907,49 @@ export async function resolveDriveVideoViaBackend(
     });
 
     const ct = (resp.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('application/json')) {
-      return null;
+    if (ct.includes('application/json')) {
+      const data = (await resp.json()) as BackendDriveResolveResult;
+      if (resp.ok && data?.ok && data.streamUrl) {
+        if (data.ticket && data.authenticated) {
+          cachedBackendStreamTicket = data.ticket;
+        }
+        return data;
+      }
     }
-
-    const data = (await resp.json()) as BackendDriveResolveResult;
-    if (!resp.ok || !data?.ok || !data.streamUrl) {
-      return null;
-    }
-
-    if (data.ticket && data.authenticated) {
-      cachedBackendStreamTicket = data.ticket;
-    }
-
-    return data;
   } catch {
-    return null;
+    // Fall through cleanly to configured Cloudflare Worker resolver if available
   }
+
+  const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
+  if (workerBase) {
+    try {
+      const resp = await fetch(`${workerBase}/api/drive/resolve`, {
+        method: 'POST',
+        mode: 'cors',
+        headers,
+        body: JSON.stringify({ url: cleanUrl })
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) return null;
+      const data = (await resp.json()) as BackendDriveResolveResult;
+      if (!resp.ok || !data?.ok) return null;
+      const resolvedStream =
+        data.streamUrl && data.streamUrl.startsWith('/')
+          ? `${workerBase}${data.streamUrl}`
+          : data.absoluteStreamUrl || data.streamUrl;
+      if (!resolvedStream) return null;
+      return {
+        ...data,
+        supportsTranscode: false,
+        streamUrl: resolvedStream,
+        absoluteStreamUrl: data.absoluteStreamUrl || resolvedStream
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 export function getCachedBackendDriveStreamTicketSync(): string {

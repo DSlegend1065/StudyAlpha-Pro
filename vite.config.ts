@@ -18,6 +18,7 @@ const FIREBASE_AUTH_PROXY = {
 };
 
 export default defineConfig({
+  base: './',
   plugins: [
     react(),
     tailwindcss(),

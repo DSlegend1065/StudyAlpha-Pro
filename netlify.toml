@@ -2,6 +2,22 @@
   publish = "dist"
   command = "npm run build"
 
+[[edge_functions]]
+  path = "/api/drive/resolve"
+  function = "drive-resolve"
+
+[[edge_functions]]
+  path = "/api/drive/stream"
+  function = "drive-stream"
+
+[[edge_functions]]
+  path = "/api/drive/ts-seek"
+  function = "drive-ts-seek"
+
+[[edge_functions]]
+  path = "/api/pdf/stream"
+  function = "pdf-stream"
+
 [[redirects]]
   from = "/__/auth/*"
   to = "https://jovial-archive-442604-g0.firebaseapp.com/__/auth/:splat"

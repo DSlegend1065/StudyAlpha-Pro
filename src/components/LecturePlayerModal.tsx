@@ -173,6 +173,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [qualitySeekSec, setQualitySeekSec] = useState<number>(0);
   const [showQualityMenu, setShowQualityMenu] = useState<boolean>(false);
   const [workerStreamFailed, setWorkerStreamFailed] = useState<boolean>(false);
+  const [directDriveHtml5Failed, setDirectDriveHtml5Failed] = useState<boolean>(false);
+  const [driveIframeFallback, setDriveIframeFallback] = useState<boolean>(false);
   const [videoError, setVideoError] = useState<boolean>(false);
   const [streamReloadNonce, setStreamReloadNonce] = useState<number>(0);
 
@@ -467,6 +469,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   useEffect(() => {
     setWorkerStreamFailed(false);
+    setDirectDriveHtml5Failed(false);
+    setDriveIframeFallback(false);
     setDriveAuthNeeded(false);
     setIsMpegTsDetected(false);
     setTsStartByte(0);
@@ -499,7 +503,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
     setIsResolvingBackend(true);
 
-    resolveDriveVideoViaBackend(rawMaterialUrl)
+    resolveDriveVideoViaBackend(rawMaterialUrl, {
+      workerBaseUrl: streamWorkerBaseUrl || undefined
+    })
       .then((res) => {
         if (!active) return;
         setBackendResolved(res);
@@ -640,7 +646,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   ]);
 
   const canUseMpegTsMse = typeof window !== 'undefined' && mpegts.isSupported();
-  const canSelectQuality = isDriveVideo && Boolean(backendResolved?.streamUrl);
+  const canSelectQuality =
+    isDriveVideo &&
+    Boolean(backendResolved?.streamUrl) &&
+    backendResolved?.supportsTranscode === true;
   const useMpegTsMseMode =
     isVideoLecture && isMpegTsDetected && videoQuality === 'auto' && canUseMpegTsMse;
   const isAnchoredStream = isMpegTsDetected || videoQuality !== 'auto';
@@ -698,7 +707,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         : '';
 
       // Server-side Multi-Resolution Quality Stream (1080p / 720p / 480p / 360p / 240p -> fragmented MP4)
-      if (videoQuality !== 'auto' && backendResolved?.streamUrl) {
+      if (
+        videoQuality !== 'auto' &&
+        backendResolved?.streamUrl &&
+        backendResolved?.supportsTranscode === true
+      ) {
         const sep = backendResolved.streamUrl.includes('?') ? '&' : '?';
         const qParams = new URLSearchParams({
           quality: videoQuality,
@@ -715,10 +728,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         return;
       }
 
+      if (driveIframeFallback) {
+        setDirectVideoSrc('');
+        return;
+      }
+
       if (isMpegTsDetected) {
         const baseDriveStream = backendResolved?.streamUrl || workerStream;
         if (!baseDriveStream) {
-          setDirectVideoSrc('');
+          if (driveDirectBlobUrl) {
+            setDirectVideoSrc(driveDirectBlobUrl);
+          } else if (!isResolvingBackend && !driveDirectLoading) {
+            setDirectVideoSrc('');
+            setDriveIframeFallback(true);
+          } else {
+            setDirectVideoSrc('');
+          }
           return;
         }
         const sep = baseDriveStream.includes('?') ? '&' : '?';
@@ -726,12 +751,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           const tsParams = new URLSearchParams({ ts: '1', startByte: String(tsStartByte) });
           if (streamReloadNonce > 0) tsParams.set('retry', String(streamReloadNonce));
           setDirectVideoSrc(`${baseDriveStream}${sep}${tsParams.toString()}`);
-        } else {
+        } else if (backendResolved?.supportsTranscode === true) {
           // Older iOS Safari without MSE: pipe ffmpeg fast copy fMP4 transmux cleanly
           const ss = Math.max(0, Math.floor(tsSeekOffsetRef.current || 0));
           const tmParams = new URLSearchParams({ transmux: 'mp4', ss: String(ss) });
           if (streamReloadNonce > 0) tmParams.set('retry', String(streamReloadNonce));
           setDirectVideoSrc(`${baseDriveStream}${sep}${tmParams.toString()}`);
+        } else {
+          // Non-MSE browser without server ffmpeg transcoding -> native Drive embed player
+          setDirectVideoSrc('');
+          setDriveIframeFallback(true);
         }
         return;
       }
@@ -760,11 +789,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
       if (driveDirectBlobUrl) {
         setDirectVideoSrc(driveDirectBlobUrl);
+      } else if (!driveDirectLoading && !directDriveHtml5Failed) {
+        setDirectVideoSrc(
+          buildDirectDriveDownloadUrl(extractedDriveFileId, media.resourceKey)
+        );
+      } else if (!driveDirectLoading) {
+        setDirectVideoSrc('');
+        setDriveIframeFallback(true);
       } else {
         setDirectVideoSrc('');
-        if (!driveDirectLoading && !driveAccessToken) {
-          setVideoError(true);
-        }
       }
       return;
     }
@@ -782,10 +815,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     hasActiveWorkerUrl,
     streamWorkerBaseUrl,
     backendResolved?.streamUrl,
+    backendResolved?.supportsTranscode,
     isResolvingBackend,
     driveDirectBlobUrl,
     driveDirectLoading,
-    driveAccessToken,
+    directDriveHtml5Failed,
+    driveIframeFallback,
     material.id,
     streamReloadNonce,
     isMpegTsDetected,
@@ -862,7 +897,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       const detailStr = String(errDetail || '');
       if (detailStr === 'HttpStatusCodeInvalid' || detailStr === 'NetworkException') {
         setIsBuffering(false);
-        setVideoError(true);
+        if (hasActiveWorkerUrl && backendResolved?.streamUrl && !directVideoSrc.includes(backendResolved.streamUrl)) {
+          setWorkerStreamFailed(true);
+        } else {
+          setVideoError(true);
+        }
       }
     });
 
@@ -1178,7 +1217,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             setCurrentTime(clamped);
             void resolveTsSeekPoint(extractedDriveFileId, clamped, {
               resourceKey: media.resourceKey,
-              ticket: backendResolved?.ticket
+              ticket: backendResolved?.ticket,
+              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
             }).then((seekRes) => {
               if (tsSeekInflightRef.current !== reqId) return;
               const nextOffset = seekRes?.actualStartSec ?? clamped;
@@ -1222,7 +1262,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           setCurrentTime(clamped);
           void resolveTsSeekPoint(extractedDriveFileId, clamped, {
             resourceKey: media.resourceKey,
-            ticket: backendResolved?.ticket
+            ticket: backendResolved?.ticket,
+            workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
           }).then((seekRes) => {
             if (tsSeekInflightRef.current !== reqId) return;
             const nextOffset = seekRes?.actualStartSec ?? clamped;
@@ -1254,9 +1295,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       canUseMpegTsMse,
       effectiveTotalDuration,
       extractedDriveFileId,
+      hasActiveWorkerUrl,
       isAnchoredStream,
       isMpegTsDetected,
       media.resourceKey,
+      streamWorkerBaseUrl,
       tsStartByte,
       videoQuality
     ]
@@ -1343,7 +1386,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             setCurrentTime(clampedLogical);
             void resolveTsSeekPoint(extractedDriveFileId, clampedLogical, {
               resourceKey: media.resourceKey,
-              ticket: backendResolved?.ticket
+              ticket: backendResolved?.ticket,
+              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
             }).then((seekRes) => {
               if (tsSeekInflightRef.current !== reqId) return;
               const nextOffset = seekRes?.actualStartSec ?? clampedLogical;
@@ -1379,7 +1423,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             setCurrentTime(clampedLogical);
             void resolveTsSeekPoint(extractedDriveFileId, clampedLogical, {
               resourceKey: media.resourceKey,
-              ticket: backendResolved?.ticket
+              ticket: backendResolved?.ticket,
+              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
             }).then((seekRes) => {
               if (tsSeekInflightRef.current !== reqId) return;
               const nextOffset = seekRes?.actualStartSec ?? clampedLogical;
@@ -1411,11 +1456,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       effectiveTotalDuration,
       extractedDriveFileId,
       hapticsEnabled,
+      hasActiveWorkerUrl,
       isAnchoredStream,
       isMpegTsDetected,
       isPlaying,
       media.resourceKey,
       scheduleHideControls,
+      streamWorkerBaseUrl,
       videoQuality
     ]
   );
@@ -2354,6 +2401,53 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     {driveDirectPct}%
                   </span>
                 </div>
+              ) : driveIframeFallback && extractedDriveFileId ? (
+                <div className="relative w-full h-full bg-black overflow-hidden">
+                  <iframe
+                    key={`gdrive-preview-${extractedDriveFileId}-${streamReloadNonce}`}
+                    src={`https://drive.google.com/file/d/${encodeURIComponent(
+                      extractedDriveFileId
+                    )}/preview${
+                      media.resourceKey ? `?resourcekey=${encodeURIComponent(media.resourceKey)}` : ''
+                    }`}
+                    title={material.title}
+                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="no-referrer-when-downgrade"
+                    className="w-full h-full border-none block bg-black"
+                  />
+                  <div
+                    data-hud-control="true"
+                    className="absolute bottom-3 left-3 z-30 flex items-center gap-2.5 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDriveIframeFallback(false);
+                        setDirectDriveHtml5Failed(false);
+                        setVideoError(false);
+                        setDriveDirectError(false);
+                        stallRecoveryCountRef.current = 0;
+                        setIsBuffering(true);
+                        setStreamReloadNonce((n) => n + 1);
+                      }}
+                      aria-label="Retry direct stream"
+                      title="Retry direct stream"
+                      className="no-liquid p-2 bg-black/60 hover:bg-black/85 rounded-full border border-white/15 text-white/90 hover:text-sky-300 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleStreamInVlc}
+                      aria-label="Open in VLC"
+                      title="Open in VLC"
+                      className="no-liquid p-2 bg-black/60 hover:bg-black/85 rounded-full border border-white/15 text-orange-300 hover:text-orange-200 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                    >
+                      <Tv className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
               ) : (driveDirectError || videoError) && !directVideoSrc ? (
                 <div className="flex flex-col items-center justify-center w-full h-full bg-black gap-5">
                   <AlertCircle className="w-8 h-8 text-amber-400 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]" />
@@ -2366,6 +2460,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         setDriveDirectError(false);
                         setDriveAuthNeeded(false);
                         setWorkerStreamFailed(false);
+                        setDirectDriveHtml5Failed(false);
+                        setDriveIframeFallback(false);
                         stallRecoveryCountRef.current = 0;
                         setIsBuffering(true);
                         setStreamReloadNonce((n) => n + 1);
@@ -2375,6 +2471,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     >
                       <RefreshCw className="w-6 h-6" />
                     </button>
+                    {isDriveVideo && extractedDriveFileId && (
+                      <button
+                        type="button"
+                        data-hud-control="true"
+                        onClick={() => {
+                          setVideoError(false);
+                          setDriveDirectError(false);
+                          setDriveIframeFallback(true);
+                        }}
+                        aria-label="Play in Drive Player"
+                        title="Play in Drive Player"
+                        className="no-liquid p-2 bg-transparent border-none shadow-none text-sky-300 hover:text-sky-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
+                      >
+                        <ExternalLink className="w-6 h-6" />
+                      </button>
+                    )}
                     {isDriveVideo && !driveAccessToken && (
                       <button
                         type="button"
@@ -2385,6 +2497,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             if (ok) {
                               setVideoError(false);
                               setDriveAuthNeeded(false);
+                              setDirectDriveHtml5Failed(false);
+                              setDriveIframeFallback(false);
                               setIsBuffering(true);
                               setStreamReloadNonce((n) => n + 1);
                             }
@@ -2559,12 +2673,35 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         resumeTimeRef.current = vid.currentTime;
                       }
 
-                      // Client-side MPEG-TS signature fallback (handles static/Worker streams if containerFormat wasn't pre-probed)
+                      // Static-host direct Drive URL failed (e.g. >100MB virus scan, TS format, or permissions) -> clean Drive /preview iframe fallback
+                      if (
+                        isDriveVideo &&
+                        !hasActiveWorkerUrl &&
+                        !backendResolved?.streamUrl &&
+                        directVideoSrc.startsWith('https://drive.usercontent.google.com/')
+                      ) {
+                        setDirectDriveHtml5Failed(true);
+                        setDriveIframeFallback(true);
+                        setDirectVideoSrc('');
+                        setVideoError(false);
+                        return;
+                      }
+
+                      // Client-side MPEG-TS signature fallback ONLY on CORS-readable origins (same-origin /api/*, blob:, or verified Worker)
+                      const canProbeDirectBytes =
+                        directVideoSrc.startsWith('/') ||
+                        directVideoSrc.startsWith('blob:') ||
+                        Boolean(
+                          hasActiveWorkerUrl &&
+                            streamWorkerBaseUrl &&
+                            directVideoSrc.startsWith(streamWorkerBaseUrl)
+                        );
                       if (
                         isDriveVideo &&
                         !isMpegTsDetected &&
                         !tsProbeAttemptedRef.current &&
-                        directVideoSrc
+                        directVideoSrc &&
+                        canProbeDirectBytes
                       ) {
                         tsProbeAttemptedRef.current = true;
                         void fetch(directVideoSrc, { headers: { Range: 'bytes=0-511' } })
@@ -2731,6 +2868,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           onClick={() => {
                             setVideoError(false);
                             setDriveAuthNeeded(false);
+                            setDirectDriveHtml5Failed(false);
+                            setDriveIframeFallback(false);
                             setIsBuffering(true);
                             stallRecoveryCountRef.current = 0;
                             setStreamReloadNonce((n) => n + 1);
@@ -2740,6 +2879,21 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         >
                           <RefreshCw className="w-6 h-6" />
                         </button>
+                        {isDriveVideo && extractedDriveFileId && (
+                          <button
+                            type="button"
+                            data-hud-control="true"
+                            onClick={() => {
+                              setVideoError(false);
+                              setDriveIframeFallback(true);
+                            }}
+                            aria-label="Play in Drive Player"
+                            title="Play in Drive Player"
+                            className="no-liquid p-2 bg-transparent border-none shadow-none text-sky-300 hover:text-sky-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
+                          >
+                            <ExternalLink className="w-6 h-6" />
+                          </button>
+                        )}
                         {isDriveVideo && !driveAccessToken && (
                           <button
                             type="button"
@@ -2750,6 +2904,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 if (ok) {
                                   setVideoError(false);
                                   setDriveAuthNeeded(false);
+                                  setDirectDriveHtml5Failed(false);
+                                  setDriveIframeFallback(false);
                                   setIsBuffering(true);
                                   stallRecoveryCountRef.current = 0;
                                   setStreamReloadNonce((n) => n + 1);
@@ -3142,6 +3298,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     type="button"
                     data-hud-control="true"
                     onClick={() => {
+                      setVideoError(false);
+                      setDirectDriveHtml5Failed(false);
+                      setDriveIframeFallback(false);
                       setIsBuffering(true);
                       setStreamReloadNonce((n) => n + 1);
                     }}
