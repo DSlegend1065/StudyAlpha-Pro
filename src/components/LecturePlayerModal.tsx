@@ -40,6 +40,12 @@ import {
   isBackendPdfProxyAvailable
 } from '../utils/pdfCacheService';
 import { triggerDirectMaterialDownload } from '../utils/directDownloadService';
+import {
+  recordCourseVideoProgress,
+  schedulePredictiveVideoPreload,
+  pausePredictivePreloading,
+  resumePredictivePreloading
+} from '../services/predictiveVideoPreloader';
 import { useStudy } from '../context/StudyContext';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
 import {
@@ -63,7 +69,8 @@ import {
   Gauge,
   Check,
   Sun,
-  KeyRound
+  KeyRound,
+  Download
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -293,6 +300,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   initialFullscreen = false
 }) => {
   const {
+    studyMaterials,
     soundEnabled,
     hapticsEnabled,
     showToast,
@@ -1840,6 +1848,85 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     onRestoreTime: setCurrentTime
   });
 
+  // Bandwidth yield: pause background predictive preloading whenever the active video is buffering or scrubbing
+  useEffect(() => {
+    if (!isVideoLecture) return;
+    if (isBuffering || isScrubbing || isResolvingBackend) {
+      pausePredictivePreloading();
+    } else {
+      resumePredictivePreloading();
+    }
+    return () => {
+      resumePredictivePreloading();
+    };
+  }, [isVideoLecture, isBuffering, isScrubbing, isResolvingBackend]);
+
+  // Course progress tracking + predictive 30-second next-lecture pre-loading while watching
+  const lastCourseProgressSyncAtRef = useRef<number>(0);
+  const predictiveStageRef = useRef<number>(0);
+
+  useEffect(() => {
+    predictiveStageRef.current = 0;
+    lastCourseProgressSyncAtRef.current = 0;
+  }, [material.id]);
+
+  useEffect(() => {
+    if (!isVideoLecture || isBuffering || isScrubbing || !isPlaying) return;
+
+    const now = Date.now();
+    if (now - lastCourseProgressSyncAtRef.current >= 5000 && currentTime > 1) {
+      lastCourseProgressSyncAtRef.current = now;
+      recordCourseVideoProgress({
+        material,
+        currentTimeSec: currentTime,
+        durationSec: effectiveTotalDuration
+      });
+    }
+
+    const ratio =
+      effectiveTotalDuration > 0 ? Math.max(0, Math.min(1, currentTime / effectiveTotalDuration)) : 0;
+
+    // Stage 1: Once current lecture plays smoothly past 8s (or 10%), pre-load the next 30s of high-probability next video(s)
+    if (predictiveStageRef.current < 1 && (currentTime >= 8 || ratio >= 0.1)) {
+      predictiveStageRef.current = 1;
+      schedulePredictiveVideoPreload(
+        {
+          allMaterials: studyMaterials,
+          currentMaterial: material,
+          currentTimeSec: currentTime,
+          currentDurationSec: effectiveTotalDuration,
+          maxCandidates: 2
+        },
+        450
+      );
+    } else if (
+      // Stage 2: Approaching end (>= 65% or last 3 minutes) -> re-verify & refresh next lecture's 30s buffer in RAM
+      predictiveStageRef.current < 2 &&
+      (ratio >= 0.65 || (effectiveTotalDuration > 180 && effectiveTotalDuration - currentTime <= 180))
+    ) {
+      predictiveStageRef.current = 2;
+      schedulePredictiveVideoPreload(
+        {
+          allMaterials: studyMaterials,
+          currentMaterial: material,
+          currentTimeSec: currentTime,
+          currentDurationSec: effectiveTotalDuration,
+          maxCandidates: 2
+        },
+        200
+      );
+    }
+  }, [
+    isVideoLecture,
+    isBuffering,
+    isScrubbing,
+    isPlaying,
+    currentTime,
+    effectiveTotalDuration,
+    material,
+    studyMaterials
+  ]);
+
   // Restore saved timestamp on anchored MPEG-TS lectures by anchoring initial stream offset
   useEffect(() => {
     if (
@@ -3379,6 +3466,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       className="study-modal-overlay modal-backdrop"
       data-modal="true"
       data-video-modal={isVideoLecture ? 'true' : 'false'}
+      data-fullscreen={isFullscreen || isRotatedLandscape ? 'true' : 'false'}
       style={{
         position: 'fixed',
         top: 0,
@@ -3389,9 +3477,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: isFullscreen || isRotatedLandscape ? '0px' : isVideoLecture ? '8px' : '12px',
+        padding: isFullscreen || isRotatedLandscape ? '0px' : isVideoLecture ? '10px' : '12px',
         boxSizing: 'border-box',
-        backgroundColor: isVideoLecture ? '#000000' : 'rgba(13, 16, 23, 0.88)',
+        backgroundColor: isVideoLecture
+          ? isFullscreen || isRotatedLandscape
+            ? '#000000'
+            : 'rgba(5, 6, 9, 0.82)'
+          : 'rgba(13, 16, 23, 0.88)',
         overflow: 'hidden'
       }}
     >
@@ -3465,13 +3557,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }
               }
             >
-              {/* Subtle Top Scrim Gradient (Not a box, improves readability over bright slides) */}
+              {/* Black-Accent Feathered Blur Top Scrim (Improves readability without purple tint) */}
               <div
-                className={`pointer-events-none absolute inset-x-0 top-0 h-24 z-20 bg-gradient-to-b ${
-                  isAarambhPurpleTheme
-                    ? 'from-[#1a0833]/92 via-[#120526]/48 to-transparent'
-                    : 'from-black/80 via-black/35 to-transparent'
-                } transition-opacity duration-300 ${
+                className={`video-player-scrim-top pointer-events-none absolute inset-x-0 top-0 h-24 z-20 transition-opacity duration-300 ${
                   controlsVisible || !directVideoSrc || !isPlaying || videoError ? 'opacity-100' : 'opacity-0'
                 }`}
               />
@@ -3941,6 +4029,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           : vid.currentTime || 0;
                         updatePlaybackProgress(logicalPaused, effectiveTotalDuration);
                         savePlaybackTime();
+                        recordCourseVideoProgress({
+                          material,
+                          currentTimeSec: logicalPaused,
+                          durationSec: effectiveTotalDuration
+                        });
                       }
                       setIsPlaying(false);
                       if (!seekPending) {
@@ -3956,6 +4049,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       wasPlayingBeforeSwitchRef.current = false;
                       seekReconcileRef.current = null;
                       clearSavedPlaybackTime();
+                      recordCourseVideoProgress({
+                        material,
+                        currentTimeSec: effectiveTotalDuration,
+                        durationSec: effectiveTotalDuration,
+                        completed: true
+                      });
+                      schedulePredictiveVideoPreload(
+                        {
+                          allMaterials: studyMaterials,
+                          currentMaterial: material,
+                          currentTimeSec: effectiveTotalDuration,
+                          currentDurationSec: effectiveTotalDuration,
+                          maxCandidates: 2
+                        },
+                        50
+                      );
                       setIsPlaying(false);
                       setIsBuffering(false);
                       setBufferPhase('paused-ready');
@@ -4340,13 +4449,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     </div>
                   )}
 
-                  {/* High-Contrast Bottom Scrim Gradient (Locks Meteor Visibility Over Bright Slides) */}
+                  {/* Black-Accent Feathered Blur Bottom Scrim (Locks Scrubber Visibility Over Bright Slides) */}
                   <div
-                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-32 z-20 bg-gradient-to-t ${
-                      isAarambhPurpleTheme
-                        ? 'from-[#16062c]/96 via-[#0f0420]/70 to-transparent'
-                        : 'from-black/92 via-black/58 to-transparent'
-                    } transition-opacity duration-300 ${
+                    className={`video-player-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-32 z-20 transition-opacity duration-300 ${
                       controlsVisible || isScrubbing || !isPlaying ? 'opacity-100' : 'opacity-0'
                     }`}
                   />
@@ -4610,7 +4715,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           {canSelectQuality && (
                             <div className="relative">
                               {showQualityMenu && (
-                                <div className="absolute bottom-9 right-0 z-40 flex flex-col items-end gap-1.5 py-1 min-w-[68px] drop-shadow-[0_2px_12px_rgba(0,0,0,1)]">
+                                <div className="absolute bottom-10 right-0 z-40 flex flex-col items-end gap-1.5 px-3 py-2 min-w-[78px] rounded-xl bg-black/75 backdrop-blur-xl border border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
                                   {VIDEO_QUALITIES.map((q) => (
                                     <button
                                       key={q}
@@ -4653,7 +4758,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           {/* Floating Speed Selector */}
                           <div className="relative">
                             {showSpeedMenu && (
-                              <div className="absolute bottom-9 right-0 z-40 flex flex-col items-end gap-1.5 py-1 min-w-[56px] drop-shadow-[0_2px_12px_rgba(0,0,0,1)]">
+                              <div className="absolute bottom-10 right-0 z-40 flex flex-col items-end gap-1.5 px-3 py-2 min-w-[68px] rounded-xl bg-black/75 backdrop-blur-xl border border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
                                 {PLAYBACK_RATES.map((rate) => (
                                   <button
                                     key={rate}
@@ -4764,26 +4869,72 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               (isCloudUrl && !resolvedCloudObjectUrl) ||
               pdfAutoFallbackToDrive ||
               !canvasPdfSourceUrl) && (
-              <>
-                <div className="pointer-events-none absolute top-3 left-3 z-30 max-w-[calc(100%-5.25rem)]">
-                  <div className="inline-flex items-center gap-2 max-w-full px-3.5 py-2 rounded-full bg-slate-950/80 border border-white/15 shadow-[0_8px_22px_rgba(0,0,0,0.4)]">
-                    <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                    <h2 className="text-xs font-bold text-white truncate">
-                      {material.title}
-                    </h2>
-                  </div>
+              <div
+                className={
+                  isOldUi
+                    ? 'h-12 px-3.5 flex items-center justify-between gap-2 bg-[#070B12] border-b border-blue-900/60 shrink-0 text-xs text-slate-100 z-30'
+                    : 'h-11 px-3 flex items-center justify-between gap-2 bg-[#0B0F1A]/95 border-b border-white/10 shrink-0 text-xs text-slate-200 z-30'
+                }
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText
+                    className={`w-4 h-4 shrink-0 ${isOldUi ? 'text-emerald-400' : 'text-sky-400'}`}
+                  />
+                  <h2 className="font-bold truncate text-white">{material.title}</h2>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  aria-label="Close or minimize PDF"
-                  title="Close / Minimize PDF (Esc)"
-                  className="no-liquid absolute top-3 right-3 z-40 w-11 h-11 rounded-full bg-slate-950/90 hover:bg-rose-500 text-white border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.55)] flex items-center justify-center cursor-pointer transition-colors duration-150"
-                >
-                  <X className="w-5 h-5 stroke-[2.5]" />
-                </button>
-              </>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!isPhotoMaterial && (
+                    <button
+                      type="button"
+                      onClick={handleDirectDownloadInViewer}
+                      aria-label="Download PDF directly"
+                      title="Direct Download PDF"
+                      className={
+                        isOldUi
+                          ? 'no-liquid w-8 h-8 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/40 text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors'
+                          : 'no-liquid w-8 h-8 rounded-full bg-emerald-500/20 hover:bg-emerald-500/80 text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition'
+                      }
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleToggleFullscreen();
+                    }}
+                    aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen document'}
+                    title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen'}
+                    className={
+                      isOldUi
+                        ? 'no-liquid w-8 h-8 rounded-lg bg-blue-600/20 hover:bg-blue-600 border border-blue-500/40 text-blue-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors'
+                        : 'no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-sky-500/80 text-white flex items-center justify-center cursor-pointer transition'
+                    }
+                  >
+                    {isFullscreen ? (
+                      <Minimize className="w-4 h-4" />
+                    ) : (
+                      <Maximize className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    aria-label="Close document"
+                    title="Close PDF (Esc)"
+                    className={
+                      isOldUi
+                        ? 'no-liquid w-8 h-8 rounded-lg bg-[#0F1726] hover:bg-blue-600 border border-blue-900/70 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors'
+                        : 'no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition'
+                    }
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             )}
 
             <div

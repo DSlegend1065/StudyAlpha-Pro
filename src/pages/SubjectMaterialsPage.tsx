@@ -12,6 +12,7 @@ import {
   triggerDirectMaterialDownload
 } from '../utils/directDownloadService';
 import { prefetchDriveVideoResolve } from '../services/googleWorkspaceService';
+import { schedulePredictiveVideoPreload } from '../services/predictiveVideoPreloader';
 import {
   ArrowLeft,
   ArrowRight,
@@ -226,36 +227,42 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     return activeMaterials.slice(0, visibleCount);
   }, [activeMaterials, visibleCount]);
 
-  // Gently pre-warm the top 2 Drive video lectures after folder paint so tapping a lecture starts instantly
+  // Course-progress predictive pre-loading: pre-buffers the next 30 seconds of the highest-probability videos
+  // (e.g. resuming an in-progress lecture at its saved timestamp, or next unwatched lecture in sequence)
   useEffect(() => {
-    if (isExclusiveLocked) return;
+    if (isExclusiveLocked || studyMaterials.length === 0) return;
     const isLectureView =
+      !selectedSubFolderId ||
       selectedSubFolderId === 'lecture' ||
       (isExclusiveSubject && (selectedSubFolderId === 'lecture' || Boolean(exclusiveCategory)));
-    if (!isLectureView || visibleMaterials.length === 0) return;
+    if (!isLectureView) return;
 
-    const topVideos = visibleMaterials
-      .filter((m) => {
-        const u = (m.driveUrl || m.pdfUrl || '').trim();
-        return Boolean(u) && !/(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(u);
-      })
-      .slice(0, 2);
-
-    if (topVideos.length === 0) return;
-
-    const timers: number[] = [];
-    topVideos.forEach((mat, idx) => {
-      const t = window.setTimeout(() => {
-        const u = (mat.driveUrl || mat.pdfUrl || '').trim();
-        if (u) prefetchDriveVideoResolve(u);
-      }, 220 + idx * 240);
-      timers.push(t);
-    });
+    const timer = window.setTimeout(() => {
+      schedulePredictiveVideoPreload(
+        {
+          allMaterials: studyMaterials,
+          selectedSubjectId: safeSubjectId || selectedSubjectId,
+          selectedSubFolderId: selectedSubFolderId || 'lecture',
+          selectedChapter,
+          maxCandidates: 2
+        },
+        120
+      );
+    }, 240);
 
     return () => {
-      timers.forEach((t) => window.clearTimeout(t));
+      window.clearTimeout(timer);
     };
-  }, [selectedSubFolderId, isExclusiveSubject, exclusiveCategory, isExclusiveLocked, visibleMaterials]);
+  }, [
+    selectedSubFolderId,
+    selectedSubjectId,
+    safeSubjectId,
+    selectedChapter,
+    isExclusiveSubject,
+    exclusiveCategory,
+    isExclusiveLocked,
+    studyMaterials
+  ]);
 
   const handleSelectSubFolder = (sfId: string) => {
     if (sfId === selectedSubFolderId) return;

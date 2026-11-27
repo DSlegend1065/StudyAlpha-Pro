@@ -6,6 +6,10 @@ import {
   initSilentBackgroundOptimizer,
   runSilentRuntimeOptimization
 } from './services/backgroundOptimizerService';
+import {
+  hasCourseProgressHistory,
+  schedulePredictiveVideoPreload
+} from './services/predictiveVideoPreloader';
 import { Header } from './components/Header';
 import { HomePage } from './pages/HomePage';
 import { SubjectMaterialsPage } from './pages/SubjectMaterialsPage';
@@ -39,6 +43,7 @@ const FLUID_SPRING = { type: 'spring' as const, stiffness: 560, damping: 34, mas
 
 const MainAppContent: React.FC = () => {
   const {
+    studyMaterials,
     selectedSubjectId,
     setSelectedSubjectId,
     setSelectedSubFolderId,
@@ -75,6 +80,26 @@ const MainAppContent: React.FC = () => {
       stopGlassTracker();
     };
   }, []);
+
+  // Returning learners: gently pre-buffer the next 30 seconds of their highest-probability active course video on Home idle
+  useEffect(() => {
+    if (isLoading || activePreviewMaterial || selectedSubjectId || studyMaterials.length === 0) {
+      return;
+    }
+    if (!hasCourseProgressHistory(studyMaterials)) return;
+    const timer = window.setTimeout(() => {
+      schedulePredictiveVideoPreload(
+        {
+          allMaterials: studyMaterials,
+          maxCandidates: 1
+        },
+        300
+      );
+    }, 900);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isLoading, activePreviewMaterial, selectedSubjectId, studyMaterials]);
 
   // Soft water-drop audio feedback in Varom UI only (zero visual touch tap ripples or contact flashes)
   useEffect(() => {

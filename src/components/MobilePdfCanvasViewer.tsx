@@ -25,13 +25,113 @@ import {
 // Bundle worker cleanly via Vite same-origin URL
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-const RENDER_WINDOW_RADIUS = 3; // Keep up to 7 active page bitmaps in GPU/RAM (~35-55 MB even on 500-page PDFs)
+const RENDER_WINDOW_RADIUS_NORMAL = 3; // Keep up to 7 active page bitmaps on standard PDFs
+const RENDER_WINDOW_RADIUS_HEAVY = 2; // Keep up to 5 active page bitmaps on heavy 25MB+ / 80+ page PDFs to prevent mobile OOM
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 3.2;
-const RANGE_CHUNK_BYTES = 524288; // 512 KB chunks: cuts initial xref + page-1 HTTP round-trips in half while staying lightweight on 150MB+ PDFs
-const MAX_PDF_IMAGE_PIXELS = 4096 * 4096; // Prevent huge raw scan bitmaps from hanging/crashing browser tabs
-const MAX_CANVAS_PIXELS = 12_000_000; // Guard against GPU texture upload stalls on ultra-high-DPR mobile screens
+const RANGE_CHUNK_BYTES_DEFAULT = 524288; // 512 KB chunks for medium/large PDFs
+const RANGE_CHUNK_BYTES_HEAVY = 1048576; // 1 MB chunks for 60MB+ heavy PDFs (halves XRef round-trips)
+const HEAVY_PDF_THRESHOLD_BYTES = 2 * 1024 * 1024; // Activate pure zero-download byte-range mode above 2 MB
+const MAX_PDF_IMAGE_PIXELS = 64 * 1024 * 1024; // Allow high-DPI 600 DPI scanned SQP pages without rendering blank
+const MAX_CANVAS_PIXELS = 10_000_000; // Guard against GPU texture upload stalls on ultra-high-DPR mobile screens
 const MAX_PAGE_RETRY_ATTEMPTS = 2;
+
+function formatPdfSizeMb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * Zero-download byte-range transport for heavy PDFs (2 MB - 500 MB+).
+ * Skips full-file GET completely, fetches only the exact XRef + visible page slices via HTTP 206,
+ * retries transient chunk glitches automatically, and feeds live activity back to the watchdog.
+ */
+class HeavyPdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
+  private readonly url: string;
+  private readonly onActivity: (bytesReceived: number) => void;
+  private readonly onFatalError: (status: number) => void;
+  private readonly controllers = new Set<AbortController>();
+  private aborted = false;
+
+  constructor(
+    length: number,
+    url: string,
+    onActivity: (bytesReceived: number) => void,
+    onFatalError: (status: number) => void
+  ) {
+    super(length, null, false);
+    this.url = url;
+    this.onActivity = onActivity;
+    this.onFatalError = onFatalError;
+  }
+
+  override requestDataRange(begin: number, end: number): void {
+    if (this.aborted) return;
+    const clampedEnd = Math.min(this.length, Math.max(begin + 1, end));
+    const rangeEndInclusive = clampedEnd - 1;
+
+    const runFetch = async (attempt: number): Promise<void> => {
+      if (this.aborted) return;
+      const ctrl = new AbortController();
+      this.controllers.add(ctrl);
+      try {
+        const resp = await fetch(this.url, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { Range: `bytes=${begin}-${rangeEndInclusive}` },
+          signal: ctrl.signal
+        });
+        if (this.aborted) return;
+
+        if (
+          resp.status === 401 ||
+          resp.status === 403 ||
+          resp.status === 429 ||
+          resp.status === 422
+        ) {
+          this.onFatalError(resp.status);
+          return;
+        }
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status}`);
+        }
+
+        const arrBuf = await resp.arrayBuffer();
+        if (this.aborted) return;
+        let bytes = new Uint8Array(arrBuf);
+        if (resp.status === 200 && bytes.byteLength > clampedEnd - begin) {
+          bytes = bytes.subarray(begin, Math.min(bytes.byteLength, clampedEnd));
+        }
+        this.onActivity(bytes.byteLength);
+        this.onDataRange(begin, bytes);
+      } catch {
+        if (this.aborted) return;
+        if (attempt < 2) {
+          await new Promise((r) => window.setTimeout(r, 250 * (attempt + 1)));
+          return runFetch(attempt + 1);
+        }
+        this.onFatalError(502);
+      } finally {
+        this.controllers.delete(ctrl);
+      }
+    };
+
+    void runFetch(0);
+  }
+
+  override abort(): void {
+    this.aborted = true;
+    for (const ctrl of this.controllers) {
+      try {
+        ctrl.abort();
+      } catch {}
+    }
+    this.controllers.clear();
+  }
+}
 
 export interface MobilePdfCanvasViewerProps {
   src: string;
@@ -165,6 +265,8 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
 
   const [error, setError] = useState<string | null>(null);
   const [authNeededError, setAuthNeededError] = useState<boolean>(false);
+  const [fileSizeBytes, setFileSizeBytes] = useState<number>(0);
+  const [loadProgressText, setLoadProgressText] = useState<string>('');
 
   // Encrypted PDF password unlock state
   const passwordCallbackRef = useRef<((password: string) => void) | null>(null);
@@ -309,7 +411,12 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     []
   );
 
-  // Start ultra-fast progressive HTTP 206 byte-range document load immediately
+  // Heavy-PDF-aware progressive HTTP 206 byte-range document loader:
+  // 1) Pre-probes /api/pdf/stream with HEAD to get exact file size & range support (runs Drive virus-scan confirm ONCE).
+  // 2) For heavy PDFs (> 2 MB) with range support, passes `length` + `disableStream: true` + `disableRange: false` so PDF.js
+  //    NEVER downloads the whole 150MB file — it fetches only the XRef trailer + Page 1 (~1-2 MB) and paints Page 1 in seconds.
+  // 3) Supplies PDF.js v6 WASM (OpenJPEG/JBIG2/QCMS), CMaps & standard fonts for scanned/math heavy PDFs.
+  // 4) Automatically falls back to the in-app Drive Preview engine if Drive download quota (429) or stream failure occurs.
   useEffect(() => {
     if (!src) return;
     let active = true;
@@ -317,12 +424,15 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
     let stallTimerId: number | null = null;
     let settled = false;
+    const probeController = new AbortController();
 
     setError(null);
     setAuthNeededError(false);
     setPasswordRequired(false);
     setPasswordIncorrect(false);
     setPasswordInput('');
+    setFileSizeBytes(0);
+    setLoadProgressText('');
     passwordCallbackRef.current = null;
     setPdfDoc(null);
     setNumPages(0);
@@ -338,47 +448,190 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     const savedPage = cacheKey ? readSavedPdfPage(cacheKey) : 1;
     setActivePage(savedPage);
 
-    const resetStallWatchdog = () => {
-      if (stallTimerId !== null) window.clearTimeout(stallTimerId);
-      stallTimerId = window.setTimeout(() => {
-        if (!active || settled) return;
-        settled = true;
-        loadingTask?.destroy().catch(() => {});
-        setError('Connection stalled while streaming this PDF. Tap Retry to resume.');
-      }, 28000);
-    };
+    const startDocumentLoad = async () => {
+      let probedLength = 0;
+      let probedSupportsRanges = false;
 
-    loadingTask = pdfjsLib.getDocument({
-      url: src,
-      withCredentials: false,
-      disableRange: false,
-      disableStream: false,
-      disableAutoFetch: true,
-      rangeChunkSize: RANGE_CHUNK_BYTES,
-      maxImageSize: MAX_PDF_IMAGE_PIXELS,
-      useSystemFonts: true
-    });
+      if (src.startsWith('/api/pdf/stream')) {
+        try {
+          const probeTimeout = window.setTimeout(() => probeController.abort(), 24000);
+          let probeResp: Response;
+          try {
+            probeResp = await fetch(src, {
+              method: 'HEAD',
+              credentials: 'same-origin',
+              signal: probeController.signal
+            });
+          } finally {
+            window.clearTimeout(probeTimeout);
+          }
+          if (!active) return;
 
-    loadingTask.onPassword = (updatePassword: (password: string) => void, reason: number) => {
-      if (!active) return;
-      if (stallTimerId !== null) {
-        window.clearTimeout(stallTimerId);
-        stallTimerId = null;
+          const ct = (probeResp.headers.get('content-type') || '').toLowerCase();
+          if (probeResp.status === 401 || probeResp.status === 403) {
+            settled = true;
+            setAuthNeededError(true);
+            setError('This document requires Google Drive access to unlock.');
+            return;
+          }
+
+          if (ct.includes('text/html')) {
+            markBackendPdfProxyUnavailable();
+            if (onAutoFallbackRef.current) {
+              settled = true;
+              onAutoFallbackRef.current();
+              return;
+            }
+          }
+
+          if (probeResp.status === 429 || probeResp.status === 422 || probeResp.status >= 500) {
+            if (onAutoFallbackRef.current) {
+              settled = true;
+              onAutoFallbackRef.current();
+              return;
+            }
+            settled = true;
+            setError(
+              probeResp.status === 429
+                ? 'Google Drive temporarily limited direct downloads for this popular PDF.'
+                : 'Could not stream this PDF directly. Try Native Viewer or Retry.'
+            );
+            return;
+          }
+
+          if (probeResp.ok) {
+            markBackendPdfProxyAvailable();
+            const hdrTotal = Number(
+              probeResp.headers.get('x-pdf-total-bytes') ||
+                probeResp.headers.get('content-length') ||
+                0
+            );
+            const supportsHeader = probeResp.headers.get('x-pdf-supports-ranges');
+            const acceptRanges = (probeResp.headers.get('accept-ranges') || '').toLowerCase();
+            if (Number.isFinite(hdrTotal) && hdrTotal > 0) {
+              probedLength = hdrTotal;
+              setFileSizeBytes(hdrTotal);
+              if (hdrTotal >= 15 * 1024 * 1024) {
+                setLoadProgressText(`Opening heavy PDF (${formatPdfSizeMb(hdrTotal)})...`);
+              }
+            }
+            probedSupportsRanges =
+              supportsHeader === '1' ||
+              (supportsHeader !== '0' && acceptRanges.includes('bytes'));
+          }
+        } catch {
+          if (!active) return;
+          // Continue directly to PDF.js loader if HEAD timed out or was interrupted
+        }
       }
-      passwordCallbackRef.current = updatePassword;
-      setPasswordRequired(true);
-      setPasswordIncorrect(reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD);
-    };
 
-    loadingTask.onProgress = () => {
       if (!active || settled) return;
+
+      const isHeavyRangeMode =
+        probedLength >= HEAVY_PDF_THRESHOLD_BYTES && probedSupportsRanges;
+      const adaptiveChunkSize =
+        probedLength >= 60 * 1024 * 1024
+          ? RANGE_CHUNK_BYTES_HEAVY
+          : RANGE_CHUNK_BYTES_DEFAULT;
+      const watchdogMs = probedLength >= 25 * 1024 * 1024 ? 65000 : 35000;
+
+      const resetStallWatchdog = () => {
+        if (stallTimerId !== null) window.clearTimeout(stallTimerId);
+        stallTimerId = window.setTimeout(() => {
+          if (!active || settled) return;
+          settled = true;
+          loadingTask?.destroy().catch(() => {});
+          if (onAutoFallbackRef.current) {
+            onAutoFallbackRef.current();
+            return;
+          }
+          setError('Connection stalled while streaming this heavy PDF. Tap Retry to resume.');
+        }, watchdogMs);
+      };
+
+      let rangeTransport: HeavyPdfRangeTransport | null = null;
+      let rangeBytesFetched = 0;
+
+      if (isHeavyRangeMode && probedLength > 0) {
+        rangeTransport = new HeavyPdfRangeTransport(
+          probedLength,
+          src,
+          (chunkBytes) => {
+            if (!active || settled) return;
+            rangeBytesFetched += chunkBytes;
+            resetStallWatchdog();
+            if (probedLength >= 10 * 1024 * 1024) {
+              setLoadProgressText(
+                `Opening heavy PDF (${formatPdfSizeMb(probedLength)}) — fetched ${formatPdfSizeMb(rangeBytesFetched)}`
+              );
+            }
+          },
+          (status) => {
+            if (!active || settled) return;
+            settled = true;
+            if (stallTimerId !== null) window.clearTimeout(stallTimerId);
+            rangeTransport?.abort();
+            loadingTask?.destroy().catch(() => {});
+            if (status === 401 || status === 403) {
+              setAuthNeededError(true);
+              setError('This document requires Google Drive access to unlock.');
+              return;
+            }
+            if (onAutoFallbackRef.current) {
+              onAutoFallbackRef.current();
+              return;
+            }
+            setError('Could not stream this heavy PDF. Tap Retry or open in Native Viewer.');
+          }
+        );
+      }
+
+      loadingTask = pdfjsLib.getDocument({
+        ...(rangeTransport ? { range: rangeTransport } : { url: src }),
+        withCredentials: false,
+        disableRange: !probedSupportsRanges && probedLength > 0 ? true : false,
+        disableStream: isHeavyRangeMode,
+        disableAutoFetch: true,
+        rangeChunkSize: adaptiveChunkSize,
+        maxImageSize: MAX_PDF_IMAGE_PIXELS,
+        useSystemFonts: true,
+        useWasm: true,
+        cMapUrl: '/pdfjs/cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: '/pdfjs/standard_fonts/',
+        wasmUrl: '/pdfjs/wasm/',
+        iccUrl: '/pdfjs/iccs/'
+      });
+
+      loadingTask.onPassword = (updatePassword: (password: string) => void, reason: number) => {
+        if (!active) return;
+        if (stallTimerId !== null) {
+          window.clearTimeout(stallTimerId);
+          stallTimerId = null;
+        }
+        passwordCallbackRef.current = updatePassword;
+        setPasswordRequired(true);
+        setPasswordIncorrect(reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD);
+      };
+
+      loadingTask.onProgress = (progressData: { loaded: number; total?: number }) => {
+        if (!active || settled) return;
+        resetStallWatchdog();
+        const total = progressData.total || probedLength;
+        if (total >= 10 * 1024 * 1024 && progressData.loaded > 0) {
+          const pct = Math.min(99, Math.round((progressData.loaded / total) * 100));
+          setLoadProgressText(
+            isHeavyRangeMode
+              ? `Opening heavy PDF (${formatPdfSizeMb(total)}) — streaming pages...`
+              : `Loading PDF (${formatPdfSizeMb(progressData.loaded)} / ${formatPdfSizeMb(total)} • ${pct}%)`
+          );
+        }
+      };
+
       resetStallWatchdog();
-    };
 
-    resetStallWatchdog();
-
-    loadingTask.promise
-      .then((doc) => {
+      try {
+        const doc = await loadingTask.promise;
         if (!active || settled) {
           doc.cleanup(false).catch(() => {});
           return;
@@ -399,6 +652,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           void doc.getPage(clampedSaved + 1).catch(() => {});
         }
 
+        setLoadProgressText('');
         setPasswordRequired(false);
         setPasswordIncorrect(false);
         passwordCallbackRef.current = null;
@@ -406,8 +660,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         setNumPages(doc.numPages);
         setActivePage(clampedSaved);
         setRenderEpoch((e) => e + 1);
-      })
-      .catch(async (err: unknown) => {
+      } catch (err: unknown) {
         if (!active || settled) return;
         settled = true;
         if (stallTimerId !== null) window.clearTimeout(stallTimerId);
@@ -422,34 +675,23 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           return;
         }
 
-        // If deployed on a static host without /api/pdf/stream, fall back automatically to native Drive viewer
-        if (src.startsWith('/api/pdf/stream')) {
-          try {
-            const probeResp = await fetch(src, { method: 'HEAD', credentials: 'same-origin' });
-            const ct = (probeResp.headers.get('content-type') || '').toLowerCase();
-            if (probeResp.status === 401 || probeResp.status === 403) {
-              if (!active) return;
-              setAuthNeededError(true);
-              setError('This document requires Google Drive access to unlock.');
-              return;
-            }
-            if (ct.includes('text/html')) {
-              markBackendPdfProxyUnavailable();
-              if (onAutoFallbackRef.current) {
-                onAutoFallbackRef.current();
-                return;
-              }
-            }
-          } catch {}
+        // Seamless in-app fallback for quota-limited (429), corrupted/complex, or non-streamable heavy PDFs
+        if (onAutoFallbackRef.current) {
+          onAutoFallbackRef.current();
+          return;
         }
 
         if (!active) return;
         setError(msg || 'Could not load this PDF document. Tap Retry to try again.');
-      });
+      }
+    };
+
+    void startDocumentLoad();
 
     return () => {
       active = false;
       settled = true;
+      probeController.abort();
       if (stallTimerId !== null) window.clearTimeout(stallTimerId);
       if (activeRenderTaskRef.current) {
         try {
@@ -492,12 +734,15 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     }
   }, [cacheKey, numPages, pdfDoc, scrollToPage]);
 
-  // Evict off-screen canvas bitmaps & keep memory flat (~35-55 MB max even on 500-page PDFs)
+  const isHeavyPdf = fileSizeBytes >= 25 * 1024 * 1024 || numPages > 80;
+  const renderWindowRadius = isHeavyPdf ? RENDER_WINDOW_RADIUS_HEAVY : RENDER_WINDOW_RADIUS_NORMAL;
+
+  // Evict off-screen canvas bitmaps & keep memory flat (~35-55 MB max even on 500-page heavy PDFs)
   const evictOffscreenPages = useCallback(
     (centerPage: number) => {
       if (!numPages) return;
-      const minKeep = Math.max(1, centerPage - RENDER_WINDOW_RADIUS);
-      const maxKeep = Math.min(numPages, centerPage + RENDER_WINDOW_RADIUS);
+      const minKeep = Math.max(1, centerPage - renderWindowRadius);
+      const maxKeep = Math.min(numPages, centerPage + renderWindowRadius);
 
       let evictedAny = false;
       const nextRendered: Record<number, boolean> = { ...renderedPagesRef.current };
@@ -522,7 +767,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         setRenderedPages(nextRendered);
       }
     },
-    [numPages]
+    [numPages, renderWindowRadius]
   );
 
   // Ultra-fast prioritized progressive render queue with offscreen double-buffering & pipelined worker prefetch:
@@ -544,8 +789,8 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         const targetSig = getCurrentRenderSignature();
         evictOffscreenPages(center);
 
-        const minWin = Math.max(1, center - RENDER_WINDOW_RADIUS);
-        const maxWin = Math.min(numPages, center + RENDER_WINDOW_RADIUS);
+        const minWin = Math.max(1, center - renderWindowRadius);
+        const maxWin = Math.min(numPages, center + renderWindowRadius);
 
         const candidates: number[] = [];
         for (let p = minWin; p <= maxWin; p++) {
@@ -596,7 +841,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
 
         try {
           resolvedPage = await pdfDoc.getPage(nextPageNum);
-          if (Math.abs(nextPageNum - activePageRef.current) > RENDER_WINDOW_RADIUS + 1) {
+          if (Math.abs(nextPageNum - activePageRef.current) > renderWindowRadius + 1) {
             try {
               resolvedPage.cleanup();
             } catch {}
@@ -620,7 +865,8 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           const targetCssWidth = Math.max(240, (containerWidthRef.current - 20) * curZoom);
           const cssScale = targetCssWidth / Math.max(1, baseViewport.width);
           const rawDpr = window.devicePixelRatio || 1;
-          let dpr = curZoom > 1.8 ? Math.min(rawDpr, 1.35) : Math.min(rawDpr, 1.75);
+          const maxBaseDpr = isHeavyPdf ? 1.45 : 1.75;
+          let dpr = curZoom > 1.8 ? Math.min(rawDpr, 1.3) : Math.min(rawDpr, maxBaseDpr);
 
           // Cap total pixel count cleanly so huge pages never stall GPU texture upload
           let renderViewport = resolvedPage.getViewport({ scale: cssScale * dpr });
@@ -686,7 +932,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           // Verify still within active window before committing bitmap
           if (
             !cancelledDuringRender &&
-            Math.abs(nextPageNum - activePageRef.current) <= RENDER_WINDOW_RADIUS + 1
+            Math.abs(nextPageNum - activePageRef.current) <= renderWindowRadius + 1
           ) {
             const finalCanvas = canvasElsRef.current.get(nextPageNum);
             if (finalCanvas) {
@@ -740,14 +986,14 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         void processRenderQueue();
       }
     }
-  }, [evictOffscreenPages, getCurrentRenderSignature, numPages, pdfDoc]);
+  }, [evictOffscreenPages, getCurrentRenderSignature, isHeavyPdf, numPages, pdfDoc, renderWindowRadius]);
 
   // Trigger queue when doc mounts, activePage changes, or zoom settles
   useEffect(() => {
     if (!pdfDoc || numPages <= 0) return;
 
     const activeTask = activeRenderTaskRef.current;
-    if (activeTask && Math.abs(activeTask.pageNum - activePage) > RENDER_WINDOW_RADIUS + 1) {
+    if (activeTask && Math.abs(activeTask.pageNum - activePage) > renderWindowRadius + 1) {
       try {
         activeTask.cancel();
       } catch {}
@@ -755,7 +1001,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     }
 
     void processRenderQueue();
-  }, [activePage, numPages, pdfDoc, processRenderQueue, renderEpoch]);
+  }, [activePage, numPages, pdfDoc, processRenderQueue, renderEpoch, renderWindowRadius]);
 
   // Track visible page wrappers via IntersectionObserver + active page center on scroll
   useEffect(() => {
@@ -1111,11 +1357,11 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             }}
             className={
               isOldUi
-                ? 'mx-auto rounded-lg bg-[#0C1320] border border-blue-900/60 flex items-center justify-center text-xs font-medium text-blue-300'
-                : 'mx-auto rounded-md bg-[#1B2233] animate-pulse shadow-[0_6px_22px_rgba(0,0,0,0.4)]'
+                ? 'mx-auto rounded-lg bg-[#0C1320] border border-blue-900/60 flex flex-col items-center justify-center gap-2 text-xs font-medium text-blue-300 px-4 text-center'
+                : 'mx-auto rounded-md bg-[#1B2233] animate-pulse shadow-[0_6px_22px_rgba(0,0,0,0.4)] flex flex-col items-center justify-center gap-2 text-xs font-medium text-slate-300 px-4 text-center'
             }
           >
-            {isOldUi ? 'Opening document...' : null}
+            <span>{loadProgressText || 'Opening document...'}</span>
           </div>
         )}
 
