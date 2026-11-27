@@ -129,6 +129,29 @@ const WORKER_HEALTH_OK_TTL_MS = 5 * 60 * 1000;
 const WORKER_HEALTH_FAIL_TTL_MS = 60 * 1000;
 
 /**
+ * Synchronous lookup for recently verified Worker health so video players mount at 0ms without re-probing.
+ */
+export function getCachedWorkerHealthSync(rawUrl: string): {
+  checked: boolean;
+  ok: boolean;
+  normalized: string;
+} {
+  const check = normalizeAndValidateWorkerUrl(rawUrl);
+  if (!check.valid || !check.normalized) {
+    return { checked: true, ok: false, normalized: '' };
+  }
+  const cached = WORKER_HEALTH_CACHE.get(check.normalized);
+  if (!cached) {
+    return { checked: false, ok: false, normalized: check.normalized };
+  }
+  const ttl = cached.ok ? WORKER_HEALTH_OK_TTL_MS : WORKER_HEALTH_FAIL_TTL_MS;
+  if (Date.now() - cached.checkedAt >= ttl) {
+    return { checked: false, ok: false, normalized: check.normalized };
+  }
+  return { checked: true, ok: cached.ok, normalized: check.normalized };
+}
+
+/**
  * Verifies that a saved Worker base URL actually points to a live StudyAlpha Cloudflare Worker
  * returning CORS-enabled JSON `{ ok: true }` (rejecting arbitrary HTML sites like moviplayer.com).
  */
@@ -151,7 +174,7 @@ export async function probeWorkerHealth(
   }
 
   const ctrl = new AbortController();
-  const timer = window.setTimeout(() => ctrl.abort(), 3000);
+  const timer = window.setTimeout(() => ctrl.abort(), 1200);
   try {
     const resp = await fetch(`${normalized}/health`, {
       method: 'GET',
@@ -417,7 +440,7 @@ async function fetchDriveUpstream(fileId, resourceKey, rangeHeader, method, apiK
   const primaryUrl = buildDriveUrl('usercontent', { id: fileId, export: 'download', confirm: 't', resourcekey: resourceKey });
   const firstResp = await fetch(primaryUrl, { method: effectiveMethod, redirect: 'follow', headers: baseHeaders });
   if (isValid(firstResp)) return firstResp;
-  if (firstResp.status === 416 && method === 'GET') {
+  if (firstResp.status === 416 && method === 'GET' && (!rangeHeader || /^bytes=0-/i.test(rangeHeader))) {
     try { await firstResp.body?.cancel(); } catch {}
     const openResp = await fetch(primaryUrl, { method: 'GET', redirect: 'follow', headers: { ...baseHeaders, Range: 'bytes=0-' } });
     if (isValid(openResp)) return openResp;
@@ -692,6 +715,7 @@ async function handleTsSeekRequest(request, env) {
 }
 
 async function handleDriveStreamRequest(request, env) {
+  try {
   const url = new URL(request.url);
   const fileId = (url.searchParams.get('id') || '').trim();
   const resourceKey = (url.searchParams.get('rk') || '').trim();
@@ -716,7 +740,6 @@ async function handleDriveStreamRequest(request, env) {
   }
   const apiKey = String(env?.GOOGLE_DRIVE_API_KEY || env?.DRIVE_API_KEY || '').trim();
   const authToken = getBearerToken(request);
-  try {
     const driveResponse = await fetchDriveUpstream(fileId, resourceKey, safeRange, method, apiKey, authToken, false);
     if (!isBinaryMediaResponse(driveResponse)) {
       try { await driveResponse.body?.cancel(); } catch {}

@@ -12,7 +12,8 @@ interface AdminPinModalProps {
 }
 
 export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, onSuccess }) => {
-  const { unlockAdminWithPin, soundEnabled, hapticsEnabled } = useStudy();
+  const { unlockAdminWithPin, soundEnabled, hapticsEnabled, uiMode } = useStudy();
+  const isOldUi = uiMode === 'old';
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -81,18 +82,71 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
     }
   };
 
-  const modalContent = (
+  const modalContent = isOldUi ? (
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-backdropFade font-bold overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/85 font-sans text-slate-100 overflow-y-auto"
     >
+      <div className="relative z-10 my-auto w-full max-w-sm rounded-2xl bg-[#080D15] border border-blue-900/70 p-5 space-y-4 shadow-2xl">
+        <div className="flex items-start justify-between gap-2 border-b border-blue-950/80 pb-3">
+          <div>
+            <div className="text-xs font-semibold text-emerald-400">Admin Portal</div>
+            <h3 className="text-base font-bold text-white mt-0.5">Admin Verification</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close admin verification"
+            className="no-liquid w-8 h-8 rounded-lg bg-[#0D1626] border border-blue-900/70 text-slate-300 hover:border-blue-500 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="space-y-3">
+          <input
+            ref={inputRef}
+            type="password"
+            value={pin}
+            onChange={(e) => {
+              setPin(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder="Enter verification code"
+            className="w-full rounded-xl bg-[#05080E] border border-blue-900/70 px-3.5 py-2.5 text-center text-sm font-semibold text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+          />
+
+          {error && (
+            <div className="rounded-xl border border-blue-500/45 bg-blue-950/35 p-2.5 text-xs font-medium text-blue-300 text-center" role="alert">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={isVerifying}
+            className="no-liquid w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+          >
+            {isVerifying ? 'Checking code...' : 'Verify & Open'}
+          </button>
+        </form>
+      </div>
+    </div>
+  ) : (
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isVerifying) onClose();
+      }}
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-y-auto"
+    >
+      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 scrollbar-none select-text text-[#14171F] dark:text-[#F2F4F8]"
+        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-glass-modal p-6 space-y-4 scrollbar-none select-text text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           type="button"

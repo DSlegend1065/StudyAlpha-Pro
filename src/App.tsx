@@ -24,6 +24,7 @@ import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AmbientSmokeBackground } from './components/AmbientSmokeBackground';
 import { LivingBottomBubble } from './components/LivingBottomBubble';
+import { CustomCursorOverlay } from './components/CustomCursorOverlay';
 import { FloatingNotepad } from './components/FloatingNotepad';
 import { OfflineStatusIndicator } from './components/OfflineStatusIndicator';
 import {
@@ -75,13 +76,15 @@ const MainAppContent: React.FC = () => {
     };
   }, []);
 
-  // Global soft water drop sound on interactive button / folder clicks
+  // Soft water-drop audio feedback in Varom UI only (zero visual touch tap ripples or contact flashes)
   useEffect(() => {
-    if (!soundEnabled || typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (uiMode === 'old') return;
+
     const handleGlobalInteractiveClick = (e: MouseEvent) => {
+      if (!soundEnabled) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
-      // Do not trigger Web Audio oscillator inside active video/media modals
       if (target.closest('[data-modal="true"]')) return;
       const interactive = target.closest(
         'button, a, [role="button"], .coloros-folder-card, .coloros17-note-card, .varom-os-note-card, .liquid-btn'
@@ -90,11 +93,12 @@ const MainAppContent: React.FC = () => {
         playSound('water', true);
       }
     };
+
     window.addEventListener('click', handleGlobalInteractiveClick, { capture: true, passive: true });
     return () => {
       window.removeEventListener('click', handleGlobalInteractiveClick, { capture: true });
     };
-  }, [soundEnabled]);
+  }, [soundEnabled, uiMode]);
 
   useEffect(() => {
     const handleRemoteReset = () => {
@@ -187,10 +191,10 @@ const MainAppContent: React.FC = () => {
   return (
     <div
       data-ui-mode={uiMode}
-      className={`min-h-screen w-full font-sans antialiased flex flex-col selection:bg-sky-500 selection:text-white relative transition-colors duration-300 ${
+      className={`min-h-screen w-full antialiased flex flex-col relative ${
         isOldUi
-          ? 'old-ui-active bg-[#050811] text-slate-100'
-          : 'varom-ui-active bg-[#ECF4FC] text-[#14171F]'
+          ? 'old-ui-active font-sans bg-black text-slate-100 selection:bg-emerald-500 selection:text-black'
+          : 'varom-ui-active font-sans bg-[#ECF4FC] text-[#14171F] selection:bg-sky-500 selection:text-white transition-colors duration-300'
       }`}
     >
       {/* Static Backdrop */}
@@ -226,50 +230,86 @@ const MainAppContent: React.FC = () => {
           }}
           className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0"
         >
-          <motion.div
-            key={viewKey}
-            initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: 4 }}
-            animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0 }}
-            transition={isOldUi ? { duration: 0.1, ease: 'linear' } : { duration: 0.14, ease: [0.2, 0, 0, 1] }}
-            className="w-full"
-          >
-            {isAdminPortalOpen && isAdmin ? (
-              <AdminPortalPage
-                onSwitchToLiveMode={() => {
-                  setIsAdminPortalOpen(false);
-                }}
-              />
-            ) : selectedSubjectId ? (
-              <SubjectMaterialsPage
-                onBack={() => {
-                  setSelectedSubjectId(null);
-                  setSelectedSubFolderId(null);
-                }}
-                onOpenAdmin={handleOpenAdmin}
-              />
-            ) : activeNavTab === 'live' ? (
-              <LiveClassroomHub />
-            ) : activeNavTab === 'support' ? (
-              <SupportPage />
-            ) : (
-              <HomePage
-                currentView={homeView}
-                onViewChange={setHomeView}
-                onSelectSubject={(subId) => {
-                  setSelectedSubjectId(subId);
-                  setSelectedSubFolderId(null);
-                  setIsAdminPortalOpen(false);
-                }}
-                onOpenAdmin={handleOpenAdmin}
-              />
-            )}
-          </motion.div>
+          {isOldUi ? (
+            <div key={viewKey} className="w-full">
+              {isAdminPortalOpen && isAdmin ? (
+                <AdminPortalPage
+                  onSwitchToLiveMode={() => {
+                    setIsAdminPortalOpen(false);
+                  }}
+                />
+              ) : selectedSubjectId ? (
+                <SubjectMaterialsPage
+                  onBack={() => {
+                    setSelectedSubjectId(null);
+                    setSelectedSubFolderId(null);
+                  }}
+                  onOpenAdmin={handleOpenAdmin}
+                />
+              ) : activeNavTab === 'live' ? (
+                <LiveClassroomHub />
+              ) : activeNavTab === 'support' ? (
+                <SupportPage />
+              ) : (
+                <HomePage
+                  currentView={homeView}
+                  onViewChange={setHomeView}
+                  onSelectSubject={(subId) => {
+                    setSelectedSubjectId(subId);
+                    setSelectedSubFolderId(null);
+                    setIsAdminPortalOpen(false);
+                  }}
+                  onOpenAdmin={handleOpenAdmin}
+                />
+              )}
+            </div>
+          ) : (
+            <motion.div
+              key={viewKey}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14, ease: [0.2, 0, 0, 1] }}
+              className="w-full"
+            >
+              {isAdminPortalOpen && isAdmin ? (
+                <AdminPortalPage
+                  onSwitchToLiveMode={() => {
+                    setIsAdminPortalOpen(false);
+                  }}
+                />
+              ) : selectedSubjectId ? (
+                <SubjectMaterialsPage
+                  onBack={() => {
+                    setSelectedSubjectId(null);
+                    setSelectedSubFolderId(null);
+                  }}
+                  onOpenAdmin={handleOpenAdmin}
+                />
+              ) : activeNavTab === 'live' ? (
+                <LiveClassroomHub />
+              ) : activeNavTab === 'support' ? (
+                <SupportPage />
+              ) : (
+                <HomePage
+                  currentView={homeView}
+                  onViewChange={setHomeView}
+                  onSelectSubject={(subId) => {
+                    setSelectedSubjectId(subId);
+                    setSelectedSubFolderId(null);
+                    setIsAdminPortalOpen(false);
+                  }}
+                  onOpenAdmin={handleOpenAdmin}
+                />
+              )}
+            </motion.div>
+          )}
         </main>
 
         <Footer />
       </div>
 
       <LivingBottomBubble />
+      {!isOldUi && <CustomCursorOverlay />}
       <FloatingNotepad />
       <ModeSwitchWelcomeOverlay mode={modeSwitchTransition} />
 
@@ -302,18 +342,36 @@ const MainAppContent: React.FC = () => {
         onClose={handleTelegramClose}
       />
 
-      {/* Liquid Acrylic Toast Stack (positioned cleanly above bottom-right Notes FAB) */}
+      {/* Toast Stack */}
       <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:bottom-24 left-3 right-3 sm:left-auto sm:right-5 z-50 flex flex-col items-center sm:items-end gap-2 sm:max-w-sm pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
             onClick={() => removeToast(t.id)}
-            className="pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full liquid-acrylic-bar text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] animate-fadeIn transition cursor-pointer"
+            className={
+              isOldUi
+                ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#0A1019] border border-blue-500/45 text-xs font-semibold text-slate-100 cursor-pointer'
+                : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full liquid-acrylic-bar text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] animate-fadeIn transition cursor-pointer'
+            }
           >
-            {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
-            {t.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />}
-            {t.type === 'theme' && <Palette className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />}
-            {t.type === 'info' && <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
+            {isOldUi ? (
+              <>
+                {t.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : t.type === 'error' ? (
+                  <AlertCircle className="w-4 h-4 text-blue-400 shrink-0" />
+                ) : (
+                  <Info className="w-4 h-4 text-emerald-400 shrink-0" />
+                )}
+              </>
+            ) : (
+              <>
+                {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                {t.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />}
+                {t.type === 'theme' && <Palette className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />}
+                {t.type === 'info' && <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
+              </>
+            )}
             <span>{t.message}</span>
           </div>
         ))}
@@ -324,7 +382,9 @@ const MainAppContent: React.FC = () => {
 
 const AdaptiveMotionWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isLowEndDevice } = useMotionBlur();
-  return <MotionConfig reducedMotion={isLowEndDevice ? 'always' : 'user'}>{children}</MotionConfig>;
+  const { uiMode } = useStudy();
+  const disableMotion = uiMode === 'old' || isLowEndDevice;
+  return <MotionConfig reducedMotion={disableMotion ? 'always' : 'user'}>{children}</MotionConfig>;
 };
 
 export default function App() {

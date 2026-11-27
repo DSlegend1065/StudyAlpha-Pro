@@ -6,10 +6,10 @@ interface ElasticScrollRowProps {
 }
 
 /**
- * Frictionless Horizontal Elastic Swipe Row
- * - Preserves 100% native touch horizontal scrolling
- * - Caches scroll bounds on touchstart (zero scrollWidth layout reflow during touchmove)
- * - Releases with crisp rubber-band boundary spring oscillation when hitting left/right ends
+ * Frictionless Horizontal Elastic Swipe Row (120fps GPU Compositor)
+ * - Supports native touch horizontal scrolling AND desktop pointer drag-scroll
+ * - Applies subtle velocity/rubber-band skew resistance when pulled past edges
+ * - Scopes `will-change: transform` strictly during active drag/spring and clears at rest
  */
 export const ElasticScrollRow: React.FC<ElasticScrollRowProps> = ({
   children,
@@ -32,16 +32,26 @@ export const ElasticScrollRow: React.FC<ElasticScrollRowProps> = ({
     let rafId: number | null = null;
     let wheelResetTimer: number | null = null;
 
+    // Desktop pointer drag-to-scroll state
+    let mouseDown = false;
+    let mouseStartX = 0;
+    let mouseStartScrollLeft = 0;
+    let movedPastClick = false;
+    let suppressClick = false;
+
     const STIFFNESS = 340;
-    const DAMPING = 20;
-    const MAX_OVERDRAG = 40;
+    const DAMPING = 22;
+    const MAX_OVERDRAG = 42;
 
     const applyTransform = (x: number) => {
       if (Math.abs(x) < 0.15 && !dragging && Math.abs(velocity) < 1.5) {
         inner.style.transform = '';
+        inner.style.willChange = 'auto';
         return;
       }
-      inner.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
+      inner.style.willChange = 'transform';
+      const skewDeg = Math.max(-1.6, Math.min(1.6, -(x / MAX_OVERDRAG) * 1.4));
+      inner.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0) skewX(${skewDeg.toFixed(2)}deg)`;
     };
 
     const tickSpring = (now: number) => {
@@ -109,6 +119,67 @@ export const ElasticScrollRow: React.FC<ElasticScrollRowProps> = ({
       }
     };
 
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      mouseDown = true;
+      movedPastClick = false;
+      mouseStartX = e.clientX;
+      mouseStartScrollLeft = scroller.scrollLeft;
+      cachedMaxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (!mouseDown) return;
+      const dx = e.clientX - mouseStartX;
+      if (!movedPastClick && Math.abs(dx) < 6) return;
+      movedPastClick = true;
+      suppressClick = true;
+
+      const targetScroll = mouseStartScrollLeft - dx;
+      if (targetScroll < 0) {
+        scroller.scrollLeft = 0;
+        const over = Math.abs(targetScroll);
+        dragging = true;
+        offset = (MAX_OVERDRAG * over) / (over + 120);
+        applyTransform(offset);
+      } else if (targetScroll > cachedMaxScroll) {
+        scroller.scrollLeft = cachedMaxScroll;
+        const over = targetScroll - cachedMaxScroll;
+        dragging = true;
+        offset = -((MAX_OVERDRAG * over) / (over + 120));
+        applyTransform(offset);
+      } else {
+        scroller.scrollLeft = targetScroll;
+        if (dragging) {
+          dragging = false;
+          ensureLoop();
+        }
+      }
+    };
+
+    const onMouseUp = () => {
+      if (!mouseDown) return;
+      mouseDown = false;
+      if (dragging) {
+        dragging = false;
+        velocity = -Math.sign(offset) * 140;
+        ensureLoop();
+      }
+      if (suppressClick) {
+        window.setTimeout(() => {
+          suppressClick = false;
+        }, 40);
+      }
+    };
+
+    const onClickCapture = (e: MouseEvent) => {
+      if (suppressClick) {
+        e.preventDefault();
+        e.stopPropagation();
+        suppressClick = false;
+      }
+    };
+
     const onWheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 4) return;
       const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
@@ -131,6 +202,10 @@ export const ElasticScrollRow: React.FC<ElasticScrollRowProps> = ({
     scroller.addEventListener('touchmove', onTouchMove, { passive: true });
     scroller.addEventListener('touchend', onTouchEnd, { passive: true });
     scroller.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    scroller.addEventListener('mousedown', onMouseDown, { passive: true });
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
+    window.addEventListener('mouseup', onMouseUp, { passive: true });
+    scroller.addEventListener('click', onClickCapture, { capture: true });
     scroller.addEventListener('wheel', onWheel, { passive: true });
 
     return () => {
@@ -138,6 +213,10 @@ export const ElasticScrollRow: React.FC<ElasticScrollRowProps> = ({
       scroller.removeEventListener('touchmove', onTouchMove);
       scroller.removeEventListener('touchend', onTouchEnd);
       scroller.removeEventListener('touchcancel', onTouchEnd);
+      scroller.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      scroller.removeEventListener('click', onClickCapture, { capture: true });
       scroller.removeEventListener('wheel', onWheel);
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (wheelResetTimer !== null) clearTimeout(wheelResetTimer);
@@ -147,6 +226,7 @@ export const ElasticScrollRow: React.FC<ElasticScrollRowProps> = ({
   return (
     <div
       ref={scrollRef}
+      data-swipeable="true"
       className={`overflow-x-auto scrollbar-none ${className}`}
       style={{ overscrollBehaviorX: 'contain' }}
     >

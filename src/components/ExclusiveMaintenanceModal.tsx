@@ -35,26 +35,28 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
   };
 
   return createPortal(
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.14 }}
+    <div
       onClick={(e) => {
         if (e.target === e.currentTarget) handleDismiss();
       }}
-      className={`fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto ${
-        isOldUi ? 'bg-black/82' : 'bg-slate-900/55 backdrop-blur-sm'
-      }`}
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
     >
+      <div
+        aria-hidden="true"
+        className={
+          isOldUi
+            ? 'fixed inset-0 pointer-events-none bg-black/82 animate-backdropFade'
+            : 'liquid-glass-backdrop animate-backdropFade'
+        }
+      />
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 620, damping: 36, mass: 0.52 }}
-        className={`relative w-full max-w-md my-auto overflow-hidden ${
+        className={`relative z-10 w-full max-w-md my-auto overflow-hidden ${
           isOldUi
             ? 'rounded-2xl bg-[#0B1120] border border-amber-500/35 p-5 sm:p-6 text-white shadow-2xl'
-            : 'rounded-[28px] bg-white border border-amber-200/90 p-5 sm:p-7 text-[#14171F] shadow-[0_24px_60px_-14px_rgba(15,23,42,0.28)]'
+            : 'rounded-[28px] liquid-glass-modal p-5 sm:p-7 text-[#14171F] dark:text-[#F2F4F8]'
         }`}
       >
         {/* Top Row: Icon + Heading + Close X */}
@@ -165,7 +167,7 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
           Understood, Go Back
         </button>
       </motion.div>
-    </motion.div>,
+    </div>,
     document.body
   );
 };

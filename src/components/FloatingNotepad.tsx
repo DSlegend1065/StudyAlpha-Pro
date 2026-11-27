@@ -19,6 +19,7 @@ import { useStudy } from '../context/StudyContext';
 import { useMotionBlur } from '../context/MotionBlurContext';
 import { reportSilentGlitch } from '../services/backgroundOptimizerService';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { useSwipeDrag } from '../utils/swipePhysics';
 
 export interface StudentNote {
   id: string;
@@ -90,6 +91,15 @@ export const FloatingNotepad: React.FC = () => {
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
 
   const fileImportRef = useRef<HTMLInputElement>(null);
+  const { targetRef: notepadSheetRef, handleRef: notepadHandleRef } = useSwipeDrag<HTMLDivElement>({
+    axis: 'y',
+    threshold: 95,
+    velocityThreshold: 0.48,
+    oppositeResistance: 0.18,
+    tiltDeg: 1.4,
+    enabled: isOpen && !isLowEndDevice && uiMode !== 'old',
+    onDismiss: () => setIsOpen(false)
+  });
 
   // Auto-hide the floating Notes button strictly during fullscreen video mode
   useEffect(() => {
@@ -365,67 +375,62 @@ export const FloatingNotepad: React.FC = () => {
     <>
       {/* Persistent Floating Bottom-Right Notes Action Button (Auto-hidden during video/PDF modal or fullscreen) */}
       {!isVideoFullscreen && !activePreviewMaterial && (
-        <button
-          type="button"
-          onClick={handleOpen}
-          aria-label="Open Notepad"
-          style={{
-            position: 'fixed',
-            right: '1.25rem',
-            bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)',
-            zIndex: 2147483640,
-            transform: 'translate3d(0, 0, 0)',
-            ...(isOldUi
-              ? {}
-              : {
-                  background:
-                    'linear-gradient(135deg, rgba(255, 255, 255, 0.88) 0%, rgba(232, 246, 255, 0.82) 100%)',
-                  backdropFilter: 'blur(18px) saturate(185%)',
-                  WebkitBackdropFilter: 'blur(18px) saturate(185%)',
-                  border: '1px solid rgba(255, 255, 255, 0.92)',
-                  boxShadow:
-                    'inset 0 1.5px 2px rgba(255, 255, 255, 0.96), 0 10px 28px -4px rgba(14, 165, 233, 0.28), 0 4px 12px rgba(15, 23, 42, 0.12)'
-                })
-          }}
-          className={`liquid-btn fixed right-4 sm:right-6 flex items-center gap-2.5 px-4 sm:px-5 py-2.5 sm:py-3 rounded-full cursor-pointer min-h-[48px] transition-transform duration-200 active:scale-95 ${
-            isOldUi
-              ? 'bg-[#0b1222] border-2 border-amber-400/65 text-white shadow-[0_12px_30px_rgba(0,0,0,0.78)]'
-              : 'varom-water-lens-pill text-[#0F172A]'
-          }`}
-        >
-          <span
-            style={
-              isOldUi
-                ? undefined
-                : {
-                    background:
-                      'linear-gradient(135deg, #0ea5e9 0%, #06b6d4 100%)',
-                    boxShadow: '0 4px 10px rgba(14, 165, 233, 0.35)'
-                  }
-            }
-            className={`flex h-8 w-8 items-center justify-center rounded-full ${
-              isOldUi
-                ? 'bg-gradient-to-br from-amber-500 to-orange-500 text-slate-950 shadow-md'
-                : 'text-white'
-            }`}
+        isOldUi ? (
+          <button
+            type="button"
+            onClick={handleOpen}
+            aria-label="Open Notepad"
+            style={{
+              position: 'fixed',
+              right: '1rem',
+              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)',
+              zIndex: 2147483640
+            }}
+            className="no-liquid fixed flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-400/50 text-white px-4 py-2.5 font-sans text-xs font-semibold shadow-lg cursor-pointer transition-colors"
           >
-            <NotebookPen className="w-4 h-4 stroke-[2.4]" />
-          </span>
-          <span className="text-xs sm:text-sm font-extrabold tracking-tight">
-            Notes
-          </span>
-          {nonEmptyCount > 0 && (
+            <NotebookPen className="w-4 h-4 shrink-0" />
+            <span>Notes{nonEmptyCount > 0 ? ` (${nonEmptyCount})` : ''}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleOpen}
+            aria-label="Open Notepad"
+            style={{
+              position: 'fixed',
+              right: '1.25rem',
+              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)',
+              zIndex: 2147483640,
+              transform: 'translate3d(0, 0, 0)',
+              background:
+                'linear-gradient(135deg, rgba(255, 255, 255, 0.88) 0%, rgba(232, 246, 255, 0.82) 100%)',
+              backdropFilter: 'blur(18px) saturate(185%)',
+              WebkitBackdropFilter: 'blur(18px) saturate(185%)',
+              border: '1px solid rgba(255, 255, 255, 0.92)',
+              boxShadow:
+                'inset 0 1.5px 2px rgba(255, 255, 255, 0.96), 0 10px 28px -4px rgba(14, 165, 233, 0.28), 0 4px 12px rgba(15, 23, 42, 0.12)'
+            }}
+            className="liquid-btn fixed right-4 sm:right-6 flex items-center gap-2.5 px-4 sm:px-5 py-2.5 sm:py-3 rounded-full cursor-pointer min-h-[48px] varom-water-lens-pill text-[#0F172A]"
+          >
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold tabular-nums ${
-                isOldUi
-                  ? 'bg-amber-500/20 text-amber-300'
-                  : 'bg-sky-500/15 text-sky-800 border border-sky-400/35'
-              }`}
+              style={{
+                background: 'linear-gradient(135deg, #0ea5e9 0%, #06b6d4 100%)',
+                boxShadow: '0 4px 10px rgba(14, 165, 233, 0.35)'
+              }}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white"
             >
-              {nonEmptyCount}
+              <NotebookPen className="w-4 h-4 stroke-[2.4]" />
             </span>
-          )}
-        </button>
+            <span className="text-xs sm:text-sm font-extrabold tracking-tight">
+              Notes
+            </span>
+            {nonEmptyCount > 0 && (
+              <span className="rounded-full px-2 py-0.5 text-[10px] font-mono font-bold tabular-nums bg-sky-500/15 text-sky-800 border border-sky-400/35">
+                {nonEmptyCount}
+              </span>
+            )}
+          </button>
+        )
       )}
 
       {/* Full Working Notepad Drawer / Modal */}
@@ -436,46 +441,60 @@ export const FloatingNotepad: React.FC = () => {
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
-          className="fixed inset-0 z-[2147483647] flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-md animate-backdropFade"
+          className={`fixed inset-0 z-[2147483647] flex items-end sm:items-center justify-center sm:p-4 ${
+            isOldUi ? 'bg-black/85 font-sans' : ''
+          }`}
         >
+          {!isOldUi && <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />}
           <motion.div
+            ref={notepadSheetRef}
             data-notepad-sheet="true"
-            initial={{ opacity: 0, y: isLowEndDevice ? 6 : 24, scale: isLowEndDevice ? 1 : 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={isLowEndDevice ? { duration: 0.14 } : { type: 'spring', stiffness: 360, damping: 28, mass: 0.85 }}
-            className={`relative w-full sm:max-w-4xl h-[92dvh] sm:h-[min(86dvh,780px)] pb-[env(safe-area-inset-bottom,0px)] sm:pb-0 rounded-t-[28px] sm:rounded-[28px] shadow-2xl flex flex-col overflow-hidden ${
+            data-swipeable={isOldUi ? undefined : 'true'}
+            initial={isOldUi ? false : { opacity: 0, y: isLowEndDevice ? 6 : 24, scale: isLowEndDevice ? 1 : 0.96 }}
+            animate={isOldUi ? undefined : { opacity: 1, y: 0, scale: 1 }}
+            transition={isOldUi ? { duration: 0 } : isLowEndDevice ? { duration: 0.14 } : { type: 'spring', stiffness: 400, damping: 30, mass: 0.8 }}
+            className={`relative z-10 w-full sm:max-w-4xl h-[92dvh] sm:h-[min(86dvh,780px)] pb-[env(safe-area-inset-bottom,0px)] sm:pb-0 flex flex-col overflow-hidden ${
               isOldUi
-                ? 'bg-[#0b1120] border border-white/15 text-slate-100'
-                : 'bg-white/90 dark:bg-[#111827]/92 backdrop-blur-2xl border border-white/90 dark:border-white/20 text-[#0F172A] dark:text-[#F2F4F8]'
+                ? 'rounded-t-2xl sm:rounded-2xl bg-[#070B12] border border-blue-900/70 text-slate-100 font-sans shadow-2xl'
+                : 'rounded-t-[28px] sm:rounded-[28px] liquid-glass-modal text-[#0F172A] dark:text-[#F2F4F8]'
             }`}
           >
-            {/* Mobile Grab Handle */}
-            <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
-              <div className={`w-10 h-1 rounded-full ${isOldUi ? 'bg-white/25' : 'bg-slate-400/50'}`} />
-            </div>
+            {/* Mobile Grab Handle + Swipeable Header */}
+            <div ref={(el) => { notepadHandleRef.current = el; }}>
+              {!isOldUi && (
+                <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0 cursor-grab active:cursor-grabbing">
+                  <div className="w-10 h-1 rounded-full bg-slate-400/50" />
+                </div>
+              )}
 
               {/* Notepad Top Bar */}
               <div
                 className={`flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b shrink-0 ${
                   isOldUi
-                    ? 'border-white/15 bg-[#0f172a]'
+                    ? 'border-blue-900/60 bg-[#0A1019]'
                     : 'border-slate-200/80 dark:border-white/15 bg-white/70 dark:bg-slate-900/60'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-[14px] bg-gradient-to-br from-sky-500 to-cyan-500 flex items-center justify-center text-white shrink-0 shadow-sm">
+                  <div
+                    className={`w-9 h-9 flex items-center justify-center shrink-0 ${
+                      isOldUi
+                        ? 'rounded-xl bg-blue-600/20 border border-blue-500/40 text-blue-400'
+                        : 'rounded-[14px] bg-gradient-to-br from-sky-500 to-cyan-500 text-white shadow-sm'
+                    }`}
+                  >
                     <NotebookPen className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-sm sm:text-base font-extrabold truncate">
+                    <h2 className="text-sm sm:text-base font-bold truncate">
                       Quick Notepad
                     </h2>
                     <p
-                      className={`text-[11px] font-semibold flex items-center gap-1.5 ${
-                        isOldUi ? 'text-slate-300' : 'text-slate-600 dark:text-slate-300'
+                      className={`text-[11px] font-medium flex items-center gap-1.5 ${
+                        isOldUi ? 'text-slate-400' : 'text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      <Check className="w-3 h-3 text-emerald-500 shrink-0" />
+                      <Check className="w-3 h-3 shrink-0 text-emerald-400" />
                       <span>
                         {saveState === 'saving'
                           ? 'Saving on website...'
@@ -489,7 +508,11 @@ export const FloatingNotepad: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleCreateNote}
-                    className="liquid-btn px-3.5 sm:px-4 py-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer min-h-[40px] whitespace-nowrap shadow-md"
+                    className={`px-3.5 sm:px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer min-h-[40px] whitespace-nowrap ${
+                      isOldUi
+                        ? 'no-liquid rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-colors'
+                        : 'liquid-btn rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white shadow-md'
+                    }`}
                   >
                     <Plus className="w-4 h-4 shrink-0" />
                     <span>New Note</span>
@@ -499,16 +522,17 @@ export const FloatingNotepad: React.FC = () => {
                     type="button"
                     onClick={() => setIsOpen(false)}
                     aria-label="Close Notepad"
-                    className={`liquid-btn w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer shadow-sm ${
+                    className={`w-10 h-10 border flex items-center justify-center cursor-pointer ${
                       isOldUi
-                        ? 'bg-slate-800 border-white/20 text-slate-200 hover:bg-slate-700'
-                        : 'bg-white/95 dark:bg-slate-800 border-slate-300 dark:border-white/20 text-slate-700 dark:text-slate-200 hover:text-slate-950'
+                        ? 'no-liquid rounded-xl bg-[#0D1626] border-blue-900/70 text-slate-300 hover:border-blue-500 hover:text-white transition-colors'
+                        : 'liquid-btn rounded-full bg-white/95 dark:bg-slate-800 border-slate-300 dark:border-white/20 text-slate-700 dark:text-slate-200 hover:text-slate-950 shadow-sm'
                     }`}
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
               </div>
+            </div>
 
               {/* Workspace */}
               <div className="flex-1 min-h-0 flex flex-col sm:flex-row overflow-hidden">
@@ -516,19 +540,19 @@ export const FloatingNotepad: React.FC = () => {
                 <aside
                   className={`sm:w-64 md:w-72 border-b sm:border-b-0 sm:border-r flex flex-col shrink-0 ${
                     isOldUi
-                      ? 'border-white/15 bg-[#090e1a]'
+                      ? 'border-blue-900/60 bg-[#060A10]'
                       : 'border-slate-200/80 dark:border-white/15 bg-slate-100/80 dark:bg-slate-900/65'
                   }`}
                 >
                   <div
                     className={`p-2.5 sm:p-3 border-b shrink-0 ${
-                      isOldUi ? 'border-white/10' : 'border-slate-200/70 dark:border-white/10'
+                      isOldUi ? 'border-blue-900/50' : 'border-slate-200/70 dark:border-white/10'
                     }`}
                   >
                     <div className="relative">
                       <Search
                         className={`w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
-                          isOldUi ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
+                          isOldUi ? 'text-blue-400' : 'text-slate-500 dark:text-slate-400'
                         }`}
                       />
                       <input
@@ -536,10 +560,10 @@ export const FloatingNotepad: React.FC = () => {
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         placeholder="Search notes..."
-                        className={`w-full pl-9 pr-3 py-2 rounded-full border text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/40 ${
+                        className={`w-full pl-9 pr-3 py-2 border text-xs font-medium focus:outline-none ${
                           isOldUi
-                            ? 'bg-slate-900 border-white/15 text-slate-100 placeholder-slate-400'
-                            : 'bg-white/95 dark:bg-slate-800 border-slate-300/80 dark:border-white/15 text-slate-900 dark:text-slate-100 placeholder-slate-500'
+                            ? 'rounded-xl bg-[#0A1019] border-blue-900/70 text-white placeholder-slate-500 focus:border-emerald-500'
+                            : 'rounded-full focus:ring-2 focus:ring-sky-500/40 bg-white/95 dark:bg-slate-800 border-slate-300/80 dark:border-white/15 text-slate-900 dark:text-slate-100 placeholder-slate-500'
                         }`}
                       />
                     </div>
@@ -556,22 +580,22 @@ export const FloatingNotepad: React.FC = () => {
                             setActiveNoteId(note.id);
                             setConfirmDeleteId(null);
                           }}
-                          className={`group rounded-[16px] p-2.5 border transition cursor-pointer flex items-center sm:items-start justify-between gap-2 min-w-[185px] sm:min-w-0 sm:w-full shrink-0 ${
+                          className={`group p-2.5 border cursor-pointer flex items-center sm:items-start justify-between gap-2 min-w-[185px] sm:min-w-0 sm:w-full shrink-0 transition-colors ${
                             isSelected
                               ? isOldUi
-                                ? 'bg-sky-500/20 border-sky-400/60 text-white'
-                                : 'bg-sky-50 border-sky-500 text-slate-950 dark:bg-sky-500/20 dark:border-sky-400 dark:text-white shadow-sm'
+                                ? 'rounded-xl bg-blue-600/20 border-blue-500 text-white'
+                                : 'rounded-[16px] transition bg-sky-50 border-sky-500 text-slate-950 dark:bg-sky-500/20 dark:border-sky-400 dark:text-white shadow-sm'
                               : isOldUi
-                              ? 'bg-slate-900/90 border-white/15 text-slate-200 hover:border-sky-400/40'
-                              : 'bg-white/95 dark:bg-slate-800/90 border-slate-200/90 dark:border-white/15 text-slate-900 dark:text-slate-100 hover:border-sky-400'
+                              ? 'rounded-xl bg-[#0A1019] border-blue-950/80 text-slate-200 hover:border-blue-700'
+                              : 'rounded-[16px] transition bg-white/95 dark:bg-slate-800/90 border-slate-200/90 dark:border-white/15 text-slate-900 dark:text-slate-100 hover:border-sky-400'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               {note.pinned && (
-                                <Pin className="w-3 h-3 text-amber-500 shrink-0" />
+                                <Pin className={`w-3 h-3 shrink-0 ${isOldUi ? 'text-emerald-400' : 'text-amber-500'}`} />
                               )}
-                              <p className="text-xs font-extrabold truncate">
+                              <p className="text-xs font-bold truncate">
                                 {note.title || 'Untitled Note'}
                               </p>
                             </div>
@@ -601,11 +625,13 @@ export const FloatingNotepad: React.FC = () => {
                                 );
                               }}
                               title={note.pinned ? 'Unpin' : 'Pin to top'}
-                              className={`no-liquid p-1.5 rounded-lg cursor-pointer border ${
-                                note.pinned
+                              className={`no-liquid p-1.5 cursor-pointer border rounded-lg transition-colors ${
+                                isOldUi
+                                  ? note.pinned
+                                    ? 'bg-emerald-600 text-white border-emerald-500'
+                                    : 'bg-[#0D1626] text-slate-300 border-blue-900/70 hover:border-emerald-500'
+                                  : note.pinned
                                   ? 'text-amber-600 bg-amber-500/15 border-amber-400/40'
-                                  : isOldUi
-                                  ? 'text-slate-300 border-white/10 bg-slate-800 hover:text-white'
                                   : 'text-slate-600 border-slate-200 bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:bg-slate-700 dark:border-white/10'
                               }`}
                             >
@@ -619,11 +645,13 @@ export const FloatingNotepad: React.FC = () => {
                                 handleDeleteNote(note.id);
                               }}
                               title={isConfirming ? 'Tap again to delete' : 'Delete note'}
-                              className={`no-liquid px-1.5 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer border ${
-                                isConfirming
+                              className={`no-liquid px-1.5 py-1.5 text-[10px] font-semibold cursor-pointer border rounded-lg transition-colors ${
+                                isOldUi
+                                  ? isConfirming
+                                    ? 'bg-blue-600 text-white border-blue-500'
+                                    : 'bg-[#0D1626] text-slate-300 border-blue-900/70 hover:border-blue-500'
+                                  : isConfirming
                                   ? 'bg-rose-600 text-white border-rose-600'
-                                  : isOldUi
-                                  ? 'text-slate-300 border-white/10 bg-slate-800 hover:text-rose-400'
                                   : 'text-slate-600 border-slate-200 bg-slate-50 hover:text-rose-600 dark:text-slate-300 dark:bg-slate-700 dark:border-white/10'
                               }`}
                             >
@@ -645,24 +673,28 @@ export const FloatingNotepad: React.FC = () => {
                         value={activeNote.title}
                         onChange={(e) => updateActiveNote({ title: e.target.value })}
                         placeholder="Note title..."
-                        className={`flex-1 px-4 py-2.5 rounded-full border text-sm font-bold focus:outline-none focus:ring-2 focus:ring-sky-500/40 min-h-[44px] ${
+                        className={`flex-1 px-4 py-2.5 border text-sm font-bold focus:outline-none min-h-[44px] ${
                           isOldUi
-                            ? 'bg-slate-900 border-white/20 text-white placeholder-slate-400'
-                            : 'bg-white/95 dark:bg-slate-800/90 border-slate-300/80 dark:border-white/20 text-slate-950 dark:text-white placeholder-slate-500'
+                            ? 'rounded-xl bg-[#0A1019] border-blue-900/70 text-white placeholder-slate-500 focus:border-emerald-500'
+                            : 'rounded-full focus:ring-2 focus:ring-sky-500/40 bg-white/95 dark:bg-slate-800/90 border-slate-300/80 dark:border-white/20 text-slate-950 dark:text-white placeholder-slate-500'
                         }`}
                       />
                       <select
                         value={activeNote.subject}
                         onChange={(e) => updateActiveNote({ subject: e.target.value })}
                         aria-label="Select subject"
-                        className={`sm:w-40 px-4 py-2.5 rounded-full border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-sky-500/40 min-h-[44px] cursor-pointer ${
+                        className={`sm:w-40 px-4 py-2.5 border text-xs font-bold focus:outline-none min-h-[44px] cursor-pointer ${
                           isOldUi
-                            ? 'bg-slate-900 border-white/20 text-sky-300'
-                            : 'bg-white/95 dark:bg-slate-800/90 border-slate-300/80 dark:border-white/20 text-sky-700 dark:text-sky-300'
+                            ? 'rounded-xl bg-[#0A1019] border-blue-900/70 text-emerald-400 focus:border-emerald-500'
+                            : 'rounded-full focus:ring-2 focus:ring-sky-500/40 bg-white/95 dark:bg-slate-800/90 border-slate-300/80 dark:border-white/20 text-sky-700 dark:text-sky-300'
                         }`}
                       >
                         {SUBJECT_TAGS.map((tag) => (
-                          <option key={tag} value={tag} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                          <option
+                            key={tag}
+                            value={tag}
+                            className={isOldUi ? 'bg-[#080D15] text-slate-100' : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white'}
+                          >
                             {tag}
                           </option>
                         ))}
@@ -673,17 +705,17 @@ export const FloatingNotepad: React.FC = () => {
                       value={activeNote.content}
                       onChange={(e) => updateActiveNote({ content: e.target.value })}
                       placeholder="Write your class notes, formulas, or key points here..."
-                      className={`flex-1 min-h-[110px] sm:min-h-[160px] w-full resize-none rounded-[20px] border p-4 text-sm font-medium leading-relaxed focus:outline-none focus:ring-2 focus:ring-sky-500/40 ${
+                      className={`flex-1 min-h-[110px] sm:min-h-[160px] w-full resize-none border p-4 text-sm font-medium leading-relaxed focus:outline-none ${
                         isOldUi
-                          ? 'bg-slate-900 border-white/15 text-slate-100 placeholder-slate-400'
-                          : 'bg-white/95 dark:bg-slate-800/90 border-slate-300/80 dark:border-white/20 text-slate-900 dark:text-slate-100 placeholder-slate-500'
+                          ? 'rounded-xl bg-[#0A1019] border-blue-900/70 text-slate-100 placeholder-slate-500 focus:border-emerald-500'
+                          : 'rounded-[20px] focus:ring-2 focus:ring-sky-500/40 bg-white/95 dark:bg-slate-800/90 border-slate-300/80 dark:border-white/20 text-slate-900 dark:text-slate-100 placeholder-slate-500'
                       }`}
                     />
 
                     <div className="flex flex-col gap-2.5 pt-1 shrink-0">
                       <div
-                        className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold tabular-nums ${
-                          isOldUi ? 'text-slate-300' : 'text-slate-600 dark:text-slate-300'
+                        className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium tabular-nums ${
+                          isOldUi ? 'text-slate-400' : 'text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         <span>
@@ -702,10 +734,10 @@ export const FloatingNotepad: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleManualWebsiteSave}
-                          className={`liquid-btn px-3.5 py-2.5 rounded-full border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap shadow-sm ${
+                          className={`px-3.5 py-2.5 border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap ${
                             isOldUi
-                              ? 'bg-emerald-600/25 border-emerald-400/50 text-emerald-200'
-                              : 'bg-emerald-50 border-emerald-400 text-emerald-800 dark:bg-emerald-500/20 dark:border-emerald-400/50 dark:text-emerald-200'
+                              ? 'no-liquid rounded-xl bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white transition-colors'
+                              : 'liquid-btn rounded-full shadow-sm bg-emerald-50 border-emerald-400 text-emerald-800 dark:bg-emerald-500/20 dark:border-emerald-400/50 dark:text-emerald-200'
                           }`}
                         >
                           <Save className="w-4 h-4 shrink-0" />
@@ -715,7 +747,11 @@ export const FloatingNotepad: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleSaveToPhone}
-                          className="liquid-btn px-3.5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap shadow-md"
+                          className={`px-3.5 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap ${
+                            isOldUi
+                              ? 'no-liquid rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white transition-colors'
+                              : 'liquid-btn rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white shadow-md'
+                          }`}
                         >
                           <Download className="w-4 h-4 shrink-0" />
                           <span>Save to Phone</span>
@@ -724,39 +760,39 @@ export const FloatingNotepad: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleShareOrCopyNote}
-                          className={`liquid-btn px-3.5 py-2.5 rounded-full border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap shadow-sm ${
+                          className={`px-3.5 py-2.5 border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap ${
                             isOldUi
-                              ? 'bg-slate-800 border-white/20 text-slate-100'
-                              : 'bg-white/95 dark:bg-slate-800 border-slate-300 dark:border-white/20 text-slate-900 dark:text-slate-100'
+                              ? 'no-liquid rounded-xl bg-[#0D1626] border-blue-900/70 text-slate-200 hover:border-blue-500 transition-colors'
+                              : 'liquid-btn rounded-full shadow-sm bg-white/95 dark:bg-slate-800 border-slate-300 dark:border-white/20 text-slate-900 dark:text-slate-100'
                           }`}
                         >
-                          <Share2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                          <Share2 className={`w-4 h-4 shrink-0 ${isOldUi ? 'text-blue-400' : 'text-sky-600 dark:text-sky-400'}`} />
                           <span>Share</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={handleExportAllToPhone}
-                          className={`liquid-btn px-3.5 py-2.5 rounded-full border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap shadow-sm ${
+                          className={`px-3.5 py-2.5 border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap ${
                             isOldUi
-                              ? 'bg-slate-800 border-white/20 text-slate-100'
-                              : 'bg-white/95 dark:bg-slate-800 border-slate-300 dark:border-white/20 text-slate-900 dark:text-slate-100'
+                              ? 'no-liquid rounded-xl bg-[#0D1626] border-blue-900/70 text-slate-200 hover:border-blue-500 transition-colors'
+                              : 'liquid-btn rounded-full shadow-sm bg-white/95 dark:bg-slate-800 border-slate-300 dark:border-white/20 text-slate-900 dark:text-slate-100'
                           }`}
                         >
-                          <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <FileText className={`w-4 h-4 shrink-0 ${isOldUi ? 'text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`} />
                           <span>Export All</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => fileImportRef.current?.click()}
-                          className={`liquid-btn col-span-2 sm:col-span-1 px-3.5 py-2.5 rounded-full border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap shadow-sm ${
+                          className={`col-span-2 sm:col-span-1 px-3.5 py-2.5 border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap ${
                             isOldUi
-                              ? 'bg-slate-800 border-white/20 text-slate-100'
-                              : 'bg-white/95 dark:bg-slate-800 border-slate-300 dark:border-white/20 text-slate-900 dark:text-slate-100'
+                              ? 'no-liquid rounded-xl bg-[#0D1626] border-blue-900/70 text-slate-200 hover:border-emerald-500 transition-colors'
+                              : 'liquid-btn rounded-full shadow-sm bg-white/95 dark:bg-slate-800 border-slate-300 dark:border-white/20 text-slate-900 dark:text-slate-100'
                           }`}
                         >
-                          <Upload className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <Upload className={`w-4 h-4 shrink-0 ${isOldUi ? 'text-emerald-400' : 'text-emerald-600 dark:text-emerald-400'}`} />
                           <span>Load .txt</span>
                         </button>
                         <input

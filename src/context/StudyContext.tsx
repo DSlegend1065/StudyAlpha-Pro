@@ -737,7 +737,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         root.classList.add('dark');
         root.classList.remove('amoled');
         root.style.colorScheme = 'dark';
-        if (metaTheme) metaTheme.setAttribute('content', '#050811');
+        if (metaTheme) metaTheme.setAttribute('content', '#000000');
       }
     } catch {}
   }, [uiMode]);
@@ -1047,12 +1047,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         modeSwitchTimerRef.current = window.setTimeout(() => {
           setModeSwitchTransition(null);
           modeSwitchTimerRef.current = null;
-        }, res.uiMode === 'varom' ? 2000 : 1200);
+        }, res.uiMode === 'varom' ? 2000 : 650);
       }
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
       showToast(
-        res.uiMode === 'old' ? 'Welcome to Old UI (dark)' : 'Welcome to Varom UI (Light Mode)',
+        res.uiMode === 'old' ? 'Welcome to Old UI (Free Classic Mode)' : 'Welcome to Varom UI (Light Mode)',
         'success'
       );
     },

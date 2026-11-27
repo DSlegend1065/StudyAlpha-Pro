@@ -729,7 +729,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             </div>
 
             {isAvatarMenuOpen && (
-              <div className="absolute left-0 top-full mt-2 z-30 rounded-[22px] liquid-acrylic-card p-3.5 shadow-2xl w-72 max-w-[calc(100vw-2.5rem)]">
+              <div className="absolute left-0 top-full mt-2 z-30 rounded-[22px] liquid-glass-modal p-3.5 w-72 max-w-[calc(100vw-2.5rem)]">
                 <div className="flex items-center justify-between mb-2.5">
                   <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
                     Choose Profile Picture

@@ -48,6 +48,11 @@ export function setLocalCachedLiveClasses(classes: LiveClass[]) {
 }
 
 let swRegistration: ServiceWorkerRegistration | null = null;
+let swRegistrationInFlight: Promise<ServiceWorkerRegistration | null> | null = null;
+const SW_UPDATE_COOLDOWN_KEY = 'study_alpha_sw_last_check';
+const SW_BACKOFF_KEY = 'study_alpha_sw_backoff_until';
+const SW_UPDATE_INTERVAL_MS = 15 * 60 * 1000;
+const SW_ERROR_BACKOFF_MS = 5 * 60 * 1000;
 
 /**
  * Register Service Worker for persistent push notifications & offline support
@@ -56,20 +61,63 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return null;
   }
-  try {
-    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    swRegistration = reg;
-    return reg;
-  } catch (err) {
-    console.warn('Service worker registration note:', err);
-    return null;
+  if (swRegistrationInFlight) {
+    return swRegistrationInFlight;
   }
+
+  swRegistrationInFlight = (async () => {
+    try {
+      const existing = await navigator.serviceWorker.getRegistration('/');
+      if (existing) {
+        swRegistration = existing;
+        // Throttle background update checks to prevent HTTP 429 rate-limit loops
+        try {
+          const now = Date.now();
+          const backoffUntil = Number(sessionStorage.getItem(SW_BACKOFF_KEY) || '0');
+          const lastCheck = Number(sessionStorage.getItem(SW_UPDATE_COOLDOWN_KEY) || '0');
+          if (now > backoffUntil && now - lastCheck > SW_UPDATE_INTERVAL_MS) {
+            sessionStorage.setItem(SW_UPDATE_COOLDOWN_KEY, String(now));
+            await existing.update().catch(() => {
+              try {
+                sessionStorage.setItem(SW_BACKOFF_KEY, String(Date.now() + SW_ERROR_BACKOFF_MS));
+              } catch {}
+            });
+          }
+        } catch {}
+        return existing;
+      }
+
+      try {
+        const backoffUntil = Number(sessionStorage.getItem(SW_BACKOFF_KEY) || '0');
+        if (Date.now() < backoffUntil) {
+          return null;
+        }
+        sessionStorage.setItem(SW_UPDATE_COOLDOWN_KEY, String(Date.now()));
+      } catch {}
+
+      const reg = await navigator.serviceWorker.register('/sw.js', {
+        scope: '/',
+        updateViaCache: 'all'
+      });
+      swRegistration = reg;
+      return reg;
+    } catch {
+      try {
+        sessionStorage.setItem(SW_BACKOFF_KEY, String(Date.now() + SW_ERROR_BACKOFF_MS));
+      } catch {}
+      return null;
+    } finally {
+      swRegistrationInFlight = null;
+    }
+  })();
+
+  return swRegistrationInFlight;
 }
 
 // Auto-register service worker in browser environment
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    registerServiceWorker();
+    void registerServiceWorker().catch(() => {});
   });
 }
 
@@ -121,7 +169,7 @@ export async function triggerNativeNotification(payload: LiveNotificationPayload
     if ('serviceWorker' in navigator) {
       const reg =
         swRegistration ||
-        (await navigator.serviceWorker.getRegistration('/sw.js')) ||
+        (await navigator.serviceWorker.getRegistration('/')) ||
         (await registerServiceWorker());
 
       if (reg) {

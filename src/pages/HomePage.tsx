@@ -141,14 +141,317 @@ export const HomePage: React.FC<HomePageProps> = ({
     (s) => s.id !== 'mps_works' && !s.id.startsWith('exclusive_')
   ).length;
 
+  if (isOldUi) {
+    return (
+      <div className="space-y-6 pb-16 md:pb-8 max-w-7xl mx-auto select-none font-sans">
+        {currentView === 'root' ? (
+          <div className="space-y-6">
+            {/* Simple Classy Dark Banner (Green, Blue & Black) */}
+            <div className="rounded-2xl bg-[#070B12] border border-blue-900/60 p-5 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5">
+              <div className="space-y-2 max-w-2xl">
+                <p className="text-xs font-semibold text-emerald-400 tracking-wide">
+                  2026 – 27 Academic Portal · Class 10th CBSE &amp; MPS
+                </p>
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight">
+                  Unlock Your Potential with{' '}
+                  <span className="text-blue-400">Study Alpha</span>{' '}
+                  <span className="text-emerald-400">pro</span>
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Direct HD video lectures, PDF study notes, practice sheets, Q&amp;A banks, and sample papers with free access in classic dark mode.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 shrink-0 w-full md:w-auto md:min-w-[230px]">
+                <div className="rounded-xl bg-[#0B121D] border border-blue-900/50 p-3.5">
+                  <span className="text-[11px] font-medium text-slate-400">Edition</span>
+                  <span className="block text-lg font-bold text-blue-400 mt-0.5">2026–27</span>
+                </div>
+                <div className="rounded-xl bg-[#0B121D] border border-emerald-900/50 p-3.5">
+                  <span className="text-[11px] font-medium text-slate-400">Access</span>
+                  <span className="block text-lg font-bold text-emerald-400 mt-0.5">100% Free</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Study Batches Section Header */}
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600/15 border border-blue-500/35">
+                  <Folder className="w-4 h-4 text-blue-400" />
+                </div>
+                <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">
+                  Study Batches
+                </h2>
+              </div>
+              <span className="hidden sm:inline text-xs font-medium text-slate-400">
+                Select a batch to open folders
+              </span>
+            </div>
+
+            {/* Study Batches Grid — Same Present DPs, Simple Classy Opaque Dark Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+              {/* Aarambh Batch 2.0 */}
+              <div
+                onClick={() => handleOpenBatch('aarambh')}
+                className="group rounded-2xl bg-[#080D15] border border-blue-900/60 hover:border-blue-500/80 p-4 flex flex-col justify-between cursor-pointer transition-colors"
+              >
+                <div>
+                  <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black border border-blue-950/80">
+                    <ProgressiveFolderImage
+                      src="/aarambh-batch.jpeg"
+                      alt="Aarambh Batch 2.0"
+                      priority="high"
+                      className="w-full h-full object-cover object-top"
+                    />
+                  </div>
+                  <div className="pt-3.5">
+                    <h3 className="text-base sm:text-lg font-bold text-white tracking-tight truncate group-hover:text-blue-400 transition-colors">
+                      Aarambh Batch 2.0
+                    </h3>
+                    <p className="text-xs text-slate-400 line-clamp-1 mt-1">
+                      CBSE Board 2026–27 Complete Preparation
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-3.5 mt-4 border-t border-blue-950/80">
+                  <span className="text-xs font-semibold text-emerald-400">
+                    Free Access · {aarambhSubjectsCount} Subjects
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 group-hover:bg-blue-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors">
+                    <span>Open</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+              </div>
+
+              {/* MPS Works */}
+              <div
+                onClick={() => handleOpenBatch('mps')}
+                className="group rounded-2xl bg-[#080D15] border border-blue-900/60 hover:border-emerald-500/80 p-4 flex flex-col justify-between cursor-pointer transition-colors"
+              >
+                <div>
+                  <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black border border-blue-950/80">
+                    <ProgressiveFolderImage
+                      src="/mps-poster.jpg"
+                      alt="MPS Works"
+                      priority="high"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="pt-3.5">
+                    <h3 className="text-base sm:text-lg font-bold text-white tracking-tight truncate group-hover:text-emerald-400 transition-colors">
+                      MPS Works
+                    </h3>
+                    <p className="text-xs text-slate-400 line-clamp-1 mt-1">
+                      Lectures, Notes, Q&amp;A and Sample Papers
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-3.5 mt-4 border-t border-blue-950/80">
+                  <span className="text-xs font-semibold text-emerald-400">
+                    Free Access · 4 Folders
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 group-hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors">
+                    <span>Open</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+              </div>
+
+              {/* Exclusive Content (Code Required) */}
+              <div
+                onClick={() => handleOpenBatch('exclusive')}
+                className="group rounded-2xl bg-[#080D15] border border-blue-900/60 hover:border-blue-500/80 p-4 flex flex-col justify-between cursor-pointer transition-colors"
+              >
+                <div>
+                  <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black border border-blue-950/80">
+                    <ProgressiveFolderImage
+                      src={subjects.find((s) => s.id === 'exclusive_content')?.avatarUrl || '/exclusive-content-dp.jpg'}
+                      alt="Exclusive Content"
+                      priority="high"
+                      className="w-full h-full object-cover object-center"
+                    />
+                  </div>
+                  <div className="pt-3.5">
+                    <h3 className="text-base sm:text-lg font-bold text-white tracking-tight truncate group-hover:text-blue-400 transition-colors">
+                      Exclusive Content
+                    </h3>
+                    <p className="text-xs text-slate-400 line-clamp-1 mt-1">
+                      Videos, Documents &amp; Photos Vault
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-3.5 mt-4 border-t border-blue-950/80">
+                  <span className="text-xs font-semibold text-blue-400">
+                    {EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED ? 'Under Maintenance' : 'Protected Vault'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F1A2C] border border-blue-700/60 group-hover:bg-blue-600 group-hover:border-blue-500 px-3.5 py-1.5 text-xs font-semibold text-blue-300 group-hover:text-white transition-colors">
+                    <span>{EXCLUSIVE_FOLDER_TEMPORARILY_BLOCKED ? 'Repair Notice' : 'Open'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* OLD UI LEVEL 2: CLASSY SIMPLE SUBJECT DIRECTORY WITH PRESENT DPs */
+          <div className="space-y-5">
+            {/* Simple Opaque Navigation Bar */}
+            <div className="rounded-xl bg-[#070B12] border border-blue-900/60 px-3.5 py-2.5 sm:px-4 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('click', soundEnabled);
+                    setCurrentView('root');
+                  }}
+                  className="no-liquid inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-xs font-semibold text-white shrink-0 cursor-pointer transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+
+                <span className="h-4 w-px bg-blue-900/70 shrink-0" />
+
+                <div className="flex items-center gap-1.5 min-w-0 truncate">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('click', soundEnabled);
+                      setCurrentView('root');
+                    }}
+                    className="no-liquid text-slate-400 hover:text-white font-medium cursor-pointer shrink-0"
+                  >
+                    Batches
+                  </button>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span className="font-bold text-white truncate">
+                    {currentView === 'aarambh' ? 'Aarambh Batch 2.0' : 'MPS Works'}
+                  </span>
+                </div>
+              </div>
+
+              <span className="text-[11px] font-medium text-emerald-400 shrink-0">
+                {filteredSubjects.length} Folders
+              </span>
+            </div>
+
+            {/* Clean Dark Search Input */}
+            {currentView !== 'exclusive' && (
+              <div className="relative">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search subjects..."
+                  className="w-full rounded-xl bg-[#080D15] border border-blue-900/60 pl-10 pr-4 py-2.5 text-sm font-medium text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+                />
+              </div>
+            )}
+
+            {/* Simple Category Filter Tabs */}
+            {currentView === 'aarambh' && (
+              <div className="flex flex-wrap items-center gap-2">
+                {CATEGORY_TABS.map((cat) => {
+                  const isActive = selectedCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(cat);
+                        playSound('click', soundEnabled);
+                      }}
+                      className={`no-liquid px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-600 border-emerald-500 text-white'
+                          : 'bg-[#080D15] border-blue-900/60 text-slate-300 hover:border-blue-500/70 hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Subject Folders Grid — Same Present DPs */}
+            {currentView !== 'exclusive' && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-4">
+                {filteredSubjects.map((s) => {
+                  const isVideoUrl = Boolean(
+                    s.avatarUrl?.endsWith('.mp4') ||
+                      s.avatarUrl?.endsWith('.webm') ||
+                      s.id === 'mps_works' ||
+                      s.id === 'mps'
+                  );
+                  const dpImage = isVideoUrl ? '/mps-poster.jpg' : s.avatarUrl || '/mps-poster.jpg';
+
+                  return (
+                    <div
+                      key={s.id}
+                      onClick={() => handleSelectSubject(s.id)}
+                      className="group rounded-2xl bg-[#080D15] border border-blue-900/60 hover:border-emerald-500/75 p-3 flex flex-col justify-between cursor-pointer transition-colors"
+                    >
+                      <div className="aspect-[16/11] w-full rounded-xl overflow-hidden bg-black border border-blue-950/80 flex items-center justify-center">
+                        <ProgressiveFolderImage
+                          src={dpImage}
+                          fallbackSrc={s.id === 'marathon' ? '/marathon-cover.jpg' : '/mps-poster.jpg'}
+                          alt={s.title}
+                          priority="high"
+                          className="w-full h-full object-cover object-center"
+                        />
+                      </div>
+
+                      <div className="min-w-0 w-full pt-3 pb-0.5">
+                        <h4 className="text-xs sm:text-sm font-bold text-white group-hover:text-emerald-400 transition-colors truncate tracking-tight">
+                          {s.title}
+                        </h4>
+                        <div className="flex items-center justify-between text-[11px] font-medium text-slate-400 mt-1">
+                          <span>Open Folder</span>
+                          <ArrowRight className="w-3.5 h-3.5 text-blue-400 group-hover:text-emerald-400 transition-colors" />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        <ExclusiveMaintenanceModal
+          isOpen={isExclusiveMaintenanceOpen}
+          onClose={() => setIsExclusiveMaintenanceOpen(false)}
+        />
+
+        <ExclusiveSecretCodeModal
+          isOpen={isExclusiveSecretModalOpen}
+          onClose={() => setIsExclusiveSecretModalOpen(false)}
+          onSuccess={() => {
+            setIsExclusiveSecretModalOpen(false);
+            openFolderWithLoading(() => {
+              onSelectSubject('exclusive_content');
+            });
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 pb-16 md:pb-8 max-w-7xl mx-auto select-none">
       <div>
         {currentView === 'root' ? (
           <motion.div
             key="root-view"
-            initial={isOldUi ? { opacity: 0 } : { opacity: 0, y: 6 }}
-            animate={isOldUi ? { opacity: 1 } : { opacity: 1, y: 0 }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
             className="space-y-7"
           >
@@ -284,13 +587,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 initial={{ opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ ...CARD_SPRING, delay: 0.03 }}
-                whileTap={{ scale: 0.965 }}
+                data-cursor-target="card"
                 onClick={() => handleOpenBatch('aarambh')}
-                className={`group coloros-folder-card p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-hidden ${
-                  isOldUi
-                    ? 'rounded-2xl bg-[#0c1324] border border-white/10 hover:border-amber-400/50 shadow-xl'
-                    : 'liquid-acrylic-card rounded-[26px]'
-                }`}
+                className="group coloros-folder-card liquid-acrylic-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-visible"
               >
                 <div className="relative z-10">
                   <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
@@ -327,13 +626,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 initial={{ opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ ...CARD_SPRING, delay: 0.09 }}
-                whileTap={{ scale: 0.965 }}
+                data-cursor-target="card"
                 onClick={() => handleOpenBatch('mps')}
-                className={`group coloros-folder-card p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-hidden ${
-                  isOldUi
-                    ? 'rounded-2xl bg-[#0c1324] border border-white/10 hover:border-emerald-400/50 shadow-xl'
-                    : 'liquid-acrylic-card rounded-[26px]'
-                }`}
+                className="group coloros-folder-card liquid-acrylic-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-visible"
               >
                 <div className="relative z-10">
                   <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
@@ -370,13 +665,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 initial={{ opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ ...CARD_SPRING, delay: 0.15 }}
-                whileTap={{ scale: 0.965 }}
+                data-cursor-target="card"
                 onClick={() => handleOpenBatch('exclusive')}
-                className={`group coloros-folder-card p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-hidden ${
-                  isOldUi
-                    ? 'rounded-2xl bg-[#0c1324] border border-white/10 hover:border-amber-400/50 shadow-xl'
-                    : 'liquid-acrylic-card rounded-[26px]'
-                }`}
+                className="group coloros-folder-card liquid-acrylic-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between cursor-pointer overflow-visible"
               >
                 <div className="relative z-10">
                   <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
@@ -526,9 +817,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                       initial={{ opacity: 0, y: isLowEndDevice ? 2 : 8, scale: isLowEndDevice ? 1 : 0.98 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       transition={isLowEndDevice ? cardTransition : { ...CARD_SPRING, delay: Math.min(idx * 0.012, 0.07) }}
-                      whileTap={isLowEndDevice ? undefined : { scale: 0.965 }}
+                      data-cursor-target="card"
                       onClick={() => handleSelectSubject(s.id)}
-                      className="group coloros-folder-card liquid-acrylic-card relative flex flex-col justify-between p-3 rounded-[24px] cursor-pointer overflow-hidden"
+                      className="group coloros-folder-card liquid-acrylic-card relative flex flex-col justify-between p-3 rounded-[24px] cursor-pointer overflow-visible"
                     >
                       <div className="relative z-10 aspect-[16/11] w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08] flex items-center justify-center">
                         <ProgressiveFolderImage

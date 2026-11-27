@@ -38,11 +38,6 @@
               });
             }).catch(function () {});
           }
-          if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.getRegistrations().then(function (regs) {
-              regs.forEach(function (r) { r.update(); });
-            }).catch(function () {});
-          }
         } catch (e) {}
       })();
     </script>

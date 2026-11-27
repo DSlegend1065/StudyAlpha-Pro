@@ -60,7 +60,8 @@ const LiveClock: React.FC = React.memo(() => {
 LiveClock.displayName = 'LiveClock';
 
 export const LiveClassroomHub: React.FC = () => {
-  const { soundEnabled, hapticsEnabled, showToast } = useStudy();
+  const { soundEnabled, hapticsEnabled, showToast, uiMode } = useStudy();
+  const isOldUi = uiMode === 'old';
 
   const [liveClasses, setLiveClasses] = useState<LiveClass[]>([]);
   const [liveViewersCount, setLiveViewersCount] = useState<number>(1);
@@ -143,6 +144,217 @@ export const LiveClassroomHub: React.FC = () => {
       window.dispatchEvent(new CustomEvent('open-notification-prompt'));
     }
   };
+
+  if (isOldUi) {
+    return (
+      <div className="space-y-4 pb-16 max-w-5xl mx-auto font-mono text-[#00FF00] select-none">
+        <div className="bg-black border-2 border-[#00FF00] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-widest">
+              [ BROADCAST // LIVE CLASSROOM TERMINAL ]
+            </div>
+            <h1 className="text-lg sm:text-xl font-bold uppercase mt-0.5">LIVE CLASSES</h1>
+            <p className="text-xs mt-0.5">
+              ACTIVE VIEWERS: {liveViewersCount} · LIVE NOW: {activeLiveSessions.length} · UPCOMING: {upcomingSessions.length}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRequestNotifications}
+            className={`px-3 py-2 border-2 border-[#00FF00] text-xs font-bold uppercase cursor-pointer shrink-0 ${
+              notificationPermission === 'granted'
+                ? 'old-ui-inverted bg-[#00FF00] text-black'
+                : 'bg-black text-[#00FF00]'
+            }`}
+          >
+            {notificationPermission === 'granted' ? '[ ALERTS: ON ]' : '[ ENABLE ALERTS ]'}
+          </button>
+        </div>
+
+        {/* Happening Now */}
+        <div className="bg-black border-2 border-[#00FF00]">
+          <div className="border-b-2 border-[#00FF00] px-4 py-2 flex items-center justify-between text-xs font-bold uppercase">
+            <span>[01] HAPPENING NOW</span>
+            <span>{activeLiveSessions.length > 0 ? `${activeLiveSessions.length} ACTIVE` : 'STANDBY'}</span>
+          </div>
+
+          {activeLiveSessions.length > 0 ? (
+            <div className="divide-y-2 divide-[#00FF00]">
+              {activeLiveSessions.map((session) => {
+                const liveUrl =
+                  session.classroomUrl || session.meetUrl || 'https://classroom.google.com';
+                return (
+                  <div key={session.id} className="p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold uppercase">
+                        [{session.subjectName}] — TEACHER: {session.teacherName}
+                      </span>
+                      <span className="old-ui-inverted bg-[#00FF00] text-black px-2 py-0.5 font-bold uppercase">
+                        LIVE NOW
+                      </span>
+                    </div>
+                    <h2 className="text-base font-bold uppercase">{session.title}</h2>
+                    {session.description && <p className="text-xs">{session.description}</p>}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <a
+                        href={liveUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="old-ui-inverted bg-[#00FF00] text-black border-2 border-[#00FF00] px-4 py-2 text-xs font-bold uppercase cursor-pointer"
+                      >
+                        [ JOIN LIVE CLASS ]
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setShowDoubtsDrawer((prev) => !prev)}
+                        className="bg-black text-[#00FF00] border-2 border-[#00FF00] px-3 py-2 text-xs font-bold uppercase cursor-pointer"
+                      >
+                        [ {showDoubtsDrawer ? 'HIDE DOUBTS' : `CLASS DOUBTS (${liveQuestions.length})`} ]
+                      </button>
+                    </div>
+
+                    {showDoubtsDrawer && (
+                      <div className="border-2 border-[#00FF00] p-3 space-y-3 bg-black">
+                        {liveQuestions.length > 0 ? (
+                          <div className="max-h-40 overflow-y-auto space-y-2 text-xs">
+                            {liveQuestions.map((q) => (
+                              <div key={q.id} className="border border-[#00FF00] p-2 flex items-start justify-between gap-2">
+                                <span>
+                                  <strong>{q.author}:</strong> {q.text}
+                                </span>
+                                <span className="shrink-0">[{q.time}]</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-xs">NO QUESTIONS YET.</p>
+                        )}
+                        <form onSubmit={handlePostLiveQuestion} className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            placeholder="NAME (OPTIONAL)"
+                            value={studentName}
+                            onChange={(e) => setStudentName(e.target.value)}
+                            className="sm:w-44 px-3 py-2 bg-black border-2 border-[#00FF00] text-[#00FF00] text-xs"
+                          />
+                          <input
+                            type="text"
+                            required
+                            placeholder="TYPE YOUR DOUBT..."
+                            value={newQuestionText}
+                            onChange={(e) => setNewQuestionText(e.target.value)}
+                            className="flex-1 px-3 py-2 bg-black border-2 border-[#00FF00] text-[#00FF00] text-xs"
+                          />
+                          <button
+                            type="submit"
+                            className="old-ui-inverted bg-[#00FF00] text-black border-2 border-[#00FF00] px-4 py-2 text-xs font-bold uppercase cursor-pointer"
+                          >
+                            [ SEND ]
+                          </button>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="p-5 text-xs space-y-1">
+              <div className="font-bold uppercase">NO LIVE CLASS RUNNING RIGHT NOW.</div>
+              <div>When a teacher starts a live session, it will appear here automatically.</div>
+            </div>
+          )}
+        </div>
+
+        {/* Upcoming Classes */}
+        <div className="bg-black border-2 border-[#00FF00]">
+          <div className="border-b-2 border-[#00FF00] px-4 py-2 flex items-center justify-between text-xs font-bold uppercase">
+            <span>[02] UPCOMING SCHEDULE</span>
+            <span>{upcomingSessions.length} SCHEDULED</span>
+          </div>
+
+          {upcomingSessions.length > 0 ? (
+            <div className="divide-y-2 divide-[#00FF00]">
+              {upcomingSessions.map((session, idx) => (
+                <div
+                  key={session.id}
+                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs font-bold uppercase truncate">
+                      [{String(idx + 1).padStart(2, '0')}] {session.title}
+                    </div>
+                    <div className="text-[11px] uppercase">
+                      SUBJECT: {session.subjectName} · TEACHER: {session.teacherName} · TIME: {session.scheduledTime || 'SOON'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenClassDetails(session)}
+                    className="old-ui-inverted bg-[#00FF00] text-black border-2 border-[#00FF00] px-3 py-1.5 text-xs font-bold uppercase cursor-pointer shrink-0"
+                  >
+                    [ DETAILS ]
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-4 text-xs">NO UPCOMING CLASSES SCHEDULED YET.</div>
+          )}
+        </div>
+
+        {/* Old UI Opaque Details Modal */}
+        {activePlayerClass &&
+          createPortal(
+            <div
+              data-modal="true"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setActivePlayerClass(null);
+              }}
+              className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black"
+            >
+              <div className="w-full max-w-lg bg-black border-2 border-[#00FF00] text-[#00FF00] font-mono p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3 border-b-2 border-[#00FF00] pb-3">
+                  <div>
+                    <div className="text-[11px] uppercase">[{activePlayerClass.subjectName}]</div>
+                    <h3 className="text-base font-bold uppercase mt-0.5">{activePlayerClass.title}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActivePlayerClass(null)}
+                    className="bg-black text-[#00FF00] border-2 border-[#00FF00] px-2.5 py-1 text-xs font-bold uppercase cursor-pointer"
+                  >
+                    [ X ]
+                  </button>
+                </div>
+
+                <div className="border-2 border-[#00FF00] p-3 text-xs space-y-1.5">
+                  <div>TEACHER: {activePlayerClass.teacherName}</div>
+                  <div>TIME: {activePlayerClass.scheduledTime || 'LIVE NOW'}</div>
+                  {activePlayerClass.description && <div>INFO: {activePlayerClass.description}</div>}
+                </div>
+
+                <a
+                  href={
+                    activePlayerClass.classroomUrl ||
+                    activePlayerClass.meetUrl ||
+                    'https://classroom.google.com'
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="old-ui-inverted block w-full text-center bg-[#00FF00] text-black border-2 border-[#00FF00] py-2.5 px-4 text-xs font-bold uppercase cursor-pointer"
+                >
+                  [ JOIN CLASS (STUDENT VIEW) ]
+                </a>
+              </div>
+            </div>,
+            document.body
+          )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-20 md:pb-10 max-w-6xl mx-auto select-none">
@@ -462,9 +674,8 @@ export const LiveClassroomHub: React.FC = () => {
                 initial={{ opacity: 0, y: 16, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ ...FLUID_SPRING, delay: Math.min(idx * 0.04, 0.24) }}
-                whileTap={{ scale: 0.965 }}
                 onClick={() => handleOpenClassDetails(session)}
-                className="coloros-folder-card liquid-acrylic-card cv-auto rounded-[26px] p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-hidden"
+                className="coloros-folder-card liquid-acrylic-card cv-auto rounded-[26px] p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-visible"
               >
                 <div className="space-y-3 relative z-10">
                   <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
@@ -525,12 +736,14 @@ export const LiveClassroomHub: React.FC = () => {
         createPortal(
           <div
             data-modal="true"
+            data-glass-dialog="true"
             onClick={(e) => {
               if (e.target === e.currentTarget) setActivePlayerClass(null);
             }}
-            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-backdropFade overflow-y-auto"
+            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
           >
-            <div className="relative my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-acrylic-card p-5 sm:p-6 shadow-2xl space-y-5">
+            <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
+            <div className="relative z-10 my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-glass-modal p-5 sm:p-6 space-y-5">
               <button
                 type="button"
                 onClick={() => setActivePlayerClass(null)}

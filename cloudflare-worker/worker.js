@@ -268,6 +268,95 @@ function buildDriveUrl(host, params) {
   return `${base}?${query.toString()}`;
 }
 
+const RESOLVED_UPSTREAM_TTL_MS = 15 * 60 * 1000;
+const MAX_RESOLVED_UPSTREAM_CACHE = 120;
+const RESOLVED_UPSTREAM_CACHE = new Map();
+
+function getCachedResolvedUpstream(key) {
+  const entry = RESOLVED_UPSTREAM_CACHE.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    RESOLVED_UPSTREAM_CACHE.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function setCachedResolvedUpstream(key, directUrl, cookieHeader) {
+  if (!directUrl) return;
+  while (RESOLVED_UPSTREAM_CACHE.size >= MAX_RESOLVED_UPSTREAM_CACHE) {
+    const oldest = RESOLVED_UPSTREAM_CACHE.keys().next().value;
+    if (!oldest) break;
+    RESOLVED_UPSTREAM_CACHE.delete(oldest);
+  }
+  RESOLVED_UPSTREAM_CACHE.set(key, {
+    directUrl,
+    cookieHeader,
+    expiresAt: Date.now() + RESOLVED_UPSTREAM_TTL_MS
+  });
+}
+
+function isBinaryDownloadResponse(response) {
+  if (!response.ok) return false;
+  const ct = (response.headers.get('content-type') || '').toLowerCase();
+  if (!ct || ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain')) {
+    return false;
+  }
+  return true;
+}
+
+function buildSafeContentDisposition(rawName, defaultExt = '.pdf') {
+  const safeExt = /^\.[a-z0-9]{1,8}$/i.test(defaultExt) ? defaultExt.toLowerCase() : '.pdf';
+  const cleaned = String(rawName || '')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/[\\/:*?"<>|;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 110);
+  const base = cleaned || 'StudyAlphaPro_Document';
+  const safeName = /\.[a-z0-9]{2,6}$/i.test(base) ? base : `${base}${safeExt}`;
+  const asciiFallback =
+    safeName
+      .replace(/[^\x20-\x7e]/g, '_')
+      .replace(/["\\;]/g, '_')
+      .trim() || `StudyAlphaPro_Document${safeExt}`;
+  const encodedUtf8 = encodeURIComponent(safeName).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`;
+}
+
+async function fetchSafePublicUrlWithRedirects(initialUrl, headers) {
+  let currentUrl = initialUrl;
+  for (let hop = 0; hop < 6; hop++) {
+    const resp = await fetch(currentUrl.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      headers
+    });
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get('location');
+      try {
+        await resp.body?.cancel();
+      } catch {}
+      if (!location) return null;
+      let resolved;
+      try {
+        resolved = new URL(location, currentUrl).toString();
+      } catch {
+        return null;
+      }
+      const safeNext = isSafePublicHttpUrl(resolved);
+      if (!safeNext) return null;
+      currentUrl = safeNext;
+      continue;
+    }
+    return resp;
+  }
+  return null;
+}
+
 async function fetchDriveUpstream(
   fileId,
   resourceKey,
@@ -275,9 +364,14 @@ async function fetchDriveUpstream(
   method,
   apiKey,
   authToken,
-  acceptPdf = false
+  acceptPdf = false,
+  acceptAnyBinary = false
 ) {
-  const isValid = acceptPdf ? isBinaryPdfResponse : isBinaryMediaResponse;
+  const isValid = acceptAnyBinary
+    ? isBinaryDownloadResponse
+    : acceptPdf
+    ? isBinaryPdfResponse
+    : isBinaryMediaResponse;
   const effectiveMethod = method === 'HEAD' ? 'GET' : method;
   const effectiveRange = method === 'HEAD' ? 'bytes=0-0' : rangeHeader;
   const baseHeaders = {
@@ -324,6 +418,31 @@ async function fetchDriveUpstream(
     } catch {}
   }
 
+  // Fast 1-hop path: reuse previously confirmed direct Drive URL + cookies
+  const upstreamCacheKey = `${fileId}:${resourceKey || ''}`;
+  if (!authToken) {
+    const cachedDirect = getCachedResolvedUpstream(upstreamCacheKey);
+    if (cachedDirect) {
+      const fastHeaders = cachedDirect.cookieHeader
+        ? { ...baseHeaders, Cookie: cachedDirect.cookieHeader }
+        : baseHeaders;
+      try {
+        const fastResp = await fetch(cachedDirect.directUrl, {
+          method: effectiveMethod,
+          redirect: 'follow',
+          headers: fastHeaders
+        });
+        if (isValid(fastResp)) return fastResp;
+        RESOLVED_UPSTREAM_CACHE.delete(upstreamCacheKey);
+        try {
+          await fastResp.body?.cancel();
+        } catch {}
+      } catch {
+        RESOLVED_UPSTREAM_CACHE.delete(upstreamCacheKey);
+      }
+    }
+  }
+
   // Attempt C: Primary public download endpoint
   const primaryUrl = buildDriveUrl('usercontent', {
     id: fileId,
@@ -338,9 +457,12 @@ async function fetchDriveUpstream(
     headers: baseHeaders
   });
 
-  if (isValid(firstResp)) return firstResp;
+  if (isValid(firstResp)) {
+    if (!authToken) setCachedResolvedUpstream(upstreamCacheKey, firstResp.url || primaryUrl, '');
+    return firstResp;
+  }
 
-  if (firstResp.status === 416 && method === 'GET') {
+  if (firstResp.status === 416 && method === 'GET' && (!rangeHeader || /^bytes=0-/i.test(rangeHeader))) {
     try {
       await firstResp.body?.cancel();
     } catch {}
@@ -349,7 +471,10 @@ async function fetchDriveUpstream(
       redirect: 'follow',
       headers: { ...baseHeaders, Range: 'bytes=0-' }
     });
-    if (isValid(openResp)) return openResp;
+    if (isValid(openResp)) {
+      if (!authToken) setCachedResolvedUpstream(upstreamCacheKey, openResp.url || primaryUrl, '');
+      return openResp;
+    }
     try {
       await openResp.body?.cancel();
     } catch {}
@@ -391,7 +516,12 @@ async function fetchDriveUpstream(
       redirect: 'follow',
       headers: retryHeaders
     });
-    if (isValid(confirmedResp)) return confirmedResp;
+    if (isValid(confirmedResp)) {
+      if (!authToken) {
+        setCachedResolvedUpstream(upstreamCacheKey, confirmedResp.url || confirmedUrl, firstCookies);
+      }
+      return confirmedResp;
+    }
     try {
       await confirmedResp.body?.cancel();
     } catch {}
@@ -410,7 +540,12 @@ async function fetchDriveUpstream(
     redirect: 'follow',
     headers: fallbackHeaders
   });
-  if (isValid(fallbackResp)) return fallbackResp;
+  if (isValid(fallbackResp)) {
+    if (!authToken) {
+      setCachedResolvedUpstream(upstreamCacheKey, fallbackResp.url || fallbackUrl, firstCookies);
+    }
+    return fallbackResp;
+  }
 
   const fallbackCt = (fallbackResp.headers.get('content-type') || '').toLowerCase();
   const mergedCookies = [firstCookies, extractCookies(fallbackResp.headers)]
@@ -434,11 +569,15 @@ async function fetchDriveUpstream(
       resourcekey: resourceKey
     });
     const finalHeaders = mergedCookies ? { ...baseHeaders, Cookie: mergedCookies } : baseHeaders;
-    return fetch(finalUrl, {
+    const finalResp = await fetch(finalUrl, {
       method: effectiveMethod,
       redirect: 'follow',
       headers: finalHeaders
     });
+    if (isValid(finalResp) && !authToken) {
+      setCachedResolvedUpstream(upstreamCacheKey, finalResp.url || finalUrl, mergedCookies);
+    }
+    return finalResp;
   }
 
   return fallbackResp;
@@ -960,6 +1099,7 @@ async function handleTsSeekRequest(request, env) {
 }
 
 async function handleDriveStreamRequest(request, env) {
+  try {
   const url = new URL(request.url);
   const fileId = (url.searchParams.get('id') || '').trim();
   const resourceKey = (url.searchParams.get('rk') || '').trim();
@@ -981,8 +1121,10 @@ async function handleDriveStreamRequest(request, env) {
 
   const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
   const incomingRange = (request.headers.get('Range') || '').trim();
-  const isTsStream = url.searchParams.get('ts') === '1';
-  const isRawStream = url.searchParams.get('raw') === '1';
+  const isDownloadMode = url.searchParams.get('download') === '1';
+  const requestedFilename = (url.searchParams.get('filename') || '').trim();
+  const isTsStream = !isDownloadMode && url.searchParams.get('ts') === '1';
+  const isRawStream = isDownloadMode || url.searchParams.get('raw') === '1';
   const rawStartByte = Number(url.searchParams.get('startByte') || 0);
   const startByte =
     Number.isFinite(rawStartByte) && rawStartByte > 0
@@ -990,7 +1132,9 @@ async function handleDriveStreamRequest(request, env) {
       : 0;
 
   let safeRange = clampRangeHeader(incomingRange, method);
-  if (isRawStream) {
+  if (isDownloadMode) {
+    safeRange = method === 'HEAD' ? 'bytes=0-0' : 'bytes=0-';
+  } else if (isRawStream) {
     safeRange =
       incomingRange && RANGE_HEADER_PATTERN.test(incomingRange) ? incomingRange : 'bytes=0-';
   } else if (isTsStream) {
@@ -1013,7 +1157,6 @@ async function handleDriveStreamRequest(request, env) {
   const apiKey = String(env?.GOOGLE_DRIVE_API_KEY || env?.DRIVE_API_KEY || '').trim();
   const authToken = getBearerToken(request);
 
-  try {
     const driveResponse = await fetchDriveUpstream(
       fileId,
       resourceKey,
@@ -1021,10 +1164,15 @@ async function handleDriveStreamRequest(request, env) {
       method,
       apiKey,
       authToken,
-      false
+      false,
+      isDownloadMode
     );
 
-    if (!isBinaryMediaResponse(driveResponse)) {
+    const validResp = isDownloadMode
+      ? isBinaryDownloadResponse(driveResponse)
+      : isBinaryMediaResponse(driveResponse);
+
+    if (!validResp) {
       const upstreamStatus = driveResponse.status || 502;
       try {
         await driveResponse.body?.cancel();
@@ -1033,13 +1181,15 @@ async function handleDriveStreamRequest(request, env) {
         ok: false,
         error: 'DRIVE_STREAM_UNAVAILABLE',
         message:
-          'Google Drive did not return a binary video stream. Confirm the file is shared as Anyone with the link.',
+          'Google Drive did not return a binary file stream. Confirm the file is shared as Anyone with the link.',
         upstreamStatus
       });
     }
 
     const upstreamCt = (driveResponse.headers.get('content-type') || '').toLowerCase();
-    const contentType = isTsStream
+    const contentType = isDownloadMode
+      ? upstreamCt || 'application/octet-stream'
+      : isTsStream
       ? 'video/mp2t'
       : !upstreamCt || upstreamCt.includes('octet-stream')
       ? 'video/mp4'
@@ -1048,9 +1198,28 @@ async function handleDriveStreamRequest(request, env) {
     const responseHeaders = buildCorsHeaders({
       'Content-Type': contentType,
       'Accept-Ranges': 'bytes',
-      'Cache-Control': authToken ? 'private, max-age=300' : 'public, max-age=3600',
+      'Cache-Control': isDownloadMode
+        ? 'no-store'
+        : authToken
+        ? 'private, max-age=300'
+        : 'public, max-age=3600',
       'X-Content-Type-Options': 'nosniff'
     });
+    if (isDownloadMode) {
+      const inferredExt = upstreamCt.includes('pdf')
+        ? '.pdf'
+        : upstreamCt.includes('png')
+        ? '.png'
+        : upstreamCt.includes('jpeg') || upstreamCt.includes('jpg')
+        ? '.jpg'
+        : upstreamCt.includes('webm')
+        ? '.webm'
+        : '.mp4';
+      responseHeaders['Content-Disposition'] = buildSafeContentDisposition(
+        requestedFilename,
+        inferredExt
+      );
+    }
 
     const contentRange = driveResponse.headers.get('content-range');
     const contentLength = driveResponse.headers.get('content-length');
@@ -1072,11 +1241,11 @@ async function handleDriveStreamRequest(request, env) {
     }
 
     if (!isTsStream) {
-      if (contentRange) responseHeaders['Content-Range'] = contentRange;
+      if (!isDownloadMode && contentRange) responseHeaders['Content-Range'] = contentRange;
       if (contentLength) responseHeaders['Content-Length'] = contentLength;
       if (etag) responseHeaders.ETag = etag;
       if (lastModified) responseHeaders['Last-Modified'] = lastModified;
-      const status = driveResponse.status === 206 || Boolean(contentRange) ? 206 : 200;
+      const status = !isDownloadMode && (driveResponse.status === 206 || Boolean(contentRange)) ? 206 : 200;
       return new Response(driveResponse.body, { status, headers: responseHeaders });
     }
 
@@ -1117,10 +1286,17 @@ async function handlePdfStreamRequest(request, env) {
   const docType = (url.searchParams.get('docType') || 'file').trim().toLowerCase();
 
   const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
+  const isDownloadMode = url.searchParams.get('download') === '1';
+  const requestedFilename = (url.searchParams.get('filename') || '').trim();
+  const downloadDisposition = isDownloadMode
+    ? buildSafeContentDisposition(requestedFilename, '.pdf')
+    : undefined;
   const incomingRange = (request.headers.get('Range') || '').trim();
   const pdfRange =
     method === 'HEAD'
       ? 'bytes=0-0'
+      : isDownloadMode
+      ? 'bytes=0-'
       : incomingRange && RANGE_HEADER_PATTERN.test(incomingRange)
       ? incomingRange
       : 'bytes=0-';
@@ -1131,32 +1307,38 @@ async function handlePdfStreamRequest(request, env) {
       return jsonResponse(400, { ok: false, error: 'INVALID_PDF_URL' });
     }
     try {
-      const extResp = await fetch(safeUrl.toString(), {
-        method: 'GET',
-        redirect: 'follow',
-        headers: {
-          'User-Agent': USER_AGENT,
-          Accept: 'application/pdf,*/*',
-          Range: pdfRange
-        }
-      });
-      if (!isBinaryPdfResponse(extResp)) {
+      const extHeaders = {
+        'User-Agent': USER_AGENT,
+        Accept: isDownloadMode ? '*/*' : 'application/pdf,*/*'
+      };
+      if (!isDownloadMode || method === 'HEAD') {
+        extHeaders.Range = pdfRange;
+      }
+      const extResp = await fetchSafePublicUrlWithRedirects(safeUrl, extHeaders);
+      if (
+        !extResp ||
+        !(isDownloadMode ? isBinaryDownloadResponse(extResp) : isBinaryPdfResponse(extResp))
+      ) {
         try {
-          await extResp.body?.cancel();
+          await extResp?.body?.cancel();
         } catch {}
-        return jsonResponse(extResp.status === 404 ? 404 : 422, {
+        return jsonResponse(extResp?.status === 404 ? 404 : 422, {
           ok: false,
           error: 'PDF_STREAM_UNAVAILABLE'
         });
       }
       const cr = extResp.headers.get('content-range');
       const cl = extResp.headers.get('content-length');
+      const upstreamCt = (extResp.headers.get('content-type') || '').toLowerCase();
       const headers = buildCorsHeaders({
-        'Content-Type': 'application/pdf',
+        'Content-Type': isDownloadMode && upstreamCt ? upstreamCt : 'application/pdf',
         'Accept-Ranges': 'bytes',
-        'Cache-Control': 'public, max-age=86400',
+        'Cache-Control': downloadDisposition ? 'no-store' : 'public, max-age=86400',
         'X-Content-Type-Options': 'nosniff'
       });
+      if (downloadDisposition) {
+        headers['Content-Disposition'] = downloadDisposition;
+      }
       if (method === 'HEAD') {
         try {
           await extResp.body?.cancel();
@@ -1166,10 +1348,10 @@ async function handlePdfStreamRequest(request, env) {
         else if (cl) headers['Content-Length'] = cl;
         return new Response(null, { status: 200, headers });
       }
-      if (cr) headers['Content-Range'] = cr;
+      if (!isDownloadMode && cr) headers['Content-Range'] = cr;
       if (cl) headers['Content-Length'] = cl;
       return new Response(extResp.body, {
-        status: extResp.status === 206 || Boolean(cr) ? 206 : 200,
+        status: !isDownloadMode && (extResp.status === 206 || Boolean(cr)) ? 206 : 200,
         headers
       });
     } catch {
@@ -1214,10 +1396,12 @@ async function handlePdfStreamRequest(request, env) {
         method,
         apiKey,
         authToken,
-        true
+        true,
+        isDownloadMode
       );
-      if (isBinaryPdfResponse(resp)) upstream = resp;
-      else {
+      if (isDownloadMode ? isBinaryDownloadResponse(resp) : isBinaryPdfResponse(resp)) {
+        upstream = resp;
+      } else {
         try {
           await resp.body?.cancel();
         } catch {}
@@ -1233,9 +1417,16 @@ async function handlePdfStreamRequest(request, env) {
     const headers = buildCorsHeaders({
       'Content-Type': 'application/pdf',
       'Accept-Ranges': 'bytes',
-      'Cache-Control': authToken ? 'private, max-age=300' : 'public, max-age=86400',
+      'Cache-Control': downloadDisposition
+        ? 'no-store'
+        : authToken
+        ? 'private, max-age=300'
+        : 'public, max-age=86400',
       'X-Content-Type-Options': 'nosniff'
     });
+    if (downloadDisposition) {
+      headers['Content-Disposition'] = downloadDisposition;
+    }
 
     if (method === 'HEAD') {
       try {
@@ -1247,10 +1438,10 @@ async function handlePdfStreamRequest(request, env) {
       return new Response(null, { status: 200, headers });
     }
 
-    if (cr) headers['Content-Range'] = cr;
+    if (!isDownloadMode && cr) headers['Content-Range'] = cr;
     if (cl) headers['Content-Length'] = cl;
     return new Response(upstream.body, {
-      status: upstream.status === 206 || Boolean(cr) ? 206 : 200,
+      status: !isDownloadMode && (upstream.status === 206 || Boolean(cr)) ? 206 : 200,
       headers
     });
   } catch {

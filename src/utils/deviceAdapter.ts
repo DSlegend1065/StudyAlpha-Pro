@@ -247,104 +247,12 @@ export function detectAndApplyDeviceOptimizations(): DeviceProfile {
   return profile;
 }
 
-const GLASS_SELECTOR =
-  '.coloros-folder-card, .liquid-acrylic-card, .liquid-acrylic-bar, .varom-water-lens-pill';
-
 /**
- * Single delegated requestAnimationFrame-throttled pointer/touch tracker for
- * Varom UI Liquid Glass water-caustic refraction (`--glass-x`, `--glass-y`).
- * Strictly no-ops in Old UI or reduced-motion mode.
+ * Cursor-following water-caustic bubble tracking has been intentionally disabled
+ * in favor of the pure CSS pop-up lift + glowing blur aura hover system.
+ * Kept as a no-op export for backwards compatibility.
  */
 export function initLiquidGlassRefractionTracker(): () => void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return () => {};
-  }
-
-  let rafId: number | null = null;
-  let lastLitEl: HTMLElement | null = null;
-  let pendingX = 0;
-  let pendingY = 0;
-  let pendingTarget: HTMLElement | null = null;
-
-  const clearLit = () => {
-    if (lastLitEl) {
-      lastLitEl.removeAttribute('data-glass-lit');
-      lastLitEl = null;
-    }
-  };
-
-  const flushFrame = () => {
-    rafId = null;
-    const el = pendingTarget;
-    if (!el || !el.isConnected) {
-      clearLit();
-      return;
-    }
-
-    if (lastLitEl && lastLitEl !== el) {
-      lastLitEl.removeAttribute('data-glass-lit');
-    }
-
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      const x = pendingX - rect.left;
-      const y = pendingY - rect.top;
-      el.style.setProperty('--glass-x', `${Math.round(x)}px`);
-      el.style.setProperty('--glass-y', `${Math.round(y)}px`);
-      el.setAttribute('data-glass-lit', 'true');
-      lastLitEl = el;
-    }
-  };
-
-  const handlePointerMove = (e: PointerEvent) => {
-    const root = document.documentElement;
-    if (
-      root.getAttribute('data-ui-mode') === 'old' ||
-      root.classList.contains('low-end-device')
-    ) {
-      clearLit();
-      return;
-    }
-
-    const rawTarget = e.target as HTMLElement | null;
-    const glassEl = rawTarget?.closest?.(GLASS_SELECTOR) as HTMLElement | null;
-    if (!glassEl || !glassEl.closest('.varom-ui-active')) {
-      pendingTarget = null;
-      if (lastLitEl) clearLit();
-      return;
-    }
-
-    pendingTarget = glassEl;
-    pendingX = e.clientX;
-    pendingY = e.clientY;
-    if (rafId === null) {
-      rafId = window.requestAnimationFrame(flushFrame);
-    }
-  };
-
-  const handlePointerEnd = () => {
-    pendingTarget = null;
-    if (rafId !== null) {
-      window.cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-    clearLit();
-  };
-
-  window.addEventListener('pointermove', handlePointerMove, { passive: true });
-  window.addEventListener('pointerdown', handlePointerMove, { passive: true });
-  window.addEventListener('pointerup', handlePointerEnd, { passive: true });
-  window.addEventListener('pointercancel', handlePointerEnd, { passive: true });
-  window.addEventListener('blur', handlePointerEnd, { passive: true });
-
-  return () => {
-    if (rafId !== null) window.cancelAnimationFrame(rafId);
-    clearLit();
-    window.removeEventListener('pointermove', handlePointerMove);
-    window.removeEventListener('pointerdown', handlePointerMove);
-    window.removeEventListener('pointerup', handlePointerEnd);
-    window.removeEventListener('pointercancel', handlePointerEnd);
-    window.removeEventListener('blur', handlePointerEnd);
-  };
+  return () => {};
 }
 

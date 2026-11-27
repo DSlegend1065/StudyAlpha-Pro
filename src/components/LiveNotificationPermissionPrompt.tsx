@@ -226,12 +226,13 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
 
       {/* 2. Every-Entry App Install + Chrome Notification Permission Prompt */}
       {shouldShowEntryBanner && (
-        <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm overflow-y-auto">
+        <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 overflow-y-auto">
+          <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(8px)' }}
-            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-            className="relative my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[28px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8]"
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
+            className="relative z-10 my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[28px] liquid-glass-modal text-[#14171F] dark:text-[#F2F4F8]"
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-3">
@@ -332,12 +333,13 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
 
       {/* 3. Install App Quick Instructions Modal (Fallback when browser requires manual menu tap) */}
       {showInstallGuide && (
-        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
+        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto">
+          <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, filter: 'blur(6px)' }}
-            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.2 }}
-            className="relative my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[26px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8]"
+            className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[26px] liquid-glass-modal text-[#14171F] dark:text-[#F2F4F8]"
           >
             <div className="flex items-start justify-between mb-3">
               <div className="w-11 h-11 rounded-2xl bg-[#1A73E8]/12 flex items-center justify-center text-[#1A73E8]">
@@ -376,12 +378,13 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
 
       {/* 4. Notification Blocked / Denied Guidance Modal */}
       {showDeniedModal && (
-        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
+        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto">
+          <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, filter: 'blur(6px)' }}
-            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.2 }}
-            className="relative my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[28px] liquid-acrylic-card shadow-2xl text-[#14171F] dark:text-[#F2F4F8]"
+            className="relative z-10 my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-6 rounded-[28px] liquid-glass-modal text-[#14171F] dark:text-[#F2F4F8]"
           >
             <div className="flex items-start justify-between mb-3">
               <div className="w-11 h-11 rounded-[16px] bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-500">

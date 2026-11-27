@@ -14,7 +14,8 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
   material,
   onClose
 }) => {
-  const { soundEnabled, hapticsEnabled } = useStudy();
+  const { soundEnabled, hapticsEnabled, uiMode } = useStudy();
+  const isOldUi = uiMode === 'old';
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
 
@@ -53,14 +54,28 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
         if (e.target === e.currentTarget) handleClose();
       }}
       data-modal="true"
-      className="study-modal-overlay modal-backdrop fixed inset-0 z-[2147483647] flex items-center justify-center p-3 sm:p-4 bg-black/90 select-none"
+      className={`study-modal-overlay modal-backdrop fixed inset-0 z-[2147483647] flex items-center justify-center p-3 sm:p-4 select-none ${
+        isOldUi ? 'bg-black font-mono' : 'bg-black/90'
+      }`}
     >
-      <div className="relative w-full max-w-4xl h-[86dvh] rounded-[22px] overflow-hidden bg-[#0B0F19] border border-white/15 shadow-2xl flex flex-col text-white">
+      <div
+        className={`relative w-full max-w-4xl h-[86dvh] overflow-hidden flex flex-col ${
+          isOldUi
+            ? 'bg-black border-2 border-[#00FF00] text-[#00FF00]'
+            : 'rounded-[22px] bg-[#0B0F19] border border-white/15 shadow-2xl text-white'
+        }`}
+      >
         {/* Clean Minimal Header: Title + Close */}
-        <div className="h-13 px-4 sm:px-5 flex items-center justify-between gap-3 bg-[#0F1523] border-b border-white/10 shrink-0">
+        <div
+          className={`h-13 px-4 sm:px-5 flex items-center justify-between gap-3 shrink-0 ${
+            isOldUi
+              ? 'bg-black border-b-2 border-[#00FF00]'
+              : 'bg-[#0F1523] border-b border-white/10'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
-            <ImageIcon className="w-4 h-4 text-sky-400 shrink-0" />
-            <h2 className="text-xs sm:text-sm font-bold text-white truncate">
+            <ImageIcon className={`w-4 h-4 shrink-0 ${isOldUi ? 'text-[#00FF00]' : 'text-sky-400'}`} />
+            <h2 className={`text-xs sm:text-sm font-bold truncate ${isOldUi ? 'text-[#00FF00] uppercase' : 'text-white'}`}>
               {material.title}
             </h2>
           </div>
@@ -69,14 +84,18 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
             type="button"
             onClick={handleClose}
             aria-label="Close"
-            className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+            className={
+              isOldUi
+                ? 'bg-black border-2 border-[#00FF00] text-[#00FF00] px-2.5 py-1 text-xs font-bold uppercase cursor-pointer shrink-0'
+                : 'no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer transition shrink-0'
+            }
           >
-            <X className="w-4 h-4" />
+            {isOldUi ? '[ X ]' : <X className="w-4 h-4" />}
           </button>
         </div>
 
         {/* Clean Photo Canvas */}
-        <div className="relative flex-1 w-full bg-[#070A12] overflow-auto flex items-center justify-center p-3">
+        <div className={`relative flex-1 w-full overflow-auto flex items-center justify-center p-3 ${isOldUi ? 'bg-black' : 'bg-[#070A12]'}`}>
           {isDriveEmbed ? (
             <iframe
               src={resolvedPhotoUrl}
@@ -91,22 +110,28 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
               alt={material.title}
               onLoad={() => setIsLoaded(true)}
               onError={() => setHasError(true)}
-              className={`max-w-full max-h-full object-contain rounded-xl transition-opacity duration-200 ${
-                isLoaded ? 'opacity-100' : 'opacity-0'
-              }`}
+              className={`max-w-full max-h-full object-contain ${
+                isOldUi ? '' : 'rounded-xl transition-opacity duration-200'
+              } ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
             />
           )}
 
           {!isLoaded && !hasError && !isDriveEmbed && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/50 pointer-events-none">
-              <div className="w-8 h-8 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
+              {isOldUi ? (
+                <span className="text-xs font-bold uppercase text-[#00FF00]">[ LOADING IMAGE... ]</span>
+              ) : (
+                <div className="w-8 h-8 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
+              )}
             </div>
           )}
 
           {hasError && (
             <div className="text-center space-y-2 p-6">
-              <ImageIcon className="w-8 h-8 text-sky-400 mx-auto" />
-              <p className="text-xs text-slate-300">Unable to load photo preview.</p>
+              <ImageIcon className={`w-8 h-8 mx-auto ${isOldUi ? 'text-[#00FF00]' : 'text-sky-400'}`} />
+              <p className={`text-xs ${isOldUi ? 'text-[#00FF00] uppercase' : 'text-slate-300'}`}>
+                Unable to load photo preview.
+              </p>
             </div>
           )}
         </div>

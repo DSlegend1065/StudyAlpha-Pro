@@ -825,10 +825,15 @@ export interface TsSeekPointResult {
 export async function resolveTsSeekPoint(
   fileId: string,
   targetSec: number,
-  options?: { resourceKey?: string; ticket?: string; workerBaseUrl?: string }
+  options?: {
+    resourceKey?: string;
+    ticket?: string;
+    workerBaseUrl?: string;
+    signal?: AbortSignal;
+  }
 ): Promise<TsSeekPointResult | null> {
   const cleanId = (fileId || '').trim();
-  if (!cleanId) return null;
+  if (!cleanId || options?.signal?.aborted) return null;
   const params = new URLSearchParams({
     id: cleanId,
     targetSec: String(Math.max(0, targetSec))
@@ -837,15 +842,20 @@ export async function resolveTsSeekPoint(
   if (options?.ticket) params.set('ticket', options.ticket);
 
   try {
-    const resp = await fetch(`/api/drive/ts-seek?${params.toString()}`);
+    const resp = await fetch(`/api/drive/ts-seek?${params.toString()}`, {
+      signal: options?.signal
+    });
     const ct = (resp.headers.get('content-type') || '').toLowerCase();
     if (resp.ok && ct.includes('application/json')) {
       const data = (await resp.json()) as TsSeekPointResult;
       if (data?.ok) return data;
     }
   } catch {
+    if (options?.signal?.aborted) return null;
     // Fall through to configured Worker endpoint if available
   }
+
+  if (options?.signal?.aborted) return null;
 
   const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
   if (workerBase) {
@@ -856,11 +866,13 @@ export async function resolveTsSeekPoint(
       });
       if (options?.resourceKey) workerParams.set('rk', options.resourceKey);
       const token = await getAccessToken();
+      if (options?.signal?.aborted) return null;
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
       const resp = await fetch(`${workerBase}/api/drive/ts-seek?${workerParams.toString()}`, {
         mode: 'cors',
-        headers
+        headers,
+        signal: options?.signal
       });
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       if (resp.ok && ct.includes('application/json')) {
@@ -875,81 +887,221 @@ export async function resolveTsSeekPoint(
   return null;
 }
 
+export async function fetchTsSeekResultMeta(
+  seekId: string,
+  signal?: AbortSignal
+): Promise<TsSeekPointResult | null> {
+  const cleanId = (seekId || '').trim();
+  if (!cleanId || signal?.aborted) return null;
+  try {
+    const resp = await fetch(
+      `/api/drive/ts-seek-meta?seekId=${encodeURIComponent(cleanId)}`,
+      { signal }
+    );
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as TsSeekPointResult;
+    return data?.ok ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+const DRIVE_RESOLVE_CACHE_TTL_MS = 18 * 60 * 1000;
+const MAX_DRIVE_RESOLVE_CACHE = 80;
+const DRIVE_RESOLVE_STORAGE_PREFIX = 'sapro_drv_res_v2_';
+
+const DRIVE_RESOLVE_CACHE = new Map<
+  string,
+  { result: BackendDriveResolveResult; expiresAt: number }
+>();
+const INFLIGHT_DRIVE_RESOLVE = new Map<string, Promise<BackendDriveResolveResult | null>>();
+
+function buildDriveResolveCacheKey(rawUrl: string, workerBaseUrl?: string): string {
+  const clean = (rawUrl || '').trim();
+  const worker = (workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
+  const authTag = cachedBackendStreamTicket ? 'auth' : 'pub';
+  return `${clean}|${worker}|${authTag}`;
+}
+
+function readPersistedDriveResolve(cacheKey: string): BackendDriveResolveResult | null {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const raw = sessionStorage.getItem(`${DRIVE_RESOLVE_STORAGE_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { result?: BackendDriveResolveResult; expiresAt?: number };
+    if (!parsed?.result || !parsed.expiresAt || parsed.expiresAt <= Date.now()) {
+      sessionStorage.removeItem(`${DRIVE_RESOLVE_STORAGE_PREFIX}${cacheKey}`);
+      return null;
+    }
+    DRIVE_RESOLVE_CACHE.set(cacheKey, { result: parsed.result, expiresAt: parsed.expiresAt });
+    return parsed.result;
+  } catch {
+    return null;
+  }
+}
+
+function storeDriveResolveCache(cacheKey: string, result: BackendDriveResolveResult): void {
+  const expiresAt = Date.now() + DRIVE_RESOLVE_CACHE_TTL_MS;
+  if (DRIVE_RESOLVE_CACHE.has(cacheKey)) {
+    DRIVE_RESOLVE_CACHE.delete(cacheKey);
+  }
+  while (DRIVE_RESOLVE_CACHE.size >= MAX_DRIVE_RESOLVE_CACHE) {
+    const oldest = DRIVE_RESOLVE_CACHE.keys().next().value;
+    if (!oldest) break;
+    DRIVE_RESOLVE_CACHE.delete(oldest);
+  }
+  DRIVE_RESOLVE_CACHE.set(cacheKey, { result, expiresAt });
+  // Persist non-authenticated public resolutions in sessionStorage for instant reload hits
+  if (!result.authenticated) {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(
+          `${DRIVE_RESOLVE_STORAGE_PREFIX}${cacheKey}`,
+          JSON.stringify({ result, expiresAt })
+        );
+      }
+    } catch {
+      // Ignore quota errors cleanly
+    }
+  }
+}
+
+/**
+ * Synchronous 0ms cache hit for previously resolved or hover-prefetched Drive videos.
+ */
+export function getCachedDriveResolveSync(
+  rawUrl: string,
+  options?: { workerBaseUrl?: string }
+): BackendDriveResolveResult | null {
+  const cleanUrl = (rawUrl || '').trim();
+  if (!cleanUrl) return null;
+  const cacheKey = buildDriveResolveCacheKey(cleanUrl, options?.workerBaseUrl);
+  const mem = DRIVE_RESOLVE_CACHE.get(cacheKey);
+  if (mem) {
+    if (mem.expiresAt > Date.now()) {
+      DRIVE_RESOLVE_CACHE.delete(cacheKey);
+      DRIVE_RESOLVE_CACHE.set(cacheKey, mem);
+      return mem.result;
+    }
+    DRIVE_RESOLVE_CACHE.delete(cacheKey);
+  }
+  return readPersistedDriveResolve(cacheKey);
+}
+
+/**
+ * Background fire-and-forget pre-warmer triggered on card hover/touch or folder entry.
+ * Warms both client metadata cache AND server-side CDN URL + 256 KB head-chunk RAM cache.
+ */
+export function prefetchDriveVideoResolve(
+  rawUrl: string,
+  options?: { workerBaseUrl?: string }
+): void {
+  const cleanUrl = (rawUrl || '').trim();
+  if (!cleanUrl || !/(?:drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com)/i.test(cleanUrl)) {
+    return;
+  }
+  if (/\/folders\//i.test(cleanUrl)) return;
+  if (getCachedDriveResolveSync(cleanUrl, options)) return;
+  void resolveDriveVideoViaBackend(cleanUrl, options).catch(() => {});
+}
+
 /**
  * Backend API pipeline:
  * 1. Sends clicked link (any Drive format) + optional in-memory Google Drive OAuth Bearer token
  * 2. Backend (or configured Cloudflare Worker fallback) extracts fileId/resourceKey and verifies video
- * 3. Returns ready HTTP 206 byte-range streamUrl + OnlinePlayer embed URLs
+ * 3. Returns ready HTTP 206 byte-range streamUrl + OnlinePlayer embed URLs (with 0ms cache & inflight deduplication)
  */
 export async function resolveDriveVideoViaBackend(
   rawUrl: string,
-  options?: { workerBaseUrl?: string }
+  options?: { workerBaseUrl?: string; forceRefresh?: boolean }
 ): Promise<BackendDriveResolveResult | null> {
   const cleanUrl = (rawUrl || '').trim();
   if (!cleanUrl) return null;
 
-  const token = await getAccessToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const cacheKey = buildDriveResolveCacheKey(cleanUrl, options?.workerBaseUrl);
+  if (!options?.forceRefresh) {
+    const syncHit = getCachedDriveResolveSync(cleanUrl, options);
+    if (syncHit) return syncHit;
+    const inflight = INFLIGHT_DRIVE_RESOLVE.get(cacheKey);
+    if (inflight) return inflight;
   }
 
-  try {
-    const resp = await fetch('/api/drive/resolve', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        url: cleanUrl,
-        ticket: cachedBackendStreamTicket || undefined
-      })
-    });
+  const task = (async (): Promise<BackendDriveResolveResult | null> => {
+    const token = await getAccessToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json'
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
 
-    const ct = (resp.headers.get('content-type') || '').toLowerCase();
-    if (ct.includes('application/json')) {
-      const data = (await resp.json()) as BackendDriveResolveResult;
-      if (resp.ok && data?.ok && data.streamUrl) {
-        if (data.ticket && data.authenticated) {
-          cachedBackendStreamTicket = data.ticket;
+    try {
+      const resp = await fetch('/api/drive/resolve', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          url: cleanUrl,
+          ticket: cachedBackendStreamTicket || undefined
+        })
+      });
+
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const data = (await resp.json()) as BackendDriveResolveResult;
+        if (resp.ok && data?.ok && data.streamUrl) {
+          if (data.ticket && data.authenticated) {
+            cachedBackendStreamTicket = data.ticket;
+          }
+          const finalKey = buildDriveResolveCacheKey(cleanUrl, options?.workerBaseUrl);
+          storeDriveResolveCache(cacheKey, data);
+          if (finalKey !== cacheKey) {
+            storeDriveResolveCache(finalKey, data);
+          }
+          return data;
         }
-        return data;
+      }
+    } catch {
+      // Fall through cleanly to configured Cloudflare Worker resolver if available
+    }
+
+    const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
+    if (workerBase) {
+      try {
+        const resp = await fetch(`${workerBase}/api/drive/resolve`, {
+          method: 'POST',
+          mode: 'cors',
+          headers,
+          body: JSON.stringify({ url: cleanUrl })
+        });
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        if (!ct.includes('application/json')) return null;
+        const data = (await resp.json()) as BackendDriveResolveResult;
+        if (!resp.ok || !data?.ok) return null;
+        const resolvedStream =
+          data.streamUrl && data.streamUrl.startsWith('/')
+            ? `${workerBase}${data.streamUrl}`
+            : data.absoluteStreamUrl || data.streamUrl;
+        if (!resolvedStream) return null;
+        const normalized: BackendDriveResolveResult = {
+          ...data,
+          supportsTranscode: false,
+          streamUrl: resolvedStream,
+          absoluteStreamUrl: data.absoluteStreamUrl || resolvedStream
+        };
+        storeDriveResolveCache(cacheKey, normalized);
+        return normalized;
+      } catch {
+        return null;
       }
     }
-  } catch {
-    // Fall through cleanly to configured Cloudflare Worker resolver if available
-  }
 
-  const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
-  if (workerBase) {
-    try {
-      const resp = await fetch(`${workerBase}/api/drive/resolve`, {
-        method: 'POST',
-        mode: 'cors',
-        headers,
-        body: JSON.stringify({ url: cleanUrl })
-      });
-      const ct = (resp.headers.get('content-type') || '').toLowerCase();
-      if (!ct.includes('application/json')) return null;
-      const data = (await resp.json()) as BackendDriveResolveResult;
-      if (!resp.ok || !data?.ok) return null;
-      const resolvedStream =
-        data.streamUrl && data.streamUrl.startsWith('/')
-          ? `${workerBase}${data.streamUrl}`
-          : data.absoluteStreamUrl || data.streamUrl;
-      if (!resolvedStream) return null;
-      return {
-        ...data,
-        supportsTranscode: false,
-        streamUrl: resolvedStream,
-        absoluteStreamUrl: data.absoluteStreamUrl || resolvedStream
-      };
-    } catch {
-      return null;
-    }
-  }
+    return null;
+  })().finally(() => {
+    INFLIGHT_DRIVE_RESOLVE.delete(cacheKey);
+  });
 
-  return null;
+  INFLIGHT_DRIVE_RESOLVE.set(cacheKey, task);
+  return task;
 }
 
 export function getCachedBackendDriveStreamTicketSync(): string {

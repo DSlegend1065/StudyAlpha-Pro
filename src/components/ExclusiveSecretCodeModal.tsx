@@ -282,28 +282,128 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
     }
   };
 
+  if (isOldUi) {
+    return createPortal(
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !isVerifying) onClose();
+        }}
+        className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto bg-black/85 font-sans text-slate-100"
+      >
+        <div className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#080D15] border border-blue-900/70 p-5 sm:p-6 space-y-4 shadow-2xl">
+          <div className="flex items-start justify-between gap-3 border-b border-blue-950/80 pb-3.5">
+            <div>
+              <div className="text-xs font-semibold text-blue-400">
+                Exclusive Vault
+              </div>
+              <h2 className="text-lg font-bold text-white mt-0.5">
+                {isSuccess ? 'Folder Unlocked' : 'Enter Access Code'}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isVerifying}
+              aria-label="Close password box"
+              className="no-liquid w-8 h-8 rounded-lg bg-[#0D1626] border border-blue-900/70 text-slate-300 hover:border-blue-500 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Regular notes and lectures are free in Old UI. Exclusive Content still requires a valid access code.
+          </p>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label
+                htmlFor="exclusive-password-input"
+                className="block text-xs font-semibold text-slate-300 mb-1.5"
+              >
+                Access Code
+              </label>
+              <div className="flex items-stretch gap-2">
+                <input
+                  id="exclusive-password-input"
+                  ref={inputRef}
+                  type={showPassword ? 'text' : 'password'}
+                  value={code}
+                  onChange={(e) => {
+                    setCode(e.target.value.toUpperCase());
+                    if (error) setError('');
+                  }}
+                  disabled={isVerifying || isSuccess}
+                  placeholder="Enter access code"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="flex-1 rounded-xl bg-[#05080E] border border-blue-900/70 px-3.5 py-2.5 text-sm font-semibold uppercase text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  tabIndex={-1}
+                  aria-label={showPassword ? 'Hide code' : 'Show code'}
+                  className="no-liquid rounded-xl bg-[#0D1626] border border-blue-900/70 px-3 text-xs font-semibold text-blue-300 hover:border-blue-500 cursor-pointer transition-colors"
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="rounded-xl border border-blue-500/45 bg-blue-950/35 p-3 text-xs font-medium text-blue-300">
+                {error}
+              </div>
+            )}
+
+            {isSuccess && (
+              <div className="rounded-xl border border-emerald-500/50 bg-emerald-950/40 p-3 text-xs font-semibold text-emerald-300">
+                Code accepted. Opening folder...
+              </div>
+            )}
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isVerifying}
+                className="no-liquid flex-1 py-2.5 px-4 rounded-xl bg-[#0D1626] border border-blue-900/70 text-slate-200 hover:border-blue-500 text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={!code.trim() || isVerifying || isSuccess}
+                className="no-liquid flex-[1.5] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                {isVerifying
+                  ? 'Checking...'
+                  : isSuccess
+                  ? 'Unlocked'
+                  : 'Unlock Folder'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>,
+      document.body
+    );
+  }
+
   return createPortal(
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.18 }}
+    <div
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className={`fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto ${
-        isOldUi ? 'bg-black/80' : 'bg-slate-900/50 backdrop-blur-sm'
-      }`}
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
     >
+      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
       <motion.div
-        initial={isOldUi ? { opacity: 0, scale: 0.96 } : { opacity: 0, scale: 0.96, y: 10, filter: 'blur(8px)' }}
-        animate={isOldUi ? { opacity: 1, scale: 1 } : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-        transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-        className={`relative w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto ${
-          isOldUi
-            ? 'rounded-2xl bg-[#0B1120] border border-white/15 p-5 sm:p-6 text-white shadow-xl'
-            : 'rounded-[28px] bg-white border border-slate-200/90 p-5 sm:p-7 text-[#14171F] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)]'
-        }`}
+        initial={{ opacity: 0, scale: 0.94, y: 14 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
+        className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-glass-modal p-5 sm:p-7 text-[#14171F] dark:text-[#F2F4F8]"
       >
         {/* Top Row: Simple Icon + Title + Close Button */}
         <div className="flex items-start justify-between gap-3 mb-5">
@@ -312,26 +412,16 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
               className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
                 isSuccess
                   ? 'bg-emerald-500 text-white shadow-[0_10px_24px_rgba(16,185,129,0.4)]'
-                  : isOldUi
-                  ? 'bg-amber-500/15 border border-amber-500/35 text-amber-400'
                   : 'bg-gradient-to-br from-sky-500 to-cyan-500 text-white shadow-[0_12px_28px_-4px_rgba(14,165,233,0.55)]'
               }`}
             >
               {isSuccess ? <Unlock className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
             </div>
             <div>
-              <h2
-                className={`text-lg sm:text-xl font-extrabold tracking-tight ${
-                  isOldUi ? 'text-white' : 'text-[#14171F]'
-                }`}
-              >
+              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#14171F]">
                 {isSuccess ? 'Folder Unlocked' : 'Exclusive Folder Password'}
               </h2>
-              <p
-                className={`text-xs sm:text-sm font-semibold mt-0.5 ${
-                  isOldUi ? 'text-slate-400' : 'text-[#5A6275]'
-                }`}
-              >
+              <p className="text-xs sm:text-sm font-semibold mt-0.5 text-[#5A6275]">
                 Enter your access code below to open this folder.
               </p>
             </div>
@@ -342,11 +432,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
             onClick={onClose}
             disabled={isVerifying}
             aria-label="Close password box"
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition cursor-pointer ${
-              isOldUi
-                ? 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'
-                : 'liquid-btn liquid-acrylic-tile text-[#5A6275]'
-            }`}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition cursor-pointer liquid-btn liquid-acrylic-tile text-[#5A6275]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -357,9 +443,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
           <div>
             <label
               htmlFor="exclusive-password-input"
-              className={`block text-xs font-extrabold uppercase tracking-wider mb-2 ${
-                isOldUi ? 'text-slate-300' : 'text-[#14171F]'
-              }`}
+              className="block text-xs font-extrabold uppercase tracking-wider mb-2 text-[#14171F]"
             >
               Password / Access Code
             </label>
@@ -377,22 +461,14 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
                 placeholder="enter code"
                 autoComplete="off"
                 spellCheck={false}
-                className={`w-full rounded-full px-5 py-3.5 pr-12 text-base sm:text-lg font-extrabold tracking-wide focus:outline-none transition ${
-                  isOldUi
-                    ? 'bg-[#050811] border border-white/20 text-white placeholder-slate-500 focus:border-amber-400'
-                    : 'liquid-acrylic-input text-[#14171F] placeholder-[#5A6275]/60 focus:ring-2 focus:ring-sky-500/45 shadow-inner'
-                }`}
+                className="w-full rounded-full px-5 py-3.5 pr-12 text-base sm:text-lg font-extrabold tracking-wide focus:outline-none transition liquid-acrylic-input text-[#14171F] placeholder-[#5A6275]/60 focus:ring-2 focus:ring-sky-500/45 shadow-inner"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 tabIndex={-1}
                 aria-label={showPassword ? 'Hide code' : 'Show code'}
-                className={`absolute right-3 p-2 rounded-full cursor-pointer ${
-                  isOldUi
-                    ? 'text-slate-400 hover:text-white'
-                    : 'text-[#5A6275] hover:text-[#14171F]'
-                }`}
+                className="absolute right-3 p-2 rounded-full cursor-pointer text-[#5A6275] hover:text-[#14171F]"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -401,26 +477,14 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
 
           {/* Clear Error or Success Feedback */}
           {error && (
-            <div
-              className={`flex items-start gap-2.5 rounded-2xl px-3.5 py-3 text-xs sm:text-sm font-bold ${
-                isOldUi
-                  ? 'bg-rose-950/70 border border-rose-500/40 text-rose-200'
-                  : 'bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-200'
-              }`}
-            >
+            <div className="flex items-start gap-2.5 rounded-2xl px-3.5 py-3 text-xs sm:text-sm font-bold bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-200">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
               <span>{error}</span>
             </div>
           )}
 
           {isSuccess && (
-            <div
-              className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-3 text-xs sm:text-sm font-extrabold ${
-                isOldUi
-                  ? 'bg-emerald-950/70 border border-emerald-500/40 text-emerald-200'
-                  : 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-200'
-              }`}
-            >
+            <div className="flex items-center gap-2.5 rounded-2xl px-3.5 py-3 text-xs sm:text-sm font-extrabold bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-200">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
               <span>Password accepted! Opening folder...</span>
             </div>
@@ -432,11 +496,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
               type="button"
               onClick={onClose}
               disabled={isVerifying}
-              className={`flex-1 py-3.5 px-5 rounded-full text-xs sm:text-sm font-extrabold transition cursor-pointer ${
-                isOldUi
-                  ? 'bg-white/10 hover:bg-white/15 text-slate-200 border border-white/10'
-                  : 'liquid-btn liquid-acrylic-tile text-[#14171F] dark:text-slate-200'
-              }`}
+              className="flex-1 py-3.5 px-5 rounded-full text-xs sm:text-sm font-extrabold transition cursor-pointer liquid-btn liquid-acrylic-tile text-[#14171F] dark:text-slate-200"
             >
               Back
             </button>
@@ -444,11 +504,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
             <button
               type="submit"
               disabled={!code.trim() || isVerifying || isSuccess}
-              className={`flex-[1.5] py-3.5 px-6 rounded-full text-xs sm:text-sm font-extrabold text-white flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                isOldUi
-                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                  : 'liquid-btn varom-os-liquid-cta bg-gradient-to-r from-sky-500 via-cyan-500 to-teal-500'
-              }`}
+              className="flex-[1.5] py-3.5 px-6 rounded-full text-xs sm:text-sm font-extrabold text-white flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed liquid-btn varom-os-liquid-cta bg-gradient-to-r from-sky-500 via-cyan-500 to-teal-500"
             >
               {isVerifying ? (
                 <>
@@ -470,7 +526,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
           </div>
         </form>
       </motion.div>
-    </motion.div>,
+    </div>,
     document.body
   );
 };

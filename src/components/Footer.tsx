@@ -1,6 +1,32 @@
 import React from 'react';
+import { useStudy } from '../context/StudyContext';
 
 export const Footer: React.FC = () => {
+  const { uiMode } = useStudy();
+  const isOldUi = uiMode === 'old';
+
+  if (isOldUi) {
+    return (
+      <footer
+        style={{
+          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)',
+          paddingLeft: 'max(1rem, env(safe-area-inset-left, 0px))',
+          paddingRight: 'max(1rem, env(safe-area-inset-right, 0px))'
+        }}
+        className="relative z-10 w-full mt-auto pt-5 px-4 bg-[#05080D] border-t border-blue-900/50 text-slate-400 font-sans select-none"
+      >
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-slate-300">
+            All rights reserved · Designed and Developed by Dinesh
+          </span>
+          <span className="text-emerald-400/90 font-medium">
+            Copyright © 2026 Study Alpha pro
+          </span>
+        </div>
+      </footer>
+    );
+  }
+
   return (
     <footer
       style={{

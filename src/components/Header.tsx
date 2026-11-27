@@ -144,23 +144,180 @@ export const Header: React.FC<HeaderProps> = ({
 
   const notifGranted = getNotificationPermissionStatus() === 'granted';
 
+  if (isOldUi) {
+    return (
+      <header className="sticky top-0 z-50 w-full bg-[#05080D] border-b border-blue-900/60 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 px-3 sm:px-6 select-none font-sans">
+        <div className="mx-auto max-w-7xl space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            {/* Brand + Back */}
+            <div className="flex items-center gap-2.5 min-w-0">
+              {selectedSubjectId && (
+                <button
+                  type="button"
+                  onClick={handleBackToBatches}
+                  className="no-liquid flex items-center justify-center h-8 w-8 rounded-xl bg-[#0B121D] border border-blue-800/60 text-blue-400 hover:border-emerald-500/60 hover:text-emerald-400 transition-colors cursor-pointer shrink-0"
+                  title="All Subjects"
+                  aria-label="Back to All Subjects"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleBackToBatches();
+                  setActiveNavTab('explore');
+                }}
+                className="no-liquid text-sm sm:text-lg font-extrabold tracking-tight text-white cursor-pointer text-left truncate"
+              >
+                <span>Study Alpha</span>{' '}
+                <span className="text-emerald-400">pro</span>
+              </button>
+            </div>
+
+            {/* Desktop Center Nav */}
+            <nav className="hidden md:grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0A1019] border border-blue-900/60 w-[300px]">
+              {NAV_ITEMS.map((item) => {
+                const isActive = activeNavTab === item.id;
+                const iconCls = `w-3.5 h-3.5 shrink-0 ${
+                  isActive ? 'text-white' : 'text-blue-400'
+                }`;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSubjectId(null);
+                      setSelectedSubFolderId(null);
+                      setActiveNavTab(item.id);
+                      playSound('click', soundEnabled);
+                    }}
+                    className={`no-liquid flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? item.id === 'live'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:text-white hover:bg-[#111B2B]'
+                    }`}
+                  >
+                    {item.id === 'explore' ? (
+                      <GraduationCap className={iconCls} />
+                    ) : item.id === 'live' ? (
+                      <Radio className={iconCls} />
+                    ) : (
+                      <Headphones className={iconCls} />
+                    )}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Quick Actions */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={toggleSound}
+                aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
+                title={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
+                className="no-liquid flex items-center justify-center h-8 w-8 rounded-xl bg-[#0B121D] border border-blue-900/60 text-slate-300 hover:border-emerald-500/60 hover:text-emerald-400 transition-colors cursor-pointer"
+              >
+                {soundEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('open-notification-prompt'));
+                }}
+                aria-label="Live Class Alerts"
+                title="Live Class Alerts"
+                className={`no-liquid flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  notifGranted
+                    ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
+                    : 'bg-[#0B121D] border-blue-900/60 text-blue-300 hover:border-blue-500/60'
+                }`}
+              >
+                {notifGranted ? <Bell className="w-3.5 h-3.5" /> : <BellRing className="w-3.5 h-3.5" />}
+                <span className="hidden lg:inline">{notifGranted ? 'Alerts On' : 'Alerts'}</span>
+              </button>
+
+              <a
+                href="https://t.me/Studyalphapro"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Telegram"
+                className="no-liquid flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-[#0B121D] border border-blue-900/60 text-blue-400 hover:border-blue-500/60 hover:text-blue-300 text-xs font-semibold transition-colors"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Telegram</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={onOpenAdminPinModal}
+                className={`no-liquid flex items-center gap-1.5 h-8 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  isAdmin
+                    ? 'bg-emerald-600 border-emerald-500 text-white'
+                    : 'bg-[#0B121D] border-blue-900/60 text-slate-200 hover:border-emerald-500/60 hover:text-emerald-300'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Admin</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile Nav Tabs */}
+          <nav className="grid md:hidden grid-cols-3 gap-1 p-1 rounded-xl bg-[#0A1019] border border-blue-900/60">
+            {NAV_ITEMS.map((item) => {
+              const isActive = activeNavTab === item.id;
+              const iconCls = `w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-blue-400'}`;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSubjectId(null);
+                    setSelectedSubFolderId(null);
+                    setActiveNavTab(item.id);
+                    playSound('click', soundEnabled);
+                  }}
+                  className={`no-liquid flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? item.id === 'live'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-blue-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {item.id === 'explore' ? (
+                    <GraduationCap className={iconCls} />
+                  ) : item.id === 'live' ? (
+                    <Radio className={iconCls} />
+                  ) : (
+                    <Headphones className={iconCls} />
+                  )}
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+    );
+  }
+
   return (
-    <header
-      className={
-        isOldUi
-          ? 'sticky top-0 z-50 w-full bg-[#060a14] border-b border-white/10 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none'
-          : 'sticky top-0 z-50 w-full pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none pointer-events-none'
-      }
-    >
-      <div className={isOldUi ? 'mx-auto max-w-7xl' : 'mx-auto max-w-7xl pointer-events-auto'}>
-        {/* Navigation Shell: Classic Sticky Bar (Old UI dark) vs Google Material 3 Bar (Varom UI) */}
-        <div
-          className={
-            isOldUi
-              ? 'px-1 py-1'
-              : 'liquid-acrylic-dock rounded-[26px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-200'
-          }
-        >
+    <header className="sticky top-0 z-50 w-full pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none pointer-events-none">
+      <div className="mx-auto max-w-7xl pointer-events-auto">
+        {/* Navigation Shell: Google Material 3 Liquid Glass Bar (Varom UI) */}
+        <div className="liquid-acrylic-dock rounded-[26px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-200">
           {/* Desktop Single-Row */}
           <div className="hidden md:flex items-center justify-between gap-4">
             {/* Zone 1: Brand / Back Navigation */}

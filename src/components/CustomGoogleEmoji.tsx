@@ -286,6 +286,113 @@ export const CustomGoogleEmoji: React.FC<CustomGoogleEmojiProps> = ({
         </svg>
       );
 
+    case 'pdf':
+      // 📄 Premium Liquid Glass PDF Document Emblem (frosted crystalline sheet + luminous ruby PDF glass pill)
+      return (
+        <svg
+          viewBox="0 0 64 64"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-label="PDF Document"
+          className={`${currentSizeClass} ${className} select-none`}
+        >
+          <defs>
+            <linearGradient id="pdfGlassBody" x1="10" y1="5" x2="54" y2="59" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+              <stop offset="48%" stopColor="#E6F4FF" stopOpacity="0.82" />
+              <stop offset="100%" stopColor="#BAE6FD" stopOpacity="0.68" />
+            </linearGradient>
+            <linearGradient id="pdfGlassRim" x1="8" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
+              <stop offset="45%" stopColor="#7DD3FC" stopOpacity="0.78" />
+              <stop offset="100%" stopColor="#FDA4AF" stopOpacity="0.72" />
+            </linearGradient>
+            <linearGradient id="pdfGlassSheen" x1="10" y1="6" x2="42" y2="38" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.82" />
+              <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.16" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="pdfGlassFold" x1="38" y1="6" x2="53" y2="21" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="#7DD3FC" stopOpacity="0.62" />
+            </linearGradient>
+            <linearGradient id="pdfGlassBadge" x1="6" y1="29" x2="56" y2="48" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FB7185" stopOpacity="0.96" />
+              <stop offset="50%" stopColor="#F43F5E" stopOpacity="0.94" />
+              <stop offset="100%" stopColor="#E11D48" stopOpacity="0.98" />
+            </linearGradient>
+            <linearGradient id="pdfBadgeSpecular" x1="8" y1="30" x2="8" y2="38" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.65" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+            </linearGradient>
+            <radialGradient id="pdfBottomAura" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#F43F5E" stopOpacity="0.34" />
+              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          {/* Soft Refractive Aura Underneath */}
+          <ellipse cx="32" cy="57" rx="20" ry="4.5" fill="url(#pdfBottomAura)" />
+          {/* Frosted Liquid Glass Document Sheet */}
+          <path
+            d="M15 6H38.5L53 20.5V51.5C53 55.0899 50.0899 58 46.5 58H15C11.4101 58 8.5 55.0899 8.5 51.5V12.5C8.5 8.91015 11.4101 6 15 6Z"
+            fill="url(#pdfGlassBody)"
+            stroke="url(#pdfGlassRim)"
+            strokeWidth="2"
+          />
+          {/* Top-Left Diagonal Liquid Specular Reflection */}
+          <path
+            d="M15 7.5H37.2L10 34.7V12.5C10 9.73858 12.2386 7.5 15 7.5Z"
+            fill="url(#pdfGlassSheen)"
+          />
+          {/* Inner Frosted Hairline Rim */}
+          <path
+            d="M15 8.5H37.8L50.5 21.2V51.5C50.5 53.7091 48.7091 55.5 46.5 55.5H15C12.7909 55.5 11 53.7091 11 51.5V12.5C11 10.2909 12.7909 8.5 15 8.5Z"
+            stroke="#FFFFFF"
+            strokeOpacity="0.58"
+            strokeWidth="1"
+          />
+          {/* Translucent Glass Folded Corner */}
+          <path
+            d="M38.5 6V15.5C38.5 18.2614 40.7386 20.5 43.5 20.5H53L38.5 6Z"
+            fill="url(#pdfGlassFold)"
+            stroke="#FFFFFF"
+            strokeOpacity="0.85"
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+          {/* Crisp Frosted Content Bars */}
+          <rect x="16" y="14.5" width="16" height="2.8" rx="1.4" fill="#38BDF8" fillOpacity="0.55" />
+          <rect x="16" y="21" width="26" height="2.8" rx="1.4" fill="#64748B" fillOpacity="0.34" />
+          <rect x="16" y="50.5" width="28" height="2.5" rx="1.25" fill="#64748B" fillOpacity="0.28" />
+          {/* Luminous Liquid Glass Ruby-Crimson "PDF" Pill */}
+          <rect
+            x="5.5"
+            y="28.5"
+            width="50"
+            height="18"
+            rx="9"
+            fill="url(#pdfGlassBadge)"
+            stroke="#FFFFFF"
+            strokeOpacity="0.72"
+            strokeWidth="1.2"
+          />
+          {/* Glossy Liquid Glass Specular Strip on Pill */}
+          <rect x="8.5" y="30" width="44" height="6.5" rx="3.25" fill="url(#pdfBadgeSpecular)" />
+          <text
+            x="30.5"
+            y="41.4"
+            textAnchor="middle"
+            fill="#FFFFFF"
+            fontSize="11.5"
+            fontWeight="900"
+            letterSpacing="1.1"
+            fontFamily="'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif"
+          >
+            PDF
+          </text>
+        </svg>
+      );
+
     default:
       return (
         <svg

@@ -255,27 +255,26 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   return (
     <div
       data-modal="true"
+      data-glass-dialog="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-3 sm:p-5 select-none overflow-y-auto animate-backdropFade"
-      style={{
-        position: 'fixed',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        backgroundColor: isExclusive ? 'rgba(18, 5, 27, 0.92)' : 'rgba(6, 13, 28, 0.92)',
-        backdropFilter: 'blur(24px)',
-        WebkitBackdropFilter: 'blur(24px)',
-        zIndex: 2147483647
-      }}
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-3 sm:p-5 select-none overflow-y-auto"
     >
       <div
-        className={`relative w-full max-w-2xl rounded-3xl text-slate-100 overflow-hidden flex flex-col my-auto max-h-[92vh] border ${
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none animate-backdropFade"
+        style={{
+          backgroundColor: isExclusive ? 'rgba(18, 5, 27, 0.56)' : 'rgba(6, 13, 28, 0.56)',
+          backdropFilter: 'blur(10px) saturate(150%)',
+          WebkitBackdropFilter: 'blur(10px) saturate(150%)'
+        }}
+      />
+      <div
+        className={`relative z-10 w-full max-w-2xl rounded-3xl text-slate-100 overflow-hidden flex flex-col my-auto max-h-[92vh] border backdrop-blur-2xl ${
           isExclusive
-            ? 'border-pink-500/40 bg-[#160522]/98 shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_40px_rgba(244,63,94,0.35)]'
-            : 'border-sky-500/40 bg-[#081226]/98 shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_40px_rgba(14,165,233,0.3)]'
+            ? 'border-pink-400/40 bg-[#160522]/78 shadow-[0_25px_70px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.22),0_0_40px_rgba(244,63,94,0.28)]'
+            : 'border-sky-400/40 bg-[#081226]/78 shadow-[0_25px_70px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.22),0_0_40px_rgba(14,165,233,0.26)]'
         }`}
       >
         <div

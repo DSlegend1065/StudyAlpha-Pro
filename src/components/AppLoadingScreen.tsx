@@ -72,7 +72,24 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     }, 80);
   };
 
-  const isDark = uiMode === 'old' || theme === 'dark' || theme === 'amoled';
+  if (uiMode === 'old') {
+    const oldSplash = (
+      <div
+        onClick={handleInstantEnter}
+        className="fixed inset-0 z-[2147483647] flex items-center justify-center p-6 bg-black text-slate-100 font-sans select-none cursor-pointer"
+      >
+        <div className="rounded-2xl border border-blue-900/60 bg-[#080D15] px-7 py-6 text-center space-y-2 max-w-sm w-full">
+          <div className="text-lg font-extrabold tracking-tight text-white">
+            Study Alpha <span className="text-emerald-400">pro</span>
+          </div>
+          <div className="text-xs font-medium text-blue-400">Opening workspace...</div>
+        </div>
+      </div>
+    );
+    return typeof document !== 'undefined' ? createPortal(oldSplash, document.body) : oldSplash;
+  }
+
+  const isDark = theme === 'dark' || theme === 'amoled';
 
   const outerContainerStyle: React.CSSProperties = {
     position: 'fixed',
@@ -88,7 +105,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     padding: '24px',
     boxSizing: 'border-box',
     overflow: 'hidden',
-    backgroundColor: uiMode === 'old' ? '#050811' : isDark ? '#0D1017' : '#F6F7FA',
+    backgroundColor: isDark ? '#0D1017' : '#F6F7FA',
     color: isDark ? '#F2F4F8' : '#14171F',
     opacity: isDismissing ? 0 : isVisible ? 1 : 0,
     transition: 'opacity 0.14s cubic-bezier(0.22, 1, 0.36, 1)',

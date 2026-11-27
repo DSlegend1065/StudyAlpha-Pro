@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Check,
   ShieldCheck,
-  Moon,
   Sparkles,
   Lock,
   Loader2,
@@ -76,41 +75,20 @@ const VaromUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) =>
 
 /**
  * Custom Bespoke Logo for Old UI:
- * Classic Dark Obsidian & Gold Academic Shield Emblem
+ * Pure 2-Color Retro Terminal Box (#000000 & #00FF00) — Zero Gradients, Zero Blur
  */
 const OldUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
   const dim = size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28' : 'w-14 h-14';
   return (
     <div
-      className={`relative ${dim} rounded-[26px] p-1.5 bg-[#0B1120] border-2 border-amber-400/45 shadow-[0_16px_40px_rgba(245,158,11,0.32)] flex items-center justify-center overflow-hidden`}
+      className={`relative ${dim} bg-black border-2 border-[#00FF00] flex flex-col items-center justify-center font-mono text-[#00FF00]`}
     >
-      <svg
-        viewBox="0 0 120 120"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="w-full h-full"
-      >
-        <defs>
-          <linearGradient id="oldGoldGrad" x1="20" y1="16" x2="100" y2="104" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FBBF24" />
-            <stop offset="55%" stopColor="#F59E0B" />
-            <stop offset="100%" stopColor="#EA580C" />
-          </linearGradient>
-        </defs>
-        {/* Classic Shield Frame */}
-        <path
-          d="M60 16L94 30V58C94 80.5 79.4 97.8 60 104C40.6 97.8 26 80.5 26 58V30L60 16Z"
-          fill="#0F172A"
-          stroke="url(#oldGoldGrad)"
-          strokeWidth="4"
-        />
-        {/* Classic Crowned Crescent & Star */}
-        <path
-          d="M68 42C61.5 42 56.2 47.3 56.2 53.8C56.2 60.3 61.5 65.6 68 65.6C70.6 65.6 73 64.7 74.9 63.3C72.4 69.2 66.5 73.4 59.6 73.4C50.4 73.4 43 66 43 56.8C43 47.6 50.4 40.2 59.6 40.2C62.7 40.2 65.5 41 68 42Z"
-          fill="url(#oldGoldGrad)"
-        />
-        <circle cx="71" cy="49" r="3.5" fill="#FDE68A" />
-      </svg>
+      <span className={size === 'lg' ? 'text-2xl sm:text-3xl font-bold leading-none' : 'text-base font-bold leading-none'}>
+        &gt;_
+      </span>
+      <span className={size === 'lg' ? 'text-[10px] font-bold tracking-widest mt-1' : 'text-[8px] font-bold tracking-widest mt-0.5'}>
+        OLD UI
+      </span>
     </div>
   );
 };
@@ -184,10 +162,10 @@ export const WelcomeBootOnboarding: React.FC = () => {
     }
   };
 
-  // Auto-advance the cinematic 2-second Varom UI booting animation (or 1.2s grounded fade for Old UI)
+  // Auto-advance the cinematic 2-second Varom UI booting animation (or instant 650ms launch for Old UI)
   useEffect(() => {
     if (step !== 'mode_welcome' || !selectedChoice || isLocking) return;
-    const delayMs = selectedChoice === 'varom' ? 2000 : 1200;
+    const delayMs = selectedChoice === 'varom' ? 2000 : 650;
     const autoTimer = window.setTimeout(() => {
       handleEnterSelectedUi();
     }, delayMs);
@@ -375,52 +353,36 @@ export const WelcomeBootOnboarding: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 my-auto">
-                {/* Option 1: Old UI (dark) */}
+                {/* Option 1: Old UI (Classic Green & Black Free Mode) */}
                 <button
                   type="button"
                   onClick={() => handleSelectModeCard('old')}
                   disabled={isLocking}
-                  className={`no-liquid relative overflow-hidden group text-left rounded-[28px] p-6 sm:p-7 transition-all duration-300 cursor-pointer flex flex-col justify-between gap-6 border-2 ${
+                  className={`no-liquid relative text-left p-6 sm:p-7 cursor-pointer flex flex-col justify-between gap-6 border-2 bg-black text-[#00FF00] font-mono ${
                     selectedChoice === 'old'
-                      ? 'border-amber-400 bg-[#0B1120] text-white shadow-[0_0_0_2px_rgba(251,191,36,0.55),0_20px_48px_-10px_rgba(245,158,11,0.48),inset_0_0_24px_rgba(245,158,11,0.22)]'
-                      : 'border-white/10 bg-[#070B16] text-slate-100 hover:border-amber-400/50 shadow-xl'
+                      ? 'border-[#00FF00] outline outline-2 outline-[#00FF00] outline-offset-2'
+                      : 'border-[#00FF00]'
                   }`}
                 >
-                  {flashCardChoice === 'old' && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-[26px] border-2 border-amber-300 shadow-[0_0_32px_rgba(251,191,36,0.75),inset_0_0_28px_rgba(251,191,36,0.45)] animate-ping"
-                    />
-                  )}
                   <div className="flex items-center justify-between gap-3">
                     <OldUiCustomLogo size="sm" />
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold uppercase border-2 border-[#00FF00] ${
                         selectedChoice === 'old'
-                          ? 'bg-amber-500 text-slate-950 shadow-sm'
-                          : 'bg-white/10 text-slate-300'
+                          ? 'bg-[#00FF00] text-black'
+                          : 'bg-black text-[#00FF00]'
                       }`}
                     >
-                      {selectedChoice === 'old' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          <span>Selected</span>
-                        </>
-                      ) : (
-                        <span>Classic Mode</span>
-                      )}
+                      {selectedChoice === 'old' ? '[ SELECTED ]' : '[ FREE CLASSIC ]'}
                     </span>
                   </div>
 
                   <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Moon className="w-5 h-5 text-amber-400" />
-                      <span className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                        Old UI (dark)
-                      </span>
+                    <div className="text-xl sm:text-2xl font-bold uppercase tracking-tight text-[#00FF00]">
+                      OLD UI (GREEN &amp; BLACK)
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                      Simple classic dark interface — fast flat transitions, simple backflow, and zero extra blur overhead.
+                    <p className="text-xs sm:text-sm text-[#00FF00] leading-relaxed">
+                      100% Free Access (no keycode for regular notes), strictly Green &amp; Black opaque boxes, zero glass effects, zero animations. Exclusive vault stays code-locked.
                     </p>
                   </div>
                 </button>
@@ -497,17 +459,14 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   type="button"
                   disabled={!selectedChoice || isLocking}
                   onClick={handleProceedToModeWelcome}
-                  className={`w-full sm:w-auto flex items-center justify-center gap-2.5 rounded-full px-8 py-3.5 text-sm font-bold text-white shadow-lg transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`w-full sm:w-auto flex items-center justify-center gap-2.5 px-8 py-3.5 text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     selectedChoice === 'old'
-                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 shadow-[0_12px_28px_-8px_rgba(245,158,11,0.45)]'
-                      : 'bg-gradient-to-r from-sky-500 to-cyan-500 shadow-[0_12px_28px_-8px_rgba(14,165,233,0.45)]'
+                      ? 'bg-black border-2 border-[#00FF00] text-[#00FF00] font-mono uppercase'
+                      : 'rounded-full text-white shadow-lg transition bg-gradient-to-r from-sky-500 to-cyan-500 shadow-[0_12px_28px_-8px_rgba(14,165,233,0.45)]'
                   }`}
                 >
                   {selectedChoice === 'old' ? (
-                    <>
-                      <Lock className="w-4 h-4" />
-                      <span>Launch Old UI</span>
-                    </>
+                    <span>[ LAUNCH OLD UI ]</span>
                   ) : selectedChoice === 'varom' ? (
                     <>
                       <Lock className="w-4 h-4" />
@@ -613,7 +572,6 @@ export const WelcomeBootOnboarding: React.FC = () => {
                     <motion.button
                       type="button"
                       whileHover={{ scale: 1.03, y: -2 }}
-                      whileTap={{ scale: 0.95 }}
                       disabled={isLocking}
                       onClick={handleEnterSelectedUi}
                       className="flex-1 flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-fuchsia-500 py-3.5 px-6 text-sm sm:text-base font-extrabold text-white shadow-[0_14px_32px_-6px_rgba(99,102,241,0.58)] cursor-pointer disabled:opacity-50"
@@ -634,60 +592,45 @@ export const WelcomeBootOnboarding: React.FC = () => {
                 </motion.div>
               </>
             ) : (
-              /* OLD UI LAUNCH: Simple Grounded Classic Frosted Card — Zero Color Dust / Zero Neon Glow */
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.35, ease: [0.2, 0, 0, 1] }}
-                style={{
-                  backdropFilter: 'blur(16px)',
-                  WebkitBackdropFilter: 'blur(16px)'
-                }}
-                className="relative my-auto max-w-md w-full rounded-[24px] border border-white/15 bg-[#0B1120]/95 px-6 sm:px-9 py-6 sm:py-9 text-center shadow-[0_20px_50px_rgba(0,0,0,0.8)]"
-              >
-                <div className="mx-auto mb-6 flex justify-center">
-                  <OldUiCustomLogo size="lg" />
-                </div>
+              /* OLD UI LAUNCH: Classy Simple Dark Mode (Green, Blue & Black) */
+              <div className="fixed inset-0 flex items-center justify-center p-4 bg-black text-slate-100 font-sans">
+                <div className="my-auto max-w-md w-full rounded-2xl border border-blue-900/70 bg-[#080D15] px-6 py-7 text-center space-y-5 shadow-2xl">
+                  <div className="mx-auto flex justify-center">
+                    <OldUiCustomLogo size="lg" />
+                  </div>
 
-                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-400/90 mb-2">
-                  Classic Dark Mode
-                </p>
-                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                  Welcome to <span className="text-amber-400">Old UI</span>
-                </h2>
-                <p className="mt-2.5 text-xs sm:text-sm font-medium text-slate-300 leading-relaxed">
-                  Clean classic dark design with grounded transitions is ready for your device.
-                </p>
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-emerald-400">
+                      Classic Dark Workspace · Free Access
+                    </p>
+                    <h2 className="text-2xl font-extrabold text-white tracking-tight">
+                      Welcome to <span className="text-blue-400">Old UI</span>
+                    </h2>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Simple, classy dark interface with green and blue accents. Regular notes and lectures open freely without any keycode.
+                    </p>
+                  </div>
 
-                <div className="mt-7 flex items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={isLocking}
-                    onClick={() => setStep('select')}
-                    className="px-5 py-3.5 rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-extrabold text-slate-300 transition cursor-pointer"
-                  >
-                    Change
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isLocking}
-                    onClick={handleEnterSelectedUi}
-                    className="flex-1 flex items-center justify-center gap-2 rounded-full bg-amber-500 hover:bg-amber-400 py-3.5 px-6 text-sm sm:text-base font-extrabold text-slate-950 shadow-md cursor-pointer disabled:opacity-50 transition-colors"
-                  >
-                    {isLocking ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Entering...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Continue</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={isLocking}
+                      onClick={() => setStep('select')}
+                      className="px-4 py-2.5 rounded-xl border border-blue-900/70 bg-[#0D1626] text-slate-200 hover:border-blue-500 text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      Change
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isLocking}
+                      onClick={handleEnterSelectedUi}
+                      className="flex-1 py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                    >
+                      {isLocking ? 'Entering...' : 'Continue'}
+                    </button>
+                  </div>
                 </div>
-              </motion.div>
+              </div>
             )}
           </motion.div>
         )}
@@ -779,30 +722,22 @@ export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null 
               </motion.div>
             </>
           ) : (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.98 }}
-              transition={{ duration: 0.32, ease: [0.2, 0, 0, 1] }}
-              style={{
-                backdropFilter: 'blur(16px)',
-                WebkitBackdropFilter: 'blur(16px)'
-              }}
-              className="relative my-auto max-w-md w-full rounded-[24px] border border-white/15 bg-[#0B1120]/95 px-6 sm:px-8 py-6 sm:py-9 text-center shadow-[0_20px_50px_rgba(0,0,0,0.82)]"
-            >
-              <div className="mx-auto mb-5 flex justify-center">
-                <OldUiCustomLogo size="lg" />
+            <div className="fixed inset-0 flex items-center justify-center p-4 bg-black text-slate-100 font-sans">
+              <div className="my-auto max-w-md w-full rounded-2xl border border-blue-900/70 bg-[#080D15] px-6 py-7 text-center space-y-4 shadow-2xl">
+                <div className="mx-auto flex justify-center">
+                  <OldUiCustomLogo size="lg" />
+                </div>
+                <p className="text-xs font-semibold text-emerald-400">
+                  Classic Dark Mode · Free Access
+                </p>
+                <h2 className="text-2xl font-extrabold text-white tracking-tight">
+                  Welcome to <span className="text-blue-400">Old UI</span>
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Launching classic dark workspace...
+                </p>
               </div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-400/90 mb-2">
-                Classic Dark Mode
-              </p>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                Welcome to <span className="text-amber-400">Old UI</span>
-              </h2>
-              <p className="mt-2 text-xs sm:text-sm font-medium text-slate-300">
-                Switching to Classic Dark Workspace...
-              </p>
-            </motion.div>
+            </div>
           )}
         </motion.div>
       )}

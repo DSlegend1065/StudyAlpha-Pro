@@ -122,13 +122,14 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
           onClose();
         }
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/55 backdrop-blur-md p-4 animate-backdropFade font-bold overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-y-auto"
     >
+      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative my-auto w-full max-w-[360px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[28px] liquid-acrylic-card p-6 shadow-2xl space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
+        className="relative z-10 my-auto w-full max-w-[360px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[28px] liquid-glass-modal p-6 space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           type="button"

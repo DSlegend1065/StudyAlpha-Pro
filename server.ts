@@ -162,7 +162,8 @@ const SAFE_CONFIRM_TOKEN_REGEX = /^[a-zA-Z0-9_.-]{1,128}$/;
 const DRIVE_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_CONFIRM_HTML_BYTES = 256 * 1024;
-const DRIVE_CHUNK_SIZE_BYTES = 6 * 1024 * 1024; // 6 MB chunk cap for instant scrubbing
+const INITIAL_DRIVE_CHUNK_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB fast initial startup chunk
+const DRIVE_CHUNK_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB steady-state chunk cap for smooth playback & scrubbing
 const STREAM_TICKET_TTL_MS = 30 * 60 * 1000;
 const MAX_STREAM_TICKETS = 200;
 
@@ -187,6 +188,126 @@ const DRIVE_CONTAINER_CACHE = new Map<string, DriveContainerProbe>();
 const DRIVE_CONTAINER_CACHE_TTL_MS = 30 * 60 * 1000;
 const MAX_DRIVE_CONTAINER_CACHE = 200;
 
+// Bounded LRU cache of resolved direct Google CDN URLs + cookies so Range fetches, tail probes, and seeks skip multi-hop confirm HTML
+interface DriveResolvedUpstreamEntry {
+  directUrl: string;
+  cookieHeader: string;
+  expiresAt: number;
+}
+const DRIVE_RESOLVED_UPSTREAM_CACHE = new Map<string, DriveResolvedUpstreamEntry>();
+const DRIVE_RESOLVED_UPSTREAM_TTL_MS = 15 * 60 * 1000;
+const MAX_DRIVE_RESOLVED_UPSTREAM = 160;
+
+function isAllowedGoogleDriveUpstreamUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'drive.usercontent.google.com' ||
+      host === 'docs.google.com' ||
+      host === 'drive.google.com' ||
+      host.endsWith('.googleusercontent.com') ||
+      host.endsWith('.googlevideo.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getCachedDriveUpstream(cacheKey: string): DriveResolvedUpstreamEntry | null {
+  const entry = DRIVE_RESOLVED_UPSTREAM_CACHE.get(cacheKey);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    DRIVE_RESOLVED_UPSTREAM_CACHE.delete(cacheKey);
+    return null;
+  }
+  DRIVE_RESOLVED_UPSTREAM_CACHE.delete(cacheKey);
+  DRIVE_RESOLVED_UPSTREAM_CACHE.set(cacheKey, entry);
+  return entry;
+}
+
+function setCachedDriveUpstream(cacheKey: string, directUrl: string, cookieHeader: string) {
+  if (!directUrl || !isAllowedGoogleDriveUpstreamUrl(directUrl)) return;
+  if (DRIVE_RESOLVED_UPSTREAM_CACHE.has(cacheKey)) {
+    DRIVE_RESOLVED_UPSTREAM_CACHE.delete(cacheKey);
+  }
+  while (DRIVE_RESOLVED_UPSTREAM_CACHE.size >= MAX_DRIVE_RESOLVED_UPSTREAM) {
+    const oldest = DRIVE_RESOLVED_UPSTREAM_CACHE.keys().next().value;
+    if (!oldest) break;
+    DRIVE_RESOLVED_UPSTREAM_CACHE.delete(oldest);
+  }
+  DRIVE_RESOLVED_UPSTREAM_CACHE.set(cacheKey, {
+    directUrl,
+    cookieHeader,
+    expiresAt: Date.now() + DRIVE_RESOLVED_UPSTREAM_TTL_MS
+  });
+}
+
+function deleteCachedDriveUpstream(cacheKey: string) {
+  DRIVE_RESOLVED_UPSTREAM_CACHE.delete(cacheKey);
+}
+
+// Bounded RAM head-chunk cache for public/shared videos (reuses the 256 KB probe bytes at 0ms on first playback frame!)
+interface DriveHeadBufferEntry {
+  buffer: Buffer;
+  totalSizeBytes?: number;
+  contentType: string;
+  expiresAt: number;
+}
+const DRIVE_HEAD_BUFFER_CACHE = new Map<string, DriveHeadBufferEntry>();
+const DRIVE_HEAD_BUFFER_TTL_MS = 20 * 60 * 1000;
+const MAX_DRIVE_HEAD_ITEM_BYTES = 512 * 1024;
+const MAX_DRIVE_HEAD_TOTAL_BYTES = 24 * 1024 * 1024; // 24 MB strict RAM cap
+let driveHeadCacheTotalBytes = 0;
+
+function getCachedDriveHead(cacheKey: string): DriveHeadBufferEntry | null {
+  const entry = DRIVE_HEAD_BUFFER_CACHE.get(cacheKey);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    driveHeadCacheTotalBytes -= entry.buffer.byteLength;
+    DRIVE_HEAD_BUFFER_CACHE.delete(cacheKey);
+    return null;
+  }
+  DRIVE_HEAD_BUFFER_CACHE.delete(cacheKey);
+  DRIVE_HEAD_BUFFER_CACHE.set(cacheKey, entry);
+  return entry;
+}
+
+function setCachedDriveHead(
+  cacheKey: string,
+  buffer: Buffer,
+  totalSizeBytes: number | undefined,
+  contentType: string
+) {
+  if (!buffer.byteLength || buffer.byteLength > MAX_DRIVE_HEAD_ITEM_BYTES) return;
+  const existing = DRIVE_HEAD_BUFFER_CACHE.get(cacheKey);
+  if (existing) {
+    driveHeadCacheTotalBytes -= existing.buffer.byteLength;
+    DRIVE_HEAD_BUFFER_CACHE.delete(cacheKey);
+  }
+  while (
+    driveHeadCacheTotalBytes + buffer.byteLength > MAX_DRIVE_HEAD_TOTAL_BYTES &&
+    DRIVE_HEAD_BUFFER_CACHE.size > 0
+  ) {
+    const oldest = DRIVE_HEAD_BUFFER_CACHE.keys().next().value;
+    if (!oldest) break;
+    const oldEntry = DRIVE_HEAD_BUFFER_CACHE.get(oldest);
+    if (oldEntry) driveHeadCacheTotalBytes -= oldEntry.buffer.byteLength;
+    DRIVE_HEAD_BUFFER_CACHE.delete(oldest);
+  }
+  DRIVE_HEAD_BUFFER_CACHE.set(cacheKey, {
+    buffer,
+    totalSizeBytes,
+    contentType,
+    expiresAt: Date.now() + DRIVE_HEAD_BUFFER_TTL_MS
+  });
+  driveHeadCacheTotalBytes += buffer.byteLength;
+}
+
+// Deduplicate concurrent container probes (hover pre-warm + immediate click share one upstream probe)
+const INFLIGHT_DRIVE_PROBES = new Map<string, Promise<Omit<DriveContainerProbe, 'expiresAt'> | null>>();
+
 function getCachedDriveContainer(cacheKey: string): DriveContainerProbe | null {
   const entry = DRIVE_CONTAINER_CACHE.get(cacheKey);
   if (!entry) return null;
@@ -209,8 +330,85 @@ function setCachedDriveContainer(cacheKey: string, value: Omit<DriveContainerPro
   });
 }
 
+interface TsSeekPrefetchEntry {
+  startByte: number;
+  nextContinueByte: number;
+  totalSizeBytes: number;
+  actualStartSec: number;
+  durationSec: number;
+  payload: Buffer;
+  expiresAt: number;
+}
+
+interface TsSeekResultMetaEntry {
+  startByte: number;
+  actualStartSec: number;
+  durationSec: number;
+  expiresAt: number;
+}
+
+const TS_SEEK_PREFETCH_CACHE = new Map<string, TsSeekPrefetchEntry>();
+const TS_SEEK_RESULT_META = new Map<string, TsSeekResultMetaEntry>();
+const TS_SEEK_PREFETCH_TTL_MS = 20 * 1000;
+const TS_SEEK_META_TTL_MS = 30 * 1000;
+const MAX_TS_SEEK_PREFETCH = 10;
+const MAX_TS_SEEK_META = 120;
+
+function getTsSeekPrefetch(key: string): TsSeekPrefetchEntry | null {
+  const entry = TS_SEEK_PREFETCH_CACHE.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    TS_SEEK_PREFETCH_CACHE.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function setTsSeekPrefetch(key: string, entry: Omit<TsSeekPrefetchEntry, 'expiresAt'>) {
+  const now = Date.now();
+  for (const [k, v] of TS_SEEK_PREFETCH_CACHE.entries()) {
+    if (v.expiresAt <= now) TS_SEEK_PREFETCH_CACHE.delete(k);
+  }
+  while (TS_SEEK_PREFETCH_CACHE.size >= MAX_TS_SEEK_PREFETCH) {
+    const oldest = TS_SEEK_PREFETCH_CACHE.keys().next().value;
+    if (!oldest) break;
+    TS_SEEK_PREFETCH_CACHE.delete(oldest);
+  }
+  TS_SEEK_PREFETCH_CACHE.set(key, {
+    ...entry,
+    expiresAt: now + TS_SEEK_PREFETCH_TTL_MS
+  });
+}
+
+function setTsSeekResultMeta(seekId: string, entry: Omit<TsSeekResultMetaEntry, 'expiresAt'>) {
+  if (!seekId || seekId.length > 80) return;
+  const now = Date.now();
+  for (const [k, v] of TS_SEEK_RESULT_META.entries()) {
+    if (v.expiresAt <= now) TS_SEEK_RESULT_META.delete(k);
+  }
+  while (TS_SEEK_RESULT_META.size >= MAX_TS_SEEK_META) {
+    const oldest = TS_SEEK_RESULT_META.keys().next().value;
+    if (!oldest) break;
+    TS_SEEK_RESULT_META.delete(oldest);
+  }
+  TS_SEEK_RESULT_META.set(seekId, {
+    ...entry,
+    expiresAt: now + TS_SEEK_META_TTL_MS
+  });
+}
+
+function getTsSeekResultMeta(seekId: string): TsSeekResultMetaEntry | null {
+  const entry = TS_SEEK_RESULT_META.get(seekId);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    TS_SEEK_RESULT_META.delete(seekId);
+    return null;
+  }
+  return entry;
+}
+
 function findTsSyncOffset(buf: Buffer): number {
-  const limit = Math.min(buf.length - 564, 2048);
+  const limit = Math.min(buf.length - 564, 32768);
   for (let i = 0; i <= limit; i++) {
     if (buf[i] === 0x47 && buf[i + 188] === 0x47 && buf[i + 376] === 0x47 && buf[i + 564] === 0x47) {
       return i;
@@ -232,6 +430,8 @@ function parseTsPatPmtAndPts(buf: Buffer): {
 
   let firstPts: number | null = null;
   let lastPts: number | null = null;
+  let firstPcr: number | null = null;
+  let lastPcr: number | null = null;
   let patPacket: Buffer | null = null;
   let pmtPacket: Buffer | null = null;
   let pmtPid: number | null = null;
@@ -242,9 +442,34 @@ function parseTsPatPmtAndPts(buf: Buffer): {
     const pid = ((buf[i + 1] & 0x1f) << 8) | buf[i + 2];
     const afc = (buf[i + 3] >> 4) & 0x03;
     let pos = i + 4;
-    if (afc === 0 || afc === 2) continue;
+    if (afc === 0 || afc === 2) {
+      if (afc === 2 && i + 12 <= buf.length) {
+        const afLen = buf[pos];
+        if (afLen >= 7 && (buf[pos + 1] & 0x10) !== 0) {
+          const pcr =
+            buf[pos + 2] * 33554432 +
+            buf[pos + 3] * 131072 +
+            buf[pos + 4] * 512 +
+            buf[pos + 5] * 2 +
+            ((buf[pos + 6] >> 7) & 0x01);
+          if (firstPcr === null) firstPcr = pcr;
+          lastPcr = pcr;
+        }
+      }
+      continue;
+    }
     if (afc === 3) {
       const afLen = buf[pos];
+      if (afLen >= 7 && pos + 7 < i + 188 && (buf[pos + 1] & 0x10) !== 0) {
+        const pcr =
+          buf[pos + 2] * 33554432 +
+          buf[pos + 3] * 131072 +
+          buf[pos + 4] * 512 +
+          buf[pos + 5] * 2 +
+          ((buf[pos + 6] >> 7) & 0x01);
+        if (firstPcr === null) firstPcr = pcr;
+        lastPcr = pcr;
+      }
       pos += 1 + afLen;
     }
     if (pos >= i + 188) continue;
@@ -296,15 +521,39 @@ function parseTsPatPmtAndPts(buf: Buffer): {
     }
   }
 
+  const effectiveFirst = firstPts !== null ? firstPts : firstPcr;
+  const effectiveLast = lastPts !== null ? lastPts : lastPcr;
   const patPmtPrefix =
     patPacket && pmtPacket ? Buffer.concat([patPacket, pmtPacket]) : undefined;
 
   return {
     isMpegTs: true,
-    firstPtsSec: firstPts !== null ? firstPts / 90000 : null,
-    lastPtsSec: lastPts !== null ? lastPts / 90000 : null,
+    firstPtsSec: effectiveFirst !== null ? effectiveFirst / 90000 : null,
+    lastPtsSec: effectiveLast !== null ? effectiveLast / 90000 : null,
     patPmtPrefix
   };
+}
+
+function parseMp4MvhdDurationSec(buf: Buffer): number | undefined {
+  const idx = buf.indexOf(Buffer.from('mvhd', 'latin1'));
+  if (idx < 4 || idx + 24 > buf.length) return undefined;
+  const version = buf[idx + 4];
+  if (version === 0 && idx + 24 <= buf.length) {
+    const timescale = buf.readUInt32BE(idx + 16);
+    const durUnits = buf.readUInt32BE(idx + 20);
+    if (timescale > 0 && durUnits > 0) {
+      return Math.round((durUnits / timescale) * 100) / 100;
+    }
+  } else if (version === 1 && idx + 36 <= buf.length) {
+    const timescale = buf.readUInt32BE(idx + 24);
+    const hi = buf.readUInt32BE(idx + 28);
+    const lo = buf.readUInt32BE(idx + 32);
+    const durUnits = hi * 4294967296 + lo;
+    if (timescale > 0 && durUnits > 0) {
+      return Math.round((durUnits / timescale) * 100) / 100;
+    }
+  }
+  return undefined;
 }
 
 function findTsSeekPacket(
@@ -391,21 +640,22 @@ function findTsSeekPacket(
 function clampDriveRangeHeader(incomingRange: string, method: 'GET' | 'HEAD'): string {
   const trimmed = (incomingRange || '').trim();
   if (!trimmed || !RANGE_HEADER_REGEX.test(trimmed)) {
-    return method === 'GET' ? `bytes=0-${DRIVE_CHUNK_SIZE_BYTES - 1}` : 'bytes=0-';
+    return method === 'GET' ? `bytes=0-${INITIAL_DRIVE_CHUNK_SIZE_BYTES - 1}` : 'bytes=0-';
   }
   const singleMatch = trimmed.match(/^bytes=(\d+)-(\d*)$/i);
   if (!singleMatch) return trimmed;
   const start = Number(singleMatch[1]);
   if (!Number.isFinite(start) || start < 0) {
-    return method === 'GET' ? `bytes=0-${DRIVE_CHUNK_SIZE_BYTES - 1}` : 'bytes=0-';
+    return method === 'GET' ? `bytes=0-${INITIAL_DRIVE_CHUNK_SIZE_BYTES - 1}` : 'bytes=0-';
   }
+  const chunkCap = start === 0 ? INITIAL_DRIVE_CHUNK_SIZE_BYTES : DRIVE_CHUNK_SIZE_BYTES;
   if (!singleMatch[2]) {
     if (method !== 'GET') return `bytes=${start}-`;
-    return `bytes=${start}-${start + DRIVE_CHUNK_SIZE_BYTES - 1}`;
+    return `bytes=${start}-${start + chunkCap - 1}`;
   }
   const requestedEnd = Number(singleMatch[2]);
   if (!Number.isFinite(requestedEnd) || requestedEnd < start) {
-    return `bytes=${start}-${start + DRIVE_CHUNK_SIZE_BYTES - 1}`;
+    return `bytes=${start}-${start + chunkCap - 1}`;
   }
   const cappedEnd = Math.min(requestedEnd, start + DRIVE_CHUNK_SIZE_BYTES - 1);
   return `bytes=${start}-${cappedEnd}`;
@@ -487,7 +737,7 @@ function setStreamCorsHeaders(
   res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
   res.setHeader(
     'Access-Control-Expose-Headers',
-    'Content-Length, Content-Range, Accept-Ranges, Content-Type, X-TS-Start-Seconds, X-TS-Duration-Seconds'
+    'Content-Length, Content-Range, Accept-Ranges, Content-Type, Content-Disposition, X-TS-Start-Seconds, X-TS-Duration-Seconds, X-PDF-Total-Bytes'
   );
   res.setHeader('Vary', 'Origin, Range');
 }
@@ -516,6 +766,43 @@ function isBinaryPdfUpstream(response: Response): boolean {
     return false;
   }
   return ct.includes('application/pdf') || ct.includes('octet-stream') || ct.includes('x-pdf');
+}
+
+function isBinaryDownloadUpstream(response: Response): boolean {
+  if (!response.ok) return false;
+  const ct = (response.headers.get('content-type') || '').toLowerCase();
+  if (!ct || ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain')) {
+    return false;
+  }
+  return true;
+}
+
+function sanitizeDownloadFilename(rawName: string, defaultExt = '.pdf'): string {
+  const safeExt = /^\.[a-z0-9]{1,8}$/i.test(defaultExt) ? defaultExt.toLowerCase() : '.pdf';
+  const cleaned = String(rawName || '')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/[\\/:*?"<>|;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 110);
+  const base = cleaned || `StudyAlphaPro_Document`;
+  if (/\.[a-z0-9]{2,6}$/i.test(base)) {
+    return base;
+  }
+  return `${base}${safeExt}`;
+}
+
+function buildSafeContentDisposition(rawName: string, defaultExt = '.pdf'): string {
+  const safeName = sanitizeDownloadFilename(rawName, defaultExt);
+  const asciiFallback = safeName
+    .replace(/[^\x20-\x7e]/g, '_')
+    .replace(/["\\;]/g, '_')
+    .trim() || `StudyAlphaPro_Document${defaultExt}`;
+  const encodedUtf8 = encodeURIComponent(safeName).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`;
 }
 
 function extractSetCookieHeader(headers: Headers): string {
@@ -613,9 +900,14 @@ async function fetchPublicDriveStream(
   rangeHeader: string,
   method: 'GET' | 'HEAD',
   signal: AbortSignal,
-  acceptPdf = false
-): Promise<{ response: Response; authRequired: boolean }> {
-  const isValidUpstream = acceptPdf ? isBinaryPdfUpstream : isBinaryMediaUpstream;
+  acceptPdf = false,
+  acceptAnyBinary = false
+): Promise<{ response: Response; authRequired: boolean; resolvedUrl?: string; cookieHeader?: string }> {
+  const isValidUpstream = acceptAnyBinary
+    ? isBinaryDownloadUpstream
+    : acceptPdf
+    ? isBinaryPdfUpstream
+    : isBinaryMediaUpstream;
   const effectiveMethod: 'GET' = 'GET';
   const effectiveRange = method === 'HEAD' ? 'bytes=0-0' : rangeHeader;
   const baseHeaders: Record<string, string> = {
@@ -623,6 +915,44 @@ async function fetchPublicDriveStream(
     Accept: '*/*',
     Range: effectiveRange
   };
+
+  // Ultra-fast 1-hop CDN path: reuse cached direct Google CDN URL + cookies (skips virus-scan confirm HTML on every Range/seek!)
+  const upstreamCacheKey = `${fileId}:${resourceKey || ''}`;
+  const cachedUpstream = getCachedDriveUpstream(upstreamCacheKey);
+  if (cachedUpstream) {
+    try {
+      const fastHeaders = cachedUpstream.cookieHeader
+        ? { ...baseHeaders, Cookie: cachedUpstream.cookieHeader }
+        : baseHeaders;
+      const fastResp = await fetch(cachedUpstream.directUrl, {
+        method: effectiveMethod,
+        redirect: 'follow',
+        headers: fastHeaders,
+        signal
+      });
+      if (isValidUpstream(fastResp)) {
+        const refreshedCookies = [cachedUpstream.cookieHeader, extractSetCookieHeader(fastResp.headers)]
+          .filter(Boolean)
+          .join('; ');
+        const finalFastUrl = fastResp.url || cachedUpstream.directUrl;
+        setCachedDriveUpstream(upstreamCacheKey, finalFastUrl, refreshedCookies || cachedUpstream.cookieHeader);
+        return {
+          response: fastResp,
+          authRequired: false,
+          resolvedUrl: finalFastUrl,
+          cookieHeader: refreshedCookies || cachedUpstream.cookieHeader
+        };
+      }
+      try {
+        await fastResp.body?.cancel();
+      } catch {}
+      // Signed CDN URL expired or returned HTML -> evict and fall through to fresh resolution
+      deleteCachedDriveUpstream(upstreamCacheKey);
+    } catch (err) {
+      if (signal.aborted) throw err;
+      deleteCachedDriveUpstream(upstreamCacheKey);
+    }
+  }
 
   const primaryUrl = buildPublicDriveDownloadUrl('usercontent', {
     id: fileId,
@@ -639,10 +969,18 @@ async function fetchPublicDriveStream(
   });
 
   if (isValidUpstream(firstResp)) {
-    return { response: firstResp, authRequired: false };
+    const resolvedUrl = firstResp.url || primaryUrl;
+    const respCookies = extractSetCookieHeader(firstResp.headers);
+    setCachedDriveUpstream(upstreamCacheKey, resolvedUrl, respCookies);
+    return {
+      response: firstResp,
+      authRequired: false,
+      resolvedUrl,
+      cookieHeader: respCookies
+    };
   }
 
-  if (firstResp.status === 416 && method === 'GET') {
+  if (firstResp.status === 416 && method === 'GET' && (!rangeHeader || /^bytes=0-/i.test(rangeHeader))) {
     try {
       await firstResp.body?.cancel();
     } catch {}
@@ -653,7 +991,15 @@ async function fetchPublicDriveStream(
       signal
     });
     if (isValidUpstream(openResp)) {
-      return { response: openResp, authRequired: false };
+      const resolvedUrl = openResp.url || primaryUrl;
+      const respCookies = extractSetCookieHeader(openResp.headers);
+      setCachedDriveUpstream(upstreamCacheKey, resolvedUrl, respCookies);
+      return {
+        response: openResp,
+        authRequired: false,
+        resolvedUrl,
+        cookieHeader: respCookies
+      };
     }
     try {
       await openResp.body?.cancel();
@@ -685,20 +1031,31 @@ async function fetchPublicDriveStream(
 
   if (uuid || at || cookies || confirm !== 't') {
     const retryHeaders = cookies ? { ...baseHeaders, Cookie: cookies } : baseHeaders;
-    const confirmedResp = await fetch(
-      buildPublicDriveDownloadUrl('usercontent', {
-        ...extraFormParams,
-        id: fileId,
-        export: 'download',
-        confirm,
-        uuid,
-        at,
-        resourcekey: resourceKey
-      }),
-      { method: effectiveMethod, redirect: 'follow', headers: retryHeaders, signal }
-    );
+    const confirmedUrl = buildPublicDriveDownloadUrl('usercontent', {
+      ...extraFormParams,
+      id: fileId,
+      export: 'download',
+      confirm,
+      uuid,
+      at,
+      resourcekey: resourceKey
+    });
+    const confirmedResp = await fetch(confirmedUrl, {
+      method: effectiveMethod,
+      redirect: 'follow',
+      headers: retryHeaders,
+      signal
+    });
     if (isValidUpstream(confirmedResp)) {
-      return { response: confirmedResp, authRequired: false };
+      const nextCookies = [cookies, extractSetCookieHeader(confirmedResp.headers)].filter(Boolean).join('; ');
+      const resolvedUrl = confirmedResp.url || confirmedUrl;
+      setCachedDriveUpstream(upstreamCacheKey, resolvedUrl, nextCookies || cookies);
+      return {
+        response: confirmedResp,
+        authRequired: false,
+        resolvedUrl,
+        cookieHeader: nextCookies || cookies
+      };
     }
     if (confirmedResp.status === 401 || confirmedResp.status === 403) authRequired = true;
     try {
@@ -707,17 +1064,28 @@ async function fetchPublicDriveStream(
   }
 
   const fbHeaders = cookies ? { ...baseHeaders, Cookie: cookies } : baseHeaders;
-  const fbResp = await fetch(
-    buildPublicDriveDownloadUrl('docs', {
-      export: 'download',
-      confirm,
-      id: fileId,
-      resourcekey: resourceKey
-    }),
-    { method: effectiveMethod, redirect: 'follow', headers: fbHeaders, signal }
-  );
+  const docsUrl = buildPublicDriveDownloadUrl('docs', {
+    export: 'download',
+    confirm,
+    id: fileId,
+    resourcekey: resourceKey
+  });
+  const fbResp = await fetch(docsUrl, {
+    method: effectiveMethod,
+    redirect: 'follow',
+    headers: fbHeaders,
+    signal
+  });
   if (isValidUpstream(fbResp)) {
-    return { response: fbResp, authRequired: false };
+    const nextCookies = [cookies, extractSetCookieHeader(fbResp.headers)].filter(Boolean).join('; ');
+    const resolvedUrl = fbResp.url || docsUrl;
+    setCachedDriveUpstream(upstreamCacheKey, resolvedUrl, nextCookies || cookies);
+    return {
+      response: fbResp,
+      authRequired: false,
+      resolvedUrl,
+      cookieHeader: nextCookies || cookies
+    };
   }
   if (fbResp.status === 401 || fbResp.status === 403) authRequired = true;
 
@@ -733,23 +1101,41 @@ async function fetchPublicDriveStream(
     const nextUuid = nextExtra.uuid || extractConfirmHtmlToken(html, 'uuid');
     const nextAt = nextExtra.at || extractConfirmHtmlToken(html, 'at');
     const finalHeaders = merged ? { ...baseHeaders, Cookie: merged } : baseHeaders;
-    const finalResp = await fetch(
-      buildPublicDriveDownloadUrl(nextUuid ? 'usercontent' : 'docs', {
-        ...nextExtra,
-        id: fileId,
-        export: 'download',
-        confirm: nextConfirm,
-        uuid: nextUuid,
-        at: nextAt,
-        resourcekey: resourceKey
-      }),
-      { method: effectiveMethod, redirect: 'follow', headers: finalHeaders, signal }
-    );
+    const finalUrl = buildPublicDriveDownloadUrl(nextUuid ? 'usercontent' : 'docs', {
+      ...nextExtra,
+      id: fileId,
+      export: 'download',
+      confirm: nextConfirm,
+      uuid: nextUuid,
+      at: nextAt,
+      resourcekey: resourceKey
+    });
+    const finalResp = await fetch(finalUrl, {
+      method: effectiveMethod,
+      redirect: 'follow',
+      headers: finalHeaders,
+      signal
+    });
     if (finalResp.status === 401 || finalResp.status === 403) authRequired = true;
-    return { response: finalResp, authRequired };
+    const finalCookies = [merged, extractSetCookieHeader(finalResp.headers)].filter(Boolean).join('; ');
+    const resolvedUrl = finalResp.url || finalUrl;
+    if (isValidUpstream(finalResp)) {
+      setCachedDriveUpstream(upstreamCacheKey, resolvedUrl, finalCookies || merged);
+    }
+    return {
+      response: finalResp,
+      authRequired,
+      resolvedUrl,
+      cookieHeader: finalCookies || merged
+    };
   }
 
-  return { response: fbResp, authRequired };
+  return {
+    response: fbResp,
+    authRequired,
+    resolvedUrl: fbResp.url || docsUrl,
+    cookieHeader: merged || cookies
+  };
 }
 
 function getRequestPublicOrigin(req: express.Request): string {
@@ -766,7 +1152,7 @@ async function fetchDriveRangeBuffer(
   startByte: number,
   endByte: number,
   signal: AbortSignal
-): Promise<{ buffer: Buffer; totalSizeBytes?: number } | null> {
+): Promise<{ buffer: Buffer; totalSizeBytes?: number; contentType?: string } | null> {
   const rangeHeader = `bytes=${Math.max(0, startByte)}-${Math.max(startByte, endByte)}`;
   let resp: Response | null = null;
 
@@ -825,11 +1211,17 @@ async function fetchDriveRangeBuffer(
   if (!resp) return null;
   const cr = resp.headers.get('content-range') || '';
   const totalMatch = cr.match(/\/(\d+)$/);
-  const totalSizeBytes = totalMatch?.[1] ? Number(totalMatch[1]) : undefined;
+  let totalSizeBytes = totalMatch?.[1] ? Number(totalMatch[1]) : undefined;
+  if (!totalSizeBytes && startByte === 0 && resp.status === 200) {
+    const cl = Number(resp.headers.get('content-length') || 0);
+    if (Number.isFinite(cl) && cl > 0) totalSizeBytes = cl;
+  }
+  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
   const arr = await resp.arrayBuffer();
   return {
     buffer: Buffer.from(arr),
-    totalSizeBytes: Number.isFinite(totalSizeBytes) ? totalSizeBytes : undefined
+    totalSizeBytes: Number.isFinite(totalSizeBytes) ? totalSizeBytes : undefined,
+    contentType
   };
 }
 
@@ -841,7 +1233,7 @@ async function probeDriveContainerInfo(
 ): Promise<Omit<DriveContainerProbe, 'expiresAt'> | null> {
   const cacheKey = `${fileId}:${resourceKey || ''}`;
   const cached = getCachedDriveContainer(cacheKey);
-  if (cached) {
+  if (cached && (cached.containerFormat !== 'mpegts' || (cached.durationSec && cached.durationSec > 0))) {
     return {
       containerFormat: cached.containerFormat,
       sizeBytes: cached.sizeBytes,
@@ -851,57 +1243,115 @@ async function probeDriveContainerInfo(
     };
   }
 
-  const head = await fetchDriveRangeBuffer(fileId, resourceKey, authToken, 0, 65535, signal);
-  if (!head || head.buffer.length < 16) return null;
-
-  const tsInfo = parseTsPatPmtAndPts(head.buffer);
-  if (!tsInfo.isMpegTs) {
-    const isMp4 = head.buffer.subarray(4, 16).toString('latin1').includes('ftyp');
-    const isWebm =
-      head.buffer[0] === 0x1a &&
-      head.buffer[1] === 0x45 &&
-      head.buffer[2] === 0xdf &&
-      head.buffer[3] === 0xa3;
-    const probeResult: Omit<DriveContainerProbe, 'expiresAt'> = {
-      containerFormat: isMp4 ? 'mp4' : isWebm ? 'webm' : 'unknown',
-      sizeBytes: head.totalSizeBytes
-    };
-    setCachedDriveContainer(cacheKey, probeResult);
-    return probeResult;
+  // Deduplicate concurrent probes (hover pre-warm + click share one upstream probe without double-fetching)
+  const inflightKey = `${cacheKey}:${authToken ? 'auth' : 'pub'}`;
+  const existingInflight = INFLIGHT_DRIVE_PROBES.get(inflightKey);
+  if (existingInflight) {
+    return existingInflight;
   }
 
-  let durationSec: number | undefined;
-  if (
-    head.totalSizeBytes &&
-    head.totalSizeBytes > 131072 &&
-    tsInfo.firstPtsSec !== null
-  ) {
-    const tailStart = Math.max(0, head.totalSizeBytes - 131072);
-    const tail = await fetchDriveRangeBuffer(
-      fileId,
-      resourceKey,
-      authToken,
-      tailStart,
-      head.totalSizeBytes - 1,
-      signal
-    ).catch(() => null);
-    if (tail && tail.buffer.length >= 188) {
-      const tailTs = parseTsPatPmtAndPts(tail.buffer);
-      if (tailTs.lastPtsSec !== null && tailTs.lastPtsSec > tsInfo.firstPtsSec) {
-        durationSec = Math.round((tailTs.lastPtsSec - tsInfo.firstPtsSec) * 100) / 100;
+  const probePromise = (async (): Promise<Omit<DriveContainerProbe, 'expiresAt'> | null> => {
+    const sharedCtrl = new AbortController();
+    const sharedTimer = setTimeout(() => sharedCtrl.abort(), 9500);
+    try {
+      const head = await fetchDriveRangeBuffer(fileId, resourceKey, authToken, 0, 262143, sharedCtrl.signal);
+      if (!head || head.buffer.length < 16) return null;
+
+      const tsInfo = parseTsPatPmtAndPts(head.buffer);
+      if (!tsInfo.isMpegTs) {
+        const isMp4 = head.buffer.subarray(4, 16).toString('latin1').includes('ftyp');
+        const isWebm =
+          head.buffer[0] === 0x1a &&
+          head.buffer[1] === 0x45 &&
+          head.buffer[2] === 0xdf &&
+          head.buffer[3] === 0xa3;
+        const resolvedCt =
+          head.contentType && !head.contentType.includes('octet-stream')
+            ? head.contentType
+            : isWebm
+            ? 'video/webm'
+            : 'video/mp4';
+        if (!authToken) {
+          setCachedDriveHead(cacheKey, head.buffer, head.totalSizeBytes, resolvedCt);
+        }
+        const mp4Dur = isMp4 ? parseMp4MvhdDurationSec(head.buffer) : undefined;
+        const probeResult: Omit<DriveContainerProbe, 'expiresAt'> = {
+          containerFormat: isMp4 ? 'mp4' : isWebm ? 'webm' : 'unknown',
+          sizeBytes: head.totalSizeBytes,
+          durationSec: mp4Dur
+        };
+        setCachedDriveContainer(cacheKey, probeResult);
+        return probeResult;
       }
-    }
-  }
 
-  const probeResult: Omit<DriveContainerProbe, 'expiresAt'> = {
-    containerFormat: 'mpegts',
-    sizeBytes: head.totalSizeBytes,
-    durationSec,
-    firstPtsSec: tsInfo.firstPtsSec ?? undefined,
-    patPmtPrefix: tsInfo.patPmtPrefix
-  };
-  setCachedDriveContainer(cacheKey, probeResult);
-  return probeResult;
+      // Cache the 256 KB MPEG-TS head bytes for instant 0ms first-frame delivery on /api/drive/stream
+      if (!authToken) {
+        setCachedDriveHead(cacheKey, head.buffer, head.totalSizeBytes, 'video/mp2t');
+      }
+
+      let durationSec: number | undefined;
+      if (
+        head.totalSizeBytes &&
+        head.totalSizeBytes > 196608 &&
+        tsInfo.firstPtsSec !== null
+      ) {
+        // 192 KB tail window hits the already-cached direct Google CDN URL in 1 fast hop
+        const tailStart = Math.max(0, head.totalSizeBytes - 196608);
+        const tail = await fetchDriveRangeBuffer(
+          fileId,
+          resourceKey,
+          authToken,
+          tailStart,
+          head.totalSizeBytes - 1,
+          sharedCtrl.signal
+        ).catch(() => null);
+        if (tail && tail.buffer.length >= 188) {
+          const tailTs = parseTsPatPmtAndPts(tail.buffer);
+          if (tailTs.lastPtsSec !== null) {
+            let delta = tailTs.lastPtsSec - tsInfo.firstPtsSec;
+            if (delta < 0) {
+              delta += 8589934592 / 90000; // 33-bit MPEG-TS PTS wrap-around
+            }
+            if (delta > 0 && delta < 86400) {
+              durationSec = Math.round(delta * 100) / 100;
+            }
+          }
+        }
+      }
+
+      // Backup bitrate-based estimation from the 256 KB head window if tail PTS could not be read
+      if (
+        !durationSec &&
+        head.totalSizeBytes &&
+        tsInfo.firstPtsSec !== null &&
+        tsInfo.lastPtsSec !== null &&
+        tsInfo.lastPtsSec > tsInfo.firstPtsSec + 0.25
+      ) {
+        const headSpanSec = tsInfo.lastPtsSec - tsInfo.firstPtsSec;
+        const estimated = (head.totalSizeBytes / Math.max(1, head.buffer.length)) * headSpanSec;
+        if (Number.isFinite(estimated) && estimated > 1 && estimated < 86400) {
+          durationSec = Math.round(estimated * 100) / 100;
+        }
+      }
+
+      const probeResult: Omit<DriveContainerProbe, 'expiresAt'> = {
+        containerFormat: 'mpegts',
+        sizeBytes: head.totalSizeBytes,
+        durationSec,
+        firstPtsSec: tsInfo.firstPtsSec ?? undefined,
+        patPmtPrefix: tsInfo.patPmtPrefix
+      };
+      setCachedDriveContainer(cacheKey, probeResult);
+      return probeResult;
+    } finally {
+      clearTimeout(sharedTimer);
+      INFLIGHT_DRIVE_PROBES.delete(inflightKey);
+    }
+  })();
+
+  INFLIGHT_DRIVE_PROBES.set(inflightKey, probePromise);
+  if (signal.aborted) return null;
+  return probePromise;
 }
 
 // Mint a short-lived opaque stream ticket from an authenticated client-side Google Drive Bearer token
@@ -955,6 +1405,7 @@ app.delete('/api/drive/stream-session', (req, res) => {
 
 // Step 1 & 2: Extract Drive File ID from ANY clicked link format, verify on Google Drive Cloud, and return ready stream URL
 app.post('/api/drive/resolve', async (req, res) => {
+  try {
   const body = (req.body || {}) as { url?: string; ticket?: string };
   const rawUrl = String(body.url || '').trim();
   if (!rawUrl || rawUrl.length > 2048) {
@@ -999,7 +1450,17 @@ app.post('/api/drive/resolve', async (req, res) => {
   let authenticated = false;
   let metaWarning = '';
 
-  if (effectiveToken) {
+  const probeCtrl = new AbortController();
+  const probeTimer = setTimeout(() => probeCtrl.abort(), 9000);
+  const probeTask = probeDriveContainerInfo(
+    fileId,
+    resourceKey,
+    effectiveToken,
+    probeCtrl.signal
+  ).catch(() => null);
+
+  const metaTask = (async () => {
+    if (!effectiveToken) return;
     try {
       const headers: Record<string, string> = {
         Authorization: `Bearer ${effectiveToken}`
@@ -1064,7 +1525,10 @@ app.post('/api/drive/resolve', async (req, res) => {
     } catch {
       metaWarning = 'Could not verify file metadata via Google Drive API; using direct stream.';
     }
-  }
+  })();
+
+  const [containerProbe] = await Promise.all([probeTask, metaTask]);
+  clearTimeout(probeTimer);
 
   const publicStreamParams = new URLSearchParams({ id: fileId });
   if (resourceKey) publicStreamParams.set('rk', resourceKey);
@@ -1080,15 +1544,16 @@ app.post('/api/drive/resolve', async (req, res) => {
     ? `${origin}${publicRelativeStreamUrl}`
     : publicRelativeStreamUrl;
 
-  const probeCtrl = new AbortController();
-  const probeTimer = setTimeout(() => probeCtrl.abort(), 5500);
-  const containerProbe = await probeDriveContainerInfo(
-    fileId,
-    resourceKey,
-    effectiveToken,
-    probeCtrl.signal
-  ).catch(() => null);
-  clearTimeout(probeTimer);
+  const metaDurationSec =
+    fileMeta?.durationMillis && Number.isFinite(Number(fileMeta.durationMillis))
+      ? Math.round((Number(fileMeta.durationMillis) / 1000) * 100) / 100
+      : undefined;
+  const resolvedDurationSec =
+    containerProbe?.durationSec && containerProbe.durationSec > 0
+      ? containerProbe.durationSec
+      : metaDurationSec && metaDurationSec > 0
+      ? metaDurationSec
+      : undefined;
 
   res.status(200).json({
     ok: true,
@@ -1100,8 +1565,8 @@ app.post('/api/drive/resolve', async (req, res) => {
     ticket: authenticated ? activeTicket : undefined,
     file: fileMeta,
     containerFormat: containerProbe?.containerFormat,
-    sizeBytes: containerProbe?.sizeBytes,
-    durationSec: containerProbe?.durationSec,
+    sizeBytes: containerProbe?.sizeBytes || (fileMeta?.size ? Number(fileMeta.size) : undefined),
+    durationSec: resolvedDurationSec,
     firstPtsSec: containerProbe?.firstPtsSec,
     warning: metaWarning || undefined,
     streamUrl: relativeStreamUrl,
@@ -1111,6 +1576,15 @@ app.post('/api/drive/resolve', async (req, res) => {
       ? `https://onlineplayer.app/en/player?autoload=${encodeURIComponent(publicAbsoluteStreamUrl)}&theme=dark`
       : 'https://onlineplayer.app/en/cloud-player'
   });
+  } catch {
+    if (!res.headersSent) {
+      res.status(502).json({
+        ok: false,
+        error: 'DRIVE_RESOLVE_FAILED',
+        message: 'Could not resolve Google Drive video stream.'
+      });
+    }
+  }
 });
 
 // Fast MPEG-TS IDR Keyframe Seek Resolver (sub-second scrubbing across huge .ts Drive lectures)
@@ -1184,6 +1658,18 @@ app.get('/api/drive/ts-seek', async (req, res) => {
         ? Math.max(0, Math.round((found.ptsSec - info.firstPtsSec) * 100) / 100)
         : targetSec;
 
+    const idrOffset = Math.max(0, found.startByte - approxByte);
+    if (idrOffset < slice.buffer.length && info.sizeBytes) {
+      setTsSeekPrefetch(`${fileId}:${resourceKey || ''}:${found.startByte}`, {
+        startByte: found.startByte,
+        nextContinueByte: approxByte + slice.buffer.length,
+        totalSizeBytes: info.sizeBytes,
+        actualStartSec,
+        durationSec: info.durationSec,
+        payload: Buffer.from(slice.buffer.subarray(idrOffset))
+      });
+    }
+
     res.status(200).json({
       ok: true,
       startByte: found.startByte,
@@ -1195,6 +1681,27 @@ app.get('/api/drive/ts-seek', async (req, res) => {
   }
 });
 
+// Zero-latency local metadata read for exact GOP-aligned actualStartSec after single-hop TS targetSec seek
+app.get('/api/drive/ts-seek-meta', (req, res) => {
+  const seekId = String(req.query.seekId || '').trim();
+  setStreamCorsHeaders(res, req, false);
+  if (!seekId || seekId.length > 80) {
+    res.status(400).json({ ok: false });
+    return;
+  }
+  const meta = getTsSeekResultMeta(seekId);
+  if (!meta) {
+    res.status(404).json({ ok: false });
+    return;
+  }
+  res.status(200).json({
+    ok: true,
+    startByte: meta.startByte,
+    actualStartSec: meta.actualStartSec,
+    durationSec: meta.durationSec
+  });
+});
+
 // Step 3: Zero-RAM HTTP 206 Partial Content Byte-Range Video Streamer (Authenticated Drive API OR Public Drive)
 app.options('/api/drive/stream', (req, res) => {
   const hasAuthParam = Boolean(String(req.query.ticket || '').trim() || getBearerTokenFromReq(req));
@@ -1204,6 +1711,7 @@ app.options('/api/drive/stream', (req, res) => {
 });
 
 const handleDriveStreamRequest = async (req: express.Request, res: express.Response) => {
+  try {
   const fileId = String(req.query.id || '').trim();
   const resourceKey = String(req.query.rk || '').trim();
   const ticket = String(req.query.ticket || '').trim();
@@ -1221,10 +1729,12 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
 
   const incomingRange = String(req.headers.range || '').trim();
   const method: 'GET' | 'HEAD' = req.method === 'HEAD' ? 'HEAD' : 'GET';
-  const isTsStream = String(req.query.ts || '') === '1';
-  const isRawStream = String(req.query.raw || '') === '1';
-  const transmuxFormat = String(req.query.transmux || '').toLowerCase();
-  const requestedQuality = String(req.query.quality || '').toLowerCase();
+  const isDownloadMode = String(req.query.download || '') === '1';
+  const requestedFilename = String(req.query.filename || '').trim();
+  const isTsStream = !isDownloadMode && String(req.query.ts || '') === '1';
+  const isRawStream = isDownloadMode || String(req.query.raw || '') === '1';
+  const transmuxFormat = isDownloadMode ? '' : String(req.query.transmux || '').toLowerCase();
+  const requestedQuality = isDownloadMode ? '' : String(req.query.quality || '').toLowerCase();
   const rawStartByte = Number(req.query.startByte || 0);
   const startByte =
     Number.isFinite(rawStartByte) && rawStartByte > 0
@@ -1308,20 +1818,22 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
     res.setHeader('Cache-Control', 'no-store');
     res.status(200);
     const ff = spawn('ffmpeg', ffArgs);
+    const killFfmpeg = () => {
+      try {
+        ff.kill('SIGKILL');
+      } catch {}
+    };
     res.on('close', () => {
-      if (!res.writableFinished) {
-        try {
-          ff.kill('SIGKILL');
-        } catch {}
-      }
+      if (!res.writableFinished) killFfmpeg();
     });
+    res.on('error', killFfmpeg);
     ff.stdout.pipe(res);
     ff.on('error', () => {
       if (!res.headersSent) res.status(502).end();
-      else res.end();
+      else if (!res.writableEnded) res.end();
     });
     ff.on('close', () => {
-      if (!res.writableFinished) res.end();
+      if (!res.writableFinished && !res.writableEnded) res.end();
     });
     return;
   }
@@ -1353,20 +1865,22 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
     res.setHeader('Cache-Control', 'no-store');
     res.status(200);
     const ff = spawn('ffmpeg', ffArgs);
+    const killFfmpeg = () => {
+      try {
+        ff.kill('SIGKILL');
+      } catch {}
+    };
     res.on('close', () => {
-      if (!res.writableFinished) {
-        try {
-          ff.kill('SIGKILL');
-        } catch {}
-      }
+      if (!res.writableFinished) killFfmpeg();
     });
+    res.on('error', killFfmpeg);
     ff.stdout.pipe(res);
     ff.on('error', () => {
       if (!res.headersSent) res.status(502).end();
-      else res.end();
+      else if (!res.writableEnded) res.end();
     });
     ff.on('close', () => {
-      if (!res.writableFinished) res.end();
+      if (!res.writableFinished && !res.writableEnded) res.end();
     });
     return;
   }
@@ -1394,16 +1908,22 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
 
   const abortCtrl = new AbortController();
   let activeNodeStream: Readable | null = null;
+  const cleanupStream = () => {
+    abortCtrl.abort();
+    if (activeNodeStream) {
+      try {
+        activeNodeStream.destroy();
+      } catch {}
+      activeNodeStream = null;
+    }
+  };
   res.on('close', () => {
     if (!res.writableFinished) {
-      abortCtrl.abort();
-      if (activeNodeStream) {
-        activeNodeStream.destroy();
-      }
+      cleanupStream();
     }
   });
+  res.on('error', cleanupStream);
 
-  try {
     pruneExpiredDriveTickets();
     let upstream: Response | null = null;
     let authRequired = false;
@@ -1411,6 +1931,426 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
     // Path A: Authenticated Google Drive API v3 alt=media streaming (supports private Drive videos + 206 Range!)
     const ticketEntry = ticket ? DRIVE_STREAM_TICKETS.get(ticket) : undefined;
     const authToken = ticketEntry?.accessToken || getBearerTokenFromReq(req);
+
+    // Instant Single-Hop TS Target-Second / Prefetch-Cache Streamer:
+    // Flushes the resolved IDR keyframe chunk in the very first packet so the video frame paints immediately,
+    // then seamlessly pipes the contiguous continuation byte range without any duplicate Drive round-trip.
+    const rawTargetSecParam = req.query.targetSec;
+    const hasTargetSecParam =
+      isTsStream &&
+      method === 'GET' &&
+      rawTargetSecParam !== undefined &&
+      String(rawTargetSecParam).trim() !== '';
+    const parsedTargetSec = hasTargetSecParam ? Math.max(0, Number(rawTargetSecParam)) : 0;
+    const seekIdParam = String(req.query.seekId || '').trim();
+
+    if (
+      isTsStream &&
+      method === 'GET' &&
+      (!incomingRange || /^bytes=0-/i.test(incomingRange)) &&
+      ((hasTargetSecParam && Number.isFinite(parsedTargetSec) && parsedTargetSec > 1.5) || startByte > 0)
+    ) {
+      let fastPayload: Buffer | null = null;
+      let fastNextContinueByte = 0;
+      let fastTotalSizeBytes = 0;
+      let fastActualStartSec = parsedTargetSec;
+      let fastDurationSec = 0;
+      let fastPatPmtPrefix: Buffer | null = null;
+
+      const cacheKey = `${fileId}:${resourceKey || ''}`;
+      if (hasTargetSecParam && parsedTargetSec > 1.5) {
+        const info = await probeDriveContainerInfo(fileId, resourceKey, authToken, abortCtrl.signal);
+        if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) return;
+        if (info && info.containerFormat === 'mpegts' && info.sizeBytes && info.durationSec) {
+          fastPatPmtPrefix = info.patPmtPrefix || null;
+          fastTotalSizeBytes = info.sizeBytes;
+          fastDurationSec = info.durationSec;
+          const ratio = Math.max(0, Math.min(0.995, parsedTargetSec / info.durationSec));
+          const approxByte = Math.floor((ratio * info.sizeBytes) / 188) * 188;
+          const windowEnd = Math.min(info.sizeBytes - 1, approxByte + 262143);
+          const slice = await fetchDriveRangeBuffer(
+            fileId,
+            resourceKey,
+            authToken,
+            approxByte,
+            windowEnd,
+            abortCtrl.signal
+          );
+          if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) return;
+          if (slice && slice.buffer.length >= 188) {
+            const found = findTsSeekPacket(slice.buffer, approxByte);
+            fastActualStartSec =
+              found.ptsSec !== null && info.firstPtsSec !== undefined
+                ? Math.max(0, Math.round((found.ptsSec - info.firstPtsSec) * 100) / 100)
+                : parsedTargetSec;
+            const idrOffset = Math.max(0, found.startByte - approxByte);
+            if (idrOffset < slice.buffer.length) {
+              fastPayload = slice.buffer.subarray(idrOffset);
+              fastNextContinueByte = approxByte + slice.buffer.length;
+              if (seekIdParam) {
+                setTsSeekResultMeta(seekIdParam, {
+                  startByte: found.startByte,
+                  actualStartSec: fastActualStartSec,
+                  durationSec: info.durationSec
+                });
+              }
+            }
+          }
+        }
+      } else if (startByte > 0) {
+        const prefetched = getTsSeekPrefetch(`${cacheKey}:${startByte}`);
+        if (prefetched) {
+          const cachedContainer = getCachedDriveContainer(cacheKey);
+          fastPatPmtPrefix = cachedContainer?.patPmtPrefix || null;
+          fastPayload = prefetched.payload;
+          fastNextContinueByte = prefetched.nextContinueByte;
+          fastTotalSizeBytes = prefetched.totalSizeBytes;
+          fastActualStartSec = prefetched.actualStartSec;
+          fastDurationSec = prefetched.durationSec;
+        }
+      }
+
+      if (fastPayload && fastPayload.length > 0) {
+        if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) return;
+        res.setHeader('Content-Type', 'video/mp2t');
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (Number.isFinite(fastActualStartSec)) {
+          res.setHeader('X-TS-Start-Seconds', String(fastActualStartSec));
+        }
+        if (fastDurationSec > 0) {
+          res.setHeader('X-TS-Duration-Seconds', String(fastDurationSec));
+        }
+        res.status(200);
+        if (typeof res.flushHeaders === 'function') {
+          res.flushHeaders();
+        }
+
+        // Flush PAT/PMT + IDR keyframe slice IMMEDIATELY so the browser paints the seeked frame at 0ms wait
+        if (fastPatPmtPrefix && fastPatPmtPrefix.length > 0 && !res.destroyed && !res.writableEnded) {
+          res.write(fastPatPmtPrefix);
+        }
+        if (!res.destroyed && !res.writableEnded) {
+          res.write(fastPayload);
+        }
+
+        if (fastTotalSizeBytes > 0 && fastNextContinueByte >= fastTotalSizeBytes) {
+          if (!res.writableEnded) res.end();
+          return;
+        }
+
+        const contRange = `bytes=${fastNextContinueByte}-`;
+        let contUpstream: Response | null = null;
+        if (authToken) {
+          const authHeaders: Record<string, string> = {
+            Authorization: `Bearer ${authToken}`,
+            Range: contRange,
+            Accept: '*/*'
+          };
+          if (resourceKey) {
+            authHeaders['X-Goog-Drive-Resource-Keys'] = `${fileId}/${resourceKey}`;
+          }
+          const r = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+            { method: 'GET', headers: authHeaders, signal: abortCtrl.signal }
+          );
+          if (r.ok && isBinaryMediaUpstream(r)) {
+            contUpstream = r;
+          } else {
+            try {
+              await r.body?.cancel();
+            } catch {}
+          }
+        }
+        const serverKey = String(process.env.GOOGLE_DRIVE_API_KEY || '').trim();
+        if (!contUpstream && serverKey) {
+          const apiHeaders: Record<string, string> = { Range: contRange, Accept: '*/*' };
+          if (resourceKey) {
+            apiHeaders['X-Goog-Drive-Resource-Keys'] = `${fileId}/${resourceKey}`;
+          }
+          const r = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(serverKey)}`,
+            { method: 'GET', headers: apiHeaders, signal: abortCtrl.signal }
+          );
+          if (r.ok && isBinaryMediaUpstream(r)) {
+            contUpstream = r;
+          } else {
+            try {
+              await r.body?.cancel();
+            } catch {}
+          }
+        }
+        if (!contUpstream) {
+          const pub = await fetchPublicDriveStream(
+            fileId,
+            resourceKey,
+            contRange,
+            'GET',
+            abortCtrl.signal
+          );
+          if (isBinaryMediaUpstream(pub.response)) {
+            contUpstream = pub.response;
+          } else {
+            try {
+              await pub.response.body?.cancel();
+            } catch {}
+          }
+        }
+
+        if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) {
+          try {
+            await contUpstream?.body?.cancel();
+          } catch {}
+          return;
+        }
+        if (!contUpstream || !contUpstream.body) {
+          if (!res.writableEnded) res.end();
+          return;
+        }
+
+        const contNodeStream = Readable.fromWeb(
+          contUpstream.body as unknown as import('node:stream/web').ReadableStream
+        );
+        activeNodeStream = contNodeStream;
+        contNodeStream.on('error', () => {
+          try {
+            contNodeStream.unpipe(res);
+          } catch {}
+          if (!res.writableFinished && !res.writableEnded) {
+            res.end();
+          }
+        });
+        contNodeStream.pipe(res);
+        return;
+      }
+    }
+
+    // 0ms RAM Head-Chunk Fast Path for initial video playback (reuses the 256 KB probe buffer at 0ms wait!)
+    if (!isDownloadMode && !authToken && startByte === 0 && !hasTargetSecParam) {
+      const headCacheKey = `${fileId}:${resourceKey || ''}`;
+      const cachedHead = getCachedDriveHead(headCacheKey);
+      if (cachedHead && cachedHead.buffer.byteLength > 0) {
+        const headBuf = cachedHead.buffer;
+        const headLen = headBuf.byteLength;
+        const totalSize = cachedHead.totalSizeBytes || 0;
+        const headCt = isTsStream ? 'video/mp2t' : cachedHead.contentType || 'video/mp4';
+
+        // Fast HEAD from RAM (0ms)
+        if (method === 'HEAD' && totalSize > 0) {
+          res.setHeader('Content-Type', headCt);
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Content-Length', String(totalSize));
+          res.status(200).end();
+          return;
+        }
+
+        // Fast MPEG-TS startup from byte 0: flush 256 KB PAT/PMT/IDR head immediately, then pipe continuation from byte 262144
+        if (
+          isTsStream &&
+          method === 'GET' &&
+          (!incomingRange || /^bytes=0-$/i.test(incomingRange))
+        ) {
+          const cachedContainer = getCachedDriveContainer(headCacheKey);
+          res.setHeader('Content-Type', 'video/mp2t');
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          if (cachedContainer?.durationSec && cachedContainer.durationSec > 0) {
+            res.setHeader('X-TS-Duration-Seconds', String(cachedContainer.durationSec));
+          }
+          res.status(200);
+          if (typeof res.flushHeaders === 'function') {
+            res.flushHeaders();
+          }
+          if (!res.destroyed && !res.writableEnded) {
+            res.write(headBuf);
+          }
+          if (totalSize > 0 && headLen >= totalSize) {
+            if (!res.writableEnded) res.end();
+            return;
+          }
+
+          const contRange = `bytes=${headLen}-`;
+          let contUpstream: Response | null = null;
+          const serverKey = String(process.env.GOOGLE_DRIVE_API_KEY || '').trim();
+          if (serverKey) {
+            const apiHeaders: Record<string, string> = { Range: contRange, Accept: '*/*' };
+            if (resourceKey) {
+              apiHeaders['X-Goog-Drive-Resource-Keys'] = `${fileId}/${resourceKey}`;
+            }
+            const r = await fetch(
+              `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(serverKey)}`,
+              { method: 'GET', headers: apiHeaders, signal: abortCtrl.signal }
+            );
+            if (r.ok && isBinaryMediaUpstream(r)) {
+              contUpstream = r;
+            } else {
+              try {
+                await r.body?.cancel();
+              } catch {}
+            }
+          }
+          if (!contUpstream) {
+            const pub = await fetchPublicDriveStream(
+              fileId,
+              resourceKey,
+              contRange,
+              'GET',
+              abortCtrl.signal
+            );
+            if (isBinaryMediaUpstream(pub.response)) {
+              contUpstream = pub.response;
+            } else {
+              try {
+                await pub.response.body?.cancel();
+              } catch {}
+            }
+          }
+          if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) {
+            try {
+              await contUpstream?.body?.cancel();
+            } catch {}
+            return;
+          }
+          if (!contUpstream || !contUpstream.body) {
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          const contNodeStream = Readable.fromWeb(
+            contUpstream.body as unknown as import('node:stream/web').ReadableStream
+          );
+          activeNodeStream = contNodeStream;
+          contNodeStream.on('error', () => {
+            try {
+              contNodeStream.unpipe(res);
+            } catch {}
+            if (!res.writableFinished && !res.writableEnded) {
+              res.end();
+            }
+          });
+          contNodeStream.pipe(res);
+          return;
+        }
+
+        // Fast MP4/WebM initial Range from RAM (0ms for sub-ranges like bytes=0-1 / bytes=0-65535, AND 0ms head flush + 1-hop CDN continuation for bytes=0-)
+        if (!isTsStream && method === 'GET' && totalSize > 0) {
+          const rangeMatch = incomingRange.match(/^bytes=(\d+)-(\d*)$/i);
+          if (rangeMatch) {
+            const reqStart = Number(rangeMatch[1]);
+            const reqEndRaw = rangeMatch[2] ? Number(rangeMatch[2]) : null;
+            if (Number.isFinite(reqStart) && reqStart >= 0 && reqStart < headLen) {
+              // Case 1: Entire requested range fits inside cached 256 KB head buffer -> instant 0ms response!
+              if (reqEndRaw !== null && Number.isFinite(reqEndRaw) && reqEndRaw >= reqStart && reqEndRaw < headLen) {
+                const slice = headBuf.subarray(reqStart, reqEndRaw + 1);
+                res.setHeader('Content-Type', headCt);
+                res.setHeader('Accept-Ranges', 'bytes');
+                res.setHeader('Cache-Control', 'public, max-age=3600');
+                res.setHeader('X-Content-Type-Options', 'nosniff');
+                res.setHeader('Content-Range', `bytes ${reqStart}-${reqEndRaw}/${totalSize}`);
+                res.setHeader('Content-Length', String(slice.byteLength));
+                res.status(206).end(slice);
+                return;
+              }
+              // Case 2: Request starts at byte 0 and extends past headLen -> flush 256 KB head at 0ms, then stitch remainder from cached CDN URL!
+              if (reqStart === 0) {
+                const cappedEnd =
+                  reqEndRaw !== null && Number.isFinite(reqEndRaw) && reqEndRaw >= 0
+                    ? Math.min(reqEndRaw, totalSize - 1, DRIVE_CHUNK_SIZE_BYTES - 1)
+                    : Math.min(totalSize - 1, INITIAL_DRIVE_CHUNK_SIZE_BYTES - 1);
+                if (cappedEnd < headLen) {
+                  const slice = headBuf.subarray(0, cappedEnd + 1);
+                  res.setHeader('Content-Type', headCt);
+                  res.setHeader('Accept-Ranges', 'bytes');
+                  res.setHeader('Cache-Control', 'public, max-age=3600');
+                  res.setHeader('X-Content-Type-Options', 'nosniff');
+                  res.setHeader('Content-Range', `bytes 0-${cappedEnd}/${totalSize}`);
+                  res.setHeader('Content-Length', String(slice.byteLength));
+                  res.status(206).end(slice);
+                  return;
+                }
+                const contRange = `bytes=${headLen}-${cappedEnd}`;
+                res.setHeader('Content-Type', headCt);
+                res.setHeader('Accept-Ranges', 'bytes');
+                res.setHeader('Cache-Control', 'public, max-age=3600');
+                res.setHeader('X-Content-Type-Options', 'nosniff');
+                res.setHeader('Content-Range', `bytes 0-${cappedEnd}/${totalSize}`);
+                res.setHeader('Content-Length', String(cappedEnd + 1));
+                res.status(206);
+                if (typeof res.flushHeaders === 'function') {
+                  res.flushHeaders();
+                }
+                if (!res.destroyed && !res.writableEnded) {
+                  res.write(headBuf);
+                }
+
+                let contUpstream: Response | null = null;
+                const serverKey = String(process.env.GOOGLE_DRIVE_API_KEY || '').trim();
+                if (serverKey) {
+                  const apiHeaders: Record<string, string> = { Range: contRange, Accept: '*/*' };
+                  if (resourceKey) {
+                    apiHeaders['X-Goog-Drive-Resource-Keys'] = `${fileId}/${resourceKey}`;
+                  }
+                  const r = await fetch(
+                    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(serverKey)}`,
+                    { method: 'GET', headers: apiHeaders, signal: abortCtrl.signal }
+                  );
+                  if (r.status === 206 && isBinaryMediaUpstream(r)) {
+                    contUpstream = r;
+                  } else {
+                    try {
+                      await r.body?.cancel();
+                    } catch {}
+                  }
+                }
+                if (!contUpstream) {
+                  const pub = await fetchPublicDriveStream(
+                    fileId,
+                    resourceKey,
+                    contRange,
+                    'GET',
+                    abortCtrl.signal
+                  );
+                  if (pub.response.status === 206 && isBinaryMediaUpstream(pub.response)) {
+                    contUpstream = pub.response;
+                  } else {
+                    try {
+                      await pub.response.body?.cancel();
+                    } catch {}
+                  }
+                }
+                if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) {
+                  try {
+                    await contUpstream?.body?.cancel();
+                  } catch {}
+                  return;
+                }
+                if (!contUpstream || !contUpstream.body) {
+                  if (!res.writableEnded) res.end();
+                  return;
+                }
+                const contNodeStream = Readable.fromWeb(
+                  contUpstream.body as unknown as import('node:stream/web').ReadableStream
+                );
+                activeNodeStream = contNodeStream;
+                contNodeStream.on('error', () => {
+                  try {
+                    contNodeStream.unpipe(res);
+                  } catch {}
+                  if (!res.writableFinished && !res.writableEnded) {
+                    res.end();
+                  }
+                });
+                contNodeStream.pipe(res);
+                return;
+              }
+            }
+          }
+        }
+      }
+    }
 
     if (authToken) {
       const authHeaders: Record<string, string> = {
@@ -1433,7 +2373,7 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         }
       );
 
-      if (driveApiResp.ok && isBinaryMediaUpstream(driveApiResp)) {
+      if (driveApiResp.ok && (isDownloadMode ? isBinaryDownloadUpstream(driveApiResp) : isBinaryMediaUpstream(driveApiResp))) {
         upstream = driveApiResp;
       } else {
         if (driveApiResp.status === 401 || driveApiResp.status === 403) {
@@ -1467,7 +2407,7 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         }
       );
 
-      if (keyApiResp.ok && isBinaryMediaUpstream(keyApiResp)) {
+      if (keyApiResp.ok && (isDownloadMode ? isBinaryDownloadUpstream(keyApiResp) : isBinaryMediaUpstream(keyApiResp))) {
         upstream = keyApiResp;
       } else {
         try {
@@ -1483,7 +2423,9 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         resourceKey,
         safeRange,
         method,
-        abortCtrl.signal
+        abortCtrl.signal,
+        false,
+        isDownloadMode
       );
       upstream = publicResult.response;
       if (publicResult.authRequired) {
@@ -1491,7 +2433,11 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       }
     }
 
-    if (!upstream || !isBinaryMediaUpstream(upstream)) {
+    const isValidDriveResponse =
+      Boolean(upstream) &&
+      (isDownloadMode ? isBinaryDownloadUpstream(upstream!) : isBinaryMediaUpstream(upstream!));
+
+    if (!upstream || !isValidDriveResponse) {
       const status = upstream?.status || 422;
       try {
         await upstream?.body?.cancel();
@@ -1500,7 +2446,7 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         res.status(404).json({
           ok: false,
           error: 'NOT_FOUND',
-          message: 'Video file not found on Google Drive.'
+          message: 'File not found on Google Drive.'
         });
         return;
       }
@@ -1508,7 +2454,7 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         res.status(403).json({
           ok: false,
           error: 'DRIVE_AUTH_REQUIRED',
-          message: 'This Google Drive lecture is restricted. Connect your Google Drive account to stream.'
+          message: 'This Google Drive file is restricted. Connect your Google Drive account to access.'
         });
         return;
       }
@@ -1516,13 +2462,15 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         ok: false,
         error: 'DRIVE_STREAM_UNAVAILABLE',
         message:
-          'Google Drive did not return a playable video stream. Sign in with your Google Drive account or verify link sharing.'
+          'Google Drive did not return a playable binary stream. Verify link sharing.'
       });
       return;
     }
 
     const upstreamCt = (upstream.headers.get('content-type') || '').toLowerCase();
-    const contentType = isTsStream
+    const contentType = isDownloadMode
+      ? upstreamCt || 'application/octet-stream'
+      : isTsStream
       ? 'video/mp2t'
       : !upstreamCt || upstreamCt.includes('octet-stream')
       ? 'video/mp4'
@@ -1534,8 +2482,23 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
 
     res.setHeader('Content-Type', contentType);
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', ticketEntry ? 'private, max-age=300' : 'public, max-age=3600');
+    res.setHeader(
+      'Cache-Control',
+      isDownloadMode ? 'no-store' : ticketEntry ? 'private, max-age=300' : 'public, max-age=3600'
+    );
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (isDownloadMode) {
+      const inferredExt = upstreamCt.includes('pdf')
+        ? '.pdf'
+        : upstreamCt.includes('png')
+        ? '.png'
+        : upstreamCt.includes('jpeg') || upstreamCt.includes('jpg')
+        ? '.jpg'
+        : upstreamCt.includes('webm')
+        ? '.webm'
+        : '.mp4';
+      res.setHeader('Content-Disposition', buildSafeContentDisposition(requestedFilename, inferredExt));
+    }
 
     if (method === 'HEAD') {
       try {
@@ -1552,14 +2515,23 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       return;
     }
 
-    const cachedContainer =
-      isTsStream && startByte > 0
-        ? getCachedDriveContainer(`${fileId}:${resourceKey || ''}`)
-        : null;
+    const cachedContainer = isTsStream
+      ? getCachedDriveContainer(`${fileId}:${resourceKey || ''}`)
+      : null;
+    if (cachedContainer?.durationSec && cachedContainer.durationSec > 0) {
+      res.setHeader('X-TS-Duration-Seconds', String(cachedContainer.durationSec));
+    }
     const patPmtPrefix =
       isTsStream && startByte > 0 && (!incomingRange || /^bytes=0-/i.test(incomingRange))
         ? cachedContainer?.patPmtPrefix || null
         : null;
+
+    if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) {
+      try {
+        await upstream.body?.cancel();
+      } catch {}
+      return;
+    }
 
     if (!isTsStream) {
       if (contentRange) res.setHeader('Content-Range', contentRange);
@@ -1573,6 +2545,20 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       if (contentLength) res.setHeader('Content-Length', contentLength);
       const status = upstream.status === 206 || Boolean(contentRange) ? 206 : 200;
       res.status(status);
+    } else if (incomingRange && startByte > 0 && !patPmtPrefix && contentRange) {
+      const crMatch = contentRange.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+      if (crMatch) {
+        const absS = Number(crMatch[1]);
+        const absE = Number(crMatch[2]);
+        const absTot = crMatch[3] === '*' ? '*' : Math.max(0, Number(crMatch[3]) - startByte);
+        const relS = Math.max(0, absS - startByte);
+        const relE = Math.max(relS, absE - startByte);
+        res.setHeader('Content-Range', `bytes ${relS}-${relE}/${absTot}`);
+        if (contentLength) res.setHeader('Content-Length', contentLength);
+        res.status(206);
+      } else {
+        res.status(200);
+      }
     } else {
       // Continuous TS stream from startByte (with optional PAT/PMT prepend) -> chunked 200 OK
       res.status(200);
@@ -1583,21 +2569,31 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       return;
     }
 
-    if (patPmtPrefix && patPmtPrefix.length > 0) {
+    if (typeof res.flushHeaders === 'function') {
+      res.flushHeaders();
+    }
+
+    if (patPmtPrefix && patPmtPrefix.length > 0 && !res.destroyed && !res.writableEnded) {
       res.write(patPmtPrefix);
     }
 
     const nodeStream = Readable.fromWeb(upstream.body as unknown as import('node:stream/web').ReadableStream);
     activeNodeStream = nodeStream;
     nodeStream.on('error', () => {
+      try {
+        nodeStream.unpipe(res);
+      } catch {}
       if (!res.headersSent) {
         res.status(502).end();
-      } else {
+      } else if (!res.writableFinished && !res.writableEnded) {
         res.end();
       }
     });
     nodeStream.pipe(res);
   } catch {
+    if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) {
+      return;
+    }
     if (!res.headersSent) {
       res.status(502).json({
         ok: false,
@@ -1617,12 +2613,79 @@ app.head('/api/drive/stream', handleDriveStreamRequest);
 // ULTRA-FAST PDF STREAMING & BOUNDED LRU RAM CACHE (/api/pdf/stream)
 // ============================================================================
 
-const MAX_PDF_CACHE_ITEM_BYTES = 10 * 1024 * 1024; // Cache PDFs <= 10 MB in RAM
-const MAX_PDF_CACHE_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MB global RAM cap
-const PDF_CACHE_TTL_MS = 20 * 60 * 1000;
+const MAX_PDF_CACHE_ITEM_BYTES = 20 * 1024 * 1024; // Cache PDFs <= 20 MB in RAM for sub-ms page rendering
+const MAX_PDF_CACHE_TOTAL_BYTES = 96 * 1024 * 1024; // 96 MB global RAM cap
+const PDF_CACHE_TTL_MS = 25 * 60 * 1000;
 const PDF_CACHE = new Map<string, { buffer: Buffer; expiresAt: number }>();
 const PDF_WARMING_INFLIGHT = new Set<string>();
 let pdfCacheTotalBytes = 0;
+
+// Fast direct-URL + byte-range slice caches so 150MB+ / 300+ page PDFs never re-run multi-hop Drive HTML confirm on every PDF.js chunk
+const PDF_RESOLVED_UPSTREAM_TTL_MS = 15 * 60 * 1000;
+const PDF_RESOLVED_UPSTREAM_CACHE = new Map<
+  string,
+  { directUrl: string; cookieHeader: string; totalBytes: number; expiresAt: number }
+>();
+
+const MAX_PDF_RANGE_CHUNK_BYTES = 1 * 1024 * 1024; // Cache range slices up to 1 MB
+const MAX_PDF_RANGE_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MB RAM cap for large-PDF range slices
+const PDF_RANGE_CHUNK_CACHE = new Map<
+  string,
+  {
+    buffer: Buffer;
+    contentRange: string | null;
+    totalBytes: number;
+    status: number;
+    expiresAt: number;
+  }
+>();
+let pdfRangeCacheTotalBytes = 0;
+
+function getPdfRangeFromCache(key: string) {
+  const entry = PDF_RANGE_CHUNK_CACHE.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    pdfRangeCacheTotalBytes -= entry.buffer.byteLength;
+    PDF_RANGE_CHUNK_CACHE.delete(key);
+    return null;
+  }
+  PDF_RANGE_CHUNK_CACHE.delete(key);
+  PDF_RANGE_CHUNK_CACHE.set(key, entry);
+  return entry;
+}
+
+function storePdfRangeInCache(
+  key: string,
+  buffer: Buffer,
+  contentRange: string | null,
+  totalBytes: number,
+  status: number
+) {
+  if (!buffer.byteLength || buffer.byteLength > MAX_PDF_RANGE_CHUNK_BYTES) return;
+  const existing = PDF_RANGE_CHUNK_CACHE.get(key);
+  if (existing) {
+    pdfRangeCacheTotalBytes -= existing.buffer.byteLength;
+    PDF_RANGE_CHUNK_CACHE.delete(key);
+  }
+  while (
+    pdfRangeCacheTotalBytes + buffer.byteLength > MAX_PDF_RANGE_TOTAL_BYTES &&
+    PDF_RANGE_CHUNK_CACHE.size > 0
+  ) {
+    const oldestKey = PDF_RANGE_CHUNK_CACHE.keys().next().value;
+    if (!oldestKey) break;
+    const oldEntry = PDF_RANGE_CHUNK_CACHE.get(oldestKey);
+    if (oldEntry) pdfRangeCacheTotalBytes -= oldEntry.buffer.byteLength;
+    PDF_RANGE_CHUNK_CACHE.delete(oldestKey);
+  }
+  PDF_RANGE_CHUNK_CACHE.set(key, {
+    buffer,
+    contentRange,
+    totalBytes,
+    status,
+    expiresAt: Date.now() + PDF_CACHE_TTL_MS
+  });
+  pdfRangeCacheTotalBytes += buffer.byteLength;
+}
 
 function getPdfFromCache(key: string): Buffer | null {
   const entry = PDF_CACHE.get(key);
@@ -1660,7 +2723,8 @@ function serveBufferWithRange(
   req: express.Request,
   res: express.Response,
   buf: Buffer,
-  isPrivate: boolean
+  isPrivate: boolean,
+  downloadDisposition?: string
 ) {
   const total = buf.byteLength;
   const method = req.method === 'HEAD' ? 'HEAD' : 'GET';
@@ -1670,9 +2734,16 @@ function serveBufferWithRange(
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader(
     'Cache-Control',
-    isPrivate ? 'private, max-age=300' : 'public, max-age=86400, stale-while-revalidate=604800'
+    downloadDisposition
+      ? 'no-store'
+      : isPrivate
+      ? 'private, max-age=300'
+      : 'public, max-age=86400, stale-while-revalidate=604800'
   );
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (downloadDisposition) {
+    res.setHeader('Content-Disposition', downloadDisposition);
+  }
 
   if (method === 'HEAD') {
     res.setHeader('Content-Length', String(total));
@@ -1680,20 +2751,22 @@ function serveBufferWithRange(
     return;
   }
 
-  const rangeMatch = incomingRange.match(/^bytes=(\d+)-(\d*)$/i);
-  if (rangeMatch) {
-    const start = Number(rangeMatch[1]);
-    const end = rangeMatch[2] ? Math.min(total - 1, Number(rangeMatch[2])) : total - 1;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) {
-      res.setHeader('Content-Range', `bytes */${total}`);
-      res.status(416).end();
+  if (!downloadDisposition) {
+    const rangeMatch = incomingRange.match(/^bytes=(\d+)-(\d*)$/i);
+    if (rangeMatch) {
+      const start = Number(rangeMatch[1]);
+      const end = rangeMatch[2] ? Math.min(total - 1, Number(rangeMatch[2])) : total - 1;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) {
+        res.setHeader('Content-Range', `bytes */${total}`);
+        res.status(416).end();
+        return;
+      }
+      const slice = buf.subarray(start, end + 1);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(slice.byteLength));
+      res.status(206).end(slice);
       return;
     }
-    const slice = buf.subarray(start, end + 1);
-    res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
-    res.setHeader('Content-Length', String(slice.byteLength));
-    res.status(206).end(slice);
-    return;
   }
 
   res.setHeader('Content-Length', String(total));
@@ -1760,6 +2833,41 @@ async function assertSafePublicHttpUrl(rawUrl: string): Promise<URL | null> {
   } catch {
     return null;
   }
+}
+
+async function fetchSafePublicUrlWithRedirects(
+  initialUrl: URL,
+  headers: Record<string, string>,
+  signal: AbortSignal
+): Promise<Response | null> {
+  let currentUrl: URL = initialUrl;
+  for (let hop = 0; hop < 6; hop++) {
+    const resp = await fetch(currentUrl.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      headers,
+      signal
+    });
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get('location');
+      try {
+        await resp.body?.cancel();
+      } catch {}
+      if (!location) return null;
+      let nextResolved: string;
+      try {
+        nextResolved = new URL(location, currentUrl).toString();
+      } catch {
+        return null;
+      }
+      const safeNext = await assertSafePublicHttpUrl(nextResolved);
+      if (!safeNext) return null;
+      currentUrl = safeNext;
+      continue;
+    }
+    return resp;
+  }
+  return null;
 }
 
 function warmFullDrivePdfInBackground(
@@ -1850,10 +2958,17 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
   setStreamCorsHeaders(res, req, hasAuthAttempt);
 
   const method: 'GET' | 'HEAD' = req.method === 'HEAD' ? 'HEAD' : 'GET';
+  const isDownloadMode = String(req.query.download || '') === '1';
+  const requestedFilename = String(req.query.filename || '').trim();
+  const downloadDisposition = isDownloadMode
+    ? buildSafeContentDisposition(requestedFilename, '.pdf')
+    : undefined;
   const incomingRange = String(req.headers.range || '').trim();
   const pdfRange =
     method === 'HEAD'
       ? 'bytes=0-0'
+      : isDownloadMode
+      ? 'bytes=0-'
       : incomingRange && RANGE_HEADER_REGEX.test(incomingRange)
       ? incomingRange
       : 'bytes=0-';
@@ -1868,7 +2983,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
     const urlCacheKey = `url:${safeUrl.toString()}`;
     const cachedUrlBuf = getPdfFromCache(urlCacheKey);
     if (cachedUrlBuf) {
-      serveBufferWithRange(req, res, cachedUrlBuf, false);
+      serveBufferWithRange(req, res, cachedUrlBuf, false, downloadDisposition);
       return;
     }
 
@@ -1882,20 +2997,25 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
     });
 
     try {
-      const extResp = await fetch(safeUrl.toString(), {
-        method: 'GET',
-        redirect: 'follow',
-        headers: {
-          'User-Agent': 'StudyAlphaPRO-PDFStream/1.0',
-          Accept: 'application/pdf,*/*',
-          Range: pdfRange
-        },
-        signal: abortCtrl.signal
-      });
+      const extHeaders: Record<string, string> = {
+        'User-Agent': 'StudyAlphaPRO-PDFStream/1.0',
+        Accept: isDownloadMode ? '*/*' : 'application/pdf,*/*'
+      };
+      if (!isDownloadMode || method === 'HEAD') {
+        extHeaders.Range = pdfRange;
+      }
+      const extResp = await fetchSafePublicUrlWithRedirects(
+        safeUrl,
+        extHeaders,
+        abortCtrl.signal
+      );
 
-      if (!isBinaryPdfUpstream(extResp)) {
-        try { await extResp.body?.cancel(); } catch {}
-        res.status(extResp.status === 404 ? 404 : 422).json({
+      if (
+        !extResp ||
+        !(isDownloadMode ? isBinaryDownloadUpstream(extResp) : isBinaryPdfUpstream(extResp))
+      ) {
+        try { await extResp?.body?.cancel(); } catch {}
+        res.status(extResp?.status === 404 ? 404 : 422).json({
           ok: false,
           error: 'PDF_STREAM_UNAVAILABLE'
         });
@@ -1905,10 +3025,22 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       const contentRange = extResp.headers.get('content-range');
       const contentLength = extResp.headers.get('content-length');
       const totalBytes = Number(contentLength || 0);
-      res.setHeader('Content-Type', 'application/pdf');
+      const upstreamCt = (extResp.headers.get('content-type') || '').toLowerCase();
+      res.setHeader(
+        'Content-Type',
+        isDownloadMode && upstreamCt ? upstreamCt : 'application/pdf'
+      );
       res.setHeader('Accept-Ranges', 'bytes');
-      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      res.setHeader(
+        'Cache-Control',
+        downloadDisposition
+          ? 'no-store'
+          : 'public, max-age=86400, stale-while-revalidate=604800'
+      );
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (downloadDisposition) {
+        res.setHeader('Content-Disposition', downloadDisposition);
+      }
 
       if (method === 'HEAD') {
         try { await extResp.body?.cancel(); } catch {}
@@ -1919,9 +3051,9 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
         return;
       }
 
-      if (contentRange) res.setHeader('Content-Range', contentRange);
+      if (!isDownloadMode && contentRange) res.setHeader('Content-Range', contentRange);
       if (contentLength) res.setHeader('Content-Length', contentLength);
-      const status = extResp.status === 206 || Boolean(contentRange) ? 206 : 200;
+      const status = !isDownloadMode && (extResp.status === 206 || Boolean(contentRange)) ? 206 : 200;
       res.status(status);
       if (!extResp.body) {
         res.end();
@@ -1973,11 +3105,36 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
   const authToken = ticketEntry?.accessToken || getBearerTokenFromReq(req);
 
   const publicCacheKey = `drive:${fileId}:${docType}`;
+  const upstreamKey = `${fileId}:${resourceKey}`;
+  const rangeCacheKey =
+    method === 'GET' && incomingRange && RANGE_HEADER_REGEX.test(incomingRange)
+      ? `${publicCacheKey}:${resourceKey}:${incomingRange}`
+      : '';
+
   if (!authToken) {
     const cachedBuf = getPdfFromCache(publicCacheKey);
     if (cachedBuf) {
-      serveBufferWithRange(req, res, cachedBuf, false);
+      res.setHeader('X-PDF-Total-Bytes', String(cachedBuf.byteLength));
+      serveBufferWithRange(req, res, cachedBuf, false, downloadDisposition);
       return;
+    }
+    if (!isDownloadMode && rangeCacheKey) {
+      const cachedRange = getPdfRangeFromCache(rangeCacheKey);
+      if (cachedRange) {
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (cachedRange.totalBytes > 0) {
+          res.setHeader('X-PDF-Total-Bytes', String(cachedRange.totalBytes));
+        }
+        if (cachedRange.contentRange) {
+          res.setHeader('Content-Range', cachedRange.contentRange);
+        }
+        res.setHeader('Content-Length', String(cachedRange.buffer.byteLength));
+        res.status(cachedRange.status).end(cachedRange.buffer);
+        return;
+      }
     }
   }
 
@@ -2069,6 +3226,37 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       }
     }
 
+    // Fast path for public large PDFs (150MB+): reuse already-confirmed direct Drive URL + cookies in 1 hop
+    if (!upstream && !isGoogleWorkspaceDoc && !authToken) {
+      const cachedUpstream = PDF_RESOLVED_UPSTREAM_CACHE.get(upstreamKey);
+      if (cachedUpstream && cachedUpstream.expiresAt > Date.now()) {
+        try {
+          const directHeaders: Record<string, string> = {
+            'User-Agent': DRIVE_USER_AGENT,
+            Accept: 'application/pdf,*/*',
+            Range: method === 'HEAD' ? 'bytes=0-0' : pdfRange
+          };
+          if (cachedUpstream.cookieHeader) {
+            directHeaders.Cookie = cachedUpstream.cookieHeader;
+          }
+          const fastResp = await fetch(cachedUpstream.directUrl, {
+            method: 'GET',
+            redirect: 'follow',
+            headers: directHeaders,
+            signal: abortCtrl.signal
+          });
+          if (isBinaryPdfUpstream(fastResp)) {
+            upstream = fastResp;
+          } else {
+            PDF_RESOLVED_UPSTREAM_CACHE.delete(upstreamKey);
+            try { await fastResp.body?.cancel(); } catch {}
+          }
+        } catch {
+          PDF_RESOLVED_UPSTREAM_CACHE.delete(upstreamKey);
+        }
+      }
+    }
+
     if (!upstream && !isGoogleWorkspaceDoc) {
       const pubRes = await fetchPublicDriveStream(
         fileId,
@@ -2080,6 +3268,18 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       );
       upstream = pubRes.response;
       if (pubRes.authRequired) authRequired = true;
+      if (!authToken && upstream && isBinaryPdfUpstream(upstream) && pubRes.resolvedUrl) {
+        const cr = upstream.headers.get('content-range');
+        const cl = Number(upstream.headers.get('content-length') || 0);
+        const tm = cr ? cr.match(/\/(\d+)$/) : null;
+        const tb = tm?.[1] ? Number(tm[1]) : cl;
+        PDF_RESOLVED_UPSTREAM_CACHE.set(upstreamKey, {
+          directUrl: pubRes.resolvedUrl,
+          cookieHeader: pubRes.cookieHeader || '',
+          totalBytes: tb > 0 ? tb : 0,
+          expiresAt: Date.now() + PDF_RESOLVED_UPSTREAM_TTL_MS
+        });
+      }
     }
 
     if (!upstream || !isBinaryPdfUpstream(upstream)) {
@@ -2111,9 +3311,19 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader(
       'Cache-Control',
-      ticketEntry ? 'private, max-age=300' : 'public, max-age=86400, stale-while-revalidate=604800'
+      downloadDisposition
+        ? 'no-store'
+        : ticketEntry
+        ? 'private, max-age=300'
+        : 'public, max-age=86400, stale-while-revalidate=604800'
     );
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (downloadDisposition) {
+      res.setHeader('Content-Disposition', downloadDisposition);
+    }
+    if (totalBytes > 0) {
+      res.setHeader('X-PDF-Total-Bytes', String(totalBytes));
+    }
 
     if (method === 'HEAD') {
       try { await upstream.body?.cancel(); } catch {}
@@ -2123,10 +3333,10 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       return;
     }
 
-    if (contentRange) res.setHeader('Content-Range', contentRange);
+    if (!isDownloadMode && contentRange) res.setHeader('Content-Range', contentRange);
     if (contentLength) res.setHeader('Content-Length', contentLength);
 
-    const status = upstream.status === 206 || Boolean(contentRange) ? 206 : 200;
+    const status = !isDownloadMode && (upstream.status === 206 || Boolean(contentRange)) ? 206 : 200;
     res.status(status);
 
     if (!upstream.body) {
@@ -2137,23 +3347,40 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
     const nodeStream = Readable.fromWeb(upstream.body as unknown as import('node:stream/web').ReadableStream);
     activeStream = nodeStream;
 
-    // If upstream ignored Range and sent full 200 OK <= 10 MB, tee into RAM cache cleanly
-    const teeBuffers: Buffer[] | null =
-      !authToken && status === 200 && totalBytes > 0 && totalBytes <= MAX_PDF_CACHE_ITEM_BYTES
-        ? []
-        : null;
+    const clBytes = Number(contentLength || 0);
+    // If upstream ignored Range and sent full 200 OK <= 10 MB, tee into full-PDF RAM cache cleanly;
+    // If upstream returned a byte-range slice <= 1 MB (150MB+ PDF pagination), tee into range-slice cache cleanly.
+    const shouldCacheFull =
+      !authToken && status === 200 && totalBytes > 0 && totalBytes <= MAX_PDF_CACHE_ITEM_BYTES;
+    const shouldCacheRangeSlice =
+      !authToken &&
+      !shouldCacheFull &&
+      Boolean(rangeCacheKey) &&
+      status === 206 &&
+      clBytes > 0 &&
+      clBytes <= MAX_PDF_RANGE_CHUNK_BYTES;
+
+    const teeBuffers: Buffer[] | null = shouldCacheFull || shouldCacheRangeSlice ? [] : null;
+    const teeMaxBytes = shouldCacheFull ? MAX_PDF_CACHE_ITEM_BYTES : MAX_PDF_RANGE_CHUNK_BYTES;
     let teeSize = 0;
 
     if (teeBuffers) {
       nodeStream.on('data', (chunk: Buffer) => {
-        if (teeSize + chunk.byteLength <= MAX_PDF_CACHE_ITEM_BYTES) {
+        if (teeSize + chunk.byteLength <= teeMaxBytes) {
           teeBuffers.push(Buffer.from(chunk));
           teeSize += chunk.byteLength;
+        } else {
+          teeSize = teeMaxBytes + 1;
         }
       });
       nodeStream.on('end', () => {
-        if (teeSize > 0 && teeSize <= MAX_PDF_CACHE_ITEM_BYTES) {
-          storePdfInCache(publicCacheKey, Buffer.concat(teeBuffers, teeSize));
+        if (teeSize > 0 && teeSize <= teeMaxBytes) {
+          const combined = Buffer.concat(teeBuffers, teeSize);
+          if (shouldCacheFull) {
+            storePdfInCache(publicCacheKey, combined);
+          } else if (shouldCacheRangeSlice && rangeCacheKey) {
+            storePdfRangeInCache(rangeCacheKey, combined, contentRange, totalBytes, status);
+          }
         }
       });
     }
@@ -2356,7 +3583,9 @@ async function startServer() {
       express.static(distPath, {
         maxAge: '30d',
         setHeaders(res, filePath) {
-          if (/\.(avif|webp|png|jpe?g|svg|woff2|js|css)$/i.test(filePath)) {
+          if (filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+          } else if (/\.(avif|webp|png|jpe?g|svg|woff2|js|css)$/i.test(filePath)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           } else if (filePath.endsWith('index.html')) {
             res.setHeader('Cache-Control', 'no-cache');

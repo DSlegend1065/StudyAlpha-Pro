@@ -19,11 +19,16 @@ import {
   fetchGoogleDriveFileMeta,
   fetchGoogleDriveVideoBlobUrl,
   resolveDriveVideoViaBackend,
+  getCachedDriveResolveSync,
   resolveTsSeekPoint,
+  fetchTsSeekResultMeta,
   ensureBackendDriveStreamTicket,
   getCachedBackendDriveStreamTicketSync
 } from '../services/googleWorkspaceService';
-import { probeWorkerHealth } from '../services/streamingConfigService';
+import {
+  getCachedWorkerHealthSync,
+  probeWorkerHealth
+} from '../services/streamingConfigService';
 import {
   getCloudFileObjectUrlSync,
   isCloudFileUrl,
@@ -32,10 +37,9 @@ import {
 import {
   buildPdfCacheKey,
   buildPdfStreamProxyUrl,
-  getCachedPdfObjectUrl,
-  getCachedPdfObjectUrlSync,
   isBackendPdfProxyAvailable
 } from '../utils/pdfCacheService';
+import { triggerDirectMaterialDownload } from '../utils/directDownloadService';
 import { useStudy } from '../context/StudyContext';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
 import {
@@ -54,8 +58,6 @@ import {
   RotateCcw,
   RotateCw,
   RefreshCw,
-  ZoomIn,
-  ZoomOut,
   Tv,
   SlidersHorizontal,
   Gauge,
@@ -84,6 +86,25 @@ const VIDEO_QUALITY_LABELS: Record<VideoQuality, string> = {
   '240p': '240p'
 };
 
+type MediaBufferPhase =
+  | 'idle'
+  | 'metadata'
+  | 'initializing'
+  | 'buffering'
+  | 'stalled'
+  | 'ready'
+  | 'paused-ready';
+
+const BUFFER_PHASE_LABELS: Record<MediaBufferPhase, string> = {
+  idle: 'Loading...',
+  metadata: 'Loading...',
+  initializing: 'Loading...',
+  buffering: 'Loading...',
+  stalled: 'Loading...',
+  ready: '',
+  'paused-ready': 'Ready to play'
+};
+
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
   const total = Math.floor(seconds);
@@ -92,6 +113,178 @@ function formatTime(seconds: number): string {
   const secs = total % 60;
   const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
   return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+const VIDEO_PLAYBACK_STORAGE_PREFIX = 'studypulse_video_playback_time:';
+
+function readSavedVideoPlaybackTime(storageKey: string): number {
+  if (!storageKey || typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { time?: number; duration?: number } | number;
+    const time = typeof parsed === 'number' ? parsed : Number(parsed?.time);
+    const duration = typeof parsed === 'object' && parsed !== null ? Number(parsed.duration) : 0;
+    if (!Number.isFinite(time) || time <= 1) return 0;
+    if (Number.isFinite(duration) && duration > 0 && time >= duration - 2) return 0;
+    return time;
+  } catch {
+    return 0;
+  }
+}
+
+function writeSavedVideoPlaybackTime(storageKey: string, time: number, duration: number): void {
+  if (!storageKey || typeof window === 'undefined') return;
+  try {
+    if (!Number.isFinite(time) || time <= 1) {
+      window.localStorage.removeItem(storageKey);
+      return;
+    }
+    if (Number.isFinite(duration) && duration > 0 && time >= duration - 2) {
+      window.localStorage.removeItem(storageKey);
+      return;
+    }
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        time: Math.floor(time * 10) / 10,
+        duration: Number.isFinite(duration) ? duration : 0,
+        updatedAt: Date.now()
+      })
+    );
+  } catch {}
+}
+
+interface UseVideoPlaybackPersistenceOptions {
+  enabled: boolean;
+  videoKey: string;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  isAnchoredStream: boolean;
+  tsSeekOffsetRef: React.MutableRefObject<number>;
+  effectiveTotalDuration: number;
+  resumeTimeRef: React.MutableRefObject<number>;
+  onRestoreTime: (restoredSeconds: number) => void;
+}
+
+function useVideoPlaybackPersistence({
+  enabled,
+  videoKey,
+  videoRef,
+  isAnchoredStream,
+  tsSeekOffsetRef,
+  effectiveTotalDuration,
+  resumeTimeRef,
+  onRestoreTime
+}: UseVideoPlaybackPersistenceOptions) {
+  const storageKey = enabled && videoKey ? `${VIDEO_PLAYBACK_STORAGE_PREFIX}${videoKey}` : '';
+  const latestLogicalTimeRef = useRef<number>(0);
+  const latestDurationRef = useRef<number>(0);
+  const isAnchoredRef = useRef<boolean>(isAnchoredStream);
+  const activeStorageKeyRef = useRef<string>(storageKey);
+  const closedManuallyRef = useRef<boolean>(false);
+
+  isAnchoredRef.current = isAnchoredStream;
+  activeStorageKeyRef.current = storageKey;
+  if (effectiveTotalDuration > 0) {
+    latestDurationRef.current = effectiveTotalDuration;
+  }
+
+  const getCurrentPersistableTime = useCallback((): number => {
+    const vid = videoRef.current;
+    if (
+      vid &&
+      !closedManuallyRef.current &&
+      (vid.getAttribute('src') || vid.srcObject || isAnchoredRef.current)
+    ) {
+      const raw = vid.currentTime || 0;
+      const logical = isAnchoredRef.current ? tsSeekOffsetRef.current + raw : raw;
+      if (Number.isFinite(logical) && (logical > 0 || vid.readyState >= 1)) {
+        return logical;
+      }
+    }
+    return latestLogicalTimeRef.current;
+  }, [tsSeekOffsetRef, videoRef]);
+
+  const savePlaybackTime = useCallback(() => {
+    const key = activeStorageKeyRef.current;
+    if (!key) return;
+    const current = getCurrentPersistableTime();
+    const vid = videoRef.current;
+    const dur =
+      latestDurationRef.current > 0
+        ? latestDurationRef.current
+        : vid && Number.isFinite(vid.duration)
+        ? vid.duration
+        : 0;
+    writeSavedVideoPlaybackTime(key, current, dur);
+  }, [getCurrentPersistableTime, videoRef]);
+
+  const markManualCloseAndSave = useCallback(() => {
+    savePlaybackTime();
+    closedManuallyRef.current = true;
+  }, [savePlaybackTime]);
+
+  const updatePlaybackProgress = useCallback((logicalTime: number, durationSec?: number) => {
+    if (Number.isFinite(logicalTime) && logicalTime >= 0) {
+      latestLogicalTimeRef.current = logicalTime;
+    }
+    if (durationSec && Number.isFinite(durationSec) && durationSec > 0) {
+      latestDurationRef.current = durationSec;
+    }
+  }, []);
+
+  const clearSavedPlaybackTime = useCallback(() => {
+    latestLogicalTimeRef.current = 0;
+    resumeTimeRef.current = 0;
+    if (activeStorageKeyRef.current && typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(activeStorageKeyRef.current);
+      } catch {}
+    }
+  }, [resumeTimeRef]);
+
+  // Restore saved playback position when video opens and persist it on modal close/unmount/tab hide
+  useLayoutEffect(() => {
+    closedManuallyRef.current = false;
+    if (!storageKey) {
+      resumeTimeRef.current = 0;
+      latestLogicalTimeRef.current = 0;
+      latestDurationRef.current = 0;
+      return;
+    }
+
+    const restored = readSavedVideoPlaybackTime(storageKey);
+    resumeTimeRef.current = restored;
+    latestLogicalTimeRef.current = restored;
+    latestDurationRef.current = 0;
+    onRestoreTime(restored);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        savePlaybackTime();
+      }
+    };
+
+    window.addEventListener('pagehide', savePlaybackTime);
+    window.addEventListener('beforeunload', savePlaybackTime);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener('pagehide', savePlaybackTime);
+      window.removeEventListener('beforeunload', savePlaybackTime);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (!closedManuallyRef.current) {
+        savePlaybackTime();
+      }
+    };
+  }, [onRestoreTime, resumeTimeRef, savePlaybackTime, storageKey]);
+
+  return {
+    savePlaybackTime,
+    markManualCloseAndSave,
+    updatePlaybackProgress,
+    clearSavedPlaybackTime
+  };
 }
 
 export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
@@ -106,24 +299,83 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     streamWorkerBaseUrl,
     driveAccessToken,
     connectGoogleDriveAccount,
-    isDriveSigningIn
+    isDriveSigningIn,
+    uiMode
   } = useStudy();
-  const [iframeLoaded, setIframeLoaded] = useState(false);
+  const isOldUi = uiMode === 'old';
+  const isVaromPlayerActive = true;
   const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(false);
-  const [pdfZoom, setPdfZoom] = useState<number>(1);
 
   const subFolderLower = (material.subFolderId || '').trim().toLowerCase();
   const subjectLower = (material.subjectId || '').trim().toLowerCase();
+  const isExclusiveFolderVideo =
+    subjectLower.startsWith('exclusive_') ||
+    subFolderLower === 'corn' ||
+    subFolderLower === 'leaks' ||
+    Boolean(material.categoryFolderId);
+  const isMpsWorksFolderVideo = subjectLower === 'mps_works' || subjectLower === 'mps';
+  const controllerTheme: 'pink' | 'purple' | 'multicolor' = isExclusiveFolderVideo
+    ? 'pink'
+    : isMpsWorksFolderVideo
+    ? 'multicolor'
+    : 'purple';
+  const isAarambhPurpleTheme = controllerTheme === 'purple';
+  const meteorTheme: 'purple' | 'pink' | 'gold' =
+    controllerTheme === 'purple' ? 'purple' : controllerTheme === 'pink' ? 'pink' : 'gold';
+
+  const ctrlSpinnerClass =
+    controllerTheme === 'pink'
+      ? 'border-t-pink-400'
+      : controllerTheme === 'multicolor'
+      ? 'mps-controller-spinner border-t-pink-400'
+      : 'border-t-purple-400';
+  const ctrlAccentTextClass =
+    controllerTheme === 'pink'
+      ? 'text-pink-400'
+      : controllerTheme === 'multicolor'
+      ? 'mps-controller-accent'
+      : 'text-purple-400';
+  const ctrlAccentLightTextClass =
+    controllerTheme === 'pink'
+      ? 'text-pink-300'
+      : controllerTheme === 'multicolor'
+      ? 'mps-controller-accent'
+      : 'text-purple-300';
+  const ctrlButtonHoverClass =
+    controllerTheme === 'pink'
+      ? 'text-white hover:text-pink-300'
+      : controllerTheme === 'multicolor'
+      ? 'mps-controller-hover'
+      : 'text-purple-50 hover:text-purple-300';
+  const ctrlButtonActiveClass =
+    controllerTheme === 'pink'
+      ? 'text-pink-400 hover:text-pink-300'
+      : controllerTheme === 'multicolor'
+      ? 'mps-controller-accent'
+      : 'text-purple-400 hover:text-purple-300';
+  const ctrlVolumeFillClass =
+    controllerTheme === 'pink'
+      ? 'bg-gradient-to-r from-pink-500 to-rose-300'
+      : controllerTheme === 'multicolor'
+      ? 'mps-controller-bar'
+      : 'bg-gradient-to-r from-purple-600 via-purple-400 to-fuchsia-300';
+  const ctrlVolumeThumbClass =
+    controllerTheme === 'pink'
+      ? 'bg-pink-100 shadow-[0_0_8px_rgba(244,114,182,0.95)]'
+      : controllerTheme === 'multicolor'
+      ? 'mps-controller-thumb'
+      : 'bg-purple-100 shadow-[0_0_10px_rgba(192,132,252,0.98)]';
+  const ctrlCenterPlayShadowClass =
+    controllerTheme === 'pink'
+      ? 'text-pink-50 hover:text-pink-300 drop-shadow-[0_4px_20px_rgba(236,72,153,0.6)]'
+      : controllerTheme === 'multicolor'
+      ? 'mps-controller-hover drop-shadow-[0_4px_20px_rgba(168,85,247,0.55)]'
+      : 'text-purple-50 hover:text-purple-300 drop-shadow-[0_4px_24px_rgba(168,85,247,0.8)]';
+
   const rawMaterialUrl = (material.driveUrl || material.pdfUrl || '').trim();
   const initialSyncCloudHit = isCloudFileUrl(rawMaterialUrl)
     ? getCloudFileObjectUrlSync(rawMaterialUrl)
     : null;
-  const initialPdfCacheKey = !isCloudFileUrl(rawMaterialUrl)
-    ? buildPdfCacheKey(rawMaterialUrl)
-    : '';
-  const initialSyncPdfBlobUrl = initialPdfCacheKey
-    ? getCachedPdfObjectUrlSync(initialPdfCacheKey)
-    : '';
 
   const [resolvedCloudObjectUrl, setResolvedCloudObjectUrl] = useState<string>(
     () => initialSyncCloudHit?.objectUrl || ''
@@ -134,16 +386,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [resolvedCloudFileType, setResolvedCloudFileType] = useState<
     'video' | 'photo' | 'pdf' | ''
   >(() => initialSyncCloudHit?.fileType || '');
-  const [cloudLoadPct, setCloudLoadPct] = useState<number>(() =>
-    initialSyncCloudHit ? 100 : 0
-  );
   const [cloudLoadError, setCloudLoadError] = useState<string>('');
-  const [cachedPdfObjectUrl, setCachedPdfObjectUrl] = useState<string>(
-    () => initialSyncPdfBlobUrl
-  );
-  const [pdfCacheLookupDone, setPdfCacheLookupDone] = useState<boolean>(
-    () => Boolean(initialSyncPdfBlobUrl) || !initialPdfCacheKey
-  );
   const [pdfStreamTicket, setPdfStreamTicket] = useState<string>(
     () => getCachedBackendDriveStreamTicketSync()
   );
@@ -151,12 +394,44 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     () => !driveAccessToken || Boolean(getCachedBackendDriveStreamTicketSync())
   );
 
+  // Synchronous 0ms cache hits for pre-warmed / recently opened Drive videos & Worker health
+  const initialSyncBackendResolve = rawMaterialUrl
+    ? getCachedDriveResolveSync(rawMaterialUrl, {
+        workerBaseUrl: streamWorkerBaseUrl || undefined
+      })
+    : null;
+  const initialSyncWorkerHealth = streamWorkerBaseUrl
+    ? getCachedWorkerHealthSync(streamWorkerBaseUrl)
+    : { checked: true, ok: false, normalized: '' };
+  const initialResolvedDurationSec =
+    initialSyncBackendResolve?.durationSec && initialSyncBackendResolve.durationSec > 0
+      ? initialSyncBackendResolve.durationSec
+      : initialSyncBackendResolve?.file?.durationMillis
+      ? Number(initialSyncBackendResolve.file.durationMillis) / 1000
+      : 0;
+
   // Backend Drive extraction & direct HTML5 streaming state (zero Google iframe fallback)
-  const [backendResolved, setBackendResolved] = useState<BackendDriveResolveResult | null>(null);
+  const [backendResolved, setBackendResolved] = useState<BackendDriveResolveResult | null>(
+    () => initialSyncBackendResolve
+  );
   const [isResolvingBackend, setIsResolvingBackend] = useState<boolean>(false);
-  const [verifiedWorkerUrl, setVerifiedWorkerUrl] = useState<string>('');
-  const [workerProbeDone, setWorkerProbeDone] = useState<boolean>(() => !streamWorkerBaseUrl);
-  const [driveFileMeta, setDriveFileMeta] = useState<GoogleDriveVideoFile | null>(null);
+  const [verifiedWorkerUrl, setVerifiedWorkerUrl] = useState<string>(() =>
+    initialSyncWorkerHealth.checked && initialSyncWorkerHealth.ok ? streamWorkerBaseUrl : ''
+  );
+  const [workerProbeDone, setWorkerProbeDone] = useState<boolean>(
+    () => !streamWorkerBaseUrl || initialSyncWorkerHealth.checked
+  );
+  const [driveFileMeta, setDriveFileMeta] = useState<GoogleDriveVideoFile | null>(() =>
+    initialSyncBackendResolve?.file
+      ? {
+          id: initialSyncBackendResolve.file.id,
+          name: initialSyncBackendResolve.file.name,
+          mimeType: initialSyncBackendResolve.file.mimeType,
+          size: initialSyncBackendResolve.file.size,
+          thumbnailLink: initialSyncBackendResolve.file.thumbnailLink
+        }
+      : null
+  );
   const [driveDirectBlobUrl, setDriveDirectBlobUrl] = useState<string>('');
   const [driveDirectPct, setDriveDirectPct] = useState<number>(0);
   const [driveDirectLoading, setDriveDirectLoading] = useState<boolean>(false);
@@ -165,14 +440,36 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   // Native HTML5 <video> streaming state + MPEG-TS MSE support + Quality scaling
   const [directVideoSrc, setDirectVideoSrc] = useState<string>('');
-  const [isMpegTsDetected, setIsMpegTsDetected] = useState<boolean>(false);
+  const [isMpegTsDetected, setIsMpegTsDetected] = useState<boolean>(
+    () => initialSyncBackendResolve?.containerFormat === 'mpegts'
+  );
   const [tsStartByte, setTsStartByte] = useState<number>(0);
+  const [tsTargetSeek, setTsTargetSeek] = useState<{ targetSec: number; seekId: string } | null>(
+    null
+  );
   const [tsSeekOffsetSec, setTsSeekOffsetSec] = useState<number>(0);
-  const [tsTotalDurationSec, setTsTotalDurationSec] = useState<number>(0);
+  const [tsTotalDurationSec, setTsTotalDurationSec] = useState<number>(
+    () => (initialResolvedDurationSec > 0 ? initialResolvedDurationSec : 0)
+  );
+  const tsSeekSeqRef = useRef<number>(0);
+  const pendingSeekTargetRef = useRef<number | null>(null);
+  const pendingSeekSetAtRef = useRef<number>(0);
+  const seekReconcileRef = useRef<{
+    epoch: number;
+    targetSec: number;
+    anchorSec: number;
+    issuedAt: number;
+    mode: 'native' | 'mpegts' | 'quality';
+    seekId: string;
+    metaReconciled: boolean;
+    frameCommitted: boolean;
+  } | null>(null);
   const [videoQuality, setVideoQuality] = useState<VideoQuality>('auto');
   const [qualitySeekSec, setQualitySeekSec] = useState<number>(0);
   const [showQualityMenu, setShowQualityMenu] = useState<boolean>(false);
   const [workerStreamFailed, setWorkerStreamFailed] = useState<boolean>(false);
+  const [tsProxyFailed, setTsProxyFailed] = useState<boolean>(false);
+  const [tsMseFailed, setTsMseFailed] = useState<boolean>(false);
   const [directDriveHtml5Failed, setDirectDriveHtml5Failed] = useState<boolean>(false);
   const [driveIframeFallback, setDriveIframeFallback] = useState<boolean>(false);
   const [videoError, setVideoError] = useState<boolean>(false);
@@ -181,8 +478,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   // Native HTML5 <video> controls & floating HUD state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const [bufferPhase, setBufferPhase] = useState<MediaBufferPhase>('idle');
   const [currentTime, setCurrentTime] = useState<number>(0);
-  const [duration, setDuration] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(
+    () => (initialResolvedDurationSec > 0 ? initialResolvedDurationSec : 0)
+  );
   const [bufferedPct, setBufferedPct] = useState<number>(0);
   const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
   const [scrubPreviewTime, setScrubPreviewTime] = useState<number | null>(null);
@@ -220,9 +520,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const mpegtsPlayerRef = useRef<mpegts.Player | null>(null);
   const tsSeekOffsetRef = useRef<number>(0);
   const tsSeekInflightRef = useRef<number>(0);
+  const tsSeekAbortCtrlRef = useRef<AbortController | null>(null);
   const tsProbeAttemptedRef = useRef<boolean>(false);
   const lastKnownDurationRef = useRef<number>(0);
   const wasPlayingBeforeSwitchRef = useRef<boolean>(false);
+  const wasPlayingBeforeScrubRef = useRef<boolean>(false);
+  const pendingPlayAfterSeekRef = useRef<boolean>(false);
   const pdfIframeRef = useRef<HTMLIFrameElement>(null);
   const controlsTimeoutRef = useRef<number | null>(null);
   const seekFeedbackTimerRef = useRef<number | null>(null);
@@ -233,7 +536,35 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const stallRecoveryCountRef = useRef<number>(0);
   const resumeTimeRef = useRef<number>(0);
   const lastPlaybackTimeRef = useRef<number>(0);
+  const tsInitialResumeRequestedRef = useRef<string>('');
   const hasAttemptedInitialAutoPlayRef = useRef<boolean>(false);
+  const isResettingVideoRef = useRef<boolean>(false);
+  const destroyedMpegTsPlayersRef = useRef<WeakSet<mpegts.Player>>(new WeakSet());
+  const lastMountedMpegTsUrlRef = useRef<string>('');
+  const lastScrubNativeSeekAtRef = useRef<number>(0);
+  const mpegtsRuntimeRef = useRef<{
+    sizeBytes?: number;
+    durationSec?: number;
+    tsTotalDurationSec: number;
+    tsStartByte: number;
+    hasActiveWorkerUrl: boolean;
+    streamWorkerBaseUrl: string;
+    tsProxyFailed: boolean;
+    tsMseFailed: boolean;
+    backendStreamUrl?: string;
+    backendSupportsTranscode?: boolean;
+    isDriveVideo: boolean;
+    extractedDriveFileId: string;
+  }>({
+    tsTotalDurationSec: 0,
+    tsStartByte: 0,
+    hasActiveWorkerUrl: false,
+    streamWorkerBaseUrl: '',
+    tsProxyFailed: false,
+    tsMseFailed: false,
+    isDriveVideo: false,
+    extractedDriveFileId: ''
+  });
   const lastTapRef = useRef<{ time: number; side: 'left' | 'right' | 'center' }>({
     time: 0,
     side: 'center'
@@ -351,30 +682,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       setResolvedCloudObjectUrl(syncHit.objectUrl);
       setResolvedCloudMimeType(syncHit.mimeType || '');
       setResolvedCloudFileType(syncHit.fileType || '');
-      setCloudLoadPct(100);
       setCloudLoadError('');
-      setIframeLoaded(true);
       return;
     }
 
-    setIframeLoaded(false);
-    setCloudLoadPct(5);
     setCloudLoadError('');
 
-    resolveCloudFileToObjectUrl(rawMaterialUrl, (pct) => {
-      if (active) setCloudLoadPct(pct);
-    })
+    resolveCloudFileToObjectUrl(rawMaterialUrl)
       .then((res) => {
         if (!active) return;
         setResolvedCloudObjectUrl(res.objectUrl);
         setResolvedCloudMimeType(res.mimeType || '');
         setResolvedCloudFileType(res.fileType || '');
-        setIframeLoaded(true);
       })
       .catch((err: unknown) => {
         if (!active) return;
         setCloudLoadError((err as { message?: string })?.message || 'Could not load cloud file');
-        setIframeLoaded(true);
       });
 
     return () => {
@@ -385,46 +708,31 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const pdfCacheKey =
     isDocumentMaterial && !isCloudUrl ? buildPdfCacheKey(rawMaterialUrl) : '';
 
-  // Ultra-fast client RAM + IndexedDB lookup & optional Drive stream ticket check in parallel
+  // Ensure authenticated Drive stream ticket when signed in (public PDFs mount immediately at 0ms)
   useEffect(() => {
     let active = true;
-    if (!isDocumentMaterial || isCloudUrl || !pdfCacheKey) {
-      setCachedPdfObjectUrl('');
-      setPdfCacheLookupDone(true);
+    if (!isDocumentMaterial || isCloudUrl || !pdfCacheKey || !driveAccessToken) {
+      setPdfTicketReady(true);
       return;
     }
-
-    const syncBlob = getCachedPdfObjectUrlSync(pdfCacheKey);
-    if (syncBlob) {
-      setCachedPdfObjectUrl(syncBlob);
-      setPdfCacheLookupDone(true);
-      return;
-    }
-
-    setCachedPdfObjectUrl('');
-    setPdfCacheLookupDone(false);
 
     const existingTicket = getCachedBackendDriveStreamTicketSync();
-    if (!driveAccessToken || existingTicket) {
+    if (existingTicket) {
       setPdfStreamTicket(existingTicket);
       setPdfTicketReady(true);
-    } else {
-      setPdfTicketReady(false);
+      return;
     }
 
-    const idbPromise = getCachedPdfObjectUrl(pdfCacheKey).catch(() => '');
-    const ticketPromise =
-      driveAccessToken && !existingTicket
-        ? ensureBackendDriveStreamTicket().catch(() => null)
-        : Promise.resolve(existingTicket || null);
-
-    Promise.all([idbPromise, ticketPromise]).then(([idbBlobUrl, ticket]) => {
-      if (!active) return;
-      if (idbBlobUrl) setCachedPdfObjectUrl(idbBlobUrl);
-      if (ticket) setPdfStreamTicket(ticket);
-      setPdfTicketReady(true);
-      setPdfCacheLookupDone(true);
-    });
+    setPdfTicketReady(false);
+    ensureBackendDriveStreamTicket()
+      .then((ticket) => {
+        if (!active) return;
+        if (ticket) setPdfStreamTicket(ticket);
+        setPdfTicketReady(true);
+      })
+      .catch(() => {
+        if (active) setPdfTicketReady(true);
+      });
 
     return () => {
       active = false;
@@ -440,11 +748,41 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     streamWorkerBaseUrl && verifiedWorkerUrl === streamWorkerBaseUrl && !workerStreamFailed
   );
 
-  // Verify any configured Cloudflare Worker base URL via CORS JSON health check (prevents routing <video> to HTML sites like moviplayer.com)
+  // Lightweight preconnect hint for verified/configured streaming Worker origin while metadata resolves (Varom UI only)
+  useEffect(() => {
+    if (!isVaromPlayerActive || !isDriveVideo || !streamWorkerBaseUrl || typeof document === 'undefined') return;
+    let origin = '';
+    try {
+      origin = new URL(streamWorkerBaseUrl).origin;
+    } catch {
+      return;
+    }
+    const existing = document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`);
+    if (existing) return;
+    const preconnectLink = document.createElement('link');
+    preconnectLink.rel = 'preconnect';
+    preconnectLink.href = origin;
+    preconnectLink.crossOrigin = 'anonymous';
+    document.head.appendChild(preconnectLink);
+    return () => {
+      if (preconnectLink.parentNode) {
+        preconnectLink.parentNode.removeChild(preconnectLink);
+      }
+    };
+  }, [isDriveVideo, isVaromPlayerActive, streamWorkerBaseUrl]);
+
+  // Verify any configured Cloudflare Worker base URL via CORS JSON health check (instant 0ms hit when cached)
   useEffect(() => {
     let active = true;
-    if (!isDriveVideo || !streamWorkerBaseUrl) {
+    if (!isVaromPlayerActive || !isDriveVideo || !streamWorkerBaseUrl) {
       setVerifiedWorkerUrl('');
+      setWorkerProbeDone(true);
+      return;
+    }
+
+    const syncCheck = getCachedWorkerHealthSync(streamWorkerBaseUrl);
+    if (syncCheck.checked) {
+      setVerifiedWorkerUrl(syncCheck.ok ? streamWorkerBaseUrl : '');
       setWorkerProbeDone(true);
       return;
     }
@@ -465,42 +803,111 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     return () => {
       active = false;
     };
-  }, [isDriveVideo, streamWorkerBaseUrl]);
+  }, [isDriveVideo, isVaromPlayerActive, streamWorkerBaseUrl]);
 
   useEffect(() => {
+    const syncCached = rawMaterialUrl
+      ? getCachedDriveResolveSync(rawMaterialUrl, {
+          workerBaseUrl: streamWorkerBaseUrl || undefined
+        })
+      : null;
+    const cachedDuration =
+      syncCached?.durationSec && syncCached.durationSec > 0
+        ? syncCached.durationSec
+        : syncCached?.file?.durationMillis
+        ? Number(syncCached.file.durationMillis) / 1000
+        : 0;
+
     setWorkerStreamFailed(false);
+    setTsProxyFailed(false);
+    setTsMseFailed(false);
     setDirectDriveHtml5Failed(false);
     setDriveIframeFallback(false);
     setDriveAuthNeeded(false);
-    setIsMpegTsDetected(false);
+    setIsMpegTsDetected(syncCached?.containerFormat === 'mpegts');
     setTsStartByte(0);
+    setTsTargetSeek(null);
     setTsSeekOffsetSec(0);
-    setTsTotalDurationSec(0);
+    setTsTotalDurationSec(cachedDuration > 0 ? cachedDuration : 0);
     setVideoQuality('auto');
     setQualitySeekSec(0);
     setShowQualityMenu(false);
     setShowSpeedMenu(false);
+    setBufferPhase('idle');
     tsSeekOffsetRef.current = 0;
+    tsSeekInflightRef.current = 0;
+    lastMountedMpegTsUrlRef.current = '';
+    if (tsSeekAbortCtrlRef.current) {
+      try {
+        tsSeekAbortCtrlRef.current.abort();
+      } catch {}
+      tsSeekAbortCtrlRef.current = null;
+    }
+    pendingSeekTargetRef.current = null;
+    pendingSeekSetAtRef.current = 0;
+    seekReconcileRef.current = null;
     tsProbeAttemptedRef.current = false;
-    lastKnownDurationRef.current = 0;
+    tsInitialResumeRequestedRef.current = '';
+    lastKnownDurationRef.current = cachedDuration > 0 ? cachedDuration : 0;
     wasPlayingBeforeSwitchRef.current = false;
+    wasPlayingBeforeScrubRef.current = false;
+    pendingPlayAfterSeekRef.current = false;
     stallRecoveryCountRef.current = 0;
-    resumeTimeRef.current = 0;
     lastPlaybackTimeRef.current = 0;
     hasAttemptedInitialAutoPlayRef.current = false;
-  }, [material.id, driveAccessToken, streamWorkerBaseUrl]);
+  }, [material.id, driveAccessToken, streamWorkerBaseUrl, uiMode, rawMaterialUrl]);
 
-  // Step 1-2 Backend API Pipeline: Extract Drive link -> Verify on Google Drive -> Mint HTTP 206 streamUrl & probe TS container
+  // Step 1-2 Backend API Pipeline: 0ms synchronous cache hydration when pre-warmed, else single deduplicated resolve
   useEffect(() => {
     let active = true;
-    setBackendResolved(null);
-    setDriveFileMeta(null);
 
-    if (!isDriveVideo || !rawMaterialUrl) {
+    if (!isVaromPlayerActive || !isDriveVideo || !rawMaterialUrl) {
+      setBackendResolved(null);
+      setDriveFileMeta(null);
       setIsResolvingBackend(false);
       return;
     }
 
+    const applyResolved = (res: BackendDriveResolveResult | null) => {
+      setBackendResolved(res);
+      if (res?.containerFormat === 'mpegts') {
+        setIsMpegTsDetected(true);
+      }
+      const resolvedDurationSec =
+        res?.durationSec && res.durationSec > 0
+          ? res.durationSec
+          : res?.file?.durationMillis
+          ? Number(res.file.durationMillis) / 1000
+          : 0;
+      if (resolvedDurationSec > 0) {
+        setTsTotalDurationSec(resolvedDurationSec);
+        setDuration(resolvedDurationSec);
+        lastKnownDurationRef.current = resolvedDurationSec;
+      }
+      if (res?.file) {
+        setDriveFileMeta({
+          id: res.file.id,
+          name: res.file.name,
+          mimeType: res.file.mimeType,
+          size: res.file.size,
+          thumbnailLink: res.file.thumbnailLink
+        });
+      } else {
+        setDriveFileMeta(null);
+      }
+    };
+
+    const syncHit = getCachedDriveResolveSync(rawMaterialUrl, {
+      workerBaseUrl: streamWorkerBaseUrl || undefined
+    });
+    if (syncHit) {
+      applyResolved(syncHit);
+      setIsResolvingBackend(false);
+      return;
+    }
+
+    setBackendResolved(null);
+    setDriveFileMeta(null);
     setIsResolvingBackend(true);
 
     resolveDriveVideoViaBackend(rawMaterialUrl, {
@@ -508,23 +915,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     })
       .then((res) => {
         if (!active) return;
-        setBackendResolved(res);
-        if (res?.containerFormat === 'mpegts') {
-          setIsMpegTsDetected(true);
-        }
-        if (res?.durationSec && res.durationSec > 0) {
-          setTsTotalDurationSec(res.durationSec);
-          lastKnownDurationRef.current = res.durationSec;
-        }
-        if (res?.file) {
-          setDriveFileMeta({
-            id: res.file.id,
-            name: res.file.name,
-            mimeType: res.file.mimeType,
-            size: res.file.size,
-            thumbnailLink: res.file.thumbnailLink
-          });
-        }
+        applyResolved(res);
       })
       .catch(() => {
         if (!active) return;
@@ -537,13 +928,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     return () => {
       active = false;
     };
-  }, [isDriveVideo, rawMaterialUrl, driveAccessToken]);
+  }, [isDriveVideo, isVaromPlayerActive, rawMaterialUrl, driveAccessToken, streamWorkerBaseUrl]);
 
-  // Fallback client-side Google Drive metadata check when backend resolver is unavailable (static host)
+  // Fallback client-side Google Drive metadata check when backend resolver is unavailable (Varom UI only)
   useEffect(() => {
     let active = true;
 
     if (
+      !isVaromPlayerActive ||
       !isDriveVideo ||
       !extractedDriveFileId ||
       !driveAccessToken ||
@@ -565,6 +957,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       active = false;
     };
   }, [
+    isVaromPlayerActive,
     isDriveVideo,
     extractedDriveFileId,
     media.resourceKey,
@@ -573,7 +966,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     backendResolved?.file
   ]);
 
-  // Client-side Google Drive Blob fallback ONLY when Worker AND backend range streamer are both unavailable
+  // Client-side Google Drive Blob fallback ONLY when Worker AND backend range streamer are both unavailable (Varom UI only)
   useEffect(() => {
     let active = true;
     let createdObjectUrl = '';
@@ -583,6 +976,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setDriveDirectPct(0);
 
     if (
+      !isVaromPlayerActive ||
       !isDriveVideo ||
       !workerProbeDone ||
       hasActiveWorkerUrl ||
@@ -633,6 +1027,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       }
     };
   }, [
+    isVaromPlayerActive,
     isDriveVideo,
     workerProbeDone,
     hasActiveWorkerUrl,
@@ -651,7 +1046,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     Boolean(backendResolved?.streamUrl) &&
     backendResolved?.supportsTranscode === true;
   const useMpegTsMseMode =
-    isVideoLecture && isMpegTsDetected && videoQuality === 'auto' && canUseMpegTsMse;
+    isVideoLecture && isMpegTsDetected && videoQuality === 'auto' && canUseMpegTsMse && !tsMseFailed;
   const isAnchoredStream = isMpegTsDetected || videoQuality !== 'auto';
 
   // Direct HTML5 <video> Stream Resolution (Worker Proxy -> Backend /api/drive/stream -> Scaled fMP4 / TS MSE -> Drive Blob -> Cloudfile -> Direct MP4)
@@ -664,6 +1059,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       }
     }
     setBufferedPct(0);
+    setBufferPhase('idle');
     setIsScrubbing(false);
     setScrubPreviewTime(null);
     scrubberPointerIdRef.current = null;
@@ -695,7 +1091,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       return;
     }
 
-    // 4. Google Drive Video -> Quality Transcode fMP4 -> Verified Worker Proxy -> Backend /api/drive/stream -> TS MSE/Transmux -> Drive Blob
+    // 4. Google Drive Video -> Unified custom HTML5/MSE player in both Varom UI and Old UI
     if (media.type === 'gdrive' && extractedDriveFileId) {
       if (!workerProbeDone && !backendResolved?.streamUrl) {
         setDirectVideoSrc('');
@@ -734,7 +1130,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       }
 
       if (isMpegTsDetected) {
-        const baseDriveStream = backendResolved?.streamUrl || workerStream;
+        const useWorkerForTs = Boolean(
+          hasActiveWorkerUrl && workerStream && (tsProxyFailed || !backendResolved?.streamUrl)
+        );
+        const baseDriveStream = useWorkerForTs
+          ? workerStream
+          : backendResolved?.streamUrl || workerStream;
         if (!baseDriveStream) {
           if (driveDirectBlobUrl) {
             setDirectVideoSrc(driveDirectBlobUrl);
@@ -747,18 +1148,25 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           return;
         }
         const sep = baseDriveStream.includes('?') ? '&' : '?';
-        if (canUseMpegTsMse) {
-          const tsParams = new URLSearchParams({ ts: '1', startByte: String(tsStartByte) });
+        if (canUseMpegTsMse && !tsMseFailed) {
+          const tsParams = new URLSearchParams({ ts: '1' });
+          if (!useWorkerForTs && tsTargetSeek && tsTargetSeek.targetSec > 1.5) {
+            tsParams.set('targetSec', tsTargetSeek.targetSec.toFixed(2));
+            tsParams.set('seekId', tsTargetSeek.seekId);
+          } else {
+            tsParams.set('startByte', String(tsStartByte));
+          }
           if (streamReloadNonce > 0) tsParams.set('retry', String(streamReloadNonce));
           setDirectVideoSrc(`${baseDriveStream}${sep}${tsParams.toString()}`);
-        } else if (backendResolved?.supportsTranscode === true) {
-          // Older iOS Safari without MSE: pipe ffmpeg fast copy fMP4 transmux cleanly
+        } else if (backendResolved?.supportsTranscode === true && backendResolved?.streamUrl) {
+          // Non-MSE Safari or MSE loader recovery: pipe ffmpeg fast copy fMP4 transmux cleanly
+          const tmSep = backendResolved.streamUrl.includes('?') ? '&' : '?';
           const ss = Math.max(0, Math.floor(tsSeekOffsetRef.current || 0));
           const tmParams = new URLSearchParams({ transmux: 'mp4', ss: String(ss) });
           if (streamReloadNonce > 0) tmParams.set('retry', String(streamReloadNonce));
-          setDirectVideoSrc(`${baseDriveStream}${sep}${tmParams.toString()}`);
+          setDirectVideoSrc(`${backendResolved.streamUrl}${tmSep}${tmParams.toString()}`);
         } else {
-          // Non-MSE browser without server ffmpeg transcoding -> native Drive embed player
+          // Fallback cleanly to native Drive embed player
           setDirectVideoSrc('');
           setDriveIframeFallback(true);
         }
@@ -825,119 +1233,315 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     streamReloadNonce,
     isMpegTsDetected,
     canUseMpegTsMse,
+    tsProxyFailed,
+    tsMseFailed,
     tsStartByte,
+    tsTargetSeek,
     videoQuality,
     qualitySeekSec
   ]);
+
+  mpegtsRuntimeRef.current = {
+    sizeBytes: backendResolved?.sizeBytes,
+    durationSec: backendResolved?.durationSec,
+    tsTotalDurationSec,
+    tsStartByte,
+    hasActiveWorkerUrl,
+    streamWorkerBaseUrl,
+    tsProxyFailed,
+    tsMseFailed,
+    backendStreamUrl: backendResolved?.streamUrl,
+    backendSupportsTranscode: backendResolved?.supportsTranscode,
+    isDriveVideo,
+    extractedDriveFileId
+  };
+
+  const destroyMpegTsPlayerInstance = useCallback((player: mpegts.Player | null) => {
+    if (!player || destroyedMpegTsPlayersRef.current.has(player)) return;
+    destroyedMpegTsPlayersRef.current.add(player);
+    if (mpegtsPlayerRef.current === player) {
+      mpegtsPlayerRef.current = null;
+    }
+    isResettingVideoRef.current = true;
+    try {
+      player.pause();
+      player.unload();
+      player.detachMediaElement();
+      player.destroy();
+    } catch {}
+    window.setTimeout(() => {
+      isResettingVideoRef.current = false;
+    }, 50);
+  }, []);
+
+  const mountMpegTsPlayerForUrl = useCallback(
+    (streamUrl: string, seekEpoch?: number): mpegts.Player | null => {
+      const vid = videoRef.current;
+      if (!vid || !streamUrl || !useMpegTsMseMode) return null;
+
+      if (mpegtsPlayerRef.current) {
+        destroyMpegTsPlayerInstance(mpegtsPlayerRef.current);
+      }
+
+      const rt = mpegtsRuntimeRef.current;
+      setBufferPhase('metadata');
+      setIsBuffering(true);
+      setVideoError(false);
+
+      isResettingVideoRef.current = true;
+      try {
+        vid.pause();
+        vid.removeAttribute('src');
+        vid.load();
+      } catch {}
+      isResettingVideoRef.current = false;
+
+      const isOffsetTsStream =
+        rt.tsStartByte > 0 || streamUrl.includes('targetSec=') || tsSeekOffsetRef.current > 0;
+      const initialDurationMs =
+        rt.tsTotalDurationSec > 0
+          ? Math.round(rt.tsTotalDurationSec * 1000)
+          : rt.durationSec
+          ? Math.round(rt.durationSec * 1000)
+          : undefined;
+
+      const player = mpegts.createPlayer(
+        {
+          type: 'mpegts',
+          isLive: false,
+          cors: true,
+          url: streamUrl,
+          filesize: isOffsetTsStream ? undefined : rt.sizeBytes,
+          duration: initialDurationMs
+        },
+        {
+          enableWorker: false,
+          // Disable stash buffering so PAT/PMT + IDR keyframe chunks decode and paint at 0ms wait
+          enableStashBuffer: false,
+          stashInitialSize: 16 * 1024,
+          // Keep lazyLoad enabled only from byte 0; post-seek shifted streams stay continuous to avoid Range mismatch aborts
+          lazyLoad: !isOffsetTsStream,
+          lazyLoadMaxDuration: 90,
+          lazyLoadRecoverDuration: 25,
+          autoCleanupSourceBuffer: true,
+          autoCleanupMaxBackwardDuration: 60,
+          autoCleanupMinBackwardDuration: 20,
+          fixAudioTimestampGap: true,
+          rangeLoadZeroStart: false
+        }
+      );
+
+      mpegtsPlayerRef.current = player;
+      lastMountedMpegTsUrlRef.current = streamUrl;
+
+      player.on(mpegts.Events.MEDIA_INFO, (mediaInfo?: { duration?: number }) => {
+        if (mpegtsPlayerRef.current !== player) return;
+        setBufferPhase((prev) => (prev === 'ready' ? prev : 'initializing'));
+        const rawInfoDuration = Number(mediaInfo?.duration || 0);
+        if (Number.isFinite(rawInfoDuration) && rawInfoDuration > 0) {
+          const infoDurSec = rawInfoDuration / 1000;
+          if (infoDurSec > 0) {
+            setTsTotalDurationSec((prev) => (prev > 0 ? prev : infoDurSec));
+            setDuration((prev) => (prev > 0 ? prev : infoDurSec));
+            if (lastKnownDurationRef.current <= 0) {
+              lastKnownDurationRef.current = infoDurSec;
+            }
+          }
+        }
+        const activeReconcile = seekReconcileRef.current;
+        if (
+          activeReconcile &&
+          activeReconcile.mode === 'mpegts' &&
+          activeReconcile.seekId &&
+          !activeReconcile.metaReconciled &&
+          (seekEpoch === undefined || activeReconcile.epoch === seekEpoch)
+        ) {
+          const targetEpoch = activeReconcile.epoch;
+          void fetchTsSeekResultMeta(activeReconcile.seekId).then((meta) => {
+            const curRec = seekReconcileRef.current;
+            if (!meta || !curRec || curRec.epoch !== targetEpoch || mpegtsPlayerRef.current !== player) {
+              return;
+            }
+            curRec.metaReconciled = true;
+            curRec.anchorSec = meta.actualStartSec;
+            tsSeekOffsetRef.current = meta.actualStartSec;
+            pendingSeekTargetRef.current = null;
+            setTsSeekOffsetSec(meta.actualStartSec);
+            if (meta.durationSec > 0) {
+              setTsTotalDurationSec(meta.durationSec);
+              lastKnownDurationRef.current = meta.durationSec;
+            }
+            const liveRaw = videoRef.current?.currentTime || 0;
+            const reconciledTime = meta.actualStartSec + liveRaw;
+            if (!isScrubbing) {
+              setCurrentTime(reconciledTime);
+            }
+            lastPlaybackTimeRef.current = liveRaw;
+          });
+        }
+      });
+
+      player.on(mpegts.Events.STATISTICS_INFO, () => {
+        if (mpegtsPlayerRef.current !== player || !videoRef.current) return;
+        const v = videoRef.current;
+        const latestDur = mpegtsRuntimeRef.current.tsTotalDurationSec;
+        const totalDur =
+          latestDur > 0
+            ? latestDur
+            : Number.isFinite(v.duration)
+            ? v.duration
+            : lastKnownDurationRef.current;
+        if (totalDur > 0 && v.buffered.length > 0) {
+          const rawEnd = v.buffered.end(v.buffered.length - 1);
+          const logicalEnd = tsSeekOffsetRef.current + rawEnd;
+          setBufferedPct(Math.min(100, (logicalEnd / totalDur) * 100));
+        }
+      });
+
+      player.on(
+        mpegts.Events.ERROR,
+        (errType: unknown, errDetail: unknown, errInfo?: { code?: number; msg?: string }) => {
+          if (mpegtsPlayerRef.current !== player) return;
+          const typeStr = String(errType || '');
+          const detailStr = String(errDetail || '');
+          const statusCode = Number(errInfo?.code || 0);
+          const cur = mpegtsRuntimeRef.current;
+          if (
+            detailStr === 'HttpStatusCodeInvalid' ||
+            detailStr === 'NetworkException' ||
+            detailStr === 'UnrecoverableEarlyEof' ||
+            typeStr === mpegts.ErrorTypes.NETWORK_ERROR ||
+            typeStr === mpegts.ErrorTypes.MEDIA_ERROR
+          ) {
+            setIsBuffering(false);
+            setBufferPhase('idle');
+            if (statusCode === 403) {
+              setDriveAuthNeeded(true);
+              setVideoError(true);
+              return;
+            }
+            if (
+              cur.hasActiveWorkerUrl &&
+              cur.streamWorkerBaseUrl &&
+              streamUrl.startsWith(cur.streamWorkerBaseUrl)
+            ) {
+              setWorkerStreamFailed(true);
+              return;
+            }
+            if (
+              cur.hasActiveWorkerUrl &&
+              !cur.tsProxyFailed &&
+              cur.backendStreamUrl &&
+              streamUrl.includes(cur.backendStreamUrl)
+            ) {
+              setTsProxyFailed(true);
+              return;
+            }
+            if (stallRecoveryCountRef.current < 1) {
+              stallRecoveryCountRef.current += 1;
+              lastMountedMpegTsUrlRef.current = '';
+              setStreamReloadNonce((n) => n + 1);
+              return;
+            }
+            if (cur.backendSupportsTranscode === true && cur.backendStreamUrl && !cur.tsMseFailed) {
+              setTsMseFailed(true);
+              return;
+            }
+            if (cur.isDriveVideo && cur.extractedDriveFileId) {
+              setDirectDriveHtml5Failed(true);
+              setDriveIframeFallback(true);
+              setDirectVideoSrc('');
+              setVideoError(false);
+              return;
+            }
+            setVideoError(true);
+          }
+        }
+      );
+
+      player.attachMediaElement(vid);
+      player.load();
+      const shouldAutoStartTs =
+        pendingPlayAfterSeekRef.current ||
+        wasPlayingBeforeSwitchRef.current ||
+        !hasAttemptedInitialAutoPlayRef.current;
+      if (shouldAutoStartTs) {
+        hasAttemptedInitialAutoPlayRef.current = true;
+        const playPromise = player.play();
+        if (playPromise && typeof (playPromise as Promise<void>).catch === 'function') {
+          (playPromise as Promise<void>).catch(() => {
+            setIsBuffering(false);
+            setBufferPhase('paused-ready');
+          });
+        }
+      } else {
+        setIsPlaying(false);
+      }
+
+      return player;
+    },
+    [destroyMpegTsPlayerInstance, isScrubbing, useMpegTsMseMode]
+  );
 
   // Attach mpegts.js MSE Transmuxer whenever an Aarambh MPEG-TS lecture is in Auto mode
   useEffect(() => {
     const vid = videoRef.current;
     if (!useMpegTsMseMode || !directVideoSrc || !vid) {
       if (mpegtsPlayerRef.current) {
-        try {
-          mpegtsPlayerRef.current.pause();
-          mpegtsPlayerRef.current.unload();
-          mpegtsPlayerRef.current.detachMediaElement();
-          mpegtsPlayerRef.current.destroy();
-        } catch {}
-        mpegtsPlayerRef.current = null;
+        destroyMpegTsPlayerInstance(mpegtsPlayerRef.current);
       }
-      if (!useMpegTsMseMode && directVideoSrc && vid && vid.getAttribute('src') !== directVideoSrc) {
-        try {
-          vid.src = directVideoSrc;
-          vid.load();
-        } catch {}
+      lastMountedMpegTsUrlRef.current = '';
+      if (!useMpegTsMseMode && directVideoSrc && vid) {
+        vid.preload = 'auto';
+        if (vid.getAttribute('src') !== directVideoSrc) {
+          try {
+            setBufferPhase('metadata');
+            setIsBuffering(true);
+            vid.src = directVideoSrc;
+            vid.load();
+          } catch {}
+        }
       }
       return;
     }
 
-    setIsBuffering(true);
-    setVideoError(false);
-
-    try {
-      vid.pause();
-      vid.removeAttribute('src');
-      vid.load();
-    } catch {}
-
-    const player = mpegts.createPlayer(
-      {
-        type: 'mpegts',
-        isLive: false,
-        cors: true,
-        url: directVideoSrc,
-        filesize: tsStartByte === 0 ? backendResolved?.sizeBytes : undefined,
-        duration:
-          tsTotalDurationSec > 0
-            ? Math.round(tsTotalDurationSec * 1000)
-            : backendResolved?.durationSec
-            ? Math.round(backendResolved.durationSec * 1000)
-            : undefined
-      },
-      {
-        enableWorker: false,
-        enableStashBuffer: true,
-        stashInitialSize: 256 * 1024,
-        lazyLoad: true,
-        lazyLoadMaxDuration: 90,
-        lazyLoadRecoverDuration: 25,
-        autoCleanupSourceBuffer: true,
-        autoCleanupMaxBackwardDuration: 60,
-        autoCleanupMinBackwardDuration: 20,
-        fixAudioTimestampGap: true,
-        rangeLoadZeroStart: false
-      }
-    );
-
-    mpegtsPlayerRef.current = player;
-
-    player.on(mpegts.Events.ERROR, (_errType: unknown, errDetail: unknown) => {
-      if (mpegtsPlayerRef.current !== player) return;
-      const detailStr = String(errDetail || '');
-      if (detailStr === 'HttpStatusCodeInvalid' || detailStr === 'NetworkException') {
-        setIsBuffering(false);
-        if (hasActiveWorkerUrl && backendResolved?.streamUrl && !directVideoSrc.includes(backendResolved.streamUrl)) {
-          setWorkerStreamFailed(true);
-        } else {
-          setVideoError(true);
+    // If commitVideoSeek already synchronously mounted this exact stream URL, adopt it without teardown delay
+    if (
+      mpegtsPlayerRef.current &&
+      lastMountedMpegTsUrlRef.current === directVideoSrc &&
+      !destroyedMpegTsPlayersRef.current.has(mpegtsPlayerRef.current)
+    ) {
+      const adoptedPlayer = mpegtsPlayerRef.current;
+      return () => {
+        if (!destroyedMpegTsPlayersRef.current.has(adoptedPlayer)) {
+          destroyMpegTsPlayerInstance(adoptedPlayer);
         }
-      }
-    });
-
-    player.attachMediaElement(vid);
-    player.load();
-    const playPromise = player.play();
-    if (playPromise && typeof (playPromise as Promise<void>).catch === 'function') {
-      (playPromise as Promise<void>).catch(() => {
-        setIsBuffering(false);
-      });
+      };
     }
 
+    const player = mountMpegTsPlayerForUrl(directVideoSrc);
     return () => {
-      if (mpegtsPlayerRef.current === player) {
-        mpegtsPlayerRef.current = null;
+      if (player && !destroyedMpegTsPlayersRef.current.has(player)) {
+        destroyMpegTsPlayerInstance(player);
       }
-      try {
-        player.pause();
-        player.unload();
-        player.detachMediaElement();
-        player.destroy();
-      } catch {}
     };
   }, [
-    useMpegTsMseMode,
+    destroyMpegTsPlayerInstance,
     directVideoSrc,
-    tsStartByte,
-    backendResolved?.sizeBytes,
-    backendResolved?.durationSec,
-    tsTotalDurationSec
+    mountMpegTsPlayerForUrl,
+    useMpegTsMseMode
   ]);
 
   // Explicit <video> teardown strictly scoped to modal/lecture unmount so source swaps never wipe newly mounted videoRef.current
   useEffect(() => {
     const vid = videoRef.current;
     return () => {
+      if (tsSeekAbortCtrlRef.current) {
+        try {
+          tsSeekAbortCtrlRef.current.abort();
+        } catch {}
+        tsSeekAbortCtrlRef.current = null;
+      }
       if (stallWatchdogRef.current) {
         window.clearTimeout(stallWatchdogRef.current);
         stallWatchdogRef.current = null;
@@ -1101,6 +1705,40 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     }
   }, []);
 
+  const stopPlaybackImmediatelyForSeek = useCallback(
+    (destroyMpegTs: boolean) => {
+      clearStallWatchdog();
+      const vid = videoRef.current;
+      if (vid) {
+        try {
+          if (!vid.paused) vid.pause();
+        } catch {}
+      }
+      if (mpegtsPlayerRef.current) {
+        const activePlayer = mpegtsPlayerRef.current;
+        if (destroyMpegTs) {
+          lastMountedMpegTsUrlRef.current = '';
+          destroyMpegTsPlayerInstance(activePlayer);
+        } else {
+          try {
+            activePlayer.pause();
+          } catch {}
+        }
+      }
+      if (destroyMpegTs && vid) {
+        isResettingVideoRef.current = true;
+        try {
+          vid.removeAttribute('src');
+          vid.load();
+        } catch {}
+        window.setTimeout(() => {
+          isResettingVideoRef.current = false;
+        }, 50);
+      }
+    },
+    [clearStallWatchdog, destroyMpegTsPlayerInstance]
+  );
+
   const armStallWatchdog = useCallback(() => {
     clearStallWatchdog();
     const armedAtTime = lastPlaybackTimeRef.current;
@@ -1153,15 +1791,26 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     }
 
     if (vid.paused || vid.ended) {
+      pendingPlayAfterSeekRef.current = false;
+      wasPlayingBeforeSwitchRef.current = true;
+      if (vid.readyState < 3) {
+        setIsBuffering(true);
+        setBufferPhase(vid.readyState < 1 ? 'metadata' : 'initializing');
+      }
       const playPromise = vid.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
           vid.muted = true;
           setIsMuted(true);
-          vid.play().catch(() => {});
+          vid.play().catch(() => {
+            setIsBuffering(false);
+            setBufferPhase('paused-ready');
+          });
         });
       }
     } else {
+      pendingPlayAfterSeekRef.current = false;
+      wasPlayingBeforeSwitchRef.current = false;
       vid.pause();
     }
     scheduleHideControls();
@@ -1174,8 +1823,116 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       ? duration
       : lastKnownDurationRef.current;
 
+  const videoPersistenceKey = material.id || extractedDriveFileId || rawMaterialUrl;
+  const {
+    savePlaybackTime,
+    markManualCloseAndSave,
+    updatePlaybackProgress,
+    clearSavedPlaybackTime
+  } = useVideoPlaybackPersistence({
+    enabled: isVaromPlayerActive && isVideoLecture && media.type !== 'youtube',
+    videoKey: videoPersistenceKey,
+    videoRef,
+    isAnchoredStream,
+    tsSeekOffsetRef,
+    effectiveTotalDuration,
+    resumeTimeRef,
+    onRestoreTime: setCurrentTime
+  });
+
+  // Restore saved timestamp on anchored MPEG-TS lectures by anchoring initial stream offset
+  useEffect(() => {
+    if (
+      !isVaromPlayerActive ||
+      !isVideoLecture ||
+      !isMpegTsDetected ||
+      !canUseMpegTsMse ||
+      !extractedDriveFileId ||
+      videoQuality !== 'auto' ||
+      resumeTimeRef.current <= 1 ||
+      tsStartByte > 0 ||
+      tsSeekOffsetRef.current > 0 ||
+      tsInitialResumeRequestedRef.current === videoPersistenceKey
+    ) {
+      return;
+    }
+
+    tsInitialResumeRequestedRef.current = videoPersistenceKey;
+    const targetResume = resumeTimeRef.current;
+    resumeTimeRef.current = 0;
+    const reqId = ++tsSeekSeqRef.current;
+    tsSeekInflightRef.current = reqId;
+    pendingSeekTargetRef.current = targetResume;
+    pendingSeekSetAtRef.current = Date.now();
+    setIsBuffering(true);
+    setCurrentTime(targetResume);
+
+    void resolveTsSeekPoint(extractedDriveFileId, targetResume, {
+      resourceKey: media.resourceKey,
+      ticket: backendResolved?.ticket,
+      workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
+    })
+      .then((seekRes) => {
+        if (tsSeekInflightRef.current !== reqId) return;
+        tsSeekInflightRef.current = 0;
+        if (!seekRes) {
+          pendingSeekTargetRef.current = null;
+          return;
+        }
+        const nextOffset = seekRes.actualStartSec ?? targetResume;
+        const nextByte = seekRes.startByte ?? 0;
+        tsSeekOffsetRef.current = nextOffset;
+        pendingSeekTargetRef.current = nextOffset;
+        pendingSeekSetAtRef.current = Date.now();
+        setTsSeekOffsetSec(nextOffset);
+        if (seekRes.durationSec && seekRes.durationSec > 0) {
+          setTsTotalDurationSec(seekRes.durationSec);
+          lastKnownDurationRef.current = seekRes.durationSec;
+        }
+        setCurrentTime(nextOffset);
+        updatePlaybackProgress(nextOffset, seekRes.durationSec);
+        if (nextByte > 0) {
+          setTsStartByte(nextByte);
+        }
+      })
+      .catch(() => {
+        if (tsSeekInflightRef.current === reqId) {
+          tsSeekInflightRef.current = 0;
+          pendingSeekTargetRef.current = null;
+        }
+      });
+  }, [
+    backendResolved?.ticket,
+    canUseMpegTsMse,
+    extractedDriveFileId,
+    hasActiveWorkerUrl,
+    isMpegTsDetected,
+    isVaromPlayerActive,
+    isVideoLecture,
+    media.resourceKey,
+    streamWorkerBaseUrl,
+    tsStartByte,
+    updatePlaybackProgress,
+    videoPersistenceKey,
+    videoQuality
+  ]);
+
+  const updateBufferedFromElement = useCallback(
+    (vid: HTMLVideoElement | null) => {
+      if (!vid) return;
+      const totalDur =
+        effectiveTotalDuration || (Number.isFinite(vid.duration) ? vid.duration : 0);
+      if (totalDur > 0 && vid.buffered.length > 0) {
+        const rawEnd = vid.buffered.end(vid.buffered.length - 1);
+        const logicalEnd = isAnchoredStream ? tsSeekOffsetRef.current + rawEnd : rawEnd;
+        setBufferedPct(Math.min(100, (logicalEnd / totalDur) * 100));
+      }
+    },
+    [effectiveTotalDuration, isAnchoredStream]
+  );
+
   const commitVideoSeek = useCallback(
-    (targetTime: number) => {
+    (targetTime: number, explicitShouldPlay?: boolean) => {
       const vid = videoRef.current;
       if (!vid || !Number.isFinite(targetTime)) return;
       const maxDur =
@@ -1183,6 +1940,23 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           ? effectiveTotalDuration
           : Infinity;
       const clamped = Math.max(0, Math.min(maxDur, targetTime));
+
+      const shouldPlay =
+        explicitShouldPlay !== undefined
+          ? explicitShouldPlay
+          : Boolean(
+              (!vid.paused && !vid.ended) ||
+                pendingPlayAfterSeekRef.current ||
+                wasPlayingBeforeSwitchRef.current
+            );
+
+      const reqId = ++tsSeekSeqRef.current;
+      resumeTimeRef.current = 0;
+      tsInitialResumeRequestedRef.current = videoPersistenceKey;
+      pendingSeekTargetRef.current = clamped;
+      pendingSeekSetAtRef.current = Date.now();
+      setCurrentTime(clamped);
+      updatePlaybackProgress(clamped, effectiveTotalDuration);
 
       if (isAnchoredStream) {
         const currentAnchor = tsSeekOffsetRef.current;
@@ -1192,7 +1966,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           for (let i = 0; i < vid.buffered.length; i++) {
             const bStart = vid.buffered.start(i);
             const bEnd = vid.buffered.end(i);
-            if (localTarget >= bStart - 0.5 && localTarget <= bEnd + 0.5) {
+            if (localTarget >= bStart && localTarget <= Math.max(bStart, bEnd - 0.2)) {
               inBuffered = true;
               break;
             }
@@ -1200,107 +1974,358 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         } catch {}
 
         if (inBuffered && localTarget >= 0) {
+          tsSeekInflightRef.current = 0;
+          if (tsSeekAbortCtrlRef.current) {
+            try {
+              tsSeekAbortCtrlRef.current.abort();
+            } catch {}
+            tsSeekAbortCtrlRef.current = null;
+          }
+          seekReconcileRef.current = {
+            epoch: reqId,
+            targetSec: clamped,
+            anchorSec: currentAnchor,
+            issuedAt: Date.now(),
+            mode: 'mpegts',
+            seekId: '',
+            metaReconciled: true,
+            frameCommitted: false
+          };
           try {
             vid.currentTime = localTarget;
           } catch {}
-          setCurrentTime(clamped);
+          if (vid.seeking) {
+            pendingPlayAfterSeekRef.current = shouldPlay;
+            wasPlayingBeforeSwitchRef.current = shouldPlay;
+          } else {
+            pendingSeekTargetRef.current = null;
+            pendingPlayAfterSeekRef.current = false;
+            wasPlayingBeforeSwitchRef.current = false;
+            seekReconcileRef.current.frameCommitted = true;
+            setIsBuffering(false);
+            setBufferPhase(shouldPlay ? 'ready' : 'paused-ready');
+            if (shouldPlay) {
+              void vid.play().catch(() => {});
+            }
+          }
           return;
         }
 
-        wasPlayingBeforeSwitchRef.current = !vid.paused && !vid.ended;
+        // Synchronously halt old audio/video & abort any competing seek request immediately at 0ms
+        if (tsSeekAbortCtrlRef.current) {
+          try {
+            tsSeekAbortCtrlRef.current.abort();
+          } catch {}
+        }
+        const seekCtrl = new AbortController();
+        tsSeekAbortCtrlRef.current = seekCtrl;
+
+        wasPlayingBeforeSwitchRef.current = shouldPlay;
+        pendingPlayAfterSeekRef.current = shouldPlay;
+        setIsPlaying(false);
+        stopPlaybackImmediatelyForSeek(true);
+        setIsBuffering(true);
+        setBufferPhase('buffering');
 
         if (videoQuality !== 'auto') {
           if (isMpegTsDetected && extractedDriveFileId) {
-            const reqId = Date.now();
+            seekReconcileRef.current = {
+              epoch: reqId,
+              targetSec: clamped,
+              anchorSec: clamped,
+              issuedAt: Date.now(),
+              mode: 'quality',
+              seekId: '',
+              metaReconciled: false,
+              frameCommitted: false
+            };
             tsSeekInflightRef.current = reqId;
-            setIsBuffering(true);
-            setCurrentTime(clamped);
             void resolveTsSeekPoint(extractedDriveFileId, clamped, {
               resourceKey: media.resourceKey,
               ticket: backendResolved?.ticket,
-              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
-            }).then((seekRes) => {
-              if (tsSeekInflightRef.current !== reqId) return;
-              const nextOffset = seekRes?.actualStartSec ?? clamped;
-              const nextByte = seekRes?.startByte ?? 0;
+              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined,
+              signal: seekCtrl.signal
+            })
+              .then((seekRes) => {
+                if (seekCtrl.signal.aborted || tsSeekInflightRef.current !== reqId) return;
+                tsSeekInflightRef.current = 0;
+                const nextOffset = seekRes?.actualStartSec ?? clamped;
+                const nextByte = seekRes?.startByte ?? 0;
+                tsSeekOffsetRef.current = nextOffset;
+                pendingSeekTargetRef.current = nextOffset;
+                pendingSeekSetAtRef.current = Date.now();
+                if (seekReconcileRef.current?.epoch === reqId) {
+                  seekReconcileRef.current.anchorSec = nextOffset;
+                  seekReconcileRef.current.metaReconciled = true;
+                }
+                setTsSeekOffsetSec(nextOffset);
+                if (seekRes?.durationSec && seekRes.durationSec > 0) {
+                  setTsTotalDurationSec(seekRes.durationSec);
+                  lastKnownDurationRef.current = seekRes.durationSec;
+                }
+                setTsTargetSeek(null);
+                setTsStartByte(nextByte);
+                setQualitySeekSec(nextOffset);
+                setCurrentTime(nextOffset);
+                updatePlaybackProgress(nextOffset, seekRes?.durationSec || effectiveTotalDuration);
+                setStreamReloadNonce((n) => n + 1);
+              })
+              .catch(() => {
+                if (!seekCtrl.signal.aborted && tsSeekInflightRef.current === reqId) {
+                  tsSeekInflightRef.current = 0;
+                  pendingSeekTargetRef.current = null;
+                  setIsBuffering(false);
+                }
+              });
+            return;
+          }
+
+          const seekSecFloor = Math.floor(clamped);
+          seekReconcileRef.current = {
+            epoch: reqId,
+            targetSec: seekSecFloor,
+            anchorSec: seekSecFloor,
+            issuedAt: Date.now(),
+            mode: 'quality',
+            seekId: '',
+            metaReconciled: true,
+            frameCommitted: false
+          };
+          tsSeekOffsetRef.current = seekSecFloor;
+          pendingSeekTargetRef.current = seekSecFloor;
+          setTsSeekOffsetSec(seekSecFloor);
+          setQualitySeekSec(seekSecFloor);
+          setCurrentTime(seekSecFloor);
+          updatePlaybackProgress(seekSecFloor, effectiveTotalDuration);
+          setStreamReloadNonce((n) => n + 1);
+          return;
+        }
+
+        if (!canUseMpegTsMse || tsMseFailed) {
+          seekReconcileRef.current = {
+            epoch: reqId,
+            targetSec: clamped,
+            anchorSec: clamped,
+            issuedAt: Date.now(),
+            mode: 'quality',
+            seekId: '',
+            metaReconciled: true,
+            frameCommitted: false
+          };
+          tsSeekOffsetRef.current = clamped;
+          setTsSeekOffsetSec(clamped);
+          setStreamReloadNonce((n) => n + 1);
+          return;
+        }
+
+        // Single-Hop Instant TS Seek via backend /api/drive/stream?ts=1&targetSec=...&seekId=...:
+        // Zero ts-seek waterfall delay and zero React render delay — mounts MSE player synchronously at 0ms.
+        const useBackendSingleHop =
+          Boolean(backendResolved?.streamUrl) && !(hasActiveWorkerUrl && tsProxyFailed);
+        if (useBackendSingleHop && backendResolved?.streamUrl) {
+          const baseDriveStream = backendResolved.streamUrl;
+          const sep = baseDriveStream.includes('?') ? '&' : '?';
+          const seekId = `${reqId}-${Date.now().toString(36)}`;
+          tsSeekInflightRef.current = 0;
+          tsSeekOffsetRef.current = clamped <= 1.5 ? 0 : clamped;
+          pendingSeekTargetRef.current = clamped <= 1.5 ? 0 : clamped;
+          pendingSeekSetAtRef.current = Date.now();
+          seekReconcileRef.current = {
+            epoch: reqId,
+            targetSec: clamped <= 1.5 ? 0 : clamped,
+            anchorSec: clamped <= 1.5 ? 0 : clamped,
+            issuedAt: Date.now(),
+            mode: 'mpegts',
+            seekId: clamped <= 1.5 ? '' : seekId,
+            metaReconciled: clamped <= 1.5,
+            frameCommitted: false
+          };
+
+          const tsParams = new URLSearchParams({ ts: '1' });
+          if (clamped <= 1.5) {
+            tsParams.set('startByte', '0');
+            setTsTargetSeek(null);
+            setTsStartByte(0);
+            setTsSeekOffsetSec(0);
+            setCurrentTime(0);
+          } else {
+            tsParams.set('targetSec', clamped.toFixed(2));
+            tsParams.set('seekId', seekId);
+            setTsStartByte(0);
+            setTsTargetSeek({ targetSec: clamped, seekId });
+            setTsSeekOffsetSec(clamped);
+            setCurrentTime(clamped);
+          }
+
+          const nextUrl = `${baseDriveStream}${sep}${tsParams.toString()}`;
+          mountMpegTsPlayerForUrl(nextUrl, reqId);
+          return;
+        }
+
+        if (extractedDriveFileId) {
+          tsSeekInflightRef.current = reqId;
+          seekReconcileRef.current = {
+            epoch: reqId,
+            targetSec: clamped,
+            anchorSec: clamped,
+            issuedAt: Date.now(),
+            mode: 'mpegts',
+            seekId: '',
+            metaReconciled: false,
+            frameCommitted: false
+          };
+          void resolveTsSeekPoint(extractedDriveFileId, clamped, {
+            resourceKey: media.resourceKey,
+            ticket: backendResolved?.ticket,
+            workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined,
+            signal: seekCtrl.signal
+          })
+            .then((seekRes) => {
+              if (seekCtrl.signal.aborted || tsSeekInflightRef.current !== reqId) return;
+              tsSeekInflightRef.current = 0;
+
+              let nextOffset = clamped;
+              let nextByte = tsStartByte;
+              const invalidZeroReset =
+                seekRes?.ok &&
+                clamped > 2 &&
+                (seekRes.startByte ?? 0) === 0 &&
+                (seekRes.actualStartSec ?? 0) === 0;
+              if (seekRes?.ok && !invalidZeroReset) {
+                nextOffset = seekRes.actualStartSec ?? clamped;
+                nextByte = seekRes.startByte ?? 0;
+              } else if (backendResolved?.sizeBytes && effectiveTotalDuration > 0) {
+                const rawEst = Math.floor(
+                  (clamped / effectiveTotalDuration) * backendResolved.sizeBytes
+                );
+                nextByte = Math.max(0, rawEst - (rawEst % 188));
+              } else {
+                pendingSeekTargetRef.current = null;
+                setIsBuffering(false);
+                return;
+              }
+
               tsSeekOffsetRef.current = nextOffset;
+              pendingSeekTargetRef.current = nextOffset;
+              pendingSeekSetAtRef.current = Date.now();
+              if (seekReconcileRef.current?.epoch === reqId) {
+                seekReconcileRef.current.anchorSec = nextOffset;
+                seekReconcileRef.current.metaReconciled = true;
+              }
+              setTsTargetSeek(null);
               setTsSeekOffsetSec(nextOffset);
               if (seekRes?.durationSec && seekRes.durationSec > 0) {
                 setTsTotalDurationSec(seekRes.durationSec);
                 lastKnownDurationRef.current = seekRes.durationSec;
               }
-              setTsStartByte(nextByte);
-              setQualitySeekSec(nextOffset);
               setCurrentTime(nextOffset);
-              setStreamReloadNonce((n) => n + 1);
+              updatePlaybackProgress(nextOffset, seekRes?.durationSec || effectiveTotalDuration);
+              if (nextByte === tsStartByte) {
+                setStreamReloadNonce((n) => n + 1);
+              } else {
+                setTsStartByte(nextByte);
+              }
+            })
+            .catch(() => {
+              if (!seekCtrl.signal.aborted && tsSeekInflightRef.current === reqId) {
+                tsSeekInflightRef.current = 0;
+                pendingSeekTargetRef.current = null;
+                setIsBuffering(false);
+              }
             });
-            return;
-          }
-
-          const seekSecFloor = Math.floor(clamped);
-          tsSeekOffsetRef.current = seekSecFloor;
-          setTsSeekOffsetSec(seekSecFloor);
-          setQualitySeekSec(seekSecFloor);
-          setCurrentTime(seekSecFloor);
-          setIsBuffering(true);
-          setStreamReloadNonce((n) => n + 1);
-          return;
-        }
-
-        if (!canUseMpegTsMse) {
-          tsSeekOffsetRef.current = clamped;
-          setTsSeekOffsetSec(clamped);
-          setCurrentTime(clamped);
-          setStreamReloadNonce((n) => n + 1);
-          return;
-        }
-
-        if (extractedDriveFileId) {
-          const reqId = Date.now();
-          tsSeekInflightRef.current = reqId;
-          setIsBuffering(true);
-          setCurrentTime(clamped);
-          void resolveTsSeekPoint(extractedDriveFileId, clamped, {
-            resourceKey: media.resourceKey,
-            ticket: backendResolved?.ticket,
-            workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
-          }).then((seekRes) => {
-            if (tsSeekInflightRef.current !== reqId) return;
-            const nextOffset = seekRes?.actualStartSec ?? clamped;
-            const nextByte = seekRes?.startByte ?? 0;
-            tsSeekOffsetRef.current = nextOffset;
-            setTsSeekOffsetSec(nextOffset);
-            if (seekRes?.durationSec && seekRes.durationSec > 0) {
-              setTsTotalDurationSec(seekRes.durationSec);
-              lastKnownDurationRef.current = seekRes.durationSec;
-            }
-            setCurrentTime(nextOffset);
-            if (nextByte === tsStartByte) {
-              setStreamReloadNonce((n) => n + 1);
-            } else {
-              setTsStartByte(nextByte);
-            }
-          });
         }
         return;
       }
 
+      // Standard MP4 / WebM / Cloud stream: immediate native seek & real-time frame reconciliation
+      clearStallWatchdog();
+      seekReconcileRef.current = {
+        epoch: reqId,
+        targetSec: clamped,
+        anchorSec: 0,
+        issuedAt: Date.now(),
+        mode: 'native',
+        seekId: '',
+        metaReconciled: true,
+        frameCommitted: false
+      };
+
+      if (vid.readyState < 1) {
+        resumeTimeRef.current = clamped;
+        pendingPlayAfterSeekRef.current = shouldPlay;
+        wasPlayingBeforeSwitchRef.current = shouldPlay;
+        try {
+          if (!vid.paused) vid.pause();
+        } catch {}
+        setIsPlaying(false);
+        setIsBuffering(true);
+        setBufferPhase('metadata');
+        return;
+      }
+
+      let isTargetBuffered = false;
       try {
-        vid.currentTime = clamped;
+        for (let i = 0; i < vid.buffered.length; i++) {
+          if (clamped >= vid.buffered.start(i) && clamped <= vid.buffered.end(i)) {
+            isTargetBuffered = true;
+            break;
+          }
+        }
       } catch {}
-      setCurrentTime(clamped);
+
+      pendingPlayAfterSeekRef.current = shouldPlay;
+      wasPlayingBeforeSwitchRef.current = shouldPlay;
+
+      if (!isTargetBuffered) {
+        // Pause stale audio only when target frame needs a fresh network range fetch
+        try {
+          if (!vid.paused) vid.pause();
+        } catch {}
+        setIsBuffering(true);
+        setBufferPhase('buffering');
+      }
+
+      if (Math.abs((vid.currentTime || 0) - clamped) >= 0.04) {
+        try {
+          vid.currentTime = clamped;
+        } catch {}
+      }
+
+      if (!vid.seeking) {
+        const settledTime = vid.currentTime || clamped;
+        pendingSeekTargetRef.current = null;
+        seekReconcileRef.current.frameCommitted = true;
+        setCurrentTime(settledTime);
+        updatePlaybackProgress(settledTime, effectiveTotalDuration);
+        setIsBuffering(false);
+        setBufferPhase(shouldPlay ? 'ready' : 'paused-ready');
+        if (shouldPlay) {
+          pendingPlayAfterSeekRef.current = false;
+          wasPlayingBeforeSwitchRef.current = false;
+          void vid.play().catch(() => {});
+        }
+      }
     },
     [
+      backendResolved?.sizeBytes,
+      backendResolved?.streamUrl,
       backendResolved?.ticket,
       canUseMpegTsMse,
+      clearStallWatchdog,
       effectiveTotalDuration,
       extractedDriveFileId,
       hasActiveWorkerUrl,
       isAnchoredStream,
       isMpegTsDetected,
       media.resourceKey,
+      mountMpegTsPlayerForUrl,
+      stopPlaybackImmediatelyForSeek,
       streamWorkerBaseUrl,
+      tsMseFailed,
+      tsProxyFailed,
       tsStartByte,
+      updatePlaybackProgress,
+      videoPersistenceKey,
       videoQuality
     ]
   );
@@ -1309,15 +2334,26 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     (deltaSeconds: number) => {
       const vid = videoRef.current;
       if (!vid) return;
-      const baseCur = isAnchoredStream
-        ? tsSeekOffsetRef.current + (vid.currentTime || 0)
-        : vid.currentTime || 0;
+      const shouldPlay = Boolean(
+        (!vid.paused && !vid.ended) ||
+          pendingPlayAfterSeekRef.current ||
+          wasPlayingBeforeSwitchRef.current
+      );
+      const activeRec = seekReconcileRef.current;
+      const baseCur =
+        activeRec && !activeRec.frameCommitted
+          ? activeRec.targetSec
+          : pendingSeekTargetRef.current !== null
+          ? pendingSeekTargetRef.current
+          : isAnchoredStream
+          ? tsSeekOffsetRef.current + (vid.currentTime || 0)
+          : vid.currentTime || 0;
       const maxDur =
         Number.isFinite(effectiveTotalDuration) && effectiveTotalDuration > 0
           ? effectiveTotalDuration
           : Infinity;
       const target = Math.max(0, Math.min(maxDur, baseCur + deltaSeconds));
-      commitVideoSeek(target);
+      commitVideoSeek(target, shouldPlay);
 
       const side: 'left' | 'right' = deltaSeconds < 0 ? 'left' : 'right';
       setSeekFeedback({ side, amount: Math.abs(deltaSeconds), key: Date.now() });
@@ -1357,15 +2393,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       wasPlayingBeforeSwitchRef.current = vid ? !vid.paused && !vid.ended : isPlaying;
       hasAttemptedInitialAutoPlayRef.current = false;
       stallRecoveryCountRef.current = 0;
+      lastMountedMpegTsUrlRef.current = '';
+      seekReconcileRef.current = null;
+      setTsTargetSeek(null);
 
       if (mpegtsPlayerRef.current) {
-        try {
-          mpegtsPlayerRef.current.pause();
-          mpegtsPlayerRef.current.unload();
-          mpegtsPlayerRef.current.detachMediaElement();
-          mpegtsPlayerRef.current.destroy();
-        } catch {}
-        mpegtsPlayerRef.current = null;
+        destroyMpegTsPlayerInstance(mpegtsPlayerRef.current);
       }
 
       setIsBuffering(true);
@@ -1374,6 +2407,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       if (nextQuality === 'auto') {
         if (isMpegTsDetected && extractedDriveFileId) {
           if (clampedLogical <= 1) {
+            tsSeekInflightRef.current = 0;
             tsSeekOffsetRef.current = 0;
             setTsSeekOffsetSec(0);
             setTsStartByte(0);
@@ -1381,26 +2415,43 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             setCurrentTime(0);
             setVideoQuality('auto');
           } else {
-            const reqId = Date.now();
+            if (tsSeekAbortCtrlRef.current) {
+              try {
+                tsSeekAbortCtrlRef.current.abort();
+              } catch {}
+            }
+            const seekCtrl = new AbortController();
+            tsSeekAbortCtrlRef.current = seekCtrl;
+            const reqId = ++tsSeekSeqRef.current;
             tsSeekInflightRef.current = reqId;
             setCurrentTime(clampedLogical);
             void resolveTsSeekPoint(extractedDriveFileId, clampedLogical, {
               resourceKey: media.resourceKey,
               ticket: backendResolved?.ticket,
-              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
-            }).then((seekRes) => {
-              if (tsSeekInflightRef.current !== reqId) return;
-              const nextOffset = seekRes?.actualStartSec ?? clampedLogical;
-              const nextByte = seekRes?.startByte ?? 0;
-              tsSeekOffsetRef.current = nextOffset;
-              setTsSeekOffsetSec(nextOffset);
-              setTsStartByte(nextByte);
-              setQualitySeekSec(0);
-              setCurrentTime(nextOffset);
-              setVideoQuality('auto');
-            });
+              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined,
+              signal: seekCtrl.signal
+            })
+              .then((seekRes) => {
+                if (seekCtrl.signal.aborted || tsSeekInflightRef.current !== reqId) return;
+                tsSeekInflightRef.current = 0;
+                const nextOffset = seekRes?.actualStartSec ?? clampedLogical;
+                const nextByte = seekRes?.startByte ?? 0;
+                tsSeekOffsetRef.current = nextOffset;
+                setTsSeekOffsetSec(nextOffset);
+                setTsStartByte(nextByte);
+                setQualitySeekSec(0);
+                setCurrentTime(nextOffset);
+                setVideoQuality('auto');
+              })
+              .catch(() => {
+                if (!seekCtrl.signal.aborted && tsSeekInflightRef.current === reqId) {
+                  tsSeekInflightRef.current = 0;
+                  setVideoQuality('auto');
+                }
+              });
           }
         } else {
+          tsSeekInflightRef.current = 0;
           resumeTimeRef.current = clampedLogical;
           tsSeekOffsetRef.current = 0;
           setTsSeekOffsetSec(0);
@@ -1411,6 +2462,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       } else {
         if (isMpegTsDetected && extractedDriveFileId) {
           if (clampedLogical <= 1) {
+            tsSeekInflightRef.current = 0;
             tsSeekOffsetRef.current = 0;
             setTsSeekOffsetSec(0);
             setTsStartByte(0);
@@ -1418,26 +2470,44 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             setCurrentTime(0);
             setVideoQuality(nextQuality);
           } else {
-            const reqId = Date.now();
+            if (tsSeekAbortCtrlRef.current) {
+              try {
+                tsSeekAbortCtrlRef.current.abort();
+              } catch {}
+            }
+            const seekCtrl = new AbortController();
+            tsSeekAbortCtrlRef.current = seekCtrl;
+            const reqId = ++tsSeekSeqRef.current;
             tsSeekInflightRef.current = reqId;
             setCurrentTime(clampedLogical);
             void resolveTsSeekPoint(extractedDriveFileId, clampedLogical, {
               resourceKey: media.resourceKey,
               ticket: backendResolved?.ticket,
-              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined
-            }).then((seekRes) => {
-              if (tsSeekInflightRef.current !== reqId) return;
-              const nextOffset = seekRes?.actualStartSec ?? clampedLogical;
-              const nextByte = seekRes?.startByte ?? 0;
-              tsSeekOffsetRef.current = nextOffset;
-              setTsSeekOffsetSec(nextOffset);
-              setTsStartByte(nextByte);
-              setQualitySeekSec(nextOffset);
-              setCurrentTime(nextOffset);
-              setVideoQuality(nextQuality);
-            });
+              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined,
+              signal: seekCtrl.signal
+            })
+              .then((seekRes) => {
+                if (seekCtrl.signal.aborted || tsSeekInflightRef.current !== reqId) return;
+                tsSeekInflightRef.current = 0;
+                const nextOffset = seekRes?.actualStartSec ?? clampedLogical;
+                const nextByte = seekRes?.startByte ?? 0;
+                tsSeekOffsetRef.current = nextOffset;
+                setTsSeekOffsetSec(nextOffset);
+                setTsStartByte(nextByte);
+                setQualitySeekSec(nextOffset);
+                setCurrentTime(nextOffset);
+                setVideoQuality(nextQuality);
+              })
+              .catch(() => {
+                if (!seekCtrl.signal.aborted && tsSeekInflightRef.current === reqId) {
+                  tsSeekInflightRef.current = 0;
+                  setQualitySeekSec(Math.floor(clampedLogical));
+                  setVideoQuality(nextQuality);
+                }
+              });
           }
         } else {
+          tsSeekInflightRef.current = 0;
           const seekFloor = Math.floor(clampedLogical);
           tsSeekOffsetRef.current = seekFloor;
           setTsSeekOffsetSec(seekFloor);
@@ -1453,6 +2523,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     [
       backendResolved?.ticket,
       currentTime,
+      destroyMpegTsPlayerInstance,
       effectiveTotalDuration,
       extractedDriveFileId,
       hapticsEnabled,
@@ -1656,10 +2727,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       if (scrubberPointerIdRef.current === null && !isScrubbing) return;
       scrubberPointerIdRef.current = null;
       const finalTarget = scrubTargetRef.current;
+      const shouldResumePlay = wasPlayingBeforeScrubRef.current;
+      wasPlayingBeforeScrubRef.current = false;
       setIsScrubbing(false);
       setScrubPreviewTime(null);
       if (commit && effectiveTotalDuration > 0) {
-        commitVideoSeek(finalTarget);
+        commitVideoSeek(finalTarget, shouldResumePlay);
       }
       scheduleHideControls();
     },
@@ -1671,6 +2744,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       e.stopPropagation();
       e.preventDefault();
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const vid = videoRef.current;
+      if (scrubberPointerIdRef.current === null && !isScrubbing) {
+        wasPlayingBeforeScrubRef.current = Boolean(
+          (vid && !vid.paused && !vid.ended) ||
+            pendingPlayAfterSeekRef.current ||
+            wasPlayingBeforeSwitchRef.current
+        );
+      }
+      // Pause immediately at 0ms when user touches the timeline so old audio/video never keeps playing
+      stopPlaybackImmediatelyForSeek(false);
       scrubberPointerIdRef.current = e.pointerId;
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -1679,9 +2762,47 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       scrubTargetRef.current = val;
       setIsScrubbing(true);
       setScrubPreviewTime(val);
+
+      if (vid && vid.readyState >= 1) {
+        if (isAnchoredStream) {
+          const localVal = val - tsSeekOffsetRef.current;
+          if (localVal >= 0) {
+            try {
+              for (let i = 0; i < vid.buffered.length; i++) {
+                if (localVal >= vid.buffered.start(i) && localVal <= vid.buffered.end(i)) {
+                  vid.currentTime = localVal;
+                  break;
+                }
+              }
+            } catch {}
+          }
+        } else {
+          let bufferedHit = false;
+          try {
+            for (let i = 0; i < vid.buffered.length; i++) {
+              if (val >= vid.buffered.start(i) && val <= vid.buffered.end(i)) {
+                bufferedHit = true;
+                break;
+              }
+            }
+          } catch {}
+          try {
+            if (bufferedHit) {
+              vid.currentTime = val;
+            } else if (typeof vid.fastSeek === 'function') {
+              lastScrubNativeSeekAtRef.current = Date.now();
+              vid.fastSeek(val);
+            } else {
+              lastScrubNativeSeekAtRef.current = Date.now();
+              vid.currentTime = val;
+            }
+          } catch {}
+        }
+      }
+
       scheduleHideControls();
     },
-    [getTimeFromScrubberPointer, scheduleHideControls]
+    [getTimeFromScrubberPointer, isAnchoredStream, isScrubbing, scheduleHideControls, stopPlaybackImmediatelyForSeek]
   );
 
   const handleScrubberPointerMove = useCallback(
@@ -1691,6 +2812,45 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         const val = getTimeFromScrubberPointer(e.clientX, e.clientY);
         scrubTargetRef.current = val;
         setScrubPreviewTime(val);
+        const vid = videoRef.current;
+        if (vid && vid.readyState >= 1) {
+          if (isAnchoredStream) {
+            const localVal = val - tsSeekOffsetRef.current;
+            if (localVal >= 0 && Math.abs(vid.currentTime - localVal) > 0.08) {
+              try {
+                for (let i = 0; i < vid.buffered.length; i++) {
+                  if (localVal >= vid.buffered.start(i) && localVal <= vid.buffered.end(i)) {
+                    vid.currentTime = localVal;
+                    break;
+                  }
+                }
+              } catch {}
+            }
+          } else if (Math.abs(vid.currentTime - val) > 0.06) {
+            let bufferedHit = false;
+            try {
+              for (let i = 0; i < vid.buffered.length; i++) {
+                if (val >= vid.buffered.start(i) && val <= vid.buffered.end(i)) {
+                  bufferedHit = true;
+                  break;
+                }
+              }
+            } catch {}
+            if (bufferedHit) {
+              try {
+                vid.currentTime = val;
+              } catch {}
+            } else if (
+              typeof vid.fastSeek === 'function' &&
+              Date.now() - lastScrubNativeSeekAtRef.current >= 90
+            ) {
+              lastScrubNativeSeekAtRef.current = Date.now();
+              try {
+                vid.fastSeek(val);
+              } catch {}
+            }
+          }
+        }
         scheduleHideControls();
         return;
       }
@@ -1698,21 +2858,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         setHoverScrubTime(getTimeFromScrubberPointer(e.clientX, e.clientY));
       }
     },
-    [effectiveTotalDuration, getTimeFromScrubberPointer, scheduleHideControls]
+    [effectiveTotalDuration, getTimeFromScrubberPointer, isAnchoredStream, scheduleHideControls]
   );
 
   const handleScrubberPointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       e.stopPropagation();
       if (scrubberPointerIdRef.current !== e.pointerId) return;
+      const finalVal = getTimeFromScrubberPointer(e.clientX, e.clientY);
+      scrubTargetRef.current = finalVal;
+      // Commit scrub BEFORE releasing pointer capture so lostpointercapture cannot cancel the seek
+      finishScrubbing(true);
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
         }
       } catch {}
-      const finalVal = getTimeFromScrubberPointer(e.clientX, e.clientY);
-      scrubTargetRef.current = finalVal;
-      finishScrubbing(true);
     },
     [finishScrubbing, getTimeFromScrubberPointer]
   );
@@ -1726,7 +2887,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           e.currentTarget.releasePointerCapture(e.pointerId);
         }
       } catch {}
-      finishScrubbing(false);
+      // Commit the latest dragged timestamp rather than reverting on touch drift/capture loss
+      finishScrubbing(true);
     },
     [finishScrubbing]
   );
@@ -1735,14 +2897,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   useEffect(() => {
     if (!isScrubbing) return;
     const onGlobalEnd = () => finishScrubbing(true);
-    const onGlobalCancel = () => finishScrubbing(false);
     window.addEventListener('pointerup', onGlobalEnd);
-    window.addEventListener('pointercancel', onGlobalCancel);
-    window.addEventListener('blur', onGlobalCancel);
+    window.addEventListener('pointercancel', onGlobalEnd);
+    window.addEventListener('blur', onGlobalEnd);
     return () => {
       window.removeEventListener('pointerup', onGlobalEnd);
-      window.removeEventListener('pointercancel', onGlobalCancel);
-      window.removeEventListener('blur', onGlobalCancel);
+      window.removeEventListener('pointercancel', onGlobalEnd);
+      window.removeEventListener('blur', onGlobalEnd);
     };
   }, [finishScrubbing, isScrubbing]);
 
@@ -1898,6 +3059,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setIsFullscreen(true);
 
     const syncLandscapeFallback = () => {
+      if (!isVideoLecture) {
+        setIsRotatedLandscape(false);
+        return;
+      }
       if (window.innerHeight >= window.innerWidth) {
         setIsRotatedLandscape(true);
       } else {
@@ -1913,27 +3078,30 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       try {
         if (typeof elAny.requestFullscreen === 'function') {
           await elAny.requestFullscreen({ navigationUI: 'hide' });
-          try {
-            const ori = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-            if (ori?.lock) {
-              await ori.lock('landscape');
-            }
-          } catch {}
-          // Verify actual viewport orientation after attempting OS lock; force CSS landscape if still portrait
-          window.setTimeout(syncLandscapeFallback, 60);
-          syncLandscapeFallback();
+          if (isVideoLecture) {
+            try {
+              const ori = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+              if (ori?.lock) {
+                await ori.lock('landscape');
+              }
+            } catch {}
+            window.setTimeout(syncLandscapeFallback, 60);
+            syncLandscapeFallback();
+          }
           return;
         }
         if (typeof elAny.webkitRequestFullscreen === 'function') {
           await elAny.webkitRequestFullscreen();
-          try {
-            const ori = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-            if (ori?.lock) {
-              await ori.lock('landscape');
-            }
-          } catch {}
-          window.setTimeout(syncLandscapeFallback, 60);
-          syncLandscapeFallback();
+          if (isVideoLecture) {
+            try {
+              const ori = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+              if (ori?.lock) {
+                await ori.lock('landscape');
+              }
+            } catch {}
+            window.setTimeout(syncLandscapeFallback, 60);
+            syncLandscapeFallback();
+          }
           return;
         }
       } catch {
@@ -1941,8 +3109,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       }
     }
 
-    // Portrait viewports without Fullscreen API (e.g., iOS Safari / restricted webview): force CSS 90° landscape cleanly
-    if (window.innerHeight >= window.innerWidth) {
+    // Portrait viewports without Fullscreen API (e.g., iOS Safari / restricted webview): force CSS 90° landscape strictly for video lectures
+    if (isVideoLecture && window.innerHeight >= window.innerWidth) {
       setIsRotatedLandscape(true);
       return;
     }
@@ -1952,7 +3120,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         vid.webkitEnterFullscreen();
       } catch {}
     }
-  }, [directVideoSrc, ensurePlayerDimensionsAndStandardFit, isFullscreen, isRotatedLandscape]);
+  }, [directVideoSrc, ensurePlayerDimensionsAndStandardFit, isFullscreen, isRotatedLandscape, isVideoLecture]);
 
   // Keep forced landscape synced dynamically if device orientation changes while video fullscreen is active
   useEffect(() => {
@@ -2001,15 +3169,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     ? resolvedCloudObjectUrl
     : toEmbeddableDriveUrl(rawMaterialUrl, true);
 
-  // Route ALL PDF documents through local RAM/IDB Blob cache first, else ultra-fast /api/pdf/stream byte-range canvas renderer
   const canvasPdfSourceUrl = !isDocumentMaterial
     ? ''
     : isCloudUrl
     ? resolvedCloudObjectUrl
-    : cachedPdfObjectUrl
-    ? cachedPdfObjectUrl
     : !pdfAutoFallbackToDrive &&
-      pdfCacheLookupDone &&
       (!driveAccessToken || pdfTicketReady) &&
       isBackendPdfProxyAvailable() !== false
     ? buildPdfStreamProxyUrl(rawMaterialUrl, {
@@ -2021,38 +3185,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   useEffect(() => {
     setPdfAutoFallbackToDrive(false);
-    setPdfZoom(1);
   }, [material.id, rawMaterialUrl]);
-
-  const handlePdfZoomIn = useCallback(() => {
-    setPdfZoom((prev) => {
-      const next = Math.min(2.6, Math.round((prev + 0.2) * 100) / 100);
-      return next;
-    });
-    playSound('click', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-  }, [hapticsEnabled, soundEnabled]);
-
-  const handlePdfZoomOut = useCallback(() => {
-    setPdfZoom((prev) => {
-      const next = Math.max(0.6, Math.round((prev - 0.2) * 100) / 100);
-      return next;
-    });
-    playSound('click', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-  }, [hapticsEnabled, soundEnabled]);
-
-  const handlePdfZoomReset = useCallback(() => {
-    setPdfZoom(1);
-    playSound('click', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-  }, [hapticsEnabled, soundEnabled]);
 
   const handlePdfCanvasFailure = useCallback(() => {
     if (embeddableDocumentUrl) {
       setPdfAutoFallbackToDrive(true);
     }
   }, [embeddableDocumentUrl]);
+
+  const handleDirectDownloadInViewer = useCallback(() => {
+    void triggerDirectMaterialDownload(material, {
+      ticket: pdfStreamTicket || undefined
+    });
+  }, [material, pdfStreamTicket]);
 
   useEffect(() => {
     const savedBodyOverflow = document.body.style.overflow;
@@ -2064,14 +3209,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    if (isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError) return;
-    setIframeLoaded(false);
-    const timer = window.setTimeout(() => setIframeLoaded(true), 3500);
-    return () => window.clearTimeout(timer);
-  }, [material.id, embeddableDocumentUrl, isCloudUrl, resolvedCloudObjectUrl, cloudLoadError]);
-
   const handleClose = useCallback(() => {
+    markManualCloseAndSave();
     try {
       const ori = screen.orientation as ScreenOrientation & { unlock?: () => void };
       ori?.unlock?.();
@@ -2108,7 +3247,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
     onClose();
-  }, [hapticsEnabled, onClose, soundEnabled]);
+  }, [hapticsEnabled, markManualCloseAndSave, onClose, soundEnabled]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2142,17 +3281,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           e.preventDefault();
           handleToggleMute();
         }
-      } else if (!isVideoLecture && !isPhotoMaterial && !media.isFolder) {
-        if (e.key === '+' || e.key === '=') {
-          e.preventDefault();
-          handlePdfZoomIn();
-        } else if (e.key === '-' || e.key === '_') {
-          e.preventDefault();
-          handlePdfZoomOut();
-        } else if (e.key === '0') {
-          e.preventDefault();
-          handlePdfZoomReset();
-        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -2161,18 +3289,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     directVideoSrc,
     handleAdjustVolumeBy,
     handleClose,
-    handlePdfZoomIn,
-    handlePdfZoomOut,
-    handlePdfZoomReset,
     handleSeekBy,
     handleToggleFullscreen,
     handleToggleMute,
     handleTogglePlay,
     isFullscreen,
-    isPhotoMaterial,
     isRotatedLandscape,
-    isVideoLecture,
-    media.isFolder
+    isVideoLecture
   ]);
 
   const rotatedBoxStyle: React.CSSProperties = isRotatedLandscape
@@ -2212,8 +3335,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     : isVideoLecture
     ? {
         position: 'relative',
-        width: '96vw',
-        maxWidth: '1120px',
+        width: 'min(98vw, calc(94dvh * 16 / 9), 1840px)',
+        maxWidth: '1840px',
         height: 'auto',
         maxHeight: '94dvh',
         margin: 'auto',
@@ -2228,14 +3351,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       }
     : {
         position: 'relative',
-        width: '96vw',
-        maxWidth: '1040px',
-        height: '90dvh',
+        width: isVideoLecture ? 'min(96vw, calc(92dvh * 16 / 9), 1760px)' : '96vw',
+        maxWidth: isVideoLecture ? '1760px' : '1180px',
+        height: isVideoLecture ? 'auto' : '90dvh',
         maxHeight: '94dvh',
         margin: 'auto',
         display: 'flex',
         flexDirection: 'column',
-        borderRadius: '22px',
+        borderRadius: isVideoLecture ? '14px' : '22px',
         overflow: 'hidden',
         backgroundColor: '#0D111B',
         border: '1px solid rgba(255, 255, 255, 0.16)',
@@ -2266,7 +3389,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: isFullscreen || isRotatedLandscape ? '0px' : '12px',
+        padding: isFullscreen || isRotatedLandscape ? '0px' : isVideoLecture ? '8px' : '12px',
         boxSizing: 'border-box',
         backgroundColor: isVideoLecture ? '#000000' : 'rgba(13, 16, 23, 0.88)',
         overflow: 'hidden'
@@ -2336,7 +3459,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   : {
                       width: '100%',
                       aspectRatio: '16 / 9',
-                      maxHeight: '82dvh',
+                      maxHeight: '94dvh',
                       backgroundColor: '#000000',
                       touchAction: directVideoSrc ? 'none' : 'auto'
                     }
@@ -2344,7 +3467,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             >
               {/* Subtle Top Scrim Gradient (Not a box, improves readability over bright slides) */}
               <div
-                className={`pointer-events-none absolute inset-x-0 top-0 h-20 z-20 bg-gradient-to-b from-black/75 via-black/30 to-transparent transition-opacity duration-300 ${
+                className={`pointer-events-none absolute inset-x-0 top-0 h-24 z-20 bg-gradient-to-b ${
+                  isAarambhPurpleTheme
+                    ? 'from-[#1a0833]/92 via-[#120526]/48 to-transparent'
+                    : 'from-black/80 via-black/35 to-transparent'
+                } transition-opacity duration-300 ${
                   controlsVisible || !directVideoSrc || !isPlaying || videoError ? 'opacity-100' : 'opacity-0'
                 }`}
               />
@@ -2364,7 +3491,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     {material.title}
                   </h2>
                   {videoQuality !== 'auto' && (
-                    <span className="text-[11px] font-mono font-bold text-sky-400 shrink-0">
+                    <span className={`text-[11px] font-mono font-bold shrink-0 ${ctrlAccentTextClass}`}>
                       {VIDEO_QUALITY_LABELS[videoQuality]}
                     </span>
                   )}
@@ -2381,9 +3508,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
               {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
                 <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-black gap-2">
-                  <div className="w-11 h-11 rounded-full border-2 border-white/25 border-t-sky-400 animate-spin" />
-                  <span className="text-xs font-mono font-bold text-white/80 tabular-nums">
-                    {cloudLoadPct}%
+                  <div className={`w-11 h-11 rounded-full border-2 border-white/25 ${ctrlSpinnerClass} animate-spin`} />
+                  <span className="text-xs font-mono font-bold text-white/80">
+                    Loading...
                   </span>
                 </div>
               ) : cloudLoadError ? (
@@ -2391,14 +3518,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   <AlertCircle className="w-8 h-8 text-rose-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]" />
                 </div>
               ) : (isResolvingBackend || !workerProbeDone) && !directVideoSrc ? (
-                <div className="pointer-events-none w-full h-full flex items-center justify-center bg-black">
-                  <div className="w-11 h-11 rounded-full border-2 border-white/20 border-t-sky-400 animate-spin" />
+                <div className="pointer-events-none w-full h-full flex flex-col items-center justify-center bg-black gap-3 px-4">
+                  <div className={`w-11 h-11 rounded-full border-2 border-white/20 ${ctrlSpinnerClass} animate-spin`} />
+                  <span className="text-[11px] font-mono font-medium tracking-wide text-white/75 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                    Loading...
+                  </span>
                 </div>
               ) : driveDirectLoading && !directVideoSrc ? (
-                <div className="pointer-events-none w-full h-full flex flex-col items-center justify-center bg-black gap-2.5">
-                  <div className="w-11 h-11 rounded-full border-2 border-white/20 border-t-emerald-400 animate-spin" />
-                  <span className="text-xs font-mono font-bold text-white/85 tabular-nums">
-                    {driveDirectPct}%
+                <div className="pointer-events-none w-full h-full flex flex-col items-center justify-center bg-black gap-2.5 px-4">
+                  <div className={`w-11 h-11 rounded-full border-2 border-white/20 ${ctrlSpinnerClass} animate-spin`} />
+                  <span className="text-xs font-mono font-bold text-white/85 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                    Loading...
                   </span>
                 </div>
               ) : driveIframeFallback && extractedDriveFileId ? (
@@ -2538,8 +3668,37 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         : undefined
                     }
                     playsInline
-                    preload="auto"
+                    preload={useMpegTsMseMode ? 'metadata' : 'auto'}
                     disablePictureInPicture={false}
+                    onLoadStart={() => {
+                      isResettingVideoRef.current = false;
+                      setVideoError(false);
+                      setIsBuffering(true);
+                      setBufferPhase('metadata');
+                      setBufferedPct(0);
+                    }}
+                    onDurationChange={(e) => {
+                      const vid = e.currentTarget;
+                      const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+                      if (dur > 0) {
+                        if (!isMpegTsDetected || tsTotalDurationSec <= 0) {
+                          setDuration(dur);
+                        }
+                        if (isMpegTsDetected && tsTotalDurationSec <= 0 && tsSeekOffsetRef.current <= 0) {
+                          setTsTotalDurationSec(dur);
+                        }
+                        if (lastKnownDurationRef.current <= 0) {
+                          lastKnownDurationRef.current = dur;
+                        }
+                      }
+                    }}
+                    onProgress={(e) => {
+                      const vid = e.currentTarget;
+                      updateBufferedFromElement(vid);
+                      if (vid.readyState >= 1 && vid.readyState < 3 && isBuffering) {
+                        setBufferPhase((prev) => (prev === 'stalled' ? 'stalled' : 'initializing'));
+                      }
+                    }}
                     onLoadedMetadata={(e) => {
                       const vid = e.currentTarget;
                       ensurePlayerDimensionsAndStandardFit();
@@ -2547,11 +3706,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       vid.volume = volume;
                       vid.muted = isMuted;
                       const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
-                      if (dur > 0 && videoQuality === 'auto') {
-                        if (!isMpegTsDetected || tsTotalDurationSec === 0) {
+                      if (dur > 0) {
+                        if (!isMpegTsDetected || tsTotalDurationSec <= 0) {
                           setDuration(dur);
                         }
-                        if (lastKnownDurationRef.current === 0) {
+                        if (isMpegTsDetected && tsTotalDurationSec <= 0 && tsSeekOffsetRef.current <= 0) {
+                          setTsTotalDurationSec(dur);
+                        }
+                        if (lastKnownDurationRef.current <= 0) {
                           lastKnownDurationRef.current = dur;
                         }
                       }
@@ -2560,53 +3722,177 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         resumeTimeRef.current > 0.5 &&
                         (dur === 0 || resumeTimeRef.current < dur - 0.3)
                       ) {
-                        try {
-                          vid.currentTime = resumeTimeRef.current;
-                        } catch {}
+                        const targetResume = resumeTimeRef.current;
                         resumeTimeRef.current = 0;
+                        pendingSeekTargetRef.current = targetResume;
+                        pendingSeekSetAtRef.current = Date.now();
+                        try {
+                          vid.currentTime = targetResume;
+                        } catch {}
                       }
+                      updateBufferedFromElement(vid);
                       setVideoError(false);
-                      setIsBuffering(false);
+
+                      // Wait for onSeeked whenever a seek is active so 0:00 never plays before the seek target
+                      const shouldAutoResume =
+                        pendingPlayAfterSeekRef.current ||
+                        wasPlayingBeforeSwitchRef.current ||
+                        !hasAttemptedInitialAutoPlayRef.current;
+                      if (!useMpegTsMseMode && vid.seeking) {
+                        pendingPlayAfterSeekRef.current = shouldAutoResume;
+                        setBufferPhase('buffering');
+                        setIsBuffering(true);
+                      } else if (!useMpegTsMseMode && shouldAutoResume && vid.paused) {
+                        hasAttemptedInitialAutoPlayRef.current = true;
+                        wasPlayingBeforeSwitchRef.current = false;
+                        pendingPlayAfterSeekRef.current = false;
+                        setBufferPhase('initializing');
+                        setIsBuffering(true);
+                        void vid.play().catch(() => {
+                          setIsPlaying(false);
+                          setIsBuffering(false);
+                          setBufferPhase('paused-ready');
+                        });
+                      } else if (useMpegTsMseMode && vid.readyState < 3) {
+                        setBufferPhase('initializing');
+                        setIsBuffering(true);
+                      } else {
+                        setIsBuffering(false);
+                        setBufferPhase(vid.paused ? 'paused-ready' : 'ready');
+                      }
                     }}
                     onLoadedData={(e) => {
                       const vid = e.currentTarget;
                       clearStallWatchdog();
+                      updateBufferedFromElement(vid);
                       setVideoError(false);
-                      if (vid.readyState >= 2) {
+
+                      // Ensure paused seek on MSE immediately renders the decoded keyframe instead of sitting black at 0.000
+                      if (
+                        useMpegTsMseMode &&
+                        vid.paused &&
+                        !pendingPlayAfterSeekRef.current &&
+                        !wasPlayingBeforeSwitchRef.current &&
+                        (vid.currentTime || 0) === 0 &&
+                        vid.buffered.length > 0
+                      ) {
+                        try {
+                          const firstFrameTime = Math.max(vid.buffered.start(0), 0.01);
+                          if (firstFrameTime < vid.buffered.end(0)) {
+                            vid.currentTime = firstFrameTime;
+                          }
+                        } catch {}
+                      }
+
+                      if (vid.readyState >= 2 && !vid.seeking) {
                         setIsBuffering(false);
+                        setBufferPhase(vid.paused ? 'paused-ready' : 'ready');
+                        if (seekReconcileRef.current) {
+                          seekReconcileRef.current.frameCommitted = true;
+                        }
+                        if (tsSeekInflightRef.current === 0 && !isScrubbing) {
+                          const logicalLoaded = isAnchoredStream
+                            ? tsSeekOffsetRef.current + (vid.currentTime || 0)
+                            : vid.currentTime || 0;
+                          if (logicalLoaded > 0 || !pendingSeekTargetRef.current) {
+                            pendingSeekTargetRef.current = null;
+                            setCurrentTime(logicalLoaded);
+                            updatePlaybackProgress(logicalLoaded, effectiveTotalDuration);
+                          }
+                        }
+                        // Start playback on the very first decoded frame instead of waiting for extra canplay buffer fill
+                        const shouldAutoStartNow =
+                          pendingPlayAfterSeekRef.current ||
+                          wasPlayingBeforeSwitchRef.current ||
+                          !hasAttemptedInitialAutoPlayRef.current;
+                        if (!useMpegTsMseMode && shouldAutoStartNow && vid.paused) {
+                          hasAttemptedInitialAutoPlayRef.current = true;
+                          pendingPlayAfterSeekRef.current = false;
+                          wasPlayingBeforeSwitchRef.current = false;
+                          void vid.play().catch(() => {
+                            setIsPlaying(false);
+                            setIsBuffering(false);
+                            setBufferPhase('paused-ready');
+                          });
+                        }
                       }
                     }}
                     onCanPlay={(e) => {
                       const vid = e.currentTarget;
                       clearStallWatchdog();
+                      updateBufferedFromElement(vid);
                       setVideoError(false);
+                      if (vid.seeking) {
+                        return;
+                      }
                       setIsBuffering(false);
+                      setBufferPhase(vid.paused ? 'paused-ready' : 'ready');
+                      if (seekReconcileRef.current) {
+                        seekReconcileRef.current.frameCommitted = true;
+                      }
                       const shouldAutoResume =
-                        wasPlayingBeforeSwitchRef.current || !hasAttemptedInitialAutoPlayRef.current;
-                      if (shouldAutoResume && vid.paused) {
+                        pendingPlayAfterSeekRef.current ||
+                        wasPlayingBeforeSwitchRef.current ||
+                        !hasAttemptedInitialAutoPlayRef.current;
+                      if (!useMpegTsMseMode && shouldAutoResume && vid.paused) {
                         hasAttemptedInitialAutoPlayRef.current = true;
+                        pendingPlayAfterSeekRef.current = false;
                         wasPlayingBeforeSwitchRef.current = false;
                         void vid.play().catch(() => {
                           setIsPlaying(false);
                           setIsBuffering(false);
+                          setBufferPhase('paused-ready');
                         });
-                      } else {
+                      } else if (!pendingPlayAfterSeekRef.current) {
                         wasPlayingBeforeSwitchRef.current = false;
                       }
                     }}
-                    onCanPlayThrough={() => {
+                    onCanPlayThrough={(e) => {
                       clearStallWatchdog();
+                      updateBufferedFromElement(e.currentTarget);
                       setVideoError(false);
-                      setIsBuffering(false);
-                    }}
-                    onSeeked={() => {
-                      clearStallWatchdog();
-                      if (videoRef.current && videoRef.current.readyState >= 2) {
+                      if (!e.currentTarget.seeking) {
                         setIsBuffering(false);
+                        setBufferPhase(e.currentTarget.paused ? 'paused-ready' : 'ready');
+                      }
+                    }}
+                    onSeeked={(e) => {
+                      const vid = e.currentTarget;
+                      clearStallWatchdog();
+                      updateBufferedFromElement(vid);
+                      const logicalSeeked = isAnchoredStream
+                        ? tsSeekOffsetRef.current + (vid.currentTime || 0)
+                        : vid.currentTime || 0;
+                      if (seekReconcileRef.current) {
+                        seekReconcileRef.current.frameCommitted = true;
+                      }
+                      if (tsSeekInflightRef.current === 0) {
+                        pendingSeekTargetRef.current = null;
+                        lastPlaybackTimeRef.current = vid.currentTime || 0;
+                        updatePlaybackProgress(logicalSeeked, effectiveTotalDuration);
+                        if (!isScrubbing) {
+                          setCurrentTime(logicalSeeked);
+                        }
+                      }
+                      const resumeAfterSeek =
+                        pendingPlayAfterSeekRef.current || wasPlayingBeforeSwitchRef.current;
+                      pendingPlayAfterSeekRef.current = false;
+                      wasPlayingBeforeSwitchRef.current = false;
+                      if (resumeAfterSeek && vid.paused) {
+                        hasAttemptedInitialAutoPlayRef.current = true;
+                        void vid.play().catch(() => {
+                          setIsPlaying(false);
+                          setIsBuffering(false);
+                          setBufferPhase('paused-ready');
+                        });
+                      } else if (vid.readyState >= 2) {
+                        setIsBuffering(false);
+                        setBufferPhase(vid.paused ? 'paused-ready' : 'ready');
                       }
                     }}
                     onWaiting={() => {
                       if (videoRef.current && videoRef.current.readyState < 3) {
+                        setBufferPhase(videoRef.current.readyState <= 1 ? 'initializing' : 'buffering');
                         setIsBuffering(true);
                         if (!videoRef.current.paused) {
                           armStallWatchdog();
@@ -2615,6 +3901,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }}
                     onStalled={() => {
                       if (videoRef.current && videoRef.current.readyState < 3) {
+                        setBufferPhase('stalled');
                         setIsBuffering(true);
                         if (!videoRef.current.paused) {
                           armStallWatchdog();
@@ -2624,51 +3911,117 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     onPlaying={() => {
                       clearStallWatchdog();
                       stallRecoveryCountRef.current = 0;
+                      pendingPlayAfterSeekRef.current = false;
+                      wasPlayingBeforeSwitchRef.current = false;
+                      if (tsSeekInflightRef.current === 0 && !videoRef.current?.seeking) {
+                        pendingSeekTargetRef.current = null;
+                        if (seekReconcileRef.current) {
+                          seekReconcileRef.current.frameCommitted = true;
+                        }
+                      }
                       setIsPlaying(true);
                       setVideoError(false);
                       setIsBuffering(false);
+                      setBufferPhase('ready');
                       scheduleHideControls();
                     }}
-                    onPause={() => {
+                    onPause={(e) => {
+                      const vid = e.currentTarget;
                       clearStallWatchdog();
+                      const seekPending =
+                        isScrubbing ||
+                        tsSeekInflightRef.current !== 0 ||
+                        vid.seeking ||
+                        pendingPlayAfterSeekRef.current ||
+                        pendingSeekTargetRef.current !== null;
+                      const hasMountedStream = Boolean(vid.getAttribute('src') || mpegtsPlayerRef.current);
+                      if (hasMountedStream && !seekPending) {
+                        const logicalPaused = isAnchoredStream
+                          ? tsSeekOffsetRef.current + (vid.currentTime || 0)
+                          : vid.currentTime || 0;
+                        updatePlaybackProgress(logicalPaused, effectiveTotalDuration);
+                        savePlaybackTime();
+                      }
                       setIsPlaying(false);
-                      setIsBuffering(false);
+                      if (!seekPending) {
+                        setIsBuffering(false);
+                        setBufferPhase(vid.readyState >= 1 ? 'paused-ready' : 'idle');
+                      }
                       setControlsVisible(true);
                     }}
                     onEnded={() => {
                       clearStallWatchdog();
+                      pendingSeekTargetRef.current = null;
+                      pendingPlayAfterSeekRef.current = false;
+                      wasPlayingBeforeSwitchRef.current = false;
+                      seekReconcileRef.current = null;
+                      clearSavedPlaybackTime();
                       setIsPlaying(false);
                       setIsBuffering(false);
+                      setBufferPhase('paused-ready');
                       setControlsVisible(true);
                     }}
                     onTimeUpdate={(e) => {
                       const vid = e.currentTarget;
                       const rawCur = vid.currentTime || 0;
                       const logicalCur = isAnchoredStream ? tsSeekOffsetRef.current + rawCur : rawCur;
-                      lastPlaybackTimeRef.current = rawCur;
+                      if (
+                        effectiveTotalDuration <= 0 &&
+                        Number.isFinite(vid.duration) &&
+                        vid.duration > 0
+                      ) {
+                        setDuration(vid.duration);
+                        lastKnownDurationRef.current = vid.duration;
+                        if (isMpegTsDetected && tsSeekOffsetRef.current <= 0) {
+                          setTsTotalDurationSec(vid.duration);
+                        }
+                      }
                       clearStallWatchdog();
                       stallRecoveryCountRef.current = 0;
-                      if (vid.readyState >= 2) {
+                      const elapsedSinceSeek = Date.now() - pendingSeekSetAtRef.current;
+                      const isNativeInitialResetLag =
+                        !isAnchoredStream &&
+                        pendingSeekTargetRef.current !== null &&
+                        pendingSeekTargetRef.current > 2 &&
+                        rawCur < 0.25 &&
+                        elapsedSinceSeek < 1200;
+                      const seekGraceActive =
+                        tsSeekInflightRef.current !== 0 ||
+                        vid.seeking ||
+                        pendingPlayAfterSeekRef.current ||
+                        isNativeInitialResetLag;
+                      if (vid.readyState >= 2 && !seekGraceActive) {
                         setIsBuffering(false);
+                        setBufferPhase(vid.paused ? 'paused-ready' : 'ready');
                       }
-                      if (!isScrubbing) {
-                        setCurrentTime(logicalCur);
+                      if (!seekGraceActive) {
+                        pendingSeekTargetRef.current = null;
+                        if (seekReconcileRef.current) {
+                          seekReconcileRef.current.frameCommitted = true;
+                        }
+                        lastPlaybackTimeRef.current = rawCur;
+                        updatePlaybackProgress(logicalCur, effectiveTotalDuration);
+                        if (!isScrubbing) {
+                          setCurrentTime(logicalCur);
+                        }
                       }
-                      const totalDur = effectiveTotalDuration || (Number.isFinite(vid.duration) ? vid.duration : 0);
-                      if (totalDur > 0 && vid.buffered.length > 0) {
-                        const rawEnd = vid.buffered.end(vid.buffered.length - 1);
-                        const logicalEnd = isAnchoredStream
-                          ? tsSeekOffsetRef.current + rawEnd
-                          : rawEnd;
-                        setBufferedPct(Math.min(100, (logicalEnd / totalDur) * 100));
-                      }
+                      updateBufferedFromElement(vid);
                     }}
-                    onError={() => {
+                    onError={(e) => {
+                      const vid = e.currentTarget;
+                      // Ignore synthetic errors caused by intentional src resets, active anchored seeks, or active MSE management
+                      if (
+                        isResettingVideoRef.current ||
+                        tsSeekInflightRef.current !== 0 ||
+                        (useMpegTsMseMode && Boolean(mpegtsPlayerRef.current)) ||
+                        (!vid.getAttribute('src') && !vid.src && !mpegtsPlayerRef.current)
+                      ) {
+                        return;
+                      }
                       clearStallWatchdog();
                       setIsPlaying(false);
                       setIsBuffering(false);
                       setControlsVisible(true);
-                      const vid = videoRef.current;
                       if (vid && vid.currentTime > 0.5 && !isMpegTsDetected) {
                         resumeTimeRef.current = vid.currentTime;
                       }
@@ -2798,20 +4151,41 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }}
                   />
 
-                  {/* Freely Floating Double-Tap Seek Feedback (-10s / +10s, Zero Box) */}
+                  {/* ColorOS 17 Luminous Double-Tap / ±10s Skip Feedback */}
                   {seekFeedback && (
                     <div
                       key={seekFeedback.key}
-                      className={`originos-seek-arc pointer-events-none absolute inset-y-0 z-20 w-[40%] flex flex-col items-center justify-center drop-shadow-[0_3px_14px_rgba(0,0,0,0.95)] ${
+                      data-meteor-theme={meteorTheme}
+                      className={`coloros17-skip-burst pointer-events-none absolute inset-y-0 z-20 w-[44%] flex flex-col items-center justify-center drop-shadow-[0_3px_16px_rgba(0,0,0,0.95)] ${
                         seekFeedback.side === 'left' ? 'left-0' : 'right-0'
                       }`}
                     >
-                      {seekFeedback.side === 'left' ? (
-                        <RotateCcw className="w-8 h-8 text-white mb-1" />
-                      ) : (
-                        <RotateCw className="w-8 h-8 text-white mb-1" />
-                      )}
-                      <span className="text-xs font-mono font-bold text-white tabular-nums">
+                      <div className="relative flex items-center justify-center mb-1">
+                        {seekFeedback.side === 'left' ? (
+                          <RotateCcw
+                            className={`w-8 h-8 ${
+                              isAarambhPurpleTheme
+                                ? 'text-purple-100 drop-shadow-[0_0_14px_rgba(192,132,252,0.95)]'
+                                : 'text-[#fffaf0] drop-shadow-[0_0_12px_rgba(255,232,190,0.85)]'
+                            }`}
+                          />
+                        ) : (
+                          <RotateCw
+                            className={`w-8 h-8 ${
+                              isAarambhPurpleTheme
+                                ? 'text-purple-100 drop-shadow-[0_0_14px_rgba(192,132,252,0.95)]'
+                                : 'text-[#fffaf0] drop-shadow-[0_0_12px_rgba(255,232,190,0.85)]'
+                            }`}
+                          />
+                        )}
+                      </div>
+                      <span
+                        className={`text-xs font-mono font-bold tabular-nums ${
+                          isAarambhPurpleTheme
+                            ? 'text-purple-100 drop-shadow-[0_0_12px_rgba(192,132,252,0.92)]'
+                            : 'text-[#fffaf0] drop-shadow-[0_0_10px_rgba(255,230,185,0.8)]'
+                        }`}
+                      >
                         {seekFeedback.side === 'left' ? `-${seekFeedback.amount}s` : `+${seekFeedback.amount}s`}
                       </span>
                     </div>
@@ -2829,12 +4203,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       ) : verticalOsd.percent === 0 ? (
                         <VolumeX className="w-4 h-4 text-rose-400 shrink-0" />
                       ) : (
-                        <Volume2 className="w-4 h-4 text-sky-300 shrink-0" />
+                        <Volume2 className={`w-4 h-4 shrink-0 ${ctrlAccentLightTextClass}`} />
                       )}
                       <div className="relative w-1 h-24 rounded-full bg-white/25 overflow-hidden">
                         <div
                           className={`absolute inset-x-0 bottom-0 rounded-full ${
-                            verticalOsd.kind === 'brightness' ? 'bg-amber-300' : 'bg-sky-400'
+                            verticalOsd.kind === 'brightness' ? 'bg-amber-300' : ctrlVolumeFillClass
                           }`}
                           style={{
                             height: '100%',
@@ -2850,10 +4224,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     </div>
                   )}
 
-                  {/* Pure SVG Buffering Ring */}
+                  {/* Pure SVG Buffering Ring + Buffer Initialization Status */}
                   {isBuffering && !videoError && (
-                    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-                      <div className="w-11 h-11 rounded-full border-2 border-white/20 border-t-sky-400 animate-spin" />
+                    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 px-4">
+                      <div className={`w-11 h-11 rounded-full border-2 border-white/20 ${ctrlSpinnerClass} animate-spin`} />
+                      <div className="flex items-center gap-1.5 text-[11px] font-mono font-medium tracking-wide text-white/85 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+                        <span>{BUFFER_PHASE_LABELS[bufferPhase] || 'Loading...'}</span>
+                      </div>
                     </div>
                   )}
 
@@ -2933,63 +4310,43 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     </div>
                   )}
 
-                  {/* Freely Floating Center Transport Trio (-10s | Play/Pause | +10s — Zero Boxes) */}
+                  {/* Freely Floating Center Play/Pause Button (Zero Boxes) */}
                   {!videoError && (
                     <div
                       data-hud-control="true"
                       onPointerDown={(e) => e.stopPropagation()}
-                      className={`absolute inset-0 z-20 flex items-center justify-center gap-10 sm:gap-16 pointer-events-none transition-opacity duration-200 ${
+                      className={`absolute inset-0 z-20 flex items-center justify-center pointer-events-none transition-opacity duration-200 ${
                         controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
                       }`}
                     >
                       <button
                         type="button"
-                        onClick={() => handleSeekBy(-10)}
-                        aria-label="Rewind 10 seconds"
-                        className={`no-liquid p-3 bg-transparent border-none shadow-none text-white/90 hover:text-sky-300 drop-shadow-[0_3px_14px_rgba(0,0,0,0.95)] flex flex-col items-center justify-center cursor-pointer active:scale-90 transition ${
-                          controlsVisible || !isPlaying ? 'pointer-events-auto' : 'pointer-events-none'
-                        }`}
-                      >
-                        <RotateCcw className="w-7 h-7 sm:w-8 sm:h-8" />
-                        <span className="text-[10px] font-mono font-bold tabular-nums mt-0.5">-10s</span>
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={handleTogglePlay}
                         aria-label={isPlaying ? 'Pause' : 'Play'}
-                        className={`no-liquid p-3.5 bg-transparent border-none shadow-none text-white hover:scale-110 drop-shadow-[0_4px_20px_rgba(0,0,0,0.98)] flex items-center justify-center cursor-pointer active:scale-90 transition-transform ${
+                        className={`no-liquid p-3.5 bg-transparent border-none shadow-none ${ctrlCenterPlayShadowClass} hover:scale-110 flex items-center justify-center cursor-pointer active:scale-90 transition-transform ${
                           controlsVisible || !isPlaying
-                            ? isBuffering && isPlaying
+                            ? isBuffering
                               ? 'opacity-0 pointer-events-none'
                               : 'pointer-events-auto'
                             : 'pointer-events-none'
                         }`}
                       >
                         {isPlaying ? (
-                          <Pause className="w-11 h-11 sm:w-12 sm:h-12 fill-white" />
+                          <Pause className="w-11 h-11 sm:w-12 sm:h-12 fill-current" />
                         ) : (
-                          <Play className="w-11 h-11 sm:w-12 sm:h-12 fill-white ml-1" />
+                          <Play className="w-11 h-11 sm:w-12 sm:h-12 fill-current ml-1" />
                         )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleSeekBy(10)}
-                        aria-label="Forward 10 seconds"
-                        className={`no-liquid p-3 bg-transparent border-none shadow-none text-white/90 hover:text-sky-300 drop-shadow-[0_3px_14px_rgba(0,0,0,0.95)] flex flex-col items-center justify-center cursor-pointer active:scale-90 transition ${
-                          controlsVisible || !isPlaying ? 'pointer-events-auto' : 'pointer-events-none'
-                        }`}
-                      >
-                        <RotateCw className="w-7 h-7 sm:w-8 sm:h-8" />
-                        <span className="text-[10px] font-mono font-bold tabular-nums mt-0.5">+10s</span>
                       </button>
                     </div>
                   )}
 
-                  {/* Subtle Bottom Scrim Gradient (Not a box, keeps floating icons crisp over light videos) */}
+                  {/* High-Contrast Bottom Scrim Gradient (Locks Meteor Visibility Over Bright Slides) */}
                   <div
-                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-28 z-20 bg-gradient-to-t from-black/85 via-black/40 to-transparent transition-opacity duration-300 ${
+                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-32 z-20 bg-gradient-to-t ${
+                      isAarambhPurpleTheme
+                        ? 'from-[#16062c]/96 via-[#0f0420]/70 to-transparent'
+                        : 'from-black/92 via-black/58 to-transparent'
+                    } transition-opacity duration-300 ${
                       controlsVisible || isScrubbing || !isPlaying ? 'opacity-100' : 'opacity-0'
                     }`}
                   />
@@ -3009,109 +4366,200 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }}
                   >
                     <div
-                      className={`w-full max-w-4xl px-1 sm:px-2 py-0.5 ${
+                      className={`w-full px-1 sm:px-3 py-0.5 ${
                         controlsVisible || isScrubbing || !isPlaying ? 'pointer-events-auto' : 'pointer-events-none'
                       }`}
                     >
-                      {/* Pointer-Capture Timeline Scrubber (Never Sticks on Drag, Slide-off, or Rotated Landscape) */}
-                      <div
-                        ref={scrubberTrackRef}
-                        role="slider"
-                        aria-label="Timeline"
-                        aria-valuemin={0}
-                        aria-valuemax={Math.round(effectiveTotalDuration || 0)}
-                        aria-valuenow={Math.round(effectiveTime || 0)}
-                        onPointerDown={handleScrubberPointerDown}
-                        onPointerMove={handleScrubberPointerMove}
-                        onPointerUp={handleScrubberPointerUp}
-                        onPointerCancel={handleScrubberPointerCancel}
-                        onLostPointerCapture={handleScrubberPointerCancel}
-                        onPointerLeave={() => setHoverScrubTime(null)}
-                        style={{ touchAction: 'none' }}
-                        className="relative w-full h-7 flex items-center cursor-pointer group select-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]"
-                      >
-                        {/* Live Drag / Hover Floating Timestamp Tooltip */}
-                        {(isScrubbing ? scrubPreviewTime : hoverScrubTime) !== null &&
-                          effectiveTotalDuration > 0 && (
+                      {/* ColorOS 17 Living Flow — Slim Long Foggy Timeline Scrubber (Zero Effect at Start; Ignites When Video Plays) */}
+                      {(() => {
+                        const isLightSurging = isScrubbing || Boolean(seekFeedback);
+                        const isEffectIgnited =
+                          (isPlaying || isLightSurging) && effectiveTime > 0.08 && progressPct > 0.08;
+                        const isEffectVisible =
+                          isEffectIgnited || (effectiveTime > 0.25 && progressPct > 0.2);
+                        const fogIgnitionOpacity = isEffectVisible
+                          ? Math.min(1, progressPct / 2.2) * (isPlaying || isLightSurging ? 1 : 0.45)
+                          : 0;
+                        const activePreviewTime = isScrubbing ? scrubPreviewTime : hoverScrubTime;
+                        const previewTextClass =
+                          meteorTheme === 'purple'
+                            ? 'text-purple-100'
+                            : meteorTheme === 'pink'
+                            ? 'text-pink-100'
+                            : 'text-[#fffaf0]';
+                        return (
+                          <div className="flex items-center gap-2.5 sm:gap-3.5 w-full select-none">
                             <span
-                              className="pointer-events-none absolute -top-5 -translate-x-1/2 text-[11px] font-mono font-bold text-white tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,1)]"
-                              style={{
-                                left: `${Math.max(
-                                  4,
-                                  Math.min(
-                                    96,
-                                    (((isScrubbing ? scrubPreviewTime : hoverScrubTime) || 0) /
-                                      effectiveTotalDuration) *
-                                      100
-                                  )
-                                )}%`
-                              }}
+                              className={`text-[11px] sm:text-xs font-mono font-semibold tabular-nums whitespace-nowrap drop-shadow-[0_1px_8px_rgba(0,0,0,1)] min-w-[38px] sm:min-w-[44px] text-left ${
+                                isAarambhPurpleTheme ? 'text-purple-100/95' : 'text-white/90'
+                              }`}
                             >
-                              {formatTime((isScrubbing ? scrubPreviewTime : hoverScrubTime) || 0)}
+                              {formatTime(effectiveTime)}
                             </span>
-                          )}
 
-                        {/* Scrubber Track */}
-                        <div
-                          className={`relative w-full rounded-full bg-white/25 overflow-hidden transition-[height] duration-150 ${
-                            isScrubbing ? 'h-2' : 'h-1 group-hover:h-1.5'
-                          }`}
-                        >
-                          <div
-                            className="absolute inset-0 bg-white/40"
-                            style={{
-                              transformOrigin: 'left center',
-                              transform: `scaleX(${Math.max(0, Math.min(1, bufferedPct / 100))})`,
-                              willChange: 'transform'
-                            }}
-                          />
-                          <div
-                            className="absolute inset-0 bg-gradient-to-r from-sky-400 via-cyan-300 to-white"
-                            style={{
-                              transformOrigin: 'left center',
-                              transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})`,
-                              willChange: 'transform'
-                            }}
-                          />
-                        </div>
+                            <div
+                              ref={scrubberTrackRef}
+                              role="slider"
+                              aria-label="Timeline"
+                              aria-valuemin={0}
+                              aria-valuemax={Math.round(effectiveTotalDuration || 0)}
+                              aria-valuenow={Math.round(effectiveTime || 0)}
+                              onPointerDown={handleScrubberPointerDown}
+                              onPointerMove={handleScrubberPointerMove}
+                              onPointerUp={handleScrubberPointerUp}
+                              onPointerCancel={handleScrubberPointerCancel}
+                              onLostPointerCapture={handleScrubberPointerCancel}
+                              onPointerLeave={() => setHoverScrubTime(null)}
+                              style={{ touchAction: 'none' }}
+                              className="relative flex-1 h-8 flex items-center cursor-pointer group select-none"
+                            >
+                              {/* Live Drag / Hover Floating Timestamp Tooltip */}
+                              {activePreviewTime !== null && effectiveTotalDuration > 0 && (
+                                <span
+                                  className={`pointer-events-none absolute -top-5 -translate-x-1/2 text-[11px] font-mono font-bold tabular-nums drop-shadow-[0_2px_10px_rgba(0,0,0,1)] ${previewTextClass}`}
+                                  style={{
+                                    left: `${Math.max(
+                                      5,
+                                      Math.min(95, ((activePreviewTime || 0) / effectiveTotalDuration) * 100)
+                                    )}%`
+                                  }}
+                                >
+                                  {formatTime(activePreviewTime || 0)}
+                                </span>
+                              )}
 
-                        {/* Glowing Scrubber Thumb */}
-                        <div
-                          className={`pointer-events-none absolute top-1/2 rounded-full bg-white shadow-[0_0_12px_rgba(56,189,248,0.95)] transition-transform duration-100 ${
-                            isScrubbing ? 'w-4 h-4 scale-110' : 'w-3 h-3 group-hover:scale-125'
-                          }`}
-                          style={{
-                            left: `${progressPct}%`,
-                            transform: 'translate3d(-50%, -50%, 0)',
-                            willChange: 'transform'
-                          }}
-                        />
-                      </div>
+                              {/* Slim, Long Flowing Light-Fog Wake (Zero Effect at Starting Point; Ignites When Playback Starts) */}
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-8 overflow-hidden"
+                              >
+                                <div
+                                  className="absolute top-1/2 w-0 h-0 transition-opacity duration-300"
+                                  style={{
+                                    left: `${progressPct}%`,
+                                    opacity: fogIgnitionOpacity
+                                  }}
+                                >
+                                  {/* Subtle dark contrast veil behind the long fog */}
+                                  <div className="coloros17-fog-shadow" />
+
+                                  {/* Long, slim dispersed light-fog comet wake */}
+                                  <div
+                                    className="coloros17-long-fog"
+                                    data-meteor-theme={meteorTheme}
+                                    data-flowing={isEffectIgnited ? 'true' : 'false'}
+                                    data-active={isLightSurging ? 'true' : 'false'}
+                                  />
+
+                                  {/* Continuous one-way gliding mist ribbons flowing smoothly off the lit tip */}
+                                  <div
+                                    className="coloros17-mist-ribbon"
+                                    data-meteor-theme={meteorTheme}
+                                    data-flowing={isEffectIgnited ? 'true' : 'false'}
+                                  />
+                                  <div
+                                    className="coloros17-mist-ribbon"
+                                    data-phase="b"
+                                    data-meteor-theme={meteorTheme}
+                                    data-flowing={isEffectIgnited ? 'true' : 'false'}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Clean Outline-Free Slim Capsule Track */}
+                              <div
+                                data-meteor-theme={meteorTheme}
+                                className={`coloros17-scrubber-bar relative w-full rounded-full overflow-hidden transition-[height] duration-150 ${
+                                  isLightSurging ? 'h-[7px]' : 'h-[5px] group-hover:h-[6px]'
+                                }`}
+                              >
+                                <div
+                                  className="absolute inset-0 bg-white/25"
+                                  style={{
+                                    transformOrigin: 'left center',
+                                    transform: `scaleX(${Math.max(0, Math.min(1, bufferedPct / 100))})`,
+                                    willChange: 'transform'
+                                  }}
+                                />
+                                <div
+                                  className="coloros17-played-fill absolute inset-y-0 left-0 rounded-full"
+                                  data-ignited={isEffectVisible ? 'true' : 'false'}
+                                  data-active={isLightSurging && isEffectVisible ? 'true' : 'false'}
+                                  data-meteor-theme={meteorTheme}
+                                  style={{
+                                    width: `${Math.max(0, Math.min(100, progressPct))}%`
+                                  }}
+                                />
+                              </div>
+
+                              {/* Incandescent White Leading Tip (Zero Effect at Starting Point; Ignites on Play) */}
+                              <div
+                                aria-hidden="true"
+                                className="coloros17-meteor-nose"
+                                data-active={isLightSurging ? 'true' : 'false'}
+                                data-meteor-theme={meteorTheme}
+                                style={{
+                                  left: `${progressPct}%`,
+                                  opacity: fogIgnitionOpacity
+                                }}
+                              />
+                            </div>
+
+                            <span
+                              className={`text-[11px] sm:text-xs font-mono font-semibold tabular-nums whitespace-nowrap drop-shadow-[0_1px_8px_rgba(0,0,0,1)] min-w-[38px] sm:min-w-[44px] text-right ${
+                                isAarambhPurpleTheme ? 'text-purple-200/85' : 'text-white/80'
+                              }`}
+                            >
+                              {formatTime(effectiveTotalDuration)}
+                            </span>
+                          </div>
+                        );
+                      })()}
 
                       {/* Clean & Intuitive Floating Controls Row (Zero Boxes / Pills) */}
                       <div className="flex items-center justify-between gap-2 pt-0.5 drop-shadow-[0_2px_10px_rgba(0,0,0,0.98)]">
-                        {/* Left Group: Play/Pause, Mute + Pointer Volume Bar, Timestamp */}
-                        <div className="flex items-center gap-2 sm:gap-3.5 min-w-0">
+                        {/* Left Group: -10s, Play/Pause, +10s, Mute + Pointer Volume Bar */}
+                        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSeekBy(-10)}
+                            aria-label="Rewind 10 seconds"
+                            title="Rewind 10s"
+                            className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
+                          >
+                            <RotateCcw className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                          </button>
+
                           <button
                             type="button"
                             onClick={handleTogglePlay}
                             aria-label={isPlaying ? 'Pause' : 'Play'}
-                            className="no-liquid p-1 bg-transparent border-none shadow-none text-white hover:text-sky-300 flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
+                            className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
                           >
                             {isPlaying ? (
-                              <Pause className="w-5 h-5 fill-white" />
+                              <Pause className="w-5 h-5 fill-current" />
                             ) : (
-                              <Play className="w-5 h-5 fill-white ml-0.5" />
+                              <Play className="w-5 h-5 fill-current ml-0.5" />
                             )}
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={() => handleSeekBy(10)}
+                            aria-label="Forward 10 seconds"
+                            title="Forward 10s"
+                            className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
+                          >
+                            <RotateCw className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                          </button>
+
                           {/* Mute Button + Custom Pointer-Capture Volume Track */}
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1.5 shrink-0 ml-0.5 sm:ml-1">
                             <button
                               type="button"
                               onClick={handleToggleMute}
                               aria-label={isMuted ? 'Unmute' : 'Mute'}
-                              className="no-liquid p-1 bg-transparent border-none shadow-none text-white hover:text-sky-300 flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
+                              className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
                             >
                               {isMuted || volume === 0 ? (
                                 <VolumeX className="w-4 h-4 text-rose-400" />
@@ -3137,7 +4585,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             >
                               <div className="relative w-full h-1 rounded-full bg-white/30 overflow-hidden">
                                 <div
-                                  className="absolute inset-0 bg-white"
+                                  className={`absolute inset-0 ${ctrlVolumeFillClass}`}
                                   style={{
                                     transformOrigin: 'left center',
                                     transform: `scaleX(${isMuted ? 0 : volume})`,
@@ -3146,7 +4594,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 />
                               </div>
                               <div
-                                className="pointer-events-none absolute top-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]"
+                                className={`pointer-events-none absolute top-1/2 w-2.5 h-2.5 rounded-full ${ctrlVolumeThumbClass}`}
                                 style={{
                                   left: `${(isMuted ? 0 : volume) * 100}%`,
                                   transform: 'translate3d(-50%, -50%, 0)'
@@ -3154,11 +4602,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               />
                             </div>
                           </div>
-
-                          {/* Tabular Monospace Timestamp */}
-                          <span className="text-[11px] sm:text-xs font-mono font-semibold text-white/95 tabular-nums whitespace-nowrap">
-                            {formatTime(effectiveTime)} / {formatTime(effectiveTotalDuration)}
-                          </span>
                         </div>
 
                         {/* Right Group: Quality, Speed, PiP, Fullscreen */}
@@ -3175,7 +4618,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                       onClick={() => handleSelectQuality(q)}
                                       className={`no-liquid py-0.5 bg-transparent border-none shadow-none text-[12px] font-mono tabular-nums flex items-center gap-1 cursor-pointer transition ${
                                         videoQuality === q
-                                          ? 'text-sky-400 font-black scale-105'
+                                          ? `${ctrlAccentTextClass} font-black scale-105`
                                           : 'text-white/85 font-semibold hover:text-white'
                                       }`}
                                     >
@@ -3195,8 +4638,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 aria-label="Video Quality"
                                 className={`no-liquid p-1 bg-transparent border-none shadow-none flex items-center gap-1 cursor-pointer active:scale-90 transition ${
                                   videoQuality !== 'auto'
-                                    ? 'text-sky-400 hover:text-sky-300'
-                                    : 'text-white hover:text-sky-300'
+                                    ? ctrlButtonActiveClass
+                                    : ctrlButtonHoverClass
                                 }`}
                               >
                                 <SlidersHorizontal className="w-4 h-4" />
@@ -3218,7 +4661,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                     onClick={() => handleSelectRate(rate)}
                                     className={`no-liquid py-0.5 bg-transparent border-none shadow-none text-[12px] font-mono tabular-nums flex items-center gap-1 cursor-pointer transition ${
                                       playbackRate === rate
-                                        ? 'text-sky-400 font-black scale-105'
+                                        ? `${ctrlAccentTextClass} font-black scale-105`
                                         : 'text-white/85 font-semibold hover:text-white'
                                     }`}
                                   >
@@ -3238,8 +4681,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               aria-label="Playback Speed"
                               className={`no-liquid p-1 bg-transparent border-none shadow-none flex items-center gap-1 cursor-pointer active:scale-90 transition ${
                                 playbackRate !== 1
-                                  ? 'text-sky-400 hover:text-sky-300'
-                                  : 'text-white hover:text-sky-300'
+                                  ? ctrlButtonActiveClass
+                                  : ctrlButtonHoverClass
                               }`}
                             >
                               <Gauge className="w-4 h-4" />
@@ -3255,7 +4698,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               type="button"
                               onClick={handleTogglePiP}
                               aria-label="Picture in Picture"
-                              className="no-liquid p-1 bg-transparent border-none shadow-none text-white hover:text-sky-300 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                              className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition`}
                             >
                               <PictureInPicture2 className="w-4 h-4" />
                             </button>
@@ -3266,7 +4709,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             type="button"
                             onClick={handleToggleFullscreen}
                             aria-label="Fullscreen"
-                            className="no-liquid p-1 bg-transparent border-none shadow-none text-white hover:text-sky-300 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                            className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition`}
                           >
                             {isFullscreen || isRotatedLandscape ? (
                               <Minimize className="w-5 h-5" />
@@ -3314,40 +4757,41 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </div>
           </div>
         ) : (
-          /* GOOGLE DRIVE NATIVE PDF READER WITH FLOATING TOP-RIGHT CLOSE & BOTTOM-CENTER ZOOM CONTROLS */
+          /* PDF / DOCUMENT READER */
           <div className="relative flex-1 min-h-0 w-full h-full flex flex-col bg-[#111623]">
-            {/* Subtle Floating Document Title Pill (Top-Left, Non-Blocking) */}
-            <div className="pointer-events-none absolute top-3 left-3 z-30 max-w-[calc(100%-5.25rem)]">
-              <div className="inline-flex items-center gap-2 max-w-full px-3.5 py-2 rounded-full bg-slate-950/80 border border-white/15 shadow-[0_8px_22px_rgba(0,0,0,0.4)]">
-                <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <h2 className="text-xs font-bold text-white truncate">
-                  {material.title}
-                </h2>
-              </div>
-            </div>
+            {(isPhotoMaterial ||
+              Boolean(cloudLoadError) ||
+              (isCloudUrl && !resolvedCloudObjectUrl) ||
+              pdfAutoFallbackToDrive ||
+              !canvasPdfSourceUrl) && (
+              <>
+                <div className="pointer-events-none absolute top-3 left-3 z-30 max-w-[calc(100%-5.25rem)]">
+                  <div className="inline-flex items-center gap-2 max-w-full px-3.5 py-2 rounded-full bg-slate-950/80 border border-white/15 shadow-[0_8px_22px_rgba(0,0,0,0.4)]">
+                    <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <h2 className="text-xs font-bold text-white truncate">
+                      {material.title}
+                    </h2>
+                  </div>
+                </div>
 
-            {/* Floating Top-Right Cross Button to Cancel / Minimize PDF */}
-            <button
-              type="button"
-              onClick={handleClose}
-              aria-label="Close or minimize PDF"
-              title="Close / Minimize PDF (Esc)"
-              className="no-liquid absolute top-3 right-3 z-40 w-11 h-11 rounded-full bg-slate-950/90 hover:bg-rose-500 text-white border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.55)] flex items-center justify-center cursor-pointer active:scale-90 transition-transform duration-150"
-            >
-              <X className="w-5 h-5 stroke-[2.5]" />
-            </button>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  aria-label="Close or minimize PDF"
+                  title="Close / Minimize PDF (Esc)"
+                  className="no-liquid absolute top-3 right-3 z-40 w-11 h-11 rounded-full bg-slate-950/90 hover:bg-rose-500 text-white border border-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.55)] flex items-center justify-center cursor-pointer transition-colors duration-150"
+                >
+                  <X className="w-5 h-5 stroke-[2.5]" />
+                </button>
+              </>
+            )}
 
             <div
               className="study-pdf-wrapper relative flex-1 min-h-0 w-full bg-[#141926] overflow-hidden"
               data-pdf-wrapper="true"
             >
               {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#111623] text-sky-400 space-y-3">
-                  <div className="w-8 h-8 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
-                  <p className="text-xs font-mono font-bold text-slate-300">
-                    Loading Document ({cloudLoadPct}%)...
-                  </p>
-                </div>
+                <div className="h-full w-full bg-[#111623]" />
               ) : cloudLoadError ? (
                 <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
                   <AlertCircle className="w-9 h-9 text-rose-400" />
@@ -3359,20 +4803,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     src={isCloudUrl ? resolvedCloudObjectUrl : rawMaterialUrl}
                     alt={material.title}
                     className="max-w-full max-h-full object-contain rounded-lg"
-                    style={{
-                      transform: `scale(${pdfZoom})`,
-                      transformOrigin: 'center center',
-                      transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-                      willChange: 'transform'
-                    }}
                   />
-                </div>
-              ) : !isCloudUrl && !pdfCacheLookupDone && !pdfAutoFallbackToDrive ? (
-                <div className="h-full min-h-[260px] flex flex-col items-center justify-center gap-3 text-sky-400">
-                  <div className="w-8 h-8 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
-                  <p className="text-xs font-mono font-bold text-slate-300">
-                    Opening {material.title}...
-                  </p>
                 </div>
               ) : !pdfAutoFallbackToDrive && canvasPdfSourceUrl ? (
                 <MobilePdfCanvasViewer
@@ -3380,128 +4811,35 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   src={canvasPdfSourceUrl}
                   cacheKey={pdfCacheKey}
                   title={material.title}
+                  isOldUi={isOldUi}
+                  isFullscreen={isFullscreen}
+                  onToggleFullscreen={() => {
+                    void handleToggleFullscreen();
+                  }}
+                  onDownload={handleDirectDownloadInViewer}
+                  isDriveAuthMissing={!driveAccessToken}
+                  isDriveSigningIn={isDriveSigningIn}
+                  onUnlockDrive={() => {
+                    void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
+                  }}
+                  nativeViewerUrl={embeddableDocumentUrl || undefined}
                   onAutoFallback={embeddableDocumentUrl ? handlePdfCanvasFailure : undefined}
+                  onClose={handleClose}
                 />
               ) : embeddableDocumentUrl ? (
-                <>
-                  {!iframeLoaded && (
-                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#111623] text-sky-400 space-y-3 pointer-events-none">
-                      <div className="w-8 h-8 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
-                      <p className="text-xs font-mono font-bold text-slate-300">
-                        Opening PDF Document...
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Scrollable 120fps GPU-Scaled Viewport for Embedded PDF Reader */}
-                  <div
-                    className="w-full h-full overflow-auto bg-[#141926]"
-                    style={{ WebkitOverflowScrolling: 'touch' }}
-                  >
-                    <div
-                      style={
-                        pdfZoom >= 1
-                          ? {
-                              position: 'relative',
-                              width: `${pdfZoom * 100}%`,
-                              height: `${pdfZoom * 100}%`,
-                              minWidth: '100%',
-                              minHeight: '100%'
-                            }
-                          : {
-                              position: 'relative',
-                              width: '100%',
-                              height: '100%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center'
-                            }
-                      }
-                    >
-                      <div
-                        style={
-                          pdfZoom >= 1
-                            ? {
-                                position: 'absolute',
-                                top: 0,
-                                left: 0,
-                                width: `${100 / pdfZoom}%`,
-                                height: `${100 / pdfZoom}%`,
-                                transform: `translate3d(0, 0, 0) scale(${pdfZoom})`,
-                                transformOrigin: 'top left',
-                                transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-                                willChange: 'transform'
-                              }
-                            : {
-                                width: '100%',
-                                height: '100%',
-                                transform: `translate3d(0, 0, 0) scale(${pdfZoom})`,
-                                transformOrigin: 'center center',
-                                transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-                                willChange: 'transform'
-                              }
-                        }
-                      >
-                        <iframe
-                          key={embeddableDocumentUrl}
-                          ref={pdfIframeRef}
-                          src={embeddableDocumentUrl}
-                          title={material.title}
-                          onLoad={() => setIframeLoaded(true)}
-                          className="w-full h-full border-none block bg-[#141926]"
-                          allow="fullscreen"
-                          referrerPolicy="no-referrer-when-downgrade"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </>
+                <iframe
+                  key={embeddableDocumentUrl}
+                  ref={pdfIframeRef}
+                  src={embeddableDocumentUrl}
+                  title={material.title}
+                  className="w-full h-full border-none block bg-[#141926]"
+                  allow="fullscreen"
+                  referrerPolicy="no-referrer-when-downgrade"
+                />
               ) : (
                 <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
                   <AlertCircle className="w-9 h-9 text-rose-400" />
                   <p className="text-sm font-bold text-white">Document preview unavailable.</p>
-                </div>
-              )}
-
-              {/* Floating Middle-Bottom Zoom In & Zoom Out Control Pill */}
-              {((embeddableDocumentUrl && (pdfAutoFallbackToDrive || !canvasPdfSourceUrl)) || isPhotoMaterial) && !cloudLoadError && (
-                <div
-                  style={{
-                    bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)'
-                  }}
-                  className="pointer-events-auto absolute left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full bg-slate-950/92 border border-white/20 shadow-[0_12px_34px_rgba(0,0,0,0.6)]"
-                >
-                  <button
-                    type="button"
-                    onClick={handlePdfZoomOut}
-                    disabled={pdfZoom <= 0.6}
-                    aria-label="Zoom out PDF"
-                    title="Zoom Out (-)"
-                    className="no-liquid w-10 h-10 rounded-full bg-white/10 hover:bg-sky-500/85 disabled:opacity-35 disabled:hover:bg-white/10 text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
-                  >
-                    <ZoomOut className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handlePdfZoomReset}
-                    aria-label="Reset zoom to 100%"
-                    title="Reset Zoom (0)"
-                    className="no-liquid min-w-[54px] h-10 px-2.5 rounded-full hover:bg-white/10 text-xs font-mono font-bold text-white tabular-nums flex items-center justify-center cursor-pointer transition"
-                  >
-                    {Math.round(pdfZoom * 100)}%
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handlePdfZoomIn}
-                    disabled={pdfZoom >= 2.6}
-                    aria-label="Zoom in PDF"
-                    title="Zoom In (+)"
-                    className="no-liquid w-10 h-10 rounded-full bg-white/10 hover:bg-sky-500/85 disabled:opacity-35 disabled:hover:bg-white/10 text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
-                  >
-                    <ZoomIn className="w-4 h-4" />
-                  </button>
                 </div>
               )}
             </div>
