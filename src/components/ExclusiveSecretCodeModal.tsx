@@ -8,10 +8,15 @@ import { useStudy } from '../context/StudyContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   verifyAndLockKeyOnline,
+  getLocalDeviceVerification,
   detectUserDeviceName,
   getDetectedDeviceNameSync,
   getDeviceBadge
 } from '../utils/deviceKeyVerification';
+import {
+  getLifetimeMultiDeviceKeyConfig,
+  getSyncedLocalActivation
+} from '../utils/twentyThousandKeys';
 import { getOrCreateRecognizedDeviceId } from '../services/authAndDeviceService';
 
 const EXCLUSIVE_UNLOCK_STORAGE_KEY = 'study_alpha_exclusive_unlocked_v2';
@@ -90,9 +95,34 @@ export function isExclusiveContentUnlocked(): boolean {
     if (claimedAdminDevice && claimedAdminDevice.trim().length > 0) {
       return true;
     }
+
+    // Check if device has an active lifetime all-access verification (e.g. 'dinu')
+    const localVer = getLocalDeviceVerification();
+    if (localVer?.verified && localVer?.unlocksAll) {
+      return true;
+    }
+
     const raw = localStorage.getItem(EXCLUSIVE_UNLOCK_STORAGE_KEY);
     if (!raw) return false;
     const parsed = JSON.parse(raw);
+
+    // If unlocked via a multi-device lifetime key (e.g. 'dinu'), verify this device is still in live slots
+    if (parsed?.code && getLifetimeMultiDeviceKeyConfig(parsed.code)) {
+      const currentDeviceId = getOrCreateRecognizedDeviceId();
+      const liveRec = getSyncedLocalActivation(parsed.code);
+      if (
+        liveRec &&
+        liveRec.isUsed &&
+        Array.isArray(liveRec.boundDeviceIds) &&
+        liveRec.boundDeviceIds.length > 0 &&
+        !liveRec.boundDeviceIds.includes(currentDeviceId)
+      ) {
+        localStorage.removeItem(EXCLUSIVE_UNLOCK_STORAGE_KEY);
+        return false;
+      }
+      return true;
+    }
+
     if (parsed?.permanent === true) return true;
     if (typeof parsed?.expiresAt === 'number') {
       if (Date.now() < parsed.expiresAt) {
@@ -191,6 +221,29 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
     triggerHaptic('light', hapticsEnabled);
 
     try {
+      // 0. Check Lifetime 5-Device All-Access Keys (e.g. 'dinu' -> unlocks Exclusive + Aarambh Batch + MPS Works forever)
+      if (getLifetimeMultiDeviceKeyConfig(clean)) {
+        const detectedName = await detectUserDeviceName().catch(() => getDetectedDeviceNameSync());
+        const vipResult = await verifyAndLockKeyOnline(clean, detectedName);
+        if (vipResult.success) {
+          setIsVerifying(false);
+          setIsSuccess(true);
+          playSound('success', soundEnabled);
+          triggerHaptic('success', hapticsEnabled);
+          showToast(
+            vipResult.message ||
+              'Lifetime VIP unlocked: Exclusive Content, Aarambh Batch & MPS Works!',
+            'success'
+          );
+          scheduleSuccessCallback();
+          return;
+        }
+        setIsVerifying(false);
+        setError(vipResult.message || 'Device limit reached for this key.');
+        playSound('error', soundEnabled);
+        return;
+      }
+
       // 1. Check Unlimited Master Codes
       if (MASTER_EXCLUSIVE_KEYS.includes(clean)) {
         saveExclusiveUnlockState(clean, true);
@@ -288,9 +341,17 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
         onClick={(e) => {
           if (e.target === e.currentTarget && !isVerifying) onClose();
         }}
-        className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto bg-black/85 font-sans text-slate-100"
+        className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto font-sans text-slate-100"
       >
-        <div className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#080D15] border border-blue-900/70 p-5 sm:p-6 space-y-4 shadow-2xl">
+        <div
+          aria-hidden="true"
+          data-accent="exclusive"
+          className="premium-keycode-backdrop animate-backdropFade"
+        />
+        <div
+          data-accent="exclusive"
+          className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto rounded-2xl premium-keycode-modal p-5 sm:p-6 space-y-4"
+        >
           <div className="flex items-start justify-between gap-3 border-b border-blue-950/80 pb-3.5">
             <div>
               <div className="text-xs font-semibold text-blue-400">
@@ -398,12 +459,17 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
       }}
       className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
     >
-      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
+      <div
+        aria-hidden="true"
+        data-accent="exclusive"
+        className="premium-keycode-backdrop animate-backdropFade"
+      />
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-glass-modal p-5 sm:p-7 text-[#14171F] dark:text-[#F2F4F8]"
+        data-accent="exclusive"
+        className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto rounded-[28px] premium-keycode-modal p-5 sm:p-7 text-[#14171F] dark:text-[#F2F4F8]"
       >
         {/* Top Row: Simple Icon + Title + Close Button */}
         <div className="flex items-start justify-between gap-3 mb-5">
@@ -418,10 +484,10 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
               {isSuccess ? <Unlock className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
             </div>
             <div>
-              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#14171F]">
+              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#14171F] dark:text-[#F2F4F8]">
                 {isSuccess ? 'Folder Unlocked' : 'Exclusive Folder Password'}
               </h2>
-              <p className="text-xs sm:text-sm font-semibold mt-0.5 text-[#5A6275]">
+              <p className="text-xs sm:text-sm font-semibold mt-0.5 text-[#5A6275] dark:text-slate-400">
                 Enter your access code below to open this folder.
               </p>
             </div>
@@ -432,7 +498,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
             onClick={onClose}
             disabled={isVerifying}
             aria-label="Close password box"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition cursor-pointer liquid-btn liquid-acrylic-tile text-[#5A6275]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition cursor-pointer liquid-btn premium-keycode-btn-secondary text-[#5A6275] dark:text-slate-300 hover:text-[#14171F] dark:hover:text-white"
           >
             <X className="w-4 h-4" />
           </button>
@@ -443,7 +509,7 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
           <div>
             <label
               htmlFor="exclusive-password-input"
-              className="block text-xs font-extrabold uppercase tracking-wider mb-2 text-[#14171F]"
+              className="block text-xs font-extrabold uppercase tracking-wider mb-2 text-[#14171F] dark:text-slate-200"
             >
               Password / Access Code
             </label>
@@ -461,14 +527,14 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
                 placeholder="enter code"
                 autoComplete="off"
                 spellCheck={false}
-                className="w-full rounded-full px-5 py-3.5 pr-12 text-base sm:text-lg font-extrabold tracking-wide focus:outline-none transition liquid-acrylic-input text-[#14171F] placeholder-[#5A6275]/60 focus:ring-2 focus:ring-sky-500/45 shadow-inner"
+                className="w-full rounded-full px-5 py-3.5 pr-12 text-base sm:text-lg font-extrabold tracking-wide focus:outline-none transition premium-keycode-input text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275]/70 dark:placeholder-slate-400/70 focus:ring-2 focus:ring-sky-500/45"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 tabIndex={-1}
                 aria-label={showPassword ? 'Hide code' : 'Show code'}
-                className="absolute right-3 p-2 rounded-full cursor-pointer text-[#5A6275] hover:text-[#14171F]"
+                className="absolute right-3 p-2 rounded-full cursor-pointer text-[#5A6275] dark:text-slate-400 hover:text-[#14171F] dark:hover:text-white transition-colors"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -490,13 +556,13 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
             </div>
           )}
 
-          {/* Pill-Shaped Liquid Touch Action Buttons */}
+          {/* Action Buttons */}
           <div className="flex items-center gap-3 pt-1">
             <button
               type="button"
               onClick={onClose}
               disabled={isVerifying}
-              className="flex-1 py-3.5 px-5 rounded-full text-xs sm:text-sm font-extrabold transition cursor-pointer liquid-btn liquid-acrylic-tile text-[#14171F] dark:text-slate-200"
+              className="flex-1 py-3.5 px-5 rounded-full text-xs sm:text-sm font-extrabold transition cursor-pointer liquid-btn premium-keycode-btn-secondary text-[#14171F] dark:text-slate-100"
             >
               Back
             </button>

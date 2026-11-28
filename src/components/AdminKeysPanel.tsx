@@ -21,6 +21,7 @@ import {
   resetSingleKeyInFirebase
 } from '../utils/deviceKeyVerification';
 import {
+  LIFETIME_MULTI_DEVICE_KEYS,
   generate20000KeyCollection,
   subscribeToCloudKeyUpdates,
   regenerateNew20000KeyBatch,
@@ -160,7 +161,7 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
       let status: 'UNUSED' | 'USED' | 'EXPIRED' = 'UNUSED';
       if (!info.isUsed) {
         unused++;
-      } else if (now >= info.expiresAt) {
+      } else if (info.type !== 'LIFETIME' && now >= info.expiresAt) {
         expired++;
         status = 'EXPIRED';
       } else {
@@ -168,7 +169,13 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
         status = 'USED';
       }
 
-      if (filterStatus === 'SPECIAL' && !SPECIAL_1HR_KEYS.includes(code)) continue;
+      if (
+        filterStatus === 'SPECIAL' &&
+        !SPECIAL_1HR_KEYS.includes(code) &&
+        info.type !== 'LIFETIME'
+      ) {
+        continue;
+      }
       if (filterStatus !== 'ALL' && filterStatus !== 'SPECIAL' && status !== filterStatus) continue;
       if (q && !code.toLowerCase().includes(q) && !(info.boundDevice || '').toLowerCase().includes(q)) {
         continue;
@@ -367,6 +374,92 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               </div>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* 2.5. Lifetime Multi-Device VIP Keys (Exclusive + Aarambh Batch + MPS Works) */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
+          <div className="flex items-center gap-2.5">
+            <Key className="w-4 h-4 text-emerald-500" />
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                Lifetime All-Access VIP Keys
+              </h3>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
+                Unlocks Exclusive Content, Aarambh Batch &amp; MPS Works forever with strict device slot caps.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3">
+          {Object.values(LIFETIME_MULTI_DEVICE_KEYS).map((cfg) => {
+            const info = allAdminKeysCache[cfg.key] || allAdminKeysCache[cfg.key.toUpperCase()];
+            const boundIds = Array.isArray(info?.boundDeviceIds)
+              ? info!.boundDeviceIds
+              : info?.boundDeviceId
+              ? [info.boundDeviceId]
+              : [];
+            const boundDevices = Array.isArray(info?.boundDevices) ? info!.boundDevices : [];
+            const usedCount = boundIds.length;
+            const isFull = usedCount >= cfg.maxDevices;
+
+            return (
+              <div
+                key={cfg.key}
+                className="p-4 rounded-[18px] liquid-acrylic-tile flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-300 text-sm sm:text-base">
+                      {cfg.key}
+                    </span>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+                      Lifetime · {usedCount}/{cfg.maxDevices} Devices
+                    </span>
+                    {isFull && (
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300">
+                        Max Limit Reached
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-semibold text-[#5A6275] dark:text-[#9AA3B8]">
+                    Unlocks: {cfg.scopeLabel}
+                  </p>
+                  {boundDevices.length > 0 && (
+                    <p className="text-[11px] font-mono text-[#5A6275] dark:text-[#9AA3B8] break-words">
+                      Active Devices: {boundDevices.join(' · ')}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyKey(cfg.key)}
+                    className="liquid-btn px-3 py-1.5 rounded-full liquid-acrylic-card text-[#14171F] dark:text-[#F2F4F8] text-xs font-bold cursor-pointer flex items-center gap-1 min-h-[36px]"
+                  >
+                    {copiedKey === cfg.key ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>Copy</span>
+                  </button>
+                  {usedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleResetKey(cfg.key)}
+                      className="liquid-btn px-3 py-1.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer min-h-[36px]"
+                    >
+                      Reset Slots
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -657,17 +750,26 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
                 displayedEntries.map(([keyCode, info]) => {
                   let status: 'UNUSED' | 'USED' | 'EXPIRED' = 'UNUSED';
                   if (info.isUsed) {
-                    status = nowSnapshot >= info.expiresAt ? 'EXPIRED' : 'USED';
+                    status =
+                      info.type !== 'LIFETIME' && nowSnapshot >= info.expiresAt
+                        ? 'EXPIRED'
+                        : 'USED';
                   }
                   const statusLabel =
-                    status === 'UNUSED' ? 'Unused' : status === 'USED' ? 'Active' : 'Expired';
+                    status === 'UNUSED'
+                      ? 'Unused'
+                      : info.type === 'LIFETIME'
+                      ? `${info.boundDeviceIds?.length || 1}/${info.maxDevices || 5} Active`
+                      : status === 'USED'
+                      ? 'Active'
+                      : 'Expired';
                   const statusColor =
                     status === 'UNUSED'
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : status === 'USED'
                       ? 'text-sky-600 dark:text-sky-400'
                       : 'text-rose-600 dark:text-rose-400';
-                  const isSpecial = SPECIAL_1HR_KEYS.includes(keyCode);
+                  const isSpecial = SPECIAL_1HR_KEYS.includes(keyCode) || info.type === 'LIFETIME';
 
                   return (
                     <tr
@@ -677,7 +779,9 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
                       <td className="p-3.5 font-mono font-bold whitespace-nowrap">
                         <span
                           className={
-                            isSpecial
+                            info.type === 'LIFETIME'
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : isSpecial
                               ? 'text-amber-700 dark:text-amber-300'
                               : 'text-[#14171F] dark:text-[#F2F4F8]'
                           }
@@ -686,7 +790,11 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
                         </span>
                       </td>
                       <td className="p-3.5 text-[#5A6275] dark:text-[#9AA3B8] whitespace-nowrap">
-                        {info.type === '1_HOUR' ? '1 Hour' : '28 Days'}
+                        {info.type === 'LIFETIME'
+                          ? `Lifetime (${info.maxDevices || 5} Dev)`
+                          : info.type === '1_HOUR'
+                          ? '1 Hour'
+                          : '28 Days'}
                       </td>
                       <td className={`p-3.5 font-semibold whitespace-nowrap ${statusColor}`}>
                         {statusLabel}
@@ -695,7 +803,9 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
                         {info.boundDevice || <span className="opacity-50">None</span>}
                       </td>
                       <td className="p-3.5 font-mono text-[#5A6275] dark:text-[#9AA3B8] tabular-nums whitespace-nowrap">
-                        {info.expiresAt && info.expiresAt > 0
+                        {info.type === 'LIFETIME'
+                          ? 'Lifetime'
+                          : info.expiresAt && info.expiresAt > 0
                           ? new Date(info.expiresAt).toLocaleDateString()
                           : 'Not started'}
                       </td>

@@ -53,6 +53,7 @@ import {
   saveMaterialsToIndexedDB
 } from '../utils/indexedDbCache';
 import { detectUserDeviceName } from '../utils/deviceKeyVerification';
+import { clearAllLocalKeyActivations } from '../utils/twentyThousandKeys';
 import {
   getStoredWorkerBaseUrl,
   subscribeToWorkerBaseUrl,
@@ -159,7 +160,7 @@ const HAPTICS_KEY = 'study_alpha_haptics_enabled';
 const THEME_KEY = 'study_alpha_theme';
 const ADMIN_PIN_KEY = 'study_alpha_admin_pin_unlocked';
 const ADMIN_DEVICE_CLAIMED_KEY = 'study_alpha_admin_device_claimed_v1';
-const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v3';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v4';
 
 function isAdminDeviceClaimed(): boolean {
   try {
@@ -1025,13 +1026,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const completeOnboardingChoice = useCallback(
     async (choice: UiExperienceMode) => {
-      const wasInWorkspace = !onboardingRequired;
       const res = authUser
         ? await lockPermanentUiDecision(authUser, choice)
         : lockLocalUiDecisionDeferred(choice, recognizedDeviceName);
       hasCompletedSessionIntroRef.current = true;
       setUiModeState(res.uiMode);
       setOnboardingRequired(false);
+      setModeSwitchTransition(null);
+      if (modeSwitchTimerRef.current) {
+        window.clearTimeout(modeSwitchTimerRef.current);
+        modeSwitchTimerRef.current = null;
+      }
       if (res.uiMode === 'old') {
         setThemeState('dark');
         applyThemeToDom('dark', 'old');
@@ -1039,24 +1044,14 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setThemeState('light');
         applyThemeToDom('light', 'varom');
       }
-      if (wasInWorkspace) {
-        if (modeSwitchTimerRef.current) {
-          window.clearTimeout(modeSwitchTimerRef.current);
-        }
-        setModeSwitchTransition(res.uiMode);
-        modeSwitchTimerRef.current = window.setTimeout(() => {
-          setModeSwitchTransition(null);
-          modeSwitchTimerRef.current = null;
-        }, res.uiMode === 'varom' ? 2000 : 650);
-      }
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
       showToast(
-        res.uiMode === 'old' ? 'Welcome to Old UI (Free Classic Mode)' : 'Welcome to Varom UI (Light Mode)',
+        res.uiMode === 'old' ? 'Switched to Old UI' : 'Switched to Varom UI',
         'success'
       );
     },
-    [authUser, onboardingRequired, recognizedDeviceName, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
+    [authUser, recognizedDeviceName, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
   );
 
   // Instant content availability: Pre-warm RAM cache & load high-performance IndexedDB cache in background at startup
@@ -1123,7 +1118,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('pagehide', handlePageHide);
 
-    // Automatically purge stale pre-Epoch-3 devices from Firestore once on startup
+    // Automatically purge stale pre-Epoch-4 devices & access keys from Firestore once on startup
     if (!didBootPurgeRef.current) {
       didBootPurgeRef.current = true;
       void purgeLegacyAndPreEpochDevicesOnBoot();
@@ -1133,12 +1128,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!active) return;
       void removeOwnLiveSessionDoc();
       clearLocalStateForFullDeviceRestart(triggeredAt);
+      clearAllLocalKeyActivations();
       void signOutGoogleAccount().catch(() => {});
       setActivePreviewMaterial(null);
       setSelectedSubjectId(null);
       setSelectedSubFolderId(null);
       setSearchQuery('');
-      setIsSignInDeferred(true);
+      setIsSignInDeferred(false);
       setOnboardingRequired(true);
       showToast(
         `App updated & restarting device${triggeredBy ? ` (${triggeredBy})` : ''}...`,
@@ -1152,6 +1148,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const unsubRemoteReset = subscribeToOwnLiveSessionReset((resetRequestedAt, resetBy) => {
       if (!active) return;
       clearLocalUiAndTempStateOnRemoteReset(resetRequestedAt);
+      clearAllLocalKeyActivations();
       setActivePreviewMaterial(null);
       setSelectedSubjectId(null);
       setSelectedSubFolderId(null);
@@ -1159,7 +1156,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setUiModeState('varom');
       setThemeState('light');
       applyThemeToDom('light', 'varom');
-      setIsSignInDeferred(true);
+      setIsSignInDeferred(false);
       setOnboardingRequired(true);
 
       try {

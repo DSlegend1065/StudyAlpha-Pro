@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { triggerHaptic } from '../utils/soundAndHaptics';
 import { useStudy } from '../context/StudyContext';
+import { ProgressiveFolderImage } from './ProgressiveFolderImage';
 
 interface AppLoadingScreenProps {
   onComplete: () => void;
@@ -152,11 +153,11 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
           </div>
 
           <div className="relative z-10 w-14 h-14 rounded-2xl overflow-hidden liquid-acrylic-card p-1 shadow-lg">
-            <img
+            <ProgressiveFolderImage
               src="/a_polished_high_contrast_futuristic_neon_gaming.png"
               alt="Study Alpha pro"
-              loading="eager"
-              decoding="sync"
+              priority="high"
+              wrapperClassName="w-full h-full rounded-xl overflow-hidden"
               className="w-full h-full object-cover rounded-xl"
             />
           </div>

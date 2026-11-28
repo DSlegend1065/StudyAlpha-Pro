@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   UploadCloud,
   FileText,
@@ -19,6 +19,12 @@ import {
   formatFileBytes
 } from '../utils/cloudFileStorage';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import {
+  analyzeLinkAgainstMaterials,
+  findDuplicateByFileMetadata
+} from '../utils/linkIntelligence';
+import { DuplicateLinkAlertBanner } from './DuplicateLinkAlertBanner';
+import { extractMidframeFromFile } from '../utils/videoMidframeExtractor';
 
 interface ExclusiveVideoUploadModalProps {
   isOpen: boolean;
@@ -39,13 +45,22 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   targetSubjectTitle,
   availableSubFolders
 }) => {
-  const { createStudyMaterial, showToast, soundEnabled, hapticsEnabled } = useStudy();
+  const {
+    studyMaterials,
+    subjects,
+    subFolders,
+    createStudyMaterial,
+    showToast,
+    soundEnabled,
+    hapticsEnabled
+  } = useStudy();
   const effectiveSubjectId = targetSubjectId || 'exclusive_content';
   const isExclusive = effectiveSubjectId.startsWith('exclusive_');
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [resourceUrlInput, setResourceUrlInput] = useState<string>('');
   const [uploadMode, setUploadMode] = useState<'file' | 'link'>('link');
+  const [allowDuplicateUpload, setAllowDuplicateUpload] = useState<boolean>(false);
 
   const [title, setTitle] = useState<string>('');
   const [chapter, setChapter] = useState<string>(isExclusive ? 'Exclusive Pack' : 'Study Notes');
@@ -66,6 +81,46 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef<boolean>(false);
+  const lastAlertedDupKeyRef = useRef<string>('');
+
+  const linkAnalysis = useMemo(
+    () =>
+      analyzeLinkAgainstMaterials(resourceUrlInput, studyMaterials, subjects, subFolders, {
+        targetSubjectId: effectiveSubjectId,
+        targetSubFolderId: subFolderId,
+        includeExclusive: true
+      }),
+    [resourceUrlInput, studyMaterials, subjects, subFolders, effectiveSubjectId, subFolderId]
+  );
+
+  const fileDuplicateAnalysis = useMemo(() => {
+    if (!selectedFile) return null;
+    const matches = findDuplicateByFileMetadata(
+      selectedFile.name,
+      formatFileBytes(selectedFile.size),
+      studyMaterials,
+      subjects,
+      subFolders
+    );
+    if (matches.length === 0) return null;
+    return {
+      fingerprint: {
+        rawUrl: selectedFile.name,
+        cleanedUrl: selectedFile.name,
+        isLikelyLink: true,
+        providerLabel: 'Device File',
+        mediaKind: 'link' as const,
+        canonicalKey: `file:${selectedFile.name}:${selectedFile.size}`,
+        extractedId: null,
+        normalizedUrl: selectedFile.name,
+        fileSlug: selectedFile.name.toLowerCase(),
+        suggestedTitle: null
+      },
+      isDuplicate: true,
+      hasExactDuplicate: matches.some((m) => m.confidence === 'exact'),
+      matches
+    };
+  }, [selectedFile, studyMaterials, subjects, subFolders]);
 
   // Reset form fields ONLY when the modal transitions from closed -> open (never mid-submit)
   useEffect(() => {
@@ -79,6 +134,8 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       setIsRecognizing(false);
       setUploadProgressPct(0);
       setUploadStatusText('');
+      setAllowDuplicateUpload(false);
+      lastAlertedDupKeyRef.current = '';
       setSubFolderId(
         isExclusive
           ? currentSubFolderId === 'photos'
@@ -93,6 +150,27 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, currentSubFolderId, initialCategoryFolderId, isExclusive]);
+
+  useEffect(() => {
+    setAllowDuplicateUpload(false);
+    const activeDup = uploadMode === 'link' ? linkAnalysis : fileDuplicateAnalysis;
+    const key = activeDup?.isDuplicate ? activeDup.fingerprint.canonicalKey : '';
+    if (key && lastAlertedDupKeyRef.current !== key) {
+      lastAlertedDupKeyRef.current = key;
+      playSound('pop', soundEnabled);
+      triggerHaptic('medium', hapticsEnabled);
+    } else if (!key) {
+      lastAlertedDupKeyRef.current = '';
+    }
+  }, [
+    uploadMode,
+    resourceUrlInput,
+    selectedFile,
+    linkAnalysis,
+    fileDuplicateAnalysis,
+    soundEnabled,
+    hapticsEnabled
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -149,7 +227,25 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
     if (isVideo) {
       setSubFolderId('lecture');
-      setRecognitionStatus('Video ready for direct HTML5 playback & live cloud sync.');
+      if (isExclusive) {
+        setIsRecognizing(true);
+        setRecognitionStatus('Capturing exact 50% middle frame DP...');
+        try {
+          const midFrame = await extractMidframeFromFile(file);
+          if (midFrame) {
+            setRecognizedThumbnail(midFrame);
+            setRecognitionStatus('Exact 50% middle frame DP ready.');
+          } else {
+            setRecognitionStatus('Video ready for direct HTML5 playback & live cloud sync.');
+          }
+        } catch {
+          setRecognitionStatus('Video ready for direct HTML5 playback & live cloud sync.');
+        } finally {
+          setIsRecognizing(false);
+        }
+      } else {
+        setRecognitionStatus('Video ready for direct HTML5 playback & live cloud sync.');
+      }
       return;
     }
 
@@ -184,6 +280,25 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
     if (uploadMode === 'link' && !resourceUrlInput.trim()) {
       showToast('Please enter a valid video, document, or photo URL', 'error');
+      return;
+    }
+
+    const activeDuplicate =
+      uploadMode === 'link'
+        ? linkAnalysis.isDuplicate
+          ? linkAnalysis.matches[0]
+          : null
+        : fileDuplicateAnalysis?.isDuplicate
+        ? fileDuplicateAnalysis.matches[0]
+        : null;
+
+    if (activeDuplicate && !allowDuplicateUpload) {
+      playSound('error', soundEnabled);
+      triggerHaptic('error', hapticsEnabled);
+      showToast(
+        `This content is already added as "${activeDuplicate.material.title}" in ${activeDuplicate.locationLabel}.`,
+        'error'
+      );
       return;
     }
 
@@ -400,6 +515,20 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                   </div>
                 )}
               </div>
+
+              {fileDuplicateAnalysis && (
+                <DuplicateLinkAlertBanner
+                  analysis={fileDuplicateAnalysis}
+                  variant="dark"
+                  compact
+                  allowDuplicateOverride={allowDuplicateUpload}
+                  onToggleAllowDuplicate={setAllowDuplicateUpload}
+                  onClearLink={() => {
+                    setSelectedFile(null);
+                    setAllowDuplicateUpload(false);
+                  }}
+                />
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -414,12 +543,28 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                   onChange={(e) => handleUrlInputChange(e.target.value)}
                   placeholder="Paste video, PDF, or image URL"
                   className={`w-full rounded-xl border bg-slate-950/80 px-4 py-3 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none font-mono ${
-                    isExclusive
+                    linkAnalysis.isDuplicate
+                      ? 'border-amber-400/70 focus:border-amber-400'
+                      : isExclusive
                       ? 'border-pink-500/35 focus:border-pink-400'
                       : 'border-sky-500/35 focus:border-sky-400'
                   }`}
                 />
               </div>
+
+              <DuplicateLinkAlertBanner
+                analysis={linkAnalysis}
+                variant="dark"
+                compact
+                allowDuplicateOverride={allowDuplicateUpload}
+                onToggleAllowDuplicate={setAllowDuplicateUpload}
+                onClearLink={() => {
+                  setResourceUrlInput('');
+                  setRecognizedThumbnail('');
+                  setRecognitionStatus('');
+                  setAllowDuplicateUpload(false);
+                }}
+              />
             </div>
           )}
 

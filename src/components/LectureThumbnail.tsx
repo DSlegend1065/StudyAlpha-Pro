@@ -4,11 +4,19 @@ import {
   extractGoogleDriveId,
   getGoogleDriveThumbnail,
   getGoogleDriveAltThumbnail,
-  getDirectGoogleDriveStreamUrl,
   isDirectVideoFileUrl
 } from '../utils/driveUtils';
-import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
+import { isCloudFileUrl } from '../utils/cloudFileStorage';
 import { getRuntimeOptimizationState } from '../services/backgroundOptimizerService';
+import {
+  buildVideoFrameCacheKey,
+  extractVideoFrameThumbnail,
+  getCachedVideoFrameSync,
+  subscribeMidframeReady
+} from '../utils/videoMidframeExtractor';
+import { isSlowConnection, isVerySlowConnection } from '../utils/networkAdaptation';
+import exclusiveFallbackFrame from '../assets/images/exclusive_video_fallback_1795818901219.jpg';
+import lectureFallbackFrame from '../assets/images/lecture_video_fallback_1795818901550.jpg';
 
 interface LectureThumbnailProps {
   url?: string;
@@ -21,8 +29,6 @@ interface LectureThumbnailProps {
 }
 
 const WARM_IMAGE_URL_CACHE = new Set<string>();
-const EXTRACTED_FRAME_CACHE = new Map<string, string>();
-const INFLIGHT_EXTRACTIONS = new Map<string, Promise<string | null>>();
 
 interface ObserverPoolEntry {
   observer: IntersectionObserver;
@@ -70,8 +76,8 @@ function observeThumbnailVisibility(
 }
 
 /**
- * Rejects any AI-generated, stock, or generic folder placeholder images so Aarambh Batch
- * and lecture cards display ONLY authentic user-provided thumbnails or real video frames.
+ * Rejects generic folder placeholder images or stock URLs so video cards prioritize
+ * real extracted middle frames or authentic user-provided thumbnails.
  */
 function isUsableCustomThumbnail(src: string | undefined | null): boolean {
   if (!src || !src.trim()) return false;
@@ -99,166 +105,24 @@ function isUsableCustomThumbnail(src: string | undefined | null): boolean {
 }
 
 /**
- * Resolves a playable video source URL for client-side frame extraction.
+ * Checks whether a saved thumbnailUrl is an already-captured local/uploaded data URL
+ * (such as the exact 50% middle frame captured during device video upload).
  */
-async function resolveExtractableVideoSource(rawUrl: string): Promise<{ src: string; revoke: boolean } | null> {
-  const clean = rawUrl.trim();
-  if (!clean) return null;
-
-  if (isCloudFileUrl(clean)) {
-    const resolved = await resolveCloudFileToObjectUrl(clean);
-    if (!resolved) return null;
-    if (resolved.mimeType && !resolved.mimeType.startsWith('video/')) {
-      return null;
-    }
-    return { src: resolved.objectUrl, revoke: false };
-  }
-
-  if (isDirectVideoFileUrl(clean) || clean.startsWith('blob:') || clean.startsWith('data:video/')) {
-    return { src: clean, revoke: false };
-  }
-
-  const driveId = extractGoogleDriveId(clean);
-  if (driveId) {
-    const driveStream = getDirectGoogleDriveStreamUrl(clean);
-    if (driveStream) {
-      return { src: driveStream, revoke: false };
-    }
-  }
-
-  return null;
+function isUploadedDataThumbnail(src: string | undefined | null): boolean {
+  return Boolean(src && src.trim().startsWith('data:image/'));
 }
 
 /**
- * Extracts a real frame from an HTML5 <video> element onto an offscreen canvas.
- * - Standard lectures (`!isExclusive`): captures frame at `currentTime = 0`.
- * - Exclusive content (`isExclusive`): seeks randomly strictly between 25% and 75%
- *   of `video.duration` on `loadedmetadata`, then captures the frame on `seeked`.
+ * Checks whether a saved thumbnailUrl is just Google Drive's auto-generated 0s preview image
+ * (so we still replace it with the true 50% middle frame).
  */
-function extractVideoFrameThumbnail(rawUrl: string, isExclusive: boolean): Promise<string | null> {
-  const cacheKey = `${isExclusive ? 'excl' : 'std'}::${rawUrl}`;
-  const cached = EXTRACTED_FRAME_CACHE.get(cacheKey);
-  if (cached) return Promise.resolve(cached);
-
-  const existing = INFLIGHT_EXTRACTIONS.get(cacheKey);
-  if (existing) return existing;
-
-  const task = (async (): Promise<string | null> => {
-    if (typeof document === 'undefined') return null;
-
-    const resolved = await resolveExtractableVideoSource(rawUrl).catch(() => null);
-    if (!resolved) return null;
-
-    return new Promise<string | null>((resolve) => {
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'metadata';
-      if (!resolved.src.startsWith('blob:') && !resolved.src.startsWith('data:')) {
-        video.crossOrigin = 'anonymous';
-      }
-
-      let settled = false;
-      const cleanup = (result: string | null) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timeoutId);
-        video.onloadedmetadata = null;
-        video.onloadeddata = null;
-        video.onseeked = null;
-        video.onerror = null;
-        try {
-          video.pause();
-          video.removeAttribute('src');
-          video.load();
-        } catch {}
-        if (result) {
-          EXTRACTED_FRAME_CACHE.set(cacheKey, result);
-        }
-        resolve(result);
-      };
-
-      const captureFrame = () => {
-        try {
-          const vw = video.videoWidth;
-          const vh = video.videoHeight;
-          if (!vw || !vh) {
-            cleanup(null);
-            return;
-          }
-          const targetW = Math.min(vw, 480);
-          const targetH = Math.max(1, Math.round((vh / vw) * targetW));
-          const canvas = document.createElement('canvas');
-          canvas.width = targetW;
-          canvas.height = targetH;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            cleanup(null);
-            return;
-          }
-          ctx.drawImage(video, 0, 0, targetW, targetH);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.76);
-          cleanup(dataUrl && dataUrl.length > 100 ? dataUrl : null);
-        } catch {
-          // Cross-origin tainted canvas or unsupported codec -> fail silently
-          cleanup(null);
-        }
-      };
-
-      const timeoutId = window.setTimeout(() => cleanup(null), 7000);
-
-      video.onloadedmetadata = () => {
-        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-        if (isExclusive && dur > 0.5) {
-          // Strictly seek randomly between 25% and 75% of total duration
-          const randomFraction = 0.25 + Math.random() * 0.5;
-          const targetTime = Math.max(0.1, Math.min(dur - 0.1, dur * randomFraction));
-          try {
-            video.currentTime = targetTime;
-          } catch {
-            captureFrame();
-          }
-        } else {
-          // Standard lecture: capture at currentTime = 0
-          try {
-            if (video.currentTime !== 0) {
-              video.currentTime = 0;
-            } else if (video.readyState >= 2) {
-              captureFrame();
-            }
-          } catch {
-            if (video.readyState >= 2) captureFrame();
-          }
-        }
-      };
-
-      video.onloadeddata = () => {
-        if (!isExclusive && video.currentTime === 0) {
-          captureFrame();
-        }
-      };
-
-      video.onseeked = () => {
-        captureFrame();
-      };
-
-      video.onerror = () => {
-        cleanup(null);
-      };
-
-      video.src = resolved.src;
-      try {
-        video.load();
-      } catch {
-        cleanup(null);
-      }
-    });
-  })().finally(() => {
-    INFLIGHT_EXTRACTIONS.delete(cacheKey);
-  });
-
-  INFLIGHT_EXTRACTIONS.set(cacheKey, task);
-  return task;
+function isAutoDriveThumbnailUrl(src: string | undefined | null): boolean {
+  if (!src) return false;
+  const lower = src.trim().toLowerCase();
+  return (
+    lower.includes('drive.google.com/thumbnail') ||
+    lower.includes('lh3.googleusercontent.com/d/')
+  );
 }
 
 const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
@@ -273,48 +137,80 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const hasCustomThumb = isUsableCustomThumbnail(thumbnailUrl);
-  const canExtractVideoFrame = Boolean(
+  const hasUploadedDataThumb = isUploadedDataThumbnail(thumbnailUrl);
+  const hasAuthenticNonDriveCustomThumb =
+    hasCustomThumb && !isAutoDriveThumbnailUrl(thumbnailUrl);
+  const ytId = extractYouTubeId(url);
+
+  const isExtractableUrl = Boolean(
     url &&
+      !ytId &&
       (isDirectVideoFileUrl(url) ||
         isCloudFileUrl(url) ||
         url.startsWith('blob:') ||
         url.startsWith('data:video/') ||
-        Boolean(extractGoogleDriveId(url)))
+        Boolean(extractGoogleDriveId(url)) ||
+        /^https?:\/\//i.test(url))
   );
 
-  const frameCacheKey = url ? `${isExclusive ? 'excl' : 'std'}::${url}` : '';
+  const frameCacheKey = url ? buildVideoFrameCacheKey(url, isExclusive) : '';
   const [extractedFrame, setExtractedFrame] = useState<string | null>(() =>
-    frameCacheKey ? EXTRACTED_FRAME_CACHE.get(frameCacheKey) || null : null
+    getCachedVideoFrameSync(url, isExclusive)
   );
+  const [midframeSeekFailed, setMidframeSeekFailed] = useState<boolean>(false);
+
+  const aiPlaceholderSrc = isExclusive ? exclusiveFallbackFrame : lectureFallbackFrame;
+
+  // Keep extractedFrame & failure state strictly in sync whenever url or isExclusive changes
+  useEffect(() => {
+    const syncHit = getCachedVideoFrameSync(url, isExclusive);
+    setExtractedFrame(syncHit);
+    setMidframeSeekFailed(false);
+  }, [frameCacheKey, url, isExclusive]);
+
+  // Live pub-sub: if another card or LecturePlayerModal finishes extracting the 50% middle frame,
+  // immediately apply it to this card without waiting for a reload.
+  useEffect(() => {
+    if (!url || !isExtractableUrl) return;
+    return subscribeMidframeReady(url, isExclusive, (dataUrl) => {
+      setExtractedFrame(dataUrl);
+      setMidframeSeekFailed(false);
+      setHasError(false);
+      setCandidateIdx(0);
+    });
+  }, [url, isExclusive, isExtractableUrl]);
 
   const candidates = useMemo(() => {
     const list: string[] = [];
+    // Extracted 50% middle frame is ALWAYS the primary DP for Exclusive Content and non-YouTube videos
+    if (extractedFrame) {
+      list.push(extractedFrame);
+    }
     if (hasCustomThumb) {
       list.push(thumbnailUrl!.trim());
     }
-    // For exclusive videos without a custom thumbnail, prioritize the randomized 25%–75% video frame
-    if (isExclusive && extractedFrame) {
-      list.push(extractedFrame);
-    }
-    const ytId = extractYouTubeId(url);
     if (ytId) {
       list.push(`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`);
       list.push(`https://img.youtube.com/vi/${ytId}/mqdefault.jpg`);
     }
     const driveId = extractGoogleDriveId(url);
     if (driveId) {
+      const slowNet = isSlowConnection();
+      const compactDriveThumb = getGoogleDriveThumbnail(url, slowNet ? 'w320' : 'w480');
       const primaryDriveThumb = getGoogleDriveThumbnail(url, 'w640');
       const altDriveThumb = getGoogleDriveAltThumbnail(url);
-      const compactDriveThumb = getGoogleDriveThumbnail(url, 'w480');
-      if (primaryDriveThumb) list.push(primaryDriveThumb);
-      if (altDriveThumb) list.push(altDriveThumb);
-      if (compactDriveThumb) list.push(compactDriveThumb);
-    }
-    if (!isExclusive && extractedFrame) {
-      list.push(extractedFrame);
+      if (slowNet) {
+        if (compactDriveThumb) list.push(compactDriveThumb);
+        if (altDriveThumb) list.push(altDriveThumb);
+        if (primaryDriveThumb) list.push(primaryDriveThumb);
+      } else {
+        if (primaryDriveThumb) list.push(primaryDriveThumb);
+        if (altDriveThumb) list.push(altDriveThumb);
+        if (compactDriveThumb) list.push(compactDriveThumb);
+      }
     }
     return Array.from(new Set(list));
-  }, [url, thumbnailUrl, hasCustomThumb, isExclusive, extractedFrame]);
+  }, [url, thumbnailUrl, hasCustomThumb, ytId, extractedFrame]);
 
   const [inViewport, setInViewport] = useState<boolean>(
     () =>
@@ -352,53 +248,92 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
     );
   }, [url, thumbnailUrl, candidates]);
 
-  // Trigger HTML5 video frame extraction when visible and no custom thumbnail is supplied
-  // (for exclusive content, always extract 25%–75% frame; for standard lectures, extract 0s frame when no Drive/image candidate exists or when image candidates fail)
+  // Trigger accurate 50% middle-frame extraction for ALL extractable videos when visible:
+  // - Checks cross-origin readability + video metadata readiness before seeking
+  // - Automatically retries once if initial attempt misses
+  // - Activates AI-generated placeholder fallback if middle-frame seek fails completely
   useEffect(() => {
-    if (!inViewport || !url || hasCustomThumb || extractedFrame || !canExtractVideoFrame) return;
-
-    const shouldExtractImmediately =
-      isExclusive ||
-      isDirectVideoFileUrl(url) ||
-      isCloudFileUrl(url) ||
-      url.startsWith('blob:') ||
-      url.startsWith('data:video/') ||
-      hasError ||
-      candidates.length === 0;
-
-    if (!shouldExtractImmediately) return;
+    if (!inViewport || !url || extractedFrame || !isExtractableUrl) return;
+    if (hasUploadedDataThumb) return;
+    if (!isExclusive && hasAuthenticNonDriveCustomThumb) return;
+    // On 2G / Save-Data devices, avoid heavy remote midframe fetches unless explicitly priority;
+    // compact Drive/YouTube thumbnails load ~10x faster and still use IDB cache if previously saved.
+    if (!priority && isVerySlowConnection() && (extractGoogleDriveId(url) || ytId)) {
+      return;
+    }
 
     let cancelled = false;
-    extractVideoFrameThumbnail(url, isExclusive).then((frame) => {
-      if (!cancelled && frame) {
-        setExtractedFrame(frame);
-        setHasError(false);
-        setCandidateIdx(0);
-      }
-    });
+    let retryTimer: number | null = null;
+
+    const runExtraction = (isRetry: boolean) => {
+      extractVideoFrameThumbnail(url, isExclusive, {
+        priority: priority && !isRetry,
+        forceRetry: isRetry
+      }).then((frame) => {
+        if (cancelled) return;
+        if (frame) {
+          setExtractedFrame(frame);
+          setMidframeSeekFailed(false);
+          setHasError(false);
+          setCandidateIdx(0);
+        } else if (!isRetry) {
+          // One automatic retry after 3s in case initial burst hit transient rate limit/timeout
+          retryTimer = window.setTimeout(() => {
+            if (!cancelled) runExtraction(true);
+          }, 3000);
+        } else {
+          // Middle-frame seek failed after retry -> engage AI-generated placeholder frame fallback
+          setMidframeSeekFailed(true);
+        }
+      });
+    };
+
+    runExtraction(false);
 
     return () => {
       cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
     };
-  }, [inViewport, url, hasCustomThumb, extractedFrame, canExtractVideoFrame, isExclusive, hasError, candidates.length]);
+  }, [
+    inViewport,
+    url,
+    hasAuthenticNonDriveCustomThumb,
+    hasUploadedDataThumb,
+    extractedFrame,
+    isExtractableUrl,
+    isExclusive,
+    priority
+  ]);
 
-  if (activeSrc && !hasError) {
+  // Show authentic candidate image (extracted 50% middle frame, custom thumb, YouTube thumb, or Drive preview)
+  // If middle-frame seek failed and no usable image candidate exists/loads, fall through to AI-generated placeholder frame.
+  const shouldUseAiPlaceholder =
+    (!activeSrc || hasError) || (midframeSeekFailed && !extractedFrame && !hasAuthenticNonDriveCustomThumb && !ytId);
+
+  if (!shouldUseAiPlaceholder && activeSrc) {
     return (
       <div
         ref={containerRef}
         data-thumbnail-in-viewport={inViewport ? 'true' : 'false'}
         data-thumbnail-loaded={primaryLoaded ? 'true' : 'false'}
-        className="relative w-full h-full overflow-hidden bg-slate-900"
+        data-midframe-ready={extractedFrame ? 'true' : 'false'}
+        className="relative w-full h-full overflow-hidden bg-black"
       >
         {!primaryLoaded && (
-          <div
+          <img
+            src={aiPlaceholderSrc}
+            alt=""
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-br from-slate-800 via-slate-900 to-black"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover opacity-55"
           />
         )}
 
         {inViewport && (
           <img
+            key={activeSrc.startsWith('data:') ? `midframe-${frameCacheKey}` : activeSrc}
             src={activeSrc}
             alt={title}
             loading={priority ? 'eager' : 'lazy'}
@@ -429,19 +364,37 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
     );
   }
 
+  // AI-Generated Placeholder Frame Fallback (shown when middle-frame seek fails or media has no valid preview)
   return (
     <div
       ref={containerRef}
       data-thumbnail-in-viewport={inViewport ? 'true' : 'false'}
-      className="absolute inset-0 bg-gradient-to-br from-slate-900 via-slate-950 to-black flex items-center justify-center p-3 select-none"
+      data-thumbnail-fallback="ai-placeholder"
+      className="relative w-full h-full overflow-hidden bg-black select-none"
     >
-      <div className="relative z-10 text-left w-full pl-2">
+      <img
+        src={aiPlaceholderSrc}
+        alt={title}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
+        referrerPolicy="no-referrer"
+        className={className}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"
+      />
+      <div className="absolute inset-x-0 bottom-0 z-10 p-1.5 sm:p-2.5 text-left pointer-events-none">
         {chapter && chapter.trim().toLowerCase() !== 'general' && (
-          <span className="block text-[11px] font-black text-amber-300/90 tracking-wide uppercase line-clamp-1">
+          <span
+            className={`hidden sm:block text-[9px] font-black tracking-wide uppercase line-clamp-1 ${
+              isExclusive ? 'text-pink-300/95' : 'text-sky-300/95'
+            }`}
+          >
             {chapter}
           </span>
         )}
-        <span className="block text-xs sm:text-sm font-black text-white/90 tracking-tight mt-0.5 line-clamp-1">
+        <span className="block text-[9px] sm:text-xs font-extrabold text-white/95 tracking-tight line-clamp-1 drop-shadow">
           {title}
         </span>
       </div>

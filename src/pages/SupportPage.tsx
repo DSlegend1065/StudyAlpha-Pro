@@ -18,59 +18,83 @@ export const SupportPage: React.FC = () => {
 
   if (isOldUi) {
     return (
-      <div className="max-w-5xl mx-auto py-4 sm:py-6 px-1 space-y-5 font-sans text-slate-100 select-none">
-        <div className="rounded-2xl bg-[#070B12] border border-blue-900/60 p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400">
+      <div className="max-w-5xl mx-auto py-4 sm:py-6 px-1 space-y-6 font-sans text-zinc-100 select-none">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          className="relative rounded-[22px] bg-[#111111] border border-zinc-800/80 p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden"
+        >
+          <div className="space-y-1.5 relative z-10">
+            <div className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-emerald-400">
               <Headphones className="w-4 h-4" />
               <span>Help Desk</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Official Support &amp; Contact
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+              Official{' '}
+              <span className="text-transparent bg-clip-text bg-gradient-to-br from-emerald-300 to-emerald-500 drop-shadow-[0_0_16px_rgba(16,185,129,0.45)]">
+                Support
+              </span>
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400 max-w-xl">
+            <p className="text-xs sm:text-sm text-zinc-400 max-w-xl">
               Reach out directly for batch assistance, Exclusive Vault access codes, or study resources.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-center shrink-0 rounded-xl bg-[#0B121D] border border-emerald-500/40 px-3.5 py-2 text-xs font-semibold text-emerald-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+          <div className="flex items-center gap-2 self-start sm:self-center shrink-0 rounded-full bg-zinc-900 border border-emerald-500/35 px-4 py-2 text-xs font-bold uppercase tracking-wider text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.16)]">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>Free Access Active</span>
           </div>
-        </div>
+        </motion.div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Email Support */}
-          <div className="rounded-2xl bg-[#080D15] border border-blue-900/60 hover:border-blue-500/75 p-5 flex flex-col justify-between gap-4 transition-colors">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
+            whileHover={{ y: -4 }}
+            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-all duration-200"
+          >
             <div className="space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
                 <Mail className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white">Email Support</h3>
-                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors">
+                  Email Support
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
                   Send questions or study resource requests anytime.
                 </p>
               </div>
             </div>
             <a
               href="mailto:helpstudyalphapro1065@gmail.com?subject=Study%20Alpha%20Pro%20Query"
-              className="inline-flex items-center justify-between gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 px-3.5 py-2.5 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center justify-between gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-2.5 text-xs font-bold text-black transition-colors shadow-[0_4px_12px_rgba(16,185,129,0.2)]"
             >
               <span className="truncate">helpstudyalphapro1065@gmail.com</span>
-              <ArrowUpRight className="w-4 h-4 shrink-0" />
+              <ArrowUpRight className="w-4 h-4 shrink-0 stroke-[2.5]" />
             </a>
-          </div>
+          </motion.div>
 
           {/* WhatsApp Business */}
-          <div className="rounded-2xl bg-[#080D15] border border-blue-900/60 hover:border-emerald-500/75 p-5 flex flex-col justify-between gap-4 transition-colors">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, delay: 0.09, ease: [0.22, 1, 0.36, 1] }}
+            whileHover={{ y: -4 }}
+            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-all duration-200"
+          >
             <div className="space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
                 <Phone className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white">WhatsApp Business</h3>
-                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors">
+                  WhatsApp Business
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
                   Request Exclusive Content codes and fast direct help.
                 </p>
               </div>
@@ -79,22 +103,30 @@ export const SupportPage: React.FC = () => {
               href="https://wa.me/918249953796?text=Hello%20Study%20Alpha%20Pro"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center justify-between gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2.5 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center justify-between gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-2.5 text-xs font-bold text-black transition-colors shadow-[0_4px_12px_rgba(16,185,129,0.2)]"
             >
               <span>WhatsApp · 8249953796</span>
-              <ArrowUpRight className="w-4 h-4 shrink-0" />
+              <ArrowUpRight className="w-4 h-4 shrink-0 stroke-[2.5]" />
             </a>
-          </div>
+          </motion.div>
 
           {/* Telegram Direct */}
-          <div className="rounded-2xl bg-[#080D15] border border-blue-900/60 hover:border-blue-500/75 p-5 flex flex-col justify-between gap-4 transition-colors">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+            whileHover={{ y: -4 }}
+            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-all duration-200"
+          >
             <div className="space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
                 <Send className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white">Telegram Direct</h3>
-                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors">
+                  Telegram Direct
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
                   Connect on Telegram for fast announcements &amp; guidance.
                 </p>
               </div>
@@ -103,20 +135,20 @@ export const SupportPage: React.FC = () => {
               href="https://t.me/ItsDSlegend1065"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center justify-between gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 px-3.5 py-2.5 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center justify-between gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-2.5 text-xs font-bold text-black transition-colors shadow-[0_4px_12px_rgba(16,185,129,0.2)]"
             >
               <span>@ItsDSlegend1065</span>
-              <ArrowUpRight className="w-4 h-4 shrink-0" />
+              <ArrowUpRight className="w-4 h-4 shrink-0 stroke-[2.5]" />
             </a>
-          </div>
+          </motion.div>
         </div>
 
-        <div className="rounded-2xl bg-[#070B12] border border-emerald-900/60 p-4 sm:p-5 flex items-start gap-3">
+        <div className="rounded-[22px] bg-[#111111] border border-zinc-800/80 p-4 sm:p-5 flex items-start gap-3">
           <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs">
             <div className="font-bold text-white">Free Access Policy</div>
-            <p className="text-slate-400 leading-relaxed">
-              All regular batches, notes, lectures, DPPs, and Q&amp;A banks open freely in classic dark mode without any device keycode. Only the Exclusive Content folder requires an access code.
+            <p className="text-zinc-400 leading-relaxed">
+              All regular batches, notes, lectures, DPPs, and Q&amp;A banks open freely without any device keycode. Only the Exclusive Content folder requires an access code.
             </p>
           </div>
         </div>

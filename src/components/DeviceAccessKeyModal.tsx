@@ -27,6 +27,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isSuccess, setIsSuccess] = useState<boolean>(false);
+  const [successMessage, setSuccessMessage] = useState<string>('');
   const [isShaking, setIsShaking] = useState<boolean>(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
@@ -40,6 +41,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
       setKeyCode('');
       setErrorMessage('');
       setIsSuccess(false);
+      setSuccessMessage('');
       setIsShaking(false);
 
       detectUserDeviceName().then((detected) => {
@@ -84,6 +86,12 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
       if (result.success) {
         setErrorMessage('');
         setIsSuccess(true);
+        setSuccessMessage(
+          result.verification?.durationType === 'LIFETIME'
+            ? result.message ||
+              'Lifetime VIP unlocked! Exclusive Content, Aarambh Batch & MPS Works are unlocked forever.'
+            : 'Verified! Unlocking content...'
+        );
         playSound('success', true);
         triggerHaptic('success', true);
         setIsVerifying(false);
@@ -124,39 +132,43 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
       }}
       className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-y-auto"
     >
-      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
+      <div
+        aria-hidden="true"
+        data-accent="sapro"
+        className="premium-keycode-backdrop animate-backdropFade"
+      />
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative z-10 my-auto w-full max-w-[360px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[28px] liquid-glass-modal p-6 space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
+        data-accent="sapro"
+        className="relative z-10 my-auto w-full max-w-[368px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[28px] premium-keycode-modal p-6 space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           type="button"
           onClick={onClose}
-          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer z-20"
+          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full premium-keycode-btn-secondary text-[#5A6275] dark:text-slate-300 hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer z-20"
           title="Close (Esc)"
+          aria-label="Close"
         >
           <X className="w-4 h-4" />
         </button>
 
         <div className="flex flex-col items-center text-center space-y-1.5 pt-1 relative z-10 shrink-0">
-          <div className="w-12 h-12 rounded-[18px] bg-gradient-to-br from-sky-500 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
+          <div className="w-12 h-12 rounded-[18px] bg-gradient-to-br from-sky-500 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-sky-500/25">
             <KeyRound className="w-5 h-5" />
           </div>
 
-          <h3 className="text-base font-extrabold tracking-tight">
+          <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-[#14171F] dark:text-[#F2F4F8]">
             Access Key Code
           </h3>
 
-          <div className="inline-block mx-auto max-w-full">
-            <span className="text-[10px] font-mono font-bold text-sky-700 dark:text-sky-300 liquid-acrylic-tile px-3 py-1 rounded-full inline-block">
-              1-Key-Per-Device Protected
-            </span>
-          </div>
+          <p className="text-[11px] font-mono font-bold tracking-wide text-sky-600 dark:text-sky-400">
+            1-Key-Per-Device Protected
+          </p>
 
           {targetTitle && (
-            <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-mono truncate max-w-[240px]">
+            <p className="text-[11px] text-[#5A6275] dark:text-slate-400 font-mono truncate max-w-[240px]">
               {targetTitle}
             </p>
           )}
@@ -164,7 +176,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
 
         <form onSubmit={handleVerify} noValidate className="space-y-3 relative z-10">
           <div className="relative">
-            <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8] pointer-events-none" />
+            <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5A6275] dark:text-slate-400 pointer-events-none" />
             <input
               ref={inputRef}
               type="text"
@@ -177,10 +189,10 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
                 if (errorMessage) setErrorMessage('');
               }}
               placeholder="ENTER SA-PRO KEY"
-              className={`w-full rounded-full liquid-acrylic-input pl-10 pr-4 py-3 text-center text-xs sm:text-sm font-mono tracking-wider focus:outline-none transition uppercase font-bold ${
+              className={`w-full rounded-full premium-keycode-input pl-10 pr-4 py-3 text-center text-xs sm:text-sm font-mono tracking-wider focus:outline-none transition uppercase font-bold ${
                 errorMessage
-                  ? 'border-rose-500 text-rose-600 dark:text-rose-200 ring-2 ring-rose-500/35'
-                  : 'text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35'
+                  ? '!border-rose-500 text-rose-600 dark:text-rose-200 ring-2 ring-rose-500/35'
+                  : 'text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-slate-400 focus:ring-2 focus:ring-sky-500/35'
               } ${isShaking ? 'animate-shake' : ''}`}
             />
           </div>
@@ -203,15 +215,15 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
           )}
 
           {isSuccess && (
-            <div className="rounded-full bg-emerald-500/15 border border-emerald-500/35 p-2.5 text-center text-xs text-emerald-700 dark:text-emerald-300 font-bold">
-              Verified! Unlocking content...
+            <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 p-2.5 text-center text-xs text-emerald-700 dark:text-emerald-300 font-bold">
+              {successMessage || 'Verified! Unlocking content...'}
             </div>
           )}
 
           <button
             type="submit"
             disabled={isVerifying || isSuccess}
-            className="liquid-btn w-full min-h-[46px] rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20"
+            className="liquid-btn w-full min-h-[46px] rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-sky-500/25"
           >
             {isVerifying ? (
               <span>Verifying...</span>

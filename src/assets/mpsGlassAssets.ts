@@ -15,7 +15,24 @@ import mpsGlassSamplePapersWebp from './images/mps_glass_sample_papers_179490923
 import mpsGlassSamplePapersAvif from './images/mps_glass_sample_papers_1794909236452.avif';
 
 import vaultCornDpJpg from './images/vault_corn_dp_1795066546755.jpg';
+import vaultCornDpWebp from './images/vault_corn_dp_1795066546755.webp';
+import vaultCornDpAvif from './images/vault_corn_dp_1795066546755.avif';
+
 import vaultLeaksDpJpg from './images/vault_leaks_dp_1795066547303.jpg';
+import vaultLeaksDpWebp from './images/vault_leaks_dp_1795066547303.webp';
+import vaultLeaksDpAvif from './images/vault_leaks_dp_1795066547303.avif';
+
+import varomUiProfileJpg from './images/varom_ui_profile_1795856918096.jpg';
+import varomUiProfileWebp from './images/varom_ui_profile_1795856918096.webp';
+import varomUiProfileAvif from './images/varom_ui_profile_1795856918096.avif';
+
+import oldUiProfileJpg from './images/old_ui_profile_1795856917417.jpg';
+import oldUiProfileWebp from './images/old_ui_profile_1795856917417.webp';
+import oldUiProfileAvif from './images/old_ui_profile_1795856917417.avif';
+
+import studyMeme1Jpg from './memes/study_meme_1.jpg';
+import studyMeme1Webp from './memes/study_meme_1.webp';
+import studyMeme1Avif from './memes/study_meme_1.avif';
 
 export interface OptimizedImageSource {
   avif?: string;
@@ -26,6 +43,11 @@ export interface OptimizedImageSource {
 export const EXCLUSIVE_VAULT_DPS = {
   corn: vaultCornDpJpg,
   leaks: vaultLeaksDpJpg
+} as const;
+
+export const UI_PROFILE_DPS = {
+  varom: varomUiProfileJpg,
+  old: oldUiProfileJpg
 } as const;
 
 export const MPS_GLASS_SOURCES: Record<string, OptimizedImageSource> = {
@@ -56,16 +78,25 @@ const BUNDLED_MAP = new Map<string, OptimizedImageSource>([
   [mpsGlassLectureJpg, MPS_GLASS_SOURCES.lecture],
   [mpsGlassQnaJpg, MPS_GLASS_SOURCES.qna],
   [mpsGlassSamplePapersJpg, MPS_GLASS_SOURCES.sample_papers],
-  [vaultCornDpJpg, { fallback: vaultCornDpJpg }],
-  [vaultLeaksDpJpg, { fallback: vaultLeaksDpJpg }]
+  [vaultCornDpJpg, { avif: vaultCornDpAvif, webp: vaultCornDpWebp, fallback: vaultCornDpJpg }],
+  [vaultLeaksDpJpg, { avif: vaultLeaksDpAvif, webp: vaultLeaksDpWebp, fallback: vaultLeaksDpJpg }],
+  [varomUiProfileJpg, { avif: varomUiProfileAvif, webp: varomUiProfileWebp, fallback: varomUiProfileJpg }],
+  [oldUiProfileJpg, { avif: oldUiProfileAvif, webp: oldUiProfileWebp, fallback: oldUiProfileJpg }],
+  [studyMeme1Jpg, { avif: studyMeme1Avif, webp: studyMeme1Webp, fallback: studyMeme1Jpg }],
+  [
+    '/assets/aistudio/image_379a9d7d_92b7634e.jpg',
+    {
+      avif: '/study-material-dp.avif',
+      webp: '/study-material-dp.webp',
+      fallback: '/assets/aistudio/image_379a9d7d_92b7634e.jpg'
+    }
+  ]
 ]);
 
 const SKIP_PUBLIC_OPTIMIZATION = new Set([
   '/favicon.png',
   '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/liquid-glass-videos-dp.jpg',
-  '/liquid-glass-photos-dp.jpg'
+  '/pwa-512x512.png'
 ]);
 
 export function resolveOptimizedImageSources(src: string): OptimizedImageSource {

@@ -28,26 +28,36 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black font-mono text-[#00FF00] select-none overflow-y-auto"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md font-sans text-zinc-100 select-none overflow-y-auto"
     >
-      <div className="relative z-10 my-auto w-full max-w-sm bg-black border-2 border-[#00FF00] p-5 space-y-4">
-        <div className="flex items-start justify-between gap-2 border-b-2 border-[#00FF00] pb-3">
-          <div>
-            <div className="text-[11px] font-bold uppercase">[ CHANNEL // TELEGRAM ]</div>
-            <h3 className="text-base font-bold uppercase mt-0.5">OFFICIAL TELEGRAM</h3>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="bg-black text-[#00FF00] border-2 border-[#00FF00] px-2.5 py-1 text-xs font-bold uppercase cursor-pointer"
-          >
-            [ X ]
-          </button>
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: [0.16, 1, 0.36, 1] }}
+        className="relative z-10 my-auto w-full max-w-sm rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.85)] p-6 space-y-4 text-center"
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="no-liquid absolute top-3.5 right-3.5 w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
+          <Send className="w-5 h-5" />
         </div>
 
-        <p className="text-xs">
-          Get daily DPP solutions, notes, and live batch updates on our official channel.
-        </p>
+        <div className="space-y-1">
+          <div className="text-[11px] font-black uppercase tracking-widest text-emerald-400">
+            Official Channel
+          </div>
+          <h3 className="text-lg font-black text-white">Join on Telegram</h3>
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            Get daily DPP solutions, notes, and live batch updates on our official channel.
+          </p>
+        </div>
 
         <div className="space-y-2 pt-1">
           <a
@@ -58,18 +68,20 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
               e.stopPropagation();
               onClose();
             }}
-            className="old-ui-inverted block w-full text-center bg-[#00FF00] border-2 border-[#00FF00] text-black py-2.5 text-xs font-bold uppercase cursor-pointer"
+            className="no-liquid flex items-center justify-center gap-2 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors shadow-[0_4px_14px_rgba(16,185,129,0.28)]"
           >
-            [ JOIN CHANNEL ]
+            <Send className="w-3.5 h-3.5" />
+            <span>Join Channel</span>
           </a>
           <button
+            type="button"
             onClick={onClose}
-            className="w-full py-2 bg-black border-2 border-[#00FF00] text-[#00FF00] text-xs font-bold uppercase cursor-pointer"
+            className="no-liquid w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors"
           >
-            [ CLOSE ]
+            Continue to App
           </button>
         </div>
-      </div>
+      </motion.div>
     </div>
   ) : (
     <div

@@ -162,8 +162,10 @@ const SAFE_CONFIRM_TOKEN_REGEX = /^[a-zA-Z0-9_.-]{1,128}$/;
 const DRIVE_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_CONFIRM_HTML_BYTES = 256 * 1024;
-const INITIAL_DRIVE_CHUNK_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB fast initial startup chunk
-const DRIVE_CHUNK_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB steady-state chunk cap for smooth playback & scrubbing
+const INITIAL_DRIVE_CHUNK_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB fast initial startup chunk
+const DRIVE_CHUNK_SIZE_BYTES = 6 * 1024 * 1024; // 6 MB steady-state chunk cap for smooth playback & scrubbing
+const LOW_NET_INITIAL_CHUNK_SIZE_BYTES = 512 * 1024; // 512 KB instant startup on 2G/3G/Save-Data
+const LOW_NET_DRIVE_CHUNK_SIZE_BYTES = 1536 * 1024; // 1.5 MB range slices on low-connection devices
 const STREAM_TICKET_TTL_MS = 30 * 60 * 1000;
 const MAX_STREAM_TICKETS = 200;
 
@@ -782,18 +784,26 @@ function findTsSeekPacket(
   };
 }
 
-function clampDriveRangeHeader(incomingRange: string, method: 'GET' | 'HEAD'): string {
+function clampDriveRangeHeader(
+  incomingRange: string,
+  method: 'GET' | 'HEAD',
+  isLowNet = false
+): string {
+  const initialCap = isLowNet
+    ? LOW_NET_INITIAL_CHUNK_SIZE_BYTES
+    : INITIAL_DRIVE_CHUNK_SIZE_BYTES;
+  const steadyCap = isLowNet ? LOW_NET_DRIVE_CHUNK_SIZE_BYTES : DRIVE_CHUNK_SIZE_BYTES;
   const trimmed = (incomingRange || '').trim();
   if (!trimmed || !RANGE_HEADER_REGEX.test(trimmed)) {
-    return method === 'GET' ? `bytes=0-${INITIAL_DRIVE_CHUNK_SIZE_BYTES - 1}` : 'bytes=0-';
+    return method === 'GET' ? `bytes=0-${initialCap - 1}` : 'bytes=0-';
   }
   const singleMatch = trimmed.match(/^bytes=(\d+)-(\d*)$/i);
   if (!singleMatch) return trimmed;
   const start = Number(singleMatch[1]);
   if (!Number.isFinite(start) || start < 0) {
-    return method === 'GET' ? `bytes=0-${INITIAL_DRIVE_CHUNK_SIZE_BYTES - 1}` : 'bytes=0-';
+    return method === 'GET' ? `bytes=0-${initialCap - 1}` : 'bytes=0-';
   }
-  const chunkCap = start === 0 ? INITIAL_DRIVE_CHUNK_SIZE_BYTES : DRIVE_CHUNK_SIZE_BYTES;
+  const chunkCap = start === 0 ? initialCap : steadyCap;
   if (!singleMatch[2]) {
     if (method !== 'GET') return `bytes=${start}-`;
     return `bytes=${start}-${start + chunkCap - 1}`;
@@ -802,7 +812,7 @@ function clampDriveRangeHeader(incomingRange: string, method: 'GET' | 'HEAD'): s
   if (!Number.isFinite(requestedEnd) || requestedEnd < start) {
     return `bytes=${start}-${start + chunkCap - 1}`;
   }
-  const cappedEnd = Math.min(requestedEnd, start + DRIVE_CHUNK_SIZE_BYTES - 1);
+  const cappedEnd = Math.min(requestedEnd, start + steadyCap - 1);
   return `bytes=${start}-${cappedEnd}`;
 }
 
@@ -1446,9 +1456,9 @@ async function probeDriveContainerInfo(
 
   const probePromise = (async (): Promise<Omit<DriveContainerProbe, 'expiresAt'> | null> => {
     const sharedCtrl = new AbortController();
-    const sharedTimer = setTimeout(() => sharedCtrl.abort(), 9500);
+    const sharedTimer = setTimeout(() => sharedCtrl.abort(), 7500);
     try {
-      const head = await fetchDriveRangeBuffer(fileId, resourceKey, authToken, 0, 262143, sharedCtrl.signal);
+      const head = await fetchDriveRangeBuffer(fileId, resourceKey, authToken, 0, 131071, sharedCtrl.signal);
       if (!head || head.buffer.length < 16) return null;
 
       const tsInfo = parseTsPatPmtAndPts(head.buffer);
@@ -1478,7 +1488,7 @@ async function probeDriveContainerInfo(
         return probeResult;
       }
 
-      // Cache the 256 KB MPEG-TS head bytes for instant 0ms first-frame delivery on /api/drive/stream
+      // Cache the 128 KB MPEG-TS head bytes for instant 0ms first-frame delivery on /api/drive/stream
       if (!authToken) {
         setCachedDriveHead(cacheKey, head.buffer, head.totalSizeBytes, 'video/mp2t');
       }
@@ -1489,16 +1499,25 @@ async function probeDriveContainerInfo(
         head.totalSizeBytes > 196608 &&
         tsInfo.firstPtsSec !== null
       ) {
-        // 192 KB tail window hits the already-cached direct Google CDN URL in 1 fast hop
-        const tailStart = Math.max(0, head.totalSizeBytes - 196608);
+        // Fast 2.2s capped tail window hits the cached Google CDN URL in 1 hop; falls back cleanly to head bitrate estimation if slow
+        const tailCtrl = new AbortController();
+        const tailTimer = setTimeout(() => tailCtrl.abort(), 2200);
+        const onSharedAbort = () => tailCtrl.abort();
+        sharedCtrl.signal.addEventListener('abort', onSharedAbort, { once: true });
+        const tailStart = Math.max(0, head.totalSizeBytes - 131072);
         const tail = await fetchDriveRangeBuffer(
           fileId,
           resourceKey,
           authToken,
           tailStart,
           head.totalSizeBytes - 1,
-          sharedCtrl.signal
-        ).catch(() => null);
+          tailCtrl.signal
+        )
+          .catch(() => null)
+          .finally(() => {
+            clearTimeout(tailTimer);
+            sharedCtrl.signal.removeEventListener('abort', onSharedAbort);
+          });
         if (tail && tail.buffer.length >= 188) {
           const tailTs = parseTsPatPmtAndPts(tail.buffer);
           if (tailTs.lastPtsSec !== null) {
@@ -1721,7 +1740,16 @@ app.post('/api/drive/resolve', async (req, res) => {
     }
   })();
 
-  const [containerProbe] = await Promise.all([probeTask, metaTask]);
+  // Never stall /api/drive/resolve for 9 seconds: race probeTask against a 2.2s fast ceiling while probe continues warming RAM cache
+  let fastCeilingTimer: ReturnType<typeof setTimeout> | null = null;
+  const boundedProbeTask = Promise.race([
+    probeTask,
+    new Promise<null>((resolve) => {
+      fastCeilingTimer = setTimeout(() => resolve(null), 2200);
+    })
+  ]);
+  const [containerProbe] = await Promise.all([boundedProbeTask, metaTask]);
+  if (fastCeilingTimer) clearTimeout(fastCeilingTimer);
   clearTimeout(probeTimer);
 
   const publicStreamParams = new URLSearchParams({ id: fileId });
@@ -2151,6 +2179,7 @@ app.options('/api/drive/stream', (req, res) => {
 });
 
 const handleDriveStreamRequest = async (req: express.Request, res: express.Response) => {
+  const abortCtrl = new AbortController();
   try {
   const fileId = String(req.query.id || '').trim();
   const resourceKey = String(req.query.rk || '').trim();
@@ -2170,6 +2199,7 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
   const incomingRange = String(req.headers.range || '').trim();
   const method: 'GET' | 'HEAD' = req.method === 'HEAD' ? 'HEAD' : 'GET';
   const isDownloadMode = String(req.query.download || '') === '1';
+  const isLowNet = !isDownloadMode && String(req.query.lowNet || '') === '1';
   const requestedFilename = String(req.query.filename || '').trim();
   const isTsStream = !isDownloadMode && String(req.query.ts || '') === '1';
   const isRawStream = isDownloadMode || String(req.query.raw || '') === '1';
@@ -2185,9 +2215,21 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
     string,
     { height: number; crf: string; maxrate: string; bufsize: string; audioBitrate: string }
   > = {
-    '240p': { height: 240, crf: '29', maxrate: '350k', bufsize: '700k', audioBitrate: '64k' },
-    '360p': { height: 360, crf: '27', maxrate: '650k', bufsize: '1300k', audioBitrate: '96k' },
-    '480p': { height: 480, crf: '25', maxrate: '1100k', bufsize: '2200k', audioBitrate: '96k' },
+    '240p': { height: 240, crf: '30', maxrate: '280k', bufsize: '560k', audioBitrate: '48k' },
+    '360p': {
+      height: 360,
+      crf: isLowNet ? '28' : '27',
+      maxrate: isLowNet ? '460k' : '580k',
+      bufsize: isLowNet ? '920k' : '1160k',
+      audioBitrate: isLowNet ? '64k' : '80k'
+    },
+    '480p': {
+      height: 480,
+      crf: isLowNet ? '26' : '25',
+      maxrate: isLowNet ? '850k' : '1050k',
+      bufsize: isLowNet ? '1700k' : '2100k',
+      audioBitrate: '96k'
+    },
     '720p': { height: 720, crf: '23', maxrate: '2200k', bufsize: '4400k', audioBitrate: '128k' },
     '1080p': { height: 1080, crf: '22', maxrate: '4200k', bufsize: '8400k', audioBitrate: '128k' }
   };
@@ -2206,7 +2248,16 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
     if (isTsSource && startByte > 0) {
       localParams.set('ts', '1');
       localParams.set('startByte', String(startByte));
-      ffInputArgs = ['-i', `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`];
+      ffInputArgs = [
+        '-fflags',
+        '+nobuffer',
+        '-analyzeduration',
+        '1200000',
+        '-probesize',
+        '524288',
+        '-i',
+        `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`
+      ];
     } else {
       if (isTsSource) {
         localParams.set('ts', '1');
@@ -2214,6 +2265,12 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         localParams.set('raw', '1');
       }
       ffInputArgs = [
+        '-fflags',
+        '+nobuffer',
+        '-analyzeduration',
+        '1200000',
+        '-probesize',
+        '524288',
         ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
         '-i',
         `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`
@@ -2251,6 +2308,8 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       'mp4',
       '-movflags',
       'frag_keyframe+empty_moov+default_base_moof',
+      '-flush_packets',
+      '1',
       'pipe:1'
     ];
 
@@ -2325,7 +2384,7 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
     return;
   }
 
-  let safeRange = clampDriveRangeHeader(incomingRange, method);
+  let safeRange = clampDriveRangeHeader(incomingRange, method, isLowNet);
   if (isRawStream) {
     safeRange =
       incomingRange && RANGE_HEADER_REGEX.test(incomingRange) ? incomingRange : 'bytes=0-';
@@ -2346,7 +2405,6 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
     }
   }
 
-  const abortCtrl = new AbortController();
   let activeNodeStream: Readable | null = null;
   const cleanupStream = () => {
     abortCtrl.abort();
@@ -2730,10 +2788,16 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
               const segOffset = reqStart - segStart;
               const segCt = coveringSeg.contentType || headCt;
               const segTotal = coveringSeg.totalSizeBytes || totalSize;
-              const chunkCap = reqStart === 0 ? INITIAL_DRIVE_CHUNK_SIZE_BYTES : DRIVE_CHUNK_SIZE_BYTES;
+              const effectiveInitialCap = isLowNet
+                ? LOW_NET_INITIAL_CHUNK_SIZE_BYTES
+                : INITIAL_DRIVE_CHUNK_SIZE_BYTES;
+              const effectiveSteadyCap = isLowNet
+                ? LOW_NET_DRIVE_CHUNK_SIZE_BYTES
+                : DRIVE_CHUNK_SIZE_BYTES;
+              const chunkCap = reqStart === 0 ? effectiveInitialCap : effectiveSteadyCap;
               const cappedEnd =
                 reqEndRaw !== null && Number.isFinite(reqEndRaw) && reqEndRaw >= reqStart
-                  ? Math.min(reqEndRaw, segTotal - 1, reqStart + DRIVE_CHUNK_SIZE_BYTES - 1)
+                  ? Math.min(reqEndRaw, segTotal - 1, reqStart + effectiveSteadyCap - 1)
                   : Math.min(segTotal - 1, reqStart + Math.max(chunkCap, coveringSeg.buffer.byteLength - segOffset) - 1);
 
               // Case 1: Entire requested range fits inside RAM prebuffer -> instant 0ms response with ZERO upstream call!
@@ -3087,6 +3151,362 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
 
 app.get('/api/drive/stream', handleDriveStreamRequest);
 app.head('/api/drive/stream', handleDriveStreamRequest);
+
+// Exact 50% Middle-Frame JPEG extractor for Exclusive Content videos
+// (handles MP4, MKV, HEVC/H.265, MPEG-TS, MOV, WebM, large files, and external CORS-blocked URLs)
+const DRIVE_MIDFRAME_CACHE = new Map<string, { buf: Buffer; cachedAt: number }>();
+const DRIVE_MIDFRAME_INFLIGHT = new Map<string, Promise<Buffer | null>>();
+const DRIVE_MIDFRAME_MAX_ENTRIES = 160;
+const MAX_CONCURRENT_FFMPEG_MIDFRAMES = 4;
+let activeFfmpegMidframes = 0;
+const FFMPEG_MIDFRAME_QUEUE: Array<() => void> = [];
+
+function runFfmpegMidframeLimited<T>(fn: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeFfmpegMidframes++;
+      fn()
+        .then(resolve, reject)
+        .finally(() => {
+          activeFfmpegMidframes = Math.max(0, activeFfmpegMidframes - 1);
+          const next = FFMPEG_MIDFRAME_QUEUE.shift();
+          if (next) next();
+        });
+    };
+    if (activeFfmpegMidframes < MAX_CONCURRENT_FFMPEG_MIDFRAMES) {
+      start();
+    } else {
+      FFMPEG_MIDFRAME_QUEUE.push(start);
+    }
+  });
+}
+
+function storeMidframeCacheEntry(cacheKey: string, jpg: Buffer): void {
+  DRIVE_MIDFRAME_CACHE.set(cacheKey, { buf: jpg, cachedAt: Date.now() });
+  while (DRIVE_MIDFRAME_CACHE.size > DRIVE_MIDFRAME_MAX_ENTRIES) {
+    const oldestKey = DRIVE_MIDFRAME_CACHE.keys().next().value;
+    if (!oldestKey) break;
+    DRIVE_MIDFRAME_CACHE.delete(oldestKey);
+  }
+}
+
+function probeRemoteVideoDurationSec(streamUrl: string, timeoutMs = 18000): Promise<number> {
+  return new Promise<number>((resolve) => {
+    let settled = false;
+    let out = '';
+    const proc = spawn('ffprobe', [
+      '-v',
+      'error',
+      '-reconnect',
+      '1',
+      '-reconnect_streamed',
+      '1',
+      '-reconnect_delay_max',
+      '2',
+      '-show_entries',
+      'format=duration',
+      '-of',
+      'default=noprint_wrappers=1:nokey=1',
+      streamUrl
+    ]);
+    const finish = (val: number) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        proc.kill('SIGKILL');
+      } catch {}
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(0), timeoutMs);
+    proc.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8');
+    });
+    proc.on('error', () => finish(0));
+    proc.on('close', () => {
+      const parsed = Number.parseFloat(out.trim());
+      finish(Number.isFinite(parsed) && parsed > 0.15 ? parsed : 0);
+    });
+  });
+}
+
+function captureStreamFrameJpeg(
+  streamUrl: string,
+  seekSec: number,
+  options?: { timeoutMs?: number; noAccurateSeek?: boolean }
+): Promise<Buffer | null> {
+  const timeoutMs = options?.timeoutMs ?? 22000;
+  return new Promise<Buffer | null>((resolve) => {
+    let settled = false;
+    const chunks: Buffer[] = [];
+    const args = [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-reconnect',
+      '1',
+      '-reconnect_streamed',
+      '1',
+      '-reconnect_delay_max',
+      '2',
+      ...(options?.noAccurateSeek ? ['-noaccurate_seek'] : []),
+      ...(seekSec > 0.05 ? ['-ss', seekSec.toFixed(3)] : []),
+      '-i',
+      streamUrl,
+      '-frames:v',
+      '1',
+      '-vf',
+      "scale='min(480,iw)':-2",
+      '-q:v',
+      '4',
+      '-f',
+      'image2pipe',
+      '-vcodec',
+      'mjpeg',
+      'pipe:1'
+    ];
+    const proc = spawn('ffmpeg', args);
+    const finish = (buf: Buffer | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        proc.kill('SIGKILL');
+      } catch {}
+      resolve(buf);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    proc.stdout.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    proc.on('error', () => finish(null));
+    proc.on('close', (code) => {
+      const combined = Buffer.concat(chunks);
+      // Verify JPEG SOI marker (0xFF 0xD8)
+      if (code === 0 && combined.length > 400 && combined[0] === 0xff && combined[1] === 0xd8) {
+        finish(combined);
+      } else {
+        finish(null);
+      }
+    });
+  });
+}
+
+async function extractExactMidframeFromSeekableUrl(
+  streamUrl: string,
+  knownDurationSec = 0
+): Promise<Buffer | null> {
+  let durationSec = knownDurationSec > 0.15 ? knownDurationSec : 0;
+  if (!durationSec) {
+    durationSec = await probeRemoteVideoDurationSec(streamUrl, 18000);
+  }
+
+  if (durationSec > 0.15) {
+    const exactMidSec = Math.max(0.05, Math.min(durationSec - 0.05, durationSec * 0.5));
+    // Attempt 1: Fast keyframe-snapped exact 50% middle frame
+    const primary = await captureStreamFrameJpeg(streamUrl, exactMidSec, {
+      timeoutMs: 22000,
+      noAccurateSeek: true
+    });
+    if (primary) return primary;
+
+    // Attempt 2: Slightly earlier offset in case midpoint landed past last keyframe
+    const earlierSec = Math.max(0.05, exactMidSec - Math.min(3, durationSec * 0.05));
+    const secondary = await captureStreamFrameJpeg(streamUrl, earlierSec, {
+      timeoutMs: 18000,
+      noAccurateSeek: true
+    });
+    if (secondary) return secondary;
+  }
+
+  // Last-resort fallback: grab early keyframe (2s or 0s) if container lacks seek index
+  const early = await captureStreamFrameJpeg(streamUrl, 2, {
+    timeoutMs: 15000,
+    noAccurateSeek: true
+  });
+  if (early) return early;
+
+  return captureStreamFrameJpeg(streamUrl, 0, { timeoutMs: 15000 });
+}
+
+app.get('/api/drive/midframe', async (req, res) => {
+  try {
+    const fileId = String(req.query.id || '').trim();
+    const resourceKey = String(req.query.rk || '').trim();
+    const ticket = String(req.query.ticket || '').trim();
+    const hasAuthAttempt = Boolean(ticket || getBearerTokenFromReq(req));
+    setStreamCorsHeaders(res, req, hasAuthAttempt);
+
+    if (!DRIVE_FILE_ID_REGEX.test(fileId)) {
+      res.status(400).json({ ok: false, error: 'INVALID_FILE_ID' });
+      return;
+    }
+    if (resourceKey && !DRIVE_RK_REGEX.test(resourceKey)) {
+      res.status(400).json({ ok: false, error: 'INVALID_RESOURCE_KEY' });
+      return;
+    }
+
+    const cacheKey = `drive:${fileId}:${resourceKey}`;
+    const cached = DRIVE_MIDFRAME_CACHE.get(cacheKey);
+    if (cached && cached.buf.length > 400) {
+      DRIVE_MIDFRAME_CACHE.delete(cacheKey);
+      DRIVE_MIDFRAME_CACHE.set(cacheKey, cached);
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', hasAuthAttempt ? 'private, max-age=3600' : 'public, max-age=86400');
+      res.status(200).send(cached.buf);
+      return;
+    }
+
+    let task = DRIVE_MIDFRAME_INFLIGHT.get(cacheKey);
+    if (!task) {
+      pruneExpiredDriveTickets();
+      const ticketEntry = ticket ? DRIVE_STREAM_TICKETS.get(ticket) : undefined;
+      const authToken = ticketEntry?.accessToken || getBearerTokenFromReq(req);
+
+      task = runFfmpegMidframeLimited(async (): Promise<Buffer | null> => {
+        const probeCtrl = new AbortController();
+        const probeTimer = setTimeout(() => probeCtrl.abort(), 9000);
+        const containerInfo = await probeDriveContainerInfo(
+          fileId,
+          resourceKey,
+          authToken,
+          probeCtrl.signal
+        )
+          .catch(() => null)
+          .finally(() => clearTimeout(probeTimer));
+
+        const localParams = new URLSearchParams({ id: fileId });
+        if (resourceKey) localParams.set('rk', resourceKey);
+        if (ticket) localParams.set('ticket', ticket);
+
+        let jpg: Buffer | null = null;
+
+        // Fast O(1) 50% byte-offset extraction for MPEG-TS streams (avoids downloading half the file!)
+        if (
+          containerInfo?.containerFormat === 'mpegts' &&
+          containerInfo.sizeBytes &&
+          containerInfo.sizeBytes > 37600
+        ) {
+          const approxMidByte = Math.floor((containerInfo.sizeBytes * 0.5) / 188) * 188;
+          let tsStartByte = approxMidByte;
+          const tsProbeCtrl = new AbortController();
+          const tsProbeTimer = setTimeout(() => tsProbeCtrl.abort(), 6000);
+          try {
+            const slice = await fetchDriveRangeBuffer(
+              fileId,
+              resourceKey,
+              authToken,
+              approxMidByte,
+              Math.min(containerInfo.sizeBytes - 1, approxMidByte + 524287),
+              tsProbeCtrl.signal
+            );
+            if (slice?.buffer && slice.buffer.length >= 188) {
+              const found = findTsSeekPacket(slice.buffer, approxMidByte);
+              tsStartByte = found.startByte;
+            }
+          } catch {} finally {
+            clearTimeout(tsProbeTimer);
+          }
+
+          const tsParams = new URLSearchParams(localParams);
+          tsParams.set('ts', '1');
+          tsParams.set('startByte', String(tsStartByte));
+          const tsLocalUrl = `http://127.0.0.1:${PORT}/api/drive/stream?${tsParams.toString()}`;
+          jpg = await captureStreamFrameJpeg(tsLocalUrl, 0, { timeoutMs: 18000 });
+        }
+
+        // Standard MP4 / MKV / WebM / MOV / HEVC / AVI exact 50% extraction
+        if (!jpg) {
+          const rawParams = new URLSearchParams(localParams);
+          rawParams.set('raw', '1');
+          const rawLocalUrl = `http://127.0.0.1:${PORT}/api/drive/stream?${rawParams.toString()}`;
+          jpg = await extractExactMidframeFromSeekableUrl(
+            rawLocalUrl,
+            containerInfo?.durationSec || 0
+          );
+        }
+
+        if (jpg) {
+          storeMidframeCacheEntry(cacheKey, jpg);
+        }
+        return jpg;
+      }).finally(() => {
+        DRIVE_MIDFRAME_INFLIGHT.delete(cacheKey);
+      });
+      DRIVE_MIDFRAME_INFLIGHT.set(cacheKey, task);
+    }
+
+    const jpegBuf = await task;
+    if (!jpegBuf) {
+      res.status(422).json({ ok: false, error: 'MIDFRAME_EXTRACTION_FAILED' });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', hasAuthAttempt ? 'private, max-age=3600' : 'public, max-age=86400');
+    res.status(200).send(jpegBuf);
+  } catch {
+    if (!res.headersSent) {
+      res.status(502).json({ ok: false, error: 'MIDFRAME_EXTRACTION_ERROR' });
+    }
+  }
+});
+
+// Exact 50% Middle-Frame JPEG extractor for external non-Drive video URLs (SSRF-validated, zero CORS issues)
+app.get('/api/video/midframe', async (req, res) => {
+  try {
+    setStreamCorsHeaders(res, req, false);
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl || rawUrl.length > 2048) {
+      res.status(400).json({ ok: false, error: 'INVALID_VIDEO_URL' });
+      return;
+    }
+
+    const safeUrl = await assertSafePublicHttpUrl(rawUrl);
+    if (!safeUrl) {
+      res.status(400).json({ ok: false, error: 'UNSAFE_VIDEO_URL' });
+      return;
+    }
+
+    const normalizedUrl = safeUrl.toString();
+    const cacheKey = `ext:${crypto.createHash('sha1').update(normalizedUrl).digest('hex')}`;
+    const cached = DRIVE_MIDFRAME_CACHE.get(cacheKey);
+    if (cached && cached.buf.length > 400) {
+      DRIVE_MIDFRAME_CACHE.delete(cacheKey);
+      DRIVE_MIDFRAME_CACHE.set(cacheKey, cached);
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.status(200).send(cached.buf);
+      return;
+    }
+
+    let task = DRIVE_MIDFRAME_INFLIGHT.get(cacheKey);
+    if (!task) {
+      task = runFfmpegMidframeLimited(async (): Promise<Buffer | null> => {
+        const jpg = await extractExactMidframeFromSeekableUrl(normalizedUrl, 0);
+        if (jpg) {
+          storeMidframeCacheEntry(cacheKey, jpg);
+        }
+        return jpg;
+      }).finally(() => {
+        DRIVE_MIDFRAME_INFLIGHT.delete(cacheKey);
+      });
+      DRIVE_MIDFRAME_INFLIGHT.set(cacheKey, task);
+    }
+
+    const jpegBuf = await task;
+    if (!jpegBuf) {
+      res.status(422).json({ ok: false, error: 'MIDFRAME_EXTRACTION_FAILED' });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.status(200).send(jpegBuf);
+  } catch {
+    if (!res.headersSent) {
+      res.status(502).json({ ok: false, error: 'MIDFRAME_EXTRACTION_ERROR' });
+    }
+  }
+});
 
 // ============================================================================
 // ULTRA-FAST PDF STREAMING & BOUNDED LRU RAM CACHE (/api/pdf/stream)
@@ -3540,7 +3960,7 @@ function resolvePublicDrivePdfUpstream(
       try { await upstream.body?.cancel(); } catch {}
 
       const resolvedUrl = pubRes.resolvedUrl || '';
-      if (resolvedUrl && isAllowedDriveUpstreamUrl(resolvedUrl)) {
+      if (resolvedUrl && isAllowedGoogleDriveUpstreamUrl(resolvedUrl)) {
         PDF_RESOLVED_UPSTREAM_CACHE.set(upstreamKey, {
           directUrl: resolvedUrl,
           cookieHeader: pubRes.cookieHeader || '',
@@ -3969,7 +4389,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
           upstream.status === 206 ||
           Boolean(cr) ||
           (upstream.headers.get('accept-ranges') || '').toLowerCase().includes('bytes');
-        if (isAllowedDriveUpstreamUrl(pubRes.resolvedUrl)) {
+        if (isAllowedGoogleDriveUpstreamUrl(pubRes.resolvedUrl)) {
           PDF_RESOLVED_UPSTREAM_CACHE.set(upstreamKey, {
             directUrl: pubRes.resolvedUrl,
             cookieHeader: pubRes.cookieHeader || '',
@@ -4266,6 +4686,16 @@ app.post('/api/bg/diagnose-glitch', async (req, res) => {
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
+
+  // Always serve /audio and /memes with full HTTP 206 Range support (required by Safari/iOS <audio>)
+  const publicAudioDir = path.resolve(__dirname, 'public/audio');
+  if (fs.existsSync(publicAudioDir)) {
+    app.use('/audio', express.static(publicAudioDir, { acceptRanges: true, maxAge: '7d' }));
+  }
+  const publicMemesDir = path.resolve(__dirname, 'public/memes');
+  if (fs.existsSync(publicMemesDir)) {
+    app.use('/memes', express.static(publicMemesDir, { maxAge: '7d' }));
+  }
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

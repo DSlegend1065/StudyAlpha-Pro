@@ -183,8 +183,16 @@ export function isDirectVideoFileUrl(url: string | undefined | null): boolean {
   if (!url) return false;
   const raw = sanitizeInputUrl(url);
   if (raw.startsWith('blob:') || raw.startsWith('data:video/')) return true;
-  if (raw.startsWith('cloudfile://') && /[?&]type=video/i.test(raw)) return true;
-  return /\.(mp4|webm|m4v|mov|ogg|ogv|m3u8)(?:$|[?#&%])/i.test(raw);
+  if (raw.startsWith('cloudfile://') && (/[?&]type=video/i.test(raw) || /[?&]mime=video/i.test(raw))) {
+    return true;
+  }
+  if (/\.(mp4|webm|m4v|mov|ogg|ogv|m3u8|mkv|ts|avi|3gp|flv)(?:$|[?#&%])/i.test(raw)) {
+    return true;
+  }
+  if (/[?&](?:mime|content[-_]?type)=video(?:%2f|\/)/i.test(raw)) {
+    return true;
+  }
+  return false;
 }
 
 export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo {

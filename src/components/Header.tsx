@@ -146,21 +146,23 @@ export const Header: React.FC<HeaderProps> = ({
 
   if (isOldUi) {
     return (
-      <header className="sticky top-0 z-50 w-full bg-[#05080D] border-b border-blue-900/60 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 px-3 sm:px-6 select-none font-sans">
+      <header className="sticky top-0 z-50 w-full bg-[#020504]/85 backdrop-blur-md border-b border-zinc-800/80 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 px-3 sm:px-6 select-none font-sans">
         <div className="mx-auto max-w-7xl space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             {/* Brand + Back */}
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               {selectedSubjectId && (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ scale: 1.04 }}
+                  whileTap={{ scale: 0.94 }}
                   onClick={handleBackToBatches}
-                  className="no-liquid flex items-center justify-center h-8 w-8 rounded-xl bg-[#0B121D] border border-blue-800/60 text-blue-400 hover:border-emerald-500/60 hover:text-emerald-400 transition-colors cursor-pointer shrink-0"
+                  className="no-liquid flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black transition-all duration-200 cursor-pointer shrink-0 shadow-[0_0_14px_rgba(16,185,129,0.16)]"
                   title="All Subjects"
                   aria-label="Back to All Subjects"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                </button>
+                </motion.button>
               )}
 
               <button
@@ -169,19 +171,23 @@ export const Header: React.FC<HeaderProps> = ({
                   handleBackToBatches();
                   setActiveNavTab('explore');
                 }}
-                className="no-liquid text-sm sm:text-lg font-extrabold tracking-tight text-white cursor-pointer text-left truncate"
+                className="no-liquid text-xs min-[400px]:text-sm sm:text-lg font-black tracking-tighter uppercase cursor-pointer text-left truncate"
               >
-                <span>Study Alpha</span>{' '}
-                <span className="text-emerald-400">pro</span>
+                <span className="text-transparent bg-clip-text bg-gradient-to-b from-white to-zinc-400">
+                  Study Alpha
+                </span>{' '}
+                <span className="text-transparent bg-clip-text bg-gradient-to-br from-emerald-300 to-emerald-500 drop-shadow-[0_0_16px_rgba(16,185,129,0.5)]">
+                  pro
+                </span>
               </button>
             </div>
 
-            {/* Desktop Center Nav */}
-            <nav className="hidden md:grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0A1019] border border-blue-900/60 w-[300px]">
+            {/* Desktop Center Nav — StudyPanda Animated Pill Tabs */}
+            <nav className="hidden md:grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[300px] lg:w-[316px] shadow-inner">
               {NAV_ITEMS.map((item) => {
                 const isActive = activeNavTab === item.id;
-                const iconCls = `w-3.5 h-3.5 shrink-0 ${
-                  isActive ? 'text-white' : 'text-blue-400'
+                const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
+                  isActive ? 'text-emerald-400' : 'text-zinc-500 group-hover:text-zinc-300'
                 }`;
                 return (
                   <button
@@ -192,15 +198,19 @@ export const Header: React.FC<HeaderProps> = ({
                       setSelectedSubFolderId(null);
                       setActiveNavTab(item.id);
                       playSound('click', soundEnabled);
+                      triggerHaptic('light', hapticsEnabled);
                     }}
-                    className={`no-liquid flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? item.id === 'live'
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-blue-600 text-white'
-                        : 'text-slate-300 hover:text-white hover:bg-[#111B2B]'
+                    className={`group no-liquid relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-[12px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
+                    {isActive && (
+                      <motion.span
+                        layoutId="old-ui-desktop-nav-tab"
+                        transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                        className="absolute inset-0 rounded-[12px] bg-zinc-900 border border-zinc-700/80 shadow-[0_0_20px_rgba(0,0,0,0.65)] -z-10"
+                      />
+                    )}
                     {item.id === 'explore' ? (
                       <GraduationCap className={iconCls} />
                     ) : item.id === 'live' ? (
@@ -214,19 +224,19 @@ export const Header: React.FC<HeaderProps> = ({
               })}
             </nav>
 
-            {/* Quick Actions */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Quick Actions — StudyPanda Emerald-Accent Pill Buttons */}
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={toggleSound}
                 aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
                 title={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
-                className="no-liquid flex items-center justify-center h-8 w-8 rounded-xl bg-[#0B121D] border border-blue-900/60 text-slate-300 hover:border-emerald-500/60 hover:text-emerald-400 transition-colors cursor-pointer"
+                className="no-liquid hidden min-[410px]:flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-zinc-400 hover:text-emerald-400 active:scale-95 transition-all duration-200 cursor-pointer"
               >
                 {soundEnabled ? (
                   <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
                 ) : (
-                  <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                  <VolumeX className="w-3.5 h-3.5 text-zinc-500" />
                 )}
               </button>
 
@@ -237,10 +247,10 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 aria-label="Live Class Alerts"
                 title="Live Class Alerts"
-                className={`no-liquid flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                className={`no-liquid flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all duration-200 cursor-pointer ${
                   notifGranted
-                    ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
-                    : 'bg-[#0B121D] border-blue-900/60 text-blue-300 hover:border-blue-500/60'
+                    ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.18)]'
+                    : 'bg-zinc-900 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black shadow-[0_0_15px_rgba(16,185,129,0.12)]'
                 }`}
               >
                 {notifGranted ? <Bell className="w-3.5 h-3.5" /> : <BellRing className="w-3.5 h-3.5" />}
@@ -252,7 +262,7 @@ export const Header: React.FC<HeaderProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Telegram"
-                className="no-liquid flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-[#0B121D] border border-blue-900/60 text-blue-400 hover:border-blue-500/60 hover:text-blue-300 text-xs font-semibold transition-colors"
+                className="no-liquid flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-full bg-zinc-900 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all duration-200 shadow-[0_0_15px_rgba(16,185,129,0.12)]"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span className="hidden xl:inline">Telegram</span>
@@ -261,23 +271,25 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdminPinModal}
-                className={`no-liquid flex items-center gap-1.5 h-8 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                className={`no-liquid flex items-center gap-1.5 h-8 px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all duration-200 cursor-pointer ${
                   isAdmin
-                    ? 'bg-emerald-600 border-emerald-500 text-white'
-                    : 'bg-[#0B121D] border-blue-900/60 text-slate-200 hover:border-emerald-500/60 hover:text-emerald-300'
+                    ? 'bg-emerald-500 border-emerald-400 text-black shadow-[0_0_18px_rgba(16,185,129,0.35)]'
+                    : 'bg-zinc-900 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black shadow-[0_0_15px_rgba(16,185,129,0.15)]'
                 }`}
               >
-                <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                <Shield className="w-3.5 h-3.5" />
                 <span>Admin</span>
               </button>
             </div>
           </div>
 
-          {/* Mobile Nav Tabs */}
-          <nav className="grid md:hidden grid-cols-3 gap-1 p-1 rounded-xl bg-[#0A1019] border border-blue-900/60">
+          {/* Mobile Nav Tabs — StudyPanda Sliding Pill Bar */}
+          <nav className="grid md:hidden grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
             {NAV_ITEMS.map((item) => {
               const isActive = activeNavTab === item.id;
-              const iconCls = `w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-blue-400'}`;
+              const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
+                isActive ? 'text-emerald-400' : 'text-zinc-500'
+              }`;
               return (
                 <button
                   key={item.id}
@@ -287,15 +299,19 @@ export const Header: React.FC<HeaderProps> = ({
                     setSelectedSubFolderId(null);
                     setActiveNavTab(item.id);
                     playSound('click', soundEnabled);
+                    triggerHaptic('light', hapticsEnabled);
                   }}
-                  className={`no-liquid flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    isActive
-                      ? item.id === 'live'
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-blue-600 text-white'
-                      : 'text-slate-300 hover:text-white'
+                  className={`no-liquid relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-[12px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
+                  {isActive && (
+                    <motion.span
+                      layoutId="old-ui-mobile-nav-tab"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                      className="absolute inset-0 rounded-[12px] bg-zinc-900 border border-zinc-700/80 shadow-[0_0_18px_rgba(0,0,0,0.65)] -z-10"
+                    />
+                  )}
                   {item.id === 'explore' ? (
                     <GraduationCap className={iconCls} />
                   ) : item.id === 'live' ? (

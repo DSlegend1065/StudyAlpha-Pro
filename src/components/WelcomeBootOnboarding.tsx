@@ -7,10 +7,12 @@ import {
   Check,
   ShieldCheck,
   Sparkles,
-  Lock,
   Loader2,
   AlertCircle
 } from 'lucide-react';
+import varomUiProfileImg from '../assets/images/varom_ui_profile_1795856918096.jpg';
+import oldUiProfileImg from '../assets/images/old_ui_profile_1795856917417.jpg';
+import { ProgressiveFolderImage } from './ProgressiveFolderImage';
 
 const BOOT_MINI_CIRCLES = [
   { color: '#38BDF8', glow: 'rgba(56, 189, 248, 0.65)', angleDeg: 0, delay: '0s' },
@@ -24,109 +26,79 @@ const BOOT_MINI_CIRCLES = [
 const SLOW_BLUR_EASE = [0.22, 1, 0.36, 1] as const;
 
 /**
- * Custom Bespoke Logo for Varom UI:
- * Liquid Glass Prism & Living Flow Orbital Crest
+ * Custom Profile Picture for Varom UI:
+ * Luminous translucent crystal glass prism emblem
  */
-const VaromUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
-  const dim = size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28' : 'w-14 h-14';
+export const VaromUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
+  const [imgError, setImgError] = useState(false);
+  const dim = size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28 rounded-[26px]' : 'w-14 h-14 rounded-2xl';
   return (
     <div
-      className={`relative ${dim} rounded-[28px] p-1.5 bg-gradient-to-br from-sky-400/30 via-cyan-400/20 to-teal-400/30 border border-white/35 shadow-[0_18px_44px_-6px_rgba(14,165,233,0.58),inset_0_2px_2px_rgba(255,255,255,0.65)] flex items-center justify-center overflow-hidden`}
+      className={`relative ${dim} p-0.5 bg-gradient-to-br from-sky-400/50 via-cyan-300/40 to-teal-300/50 border border-white/60 shadow-[0_12px_30px_-6px_rgba(14,165,233,0.42)] flex items-center justify-center overflow-hidden shrink-0`}
     >
-      <svg
-        viewBox="0 0 120 120"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="w-full h-full drop-shadow-[0_6px_16px_rgba(56,189,248,0.55)]"
-      >
-        <defs>
-          <linearGradient id="varomPrismGrad" x1="12" y1="10" x2="108" y2="110" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#38BDF8" />
-            <stop offset="50%" stopColor="#22D3EE" />
-            <stop offset="100%" stopColor="#2DD4BF" />
-          </linearGradient>
-          <linearGradient id="varomInnerWing" x1="30" y1="24" x2="90" y2="96" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#BAE6FD" stopOpacity="0.75" />
-          </linearGradient>
-        </defs>
-        <rect x="10" y="10" width="100" height="100" rx="28" fill="url(#varomPrismGrad)" fillOpacity="0.22" />
-        <circle cx="60" cy="60" r="38" stroke="url(#varomPrismGrad)" strokeWidth="2.5" strokeDasharray="8 6" />
-        {/* Stylized 'V' Liquid Prism Emblem */}
-        <path
-          d="M32 36L54.5 84C56.8 88.8 63.2 88.8 65.5 84L88 36"
-          stroke="url(#varomPrismGrad)"
-          strokeWidth="10"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+      {!imgError ? (
+        <ProgressiveFolderImage
+          src={varomUiProfileImg}
+          alt="Varom UI Profile"
+          priority="high"
+          wrapperClassName="w-full h-full rounded-[inherit] overflow-hidden"
+          className="w-full h-full object-cover rounded-[inherit]"
+          onAllFailed={() => setImgError(true)}
         />
-        <path
-          d="M42 36L60 74L78 36"
-          stroke="url(#varomInnerWing)"
-          strokeWidth="5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="60" cy="28" r="5" fill="#FFFFFF" />
-      </svg>
+      ) : (
+        <div className="w-full h-full rounded-[inherit] bg-gradient-to-br from-sky-500 to-cyan-400 flex items-center justify-center text-white font-black text-lg">
+          V
+        </div>
+      )}
     </div>
   );
 };
 
 /**
- * Custom Bespoke Logo for Old UI:
- * Pure 2-Color Retro Terminal Box (#000000 & #00FF00) — Zero Gradients, Zero Blur
+ * Custom Profile Picture for Old UI:
+ * Matte obsidian & glowing emerald (#10B981) crest matching StudyPanda aesthetic
  */
-const OldUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
-  const dim = size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28' : 'w-14 h-14';
+export const OldUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
+  const [imgError, setImgError] = useState(false);
+  const dim = size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28 rounded-[26px]' : 'w-14 h-14 rounded-2xl';
   return (
     <div
-      className={`relative ${dim} bg-black border-2 border-[#00FF00] flex flex-col items-center justify-center font-mono text-[#00FF00]`}
+      className={`relative ${dim} p-0.5 bg-gradient-to-br from-emerald-400/60 via-emerald-600/30 to-zinc-800 border border-emerald-500/45 shadow-[0_12px_30px_-6px_rgba(16,185,129,0.42)] flex items-center justify-center overflow-hidden shrink-0`}
     >
-      <span className={size === 'lg' ? 'text-2xl sm:text-3xl font-bold leading-none' : 'text-base font-bold leading-none'}>
-        &gt;_
-      </span>
-      <span className={size === 'lg' ? 'text-[10px] font-bold tracking-widest mt-1' : 'text-[8px] font-bold tracking-widest mt-0.5'}>
-        OLD UI
-      </span>
+      {!imgError ? (
+        <ProgressiveFolderImage
+          src={oldUiProfileImg}
+          alt="Old UI Profile"
+          priority="high"
+          wrapperClassName="w-full h-full rounded-[inherit] overflow-hidden"
+          className="w-full h-full object-cover rounded-[inherit]"
+          onAllFailed={() => setImgError(true)}
+        />
+      ) : (
+        <div className="w-full h-full rounded-[inherit] bg-[#020504] flex items-center justify-center text-emerald-400 font-black text-lg">
+          SP
+        </div>
+      )}
     </div>
   );
 };
 
 export const WelcomeBootOnboarding: React.FC = () => {
   const { authUser, completeOnboardingChoice } = useStudy();
-  const [step, setStep] = useState<'booting' | 'welcome' | 'select' | 'mode_welcome'>('booting');
+  const [step, setStep] = useState<'booting' | 'welcome' | 'select'>('booting');
   const [bootCaptionIndex, setBootCaptionIndex] = useState<number>(0);
   const [selectedChoice, setSelectedChoice] = useState<UiExperienceMode | null>(null);
-  const [flashCardChoice, setFlashCardChoice] = useState<UiExperienceMode | null>(null);
   const [isLocking, setIsLocking] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const flashTimerRef = React.useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (flashTimerRef.current !== null) {
-        window.clearTimeout(flashTimerRef.current);
-        flashTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const handleSelectModeCard = (choice: UiExperienceMode) => {
     setSelectedChoice(choice);
-    setFlashCardChoice(choice);
-    if (flashTimerRef.current !== null) {
-      window.clearTimeout(flashTimerRef.current);
-    }
-    flashTimerRef.current = window.setTimeout(() => {
-      flashTimerRef.current = null;
-      setFlashCardChoice((c) => (c === choice ? null : c));
-    }, 520);
+    setErrorMsg(null);
   };
 
   const userName = authUser?.displayName || authUser?.email?.split('@')[0] || 'Student';
 
-  // Booting Sequence -> slow smooth blur transition into Welcome screen
+  // Booting Sequence -> smooth reveal into Welcome screen
   useEffect(() => {
     if (step !== 'booting') return;
 
@@ -141,14 +113,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
     };
   }, [step]);
 
-  // Step 1: User selects Varom UI or Old UI -> show the bouncy blur welcome animation with custom logo
-  const handleProceedToModeWelcome = () => {
-    if (!selectedChoice || isLocking) return;
-    setErrorMsg(null);
-    setStep('mode_welcome');
-  };
-
-  // Step 2: User clicks "Continue" or auto-completes (~1.75s) inside the selected UI's welcome animation -> lock & enter that UI
+  // Instant entry directly into the chosen UI — no "Welcome to Varom UI / Old UI" transition screen
   const handleEnterSelectedUi = async () => {
     if (!selectedChoice || isLocking) return;
     setIsLocking(true);
@@ -156,21 +121,10 @@ export const WelcomeBootOnboarding: React.FC = () => {
     try {
       await completeOnboardingChoice(selectedChoice);
     } catch (err: any) {
-      setStep('select');
       setErrorMsg(err?.message || 'Could not save your device selection. Please try again.');
       setIsLocking(false);
     }
   };
-
-  // Auto-advance the cinematic 2-second Varom UI booting animation (or instant 650ms launch for Old UI)
-  useEffect(() => {
-    if (step !== 'mode_welcome' || !selectedChoice || isLocking) return;
-    const delayMs = selectedChoice === 'varom' ? 2000 : 650;
-    const autoTimer = window.setTimeout(() => {
-      handleEnterSelectedUi();
-    }, delayMs);
-    return () => window.clearTimeout(autoTimer);
-  }, [step, selectedChoice, isLocking]);
 
   return (
     <div className="fixed inset-0 z-[100] overflow-hidden select-none bg-[#050811]">
@@ -215,9 +169,11 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   <div className="absolute inset-8 rounded-full bg-sky-500/20 blur-2xl pointer-events-none" />
 
                   <div className="relative z-10 w-20 h-20 rounded-[24px] bg-white/10 backdrop-blur-xl border border-white/20 p-1.5 shadow-[0_0_32px_rgba(56,189,248,0.28)] overflow-hidden">
-                    <img
+                    <ProgressiveFolderImage
                       src="/a_polished_high_contrast_futuristic_neon_gaming.png"
                       alt="Study Alpha pro"
+                      priority="high"
+                      wrapperClassName="w-full h-full rounded-[18px] overflow-hidden"
                       className="w-full h-full rounded-[18px] object-cover"
                     />
                   </div>
@@ -246,7 +202,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
             </div>
           </motion.div>
         ) : step === 'welcome' ? (
-          /* STAGE 1: Slow Smooth Blur Transition into "Welcome to Study Alpha pro" */
+          /* STAGE 1: Welcome to Study Alpha pro */
           <motion.div
             key="welcome-reveal"
             initial={{ opacity: 0, filter: 'blur(20px)', scale: 0.96 }}
@@ -274,9 +230,11 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   className="relative flex items-center justify-center w-36 h-36"
                 >
                   <div className="relative z-10 w-24 h-24 sm:w-28 sm:h-28 rounded-[28px] liquid-acrylic-card p-2 shadow-2xl">
-                    <img
+                    <ProgressiveFolderImage
                       src="/a_polished_high_contrast_futuristic_neon_gaming.png"
                       alt="Study Alpha pro"
+                      priority="high"
+                      wrapperClassName="w-full h-full rounded-[20px] overflow-hidden"
                       className="w-full h-full rounded-[20px] object-cover"
                     />
                   </div>
@@ -332,78 +290,90 @@ export const WelcomeBootOnboarding: React.FC = () => {
               </motion.div>
             </div>
           </motion.div>
-        ) : step === 'select' ? (
-          /* STAGE 2: One-Time Permanent UI Selector — Old UI (dark) vs Varom UI (beta) */
+        ) : (
+          /* STAGE 2: Interface Selector — Old UI (StudyPanda Emerald Dark) vs Varom UI (Liquid Glass) */
           <motion.div
             key="ui-selector-stage"
             initial={{ opacity: 0, filter: 'blur(16px)', scale: 0.97 }}
             animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
             exit={{ opacity: 0, filter: 'blur(14px)' }}
-            transition={{ duration: 0.72, ease: SLOW_BLUR_EASE }}
-            className="absolute inset-0 overflow-y-auto flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-10 bg-[#F6F7FA] dark:bg-[#0D1017] text-[#14171F] dark:text-[#F2F4F8]"
+            transition={{ duration: 0.55, ease: SLOW_BLUR_EASE }}
+            className="absolute inset-0 overflow-y-auto flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-10 bg-[#020504] text-white"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.14) 0%, transparent 50%), radial-gradient(circle at 80% 80%, rgba(14, 165, 233, 0.08) 0%, transparent 50%), #020504'
+            }}
           >
             <div className="relative z-10 flex-1 flex flex-col justify-between max-w-4xl w-full mx-auto py-2 sm:py-4 gap-6">
               <div className="text-center space-y-2 pt-2">
-                <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#14171F] dark:text-[#F2F4F8]">
-                  Choose Your Study Alpha pro Interface
+                <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-white">
+                  Choose Your{' '}
+                  <span className="text-transparent bg-clip-text bg-gradient-to-br from-emerald-300 to-emerald-500 drop-shadow-[0_0_16px_rgba(16,185,129,0.45)]">
+                    Interface
+                  </span>
                 </h2>
-                <p className="text-xs sm:text-sm text-[#5A6275] dark:text-[#9AA3B8] max-w-xl mx-auto">
-                  Select your preferred interface experience below to continue.
+                <p className="text-xs sm:text-sm text-zinc-400 max-w-xl mx-auto">
+                  Select your preferred interface experience below to enter instantly.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 my-auto">
-                {/* Option 1: Old UI (Classic Green & Black Free Mode) */}
-                <button
+                {/* Option 1: Old UI (StudyPanda Emerald Dark) */}
+                <motion.button
                   type="button"
+                  whileHover={{ y: -3 }}
+                  whileTap={{ scale: 0.985 }}
                   onClick={() => handleSelectModeCard('old')}
                   disabled={isLocking}
-                  className={`no-liquid relative text-left p-6 sm:p-7 cursor-pointer flex flex-col justify-between gap-6 border-2 bg-black text-[#00FF00] font-mono ${
+                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-6 sm:p-7 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-6 border bg-[#111111] ${
                     selectedChoice === 'old'
-                      ? 'border-[#00FF00] outline outline-2 outline-[#00FF00] outline-offset-2'
-                      : 'border-[#00FF00]'
+                      ? 'border-emerald-500 shadow-[0_14px_38px_rgba(16,185,129,0.22)] ring-1 ring-emerald-500/40'
+                      : 'border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <OldUiCustomLogo size="sm" />
                     <span
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold uppercase border-2 border-[#00FF00] ${
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${
                         selectedChoice === 'old'
-                          ? 'bg-[#00FF00] text-black'
-                          : 'bg-black text-[#00FF00]'
+                          ? 'bg-emerald-500 text-black shadow-[0_0_16px_rgba(16,185,129,0.45)]'
+                          : 'bg-zinc-900 border border-emerald-500/30 text-emerald-400'
                       }`}
                     >
-                      {selectedChoice === 'old' ? '[ SELECTED ]' : '[ FREE CLASSIC ]'}
+                      {selectedChoice === 'old' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          <span>Selected</span>
+                        </>
+                      ) : (
+                        <span>Free Classic</span>
+                      )}
                     </span>
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-xl sm:text-2xl font-bold uppercase tracking-tight text-[#00FF00]">
-                      OLD UI (GREEN &amp; BLACK)
+                    <div className="text-xl sm:text-2xl font-black tracking-tight text-white group-hover:text-emerald-400 transition-colors">
+                      Old UI
                     </div>
-                    <p className="text-xs sm:text-sm text-[#00FF00] leading-relaxed">
-                      100% Free Access (no keycode for regular notes), strictly Green &amp; Black opaque boxes, zero glass effects, zero animations. Exclusive vault stays code-locked.
+                    <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                      Obsidian dark workspace with emerald glow accents, crisp fast cards, smooth animations, and instant free access to all regular batches.
                     </p>
                   </div>
-                </button>
+                </motion.button>
 
                 {/* Option 2: Varom UI (beta) */}
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ y: -3 }}
+                  whileTap={{ scale: 0.985 }}
                   onClick={() => handleSelectModeCard('varom')}
                   disabled={isLocking}
-                  className={`no-liquid relative overflow-hidden group text-left rounded-[28px] p-6 sm:p-7 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-6 border-2 ${
+                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-6 sm:p-7 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-6 border ${
                     selectedChoice === 'varom'
-                      ? 'border-[#1A73E8] bg-white text-[#14171F] shadow-[0_20px_48px_-12px_rgba(26,115,232,0.28)]'
-                      : 'border-black/10 dark:border-white/10 bg-white text-[#14171F] hover:border-[#1A73E8]/50 shadow-xl'
+                      ? 'border-sky-400 bg-white text-[#14171F] shadow-[0_18px_42px_-8px_rgba(14,165,233,0.42)] ring-1 ring-sky-400/50'
+                      : 'border-white/15 bg-white/95 text-[#14171F] hover:border-sky-400/60 shadow-xl'
                   }`}
                 >
-                  {flashCardChoice === 'varom' && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-[26px] border-2 border-[#1A73E8] animate-ping"
-                    />
-                  )}
                   <div className="flex items-center justify-between gap-3">
                     <VaromUiCustomLogo size="sm" />
                     <span
@@ -427,19 +397,19 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   <div className="space-y-2">
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-[#1A73E8]" />
-                      <span className="text-xl sm:text-2xl font-bold tracking-tight text-[#14171F]">
+                      <span className="text-xl sm:text-2xl font-black tracking-tight text-[#14171F]">
                         Varom UI (beta)
                       </span>
                     </div>
                     <p className="text-xs sm:text-sm text-[#5A6275] leading-relaxed">
-                      Liquid Glass Varom OS interface — water-like refraction, Gemini Color Dust backdrop, and 60fps spring physics.
+                      Liquid Glass Varom OS interface — translucent refraction cards, soft daylight canvas, and 60fps spring motion.
                     </p>
                   </div>
-                </button>
+                </motion.button>
               </div>
 
               {errorMsg && (
-                <div className="rounded-full border border-rose-500/30 bg-rose-500/10 px-4 py-3 flex items-center justify-center gap-2 text-xs text-rose-700 dark:text-rose-300">
+                <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 flex items-center justify-center gap-2 text-xs text-rose-300">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
@@ -450,7 +420,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   type="button"
                   disabled={isLocking}
                   onClick={() => setStep('welcome')}
-                  className="rounded-full px-5 py-2.5 text-xs font-semibold liquid-acrylic-bar text-[#5A6275] dark:text-[#9AA3B8] cursor-pointer"
+                  className="no-liquid rounded-xl px-5 py-2.5 text-xs font-bold bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700 transition cursor-pointer"
                 >
                   Back
                 </button>
@@ -458,19 +428,29 @@ export const WelcomeBootOnboarding: React.FC = () => {
                 <button
                   type="button"
                   disabled={!selectedChoice || isLocking}
-                  onClick={handleProceedToModeWelcome}
-                  className={`w-full sm:w-auto flex items-center justify-center gap-2.5 px-8 py-3.5 text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  onClick={handleEnterSelectedUi}
+                  className={`no-liquid w-full sm:w-auto flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-xl text-sm font-black uppercase tracking-wide cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all ${
                     selectedChoice === 'old'
-                      ? 'bg-black border-2 border-[#00FF00] text-[#00FF00] font-mono uppercase'
-                      : 'rounded-full text-white shadow-lg transition bg-gradient-to-r from-sky-500 to-cyan-500 shadow-[0_12px_28px_-8px_rgba(14,165,233,0.45)]'
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-[0_6px_22px_rgba(16,185,129,0.35)]'
+                      : selectedChoice === 'varom'
+                      ? 'bg-gradient-to-r from-sky-500 to-cyan-500 text-white shadow-[0_12px_28px_-8px_rgba(14,165,233,0.5)]'
+                      : 'bg-zinc-900 border border-zinc-800 text-zinc-500'
                   }`}
                 >
-                  {selectedChoice === 'old' ? (
-                    <span>[ LAUNCH OLD UI ]</span>
+                  {isLocking ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Entering...</span>
+                    </>
+                  ) : selectedChoice === 'old' ? (
+                    <>
+                      <span>Enter Old UI</span>
+                      <ArrowRight className="w-4 h-4 stroke-[3]" />
+                    </>
                   ) : selectedChoice === 'varom' ? (
                     <>
-                      <Lock className="w-4 h-4" />
-                      <span>Launch Varom UI</span>
+                      <span>Enter Varom UI</span>
+                      <ArrowRight className="w-4 h-4 stroke-[3]" />
                     </>
                   ) : (
                     <span>Select an Interface Above</span>
@@ -479,160 +459,6 @@ export const WelcomeBootOnboarding: React.FC = () => {
               </div>
             </div>
           </motion.div>
-        ) : (
-          /* STAGE 3: Distinct Fullscreen Booting Animation (Varom Gemini Color Dust vs Old UI Classic Fade) */
-          <motion.div
-            key={`mode-welcome-${selectedChoice || 'varom'}`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute inset-0 flex items-center justify-center px-4 sm:px-5 py-5 bg-[#050814] text-white overflow-hidden"
-          >
-            {selectedChoice === 'varom' ? (
-              /* VAROM UI LAUNCH: 2s Swirling Gemini Color Dust + Stardust Sparks + blur(28px) saturate(200%) Liquid Glass Card */
-              <>
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-                  <div
-                    className="gemini-dust-a absolute -top-24 -left-24 w-[70vw] h-[70vw] rounded-full opacity-55"
-                    style={{
-                      background:
-                        'radial-gradient(circle, rgba(29,78,216,0.92) 0%, rgba(6,182,212,0.55) 45%, transparent 72%)'
-                    }}
-                  />
-                  <div
-                    className="gemini-dust-b absolute top-[10%] -right-24 w-[72vw] h-[72vw] rounded-full opacity-55"
-                    style={{
-                      background:
-                        'radial-gradient(circle, rgba(124,58,237,0.92) 0%, rgba(79,70,229,0.55) 45%, transparent 72%)'
-                    }}
-                  />
-                  <div
-                    className="gemini-dust-c absolute -bottom-28 left-[15%] w-[74vw] h-[60vw] rounded-full opacity-50"
-                    style={{
-                      background:
-                        'radial-gradient(circle, rgba(217,70,239,0.85) 0%, rgba(34,211,238,0.52) 48%, transparent 72%)'
-                    }}
-                  />
-                </div>
-
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.84, y: 28 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 22, mass: 0.85 }}
-                  style={{
-                    backdropFilter: 'blur(28px) saturate(200%)',
-                    WebkitBackdropFilter: 'blur(28px) saturate(200%)',
-                    transform: 'translate3d(0, 0, 0)'
-                  }}
-                  className="relative z-10 my-auto max-w-md w-full rounded-[34px] border border-white/25 bg-white/[0.09] px-6 sm:px-9 py-7 sm:py-10 text-center shadow-[0_28px_80px_-10px_rgba(79,70,229,0.58),inset_0_1.5px_2px_rgba(255,255,255,0.48)] overflow-hidden"
-                >
-                  <motion.div
-                    initial={{ x: '-130%', opacity: 0.25 }}
-                    animate={{ x: '130%', opacity: 0.8 }}
-                    transition={{ duration: 1.4, ease: 'easeInOut', repeat: Infinity, repeatDelay: 1.2 }}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-cyan-300/25 to-transparent"
-                  />
-
-                  <motion.div
-                    initial={{ scale: 0.5, y: -12 }}
-                    animate={{ scale: 1, y: 0 }}
-                    transition={{ type: 'spring', stiffness: 340, damping: 18 }}
-                    className="mx-auto mb-6 flex justify-center"
-                  >
-                    <VaromUiCustomLogo size="lg" />
-                  </motion.div>
-
-                  <p className="text-[11px] font-extrabold uppercase tracking-[0.26em] text-cyan-300 mb-2">
-                    Varom OS Liquid Glass
-                  </p>
-                  <h2
-                    className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white"
-                    style={{ textShadow: '0 0 24px rgba(56, 189, 248, 0.55)' }}
-                  >
-                    Welcome to{' '}
-                    <span className="bg-gradient-to-r from-cyan-200 via-sky-300 to-fuchsia-300 bg-clip-text text-transparent">
-                      Varom UI
-                    </span>
-                  </h2>
-                  <p className="mt-2.5 text-xs sm:text-sm font-medium text-slate-200/90 leading-relaxed">
-                    Initializing liquid glass refraction &amp; Gemini Color Dust...
-                  </p>
-
-                  <div className="mt-7 flex items-center gap-3">
-                    <button
-                      type="button"
-                      disabled={isLocking}
-                      onClick={() => setStep('select')}
-                      className="px-5 py-3.5 rounded-full border border-white/20 bg-white/10 hover:bg-white/15 text-xs font-extrabold text-slate-200 transition cursor-pointer"
-                    >
-                      Change
-                    </button>
-                    <motion.button
-                      type="button"
-                      whileHover={{ scale: 1.03, y: -2 }}
-                      disabled={isLocking}
-                      onClick={handleEnterSelectedUi}
-                      className="flex-1 flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-fuchsia-500 py-3.5 px-6 text-sm sm:text-base font-extrabold text-white shadow-[0_14px_32px_-6px_rgba(99,102,241,0.58)] cursor-pointer disabled:opacity-50"
-                    >
-                      {isLocking ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Entering...</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>Continue</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </>
-                      )}
-                    </motion.button>
-                  </div>
-                </motion.div>
-              </>
-            ) : (
-              /* OLD UI LAUNCH: Classy Simple Dark Mode (Green, Blue & Black) */
-              <div className="fixed inset-0 flex items-center justify-center p-4 bg-black text-slate-100 font-sans">
-                <div className="my-auto max-w-md w-full rounded-2xl border border-blue-900/70 bg-[#080D15] px-6 py-7 text-center space-y-5 shadow-2xl">
-                  <div className="mx-auto flex justify-center">
-                    <OldUiCustomLogo size="lg" />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-semibold text-emerald-400">
-                      Classic Dark Workspace · Free Access
-                    </p>
-                    <h2 className="text-2xl font-extrabold text-white tracking-tight">
-                      Welcome to <span className="text-blue-400">Old UI</span>
-                    </h2>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      Simple, classy dark interface with green and blue accents. Regular notes and lectures open freely without any keycode.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      disabled={isLocking}
-                      onClick={() => setStep('select')}
-                      className="px-4 py-2.5 rounded-xl border border-blue-900/70 bg-[#0D1626] text-slate-200 hover:border-blue-500 text-xs font-semibold cursor-pointer transition-colors"
-                    >
-                      Change
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isLocking}
-                      onClick={handleEnterSelectedUi}
-                      className="flex-1 py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-50 transition-colors"
-                    >
-                      {isLocking ? 'Entering...' : 'Continue'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </motion.div>
         )}
       </AnimatePresence>
     </div>
@@ -640,108 +466,6 @@ export const WelcomeBootOnboarding: React.FC = () => {
 };
 
 /**
- * Full-Screen Mode-Switch "Booting / Welcome" Transition Overlay
- * - Varom UI: 2-second swirling Gemini Color Dust + stardust sparks + blur(28px) saturate(200%) card
- * - Old UI: Simple, grounded classical frosted-glass fade
+ * Welcome transition overlay intentionally removed per user request for instant UI switching.
  */
-export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null }> = ({ mode }) => {
-  return (
-    <AnimatePresence>
-      {mode && (
-        <motion.div
-          key={`live-mode-switch-${mode}`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-[2147483646] flex items-center justify-center px-4 sm:px-5 py-5 bg-[#050814]/94 text-white select-none overflow-hidden"
-        >
-          {mode === 'varom' ? (
-            <>
-              <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-                <div
-                  className="gemini-dust-a absolute -top-24 -left-24 w-[70vw] h-[70vw] rounded-full opacity-55"
-                  style={{
-                    background:
-                      'radial-gradient(circle, rgba(29,78,216,0.92) 0%, rgba(6,182,212,0.55) 45%, transparent 72%)'
-                  }}
-                />
-                <div
-                  className="gemini-dust-b absolute top-[12%] -right-24 w-[72vw] h-[72vw] rounded-full opacity-55"
-                  style={{
-                    background:
-                      'radial-gradient(circle, rgba(124,58,237,0.92) 0%, rgba(79,70,229,0.55) 45%, transparent 72%)'
-                  }}
-                />
-                <div
-                  className="gemini-dust-c absolute -bottom-28 left-[15%] w-[74vw] h-[60vw] rounded-full opacity-50"
-                  style={{
-                    background:
-                      'radial-gradient(circle, rgba(217,70,239,0.85) 0%, rgba(34,211,238,0.52) 48%, transparent 72%)'
-                  }}
-                />
-              </div>
-
-              <motion.div
-                initial={{ opacity: 0, scale: 0.84, y: 24 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96, y: -10 }}
-                transition={{ type: 'spring', stiffness: 320, damping: 22, mass: 0.85 }}
-                style={{
-                  backdropFilter: 'blur(28px) saturate(200%)',
-                  WebkitBackdropFilter: 'blur(28px) saturate(200%)',
-                  transform: 'translate3d(0, 0, 0)'
-                }}
-                className="relative z-10 my-auto max-w-md w-full rounded-[34px] border border-white/25 bg-white/[0.09] px-6 sm:px-8 py-7 sm:py-10 text-center shadow-[0_28px_80px_-10px_rgba(79,70,229,0.58),inset_0_1.5px_2px_rgba(255,255,255,0.48)] overflow-hidden"
-              >
-                <motion.div
-                  initial={{ x: '-130%', opacity: 0.3 }}
-                  animate={{ x: '130%', opacity: 0.85 }}
-                  transition={{ duration: 1.35, ease: 'easeInOut' }}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-cyan-300/30 to-transparent"
-                />
-                <div className="mx-auto mb-5 flex justify-center">
-                  <VaromUiCustomLogo size="lg" />
-                </div>
-                <p className="text-[11px] font-extrabold uppercase tracking-[0.26em] text-cyan-300 mb-2">
-                  Varom OS Liquid Glass
-                </p>
-                <h2
-                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white"
-                  style={{ textShadow: '0 0 24px rgba(56, 189, 248, 0.55)' }}
-                >
-                  Welcome to{' '}
-                  <span className="bg-gradient-to-r from-cyan-200 via-sky-300 to-fuchsia-300 bg-clip-text text-transparent">
-                    Varom UI
-                  </span>
-                </h2>
-                <p className="mt-2 text-xs sm:text-sm font-medium text-slate-200/90">
-                  Launching Varom UI Workspace...
-                </p>
-              </motion.div>
-            </>
-          ) : (
-            <div className="fixed inset-0 flex items-center justify-center p-4 bg-black text-slate-100 font-sans">
-              <div className="my-auto max-w-md w-full rounded-2xl border border-blue-900/70 bg-[#080D15] px-6 py-7 text-center space-y-4 shadow-2xl">
-                <div className="mx-auto flex justify-center">
-                  <OldUiCustomLogo size="lg" />
-                </div>
-                <p className="text-xs font-semibold text-emerald-400">
-                  Classic Dark Mode · Free Access
-                </p>
-                <h2 className="text-2xl font-extrabold text-white tracking-tight">
-                  Welcome to <span className="text-blue-400">Old UI</span>
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Launching classic dark workspace...
-                </p>
-              </div>
-            </div>
-          )}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-};
-
+export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null }> = () => null;

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { CustomGoogleEmoji } from './CustomGoogleEmoji';
 import { ProgressiveFolderImage } from './ProgressiveFolderImage';
+import { MpsDpVideo } from './MpsDpVideo';
 
 interface FolderIconProps {
   type?: 'subfolder' | 'subject';
@@ -355,13 +356,12 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
     >
       <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-95`} />
       {id === 'mps_works' || id === 'mps' ? (
-        <ProgressiveFolderImage
-          src="/mps-poster.jpg"
-          alt={title}
-          onAllFailed={() => setImgError(true)}
-          wrapperClassName="relative z-10 w-full h-full rounded-[inherit] overflow-hidden"
-          className="w-full h-full object-cover object-center rounded-[inherit]"
-        />
+        <div className="relative z-10 w-full h-full rounded-[inherit] overflow-hidden">
+          <MpsDpVideo
+            alt={title}
+            className="w-full h-full object-cover object-center rounded-[inherit]"
+          />
+        </div>
       ) : avatarUrl && !imgError && !/\.(mp4|webm|m3u8)(\?|#|$)/i.test(avatarUrl) ? (
         <ProgressiveFolderImage
           src={avatarUrl}

@@ -147,111 +147,129 @@ export const LiveClassroomHub: React.FC = () => {
 
   if (isOldUi) {
     return (
-      <div className="space-y-4 pb-16 max-w-5xl mx-auto font-mono text-[#00FF00] select-none">
-        <div className="bg-black border-2 border-[#00FF00] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-widest">
-              [ BROADCAST // LIVE CLASSROOM TERMINAL ]
+      <div className="space-y-5 pb-16 max-w-5xl mx-auto font-sans text-zinc-100 select-none">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          className="rounded-[22px] bg-[#111111] border border-zinc-800/80 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-emerald-400">
+              <Radio className="w-3.5 h-3.5 animate-pulse" />
+              <span>Live Classroom</span>
             </div>
-            <h1 className="text-lg sm:text-xl font-bold uppercase mt-0.5">LIVE CLASSES</h1>
-            <p className="text-xs mt-0.5">
-              ACTIVE VIEWERS: {liveViewersCount} · LIVE NOW: {activeLiveSessions.length} · UPCOMING: {upcomingSessions.length}
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+              Live{' '}
+              <span className="text-transparent bg-clip-text bg-gradient-to-br from-emerald-300 to-emerald-500 drop-shadow-[0_0_16px_rgba(16,185,129,0.45)]">
+                Classes
+              </span>
+            </h1>
+            <p className="text-xs text-zinc-400">
+              Active Viewers: <span className="text-emerald-400 font-bold">{liveViewersCount}</span> · Live Now:{' '}
+              <span className="text-white font-bold">{activeLiveSessions.length}</span> · Upcoming:{' '}
+              <span className="text-white font-bold">{upcomingSessions.length}</span>
             </p>
           </div>
 
           <button
             type="button"
             onClick={handleRequestNotifications}
-            className={`px-3 py-2 border-2 border-[#00FF00] text-xs font-bold uppercase cursor-pointer shrink-0 ${
+            className={`no-liquid inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0 transition-all ${
               notificationPermission === 'granted'
-                ? 'old-ui-inverted bg-[#00FF00] text-black'
-                : 'bg-black text-[#00FF00]'
+                ? 'bg-emerald-500 text-black shadow-[0_0_16px_rgba(16,185,129,0.3)]'
+                : 'bg-zinc-900 border border-emerald-500/35 text-emerald-400 hover:bg-emerald-500 hover:text-black'
             }`}
           >
-            {notificationPermission === 'granted' ? '[ ALERTS: ON ]' : '[ ENABLE ALERTS ]'}
+            <Bell className="w-3.5 h-3.5" />
+            <span>{notificationPermission === 'granted' ? 'Alerts On' : 'Enable Alerts'}</span>
           </button>
-        </div>
+        </motion.div>
 
         {/* Happening Now */}
-        <div className="bg-black border-2 border-[#00FF00]">
-          <div className="border-b-2 border-[#00FF00] px-4 py-2 flex items-center justify-between text-xs font-bold uppercase">
-            <span>[01] HAPPENING NOW</span>
-            <span>{activeLiveSessions.length > 0 ? `${activeLiveSessions.length} ACTIVE` : 'STANDBY'}</span>
+        <div className="rounded-[22px] bg-[#111111] border border-zinc-800/80 overflow-hidden">
+          <div className="border-b border-zinc-800/80 px-5 py-3 flex items-center justify-between text-xs font-black uppercase tracking-wider">
+            <span className="text-white">Happening Now</span>
+            <span className="text-emerald-400">
+              {activeLiveSessions.length > 0 ? `${activeLiveSessions.length} Active` : 'Standby'}
+            </span>
           </div>
 
           {activeLiveSessions.length > 0 ? (
-            <div className="divide-y-2 divide-[#00FF00]">
+            <div className="divide-y divide-zinc-800/80">
               {activeLiveSessions.map((session) => {
                 const liveUrl =
                   session.classroomUrl || session.meetUrl || 'https://classroom.google.com';
                 return (
-                  <div key={session.id} className="p-4 space-y-3">
+                  <div key={session.id} className="p-5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-bold uppercase">
-                        [{session.subjectName}] — TEACHER: {session.teacherName}
+                      <span className="font-bold text-zinc-300">
+                        {session.subjectName} · <span className="text-zinc-400">{session.teacherName}</span>
                       </span>
-                      <span className="old-ui-inverted bg-[#00FF00] text-black px-2 py-0.5 font-bold uppercase">
-                        LIVE NOW
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        Live Now
                       </span>
                     </div>
-                    <h2 className="text-base font-bold uppercase">{session.title}</h2>
-                    {session.description && <p className="text-xs">{session.description}</p>}
+                    <h2 className="text-base sm:text-lg font-bold text-white">{session.title}</h2>
+                    {session.description && <p className="text-xs text-zinc-400">{session.description}</p>}
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
                       <a
                         href={liveUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="old-ui-inverted bg-[#00FF00] text-black border-2 border-[#00FF00] px-4 py-2 text-xs font-bold uppercase cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black px-4 py-2 text-xs font-bold uppercase tracking-wide transition-colors shadow-[0_4px_12px_rgba(16,185,129,0.22)]"
                       >
-                        [ JOIN LIVE CLASS ]
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Join Live Class</span>
                       </a>
                       <button
                         type="button"
                         onClick={() => setShowDoubtsDrawer((prev) => !prev)}
-                        className="bg-black text-[#00FF00] border-2 border-[#00FF00] px-3 py-2 text-xs font-bold uppercase cursor-pointer"
+                        className="no-liquid rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/45 text-zinc-300 hover:text-emerald-400 px-3.5 py-2 text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors"
                       >
-                        [ {showDoubtsDrawer ? 'HIDE DOUBTS' : `CLASS DOUBTS (${liveQuestions.length})`} ]
+                        {showDoubtsDrawer ? 'Hide Doubts' : `Class Doubts (${liveQuestions.length})`}
                       </button>
                     </div>
 
                     {showDoubtsDrawer && (
-                      <div className="border-2 border-[#00FF00] p-3 space-y-3 bg-black">
+                      <div className="rounded-2xl border border-zinc-800/80 p-3.5 space-y-3 bg-[#080a09]">
                         {liveQuestions.length > 0 ? (
                           <div className="max-h-40 overflow-y-auto space-y-2 text-xs">
                             {liveQuestions.map((q) => (
-                              <div key={q.id} className="border border-[#00FF00] p-2 flex items-start justify-between gap-2">
-                                <span>
-                                  <strong>{q.author}:</strong> {q.text}
+                              <div key={q.id} className="rounded-xl bg-[#111111] border border-zinc-800 p-2.5 flex items-start justify-between gap-2">
+                                <span className="text-zinc-200">
+                                  <strong className="text-emerald-400">{q.author}:</strong> {q.text}
                                 </span>
-                                <span className="shrink-0">[{q.time}]</span>
+                                <span className="text-zinc-500 shrink-0">{q.time}</span>
                               </div>
                             ))}
                           </div>
                         ) : (
-                          <p className="text-xs">NO QUESTIONS YET.</p>
+                          <p className="text-xs text-zinc-500">No questions yet.</p>
                         )}
                         <form onSubmit={handlePostLiveQuestion} className="flex flex-col sm:flex-row gap-2">
                           <input
                             type="text"
-                            placeholder="NAME (OPTIONAL)"
+                            placeholder="Name (optional)"
                             value={studentName}
                             onChange={(e) => setStudentName(e.target.value)}
-                            className="sm:w-44 px-3 py-2 bg-black border-2 border-[#00FF00] text-[#00FF00] text-xs"
+                            className="sm:w-44 px-3 py-2 rounded-xl bg-[#111111] border border-zinc-800 text-zinc-200 text-xs"
                           />
                           <input
                             type="text"
                             required
-                            placeholder="TYPE YOUR DOUBT..."
+                            placeholder="Type your doubt..."
                             value={newQuestionText}
                             onChange={(e) => setNewQuestionText(e.target.value)}
-                            className="flex-1 px-3 py-2 bg-black border-2 border-[#00FF00] text-[#00FF00] text-xs"
+                            className="flex-1 px-3 py-2 rounded-xl bg-[#111111] border border-zinc-800 text-zinc-200 text-xs"
                           />
                           <button
                             type="submit"
-                            className="old-ui-inverted bg-[#00FF00] text-black border-2 border-[#00FF00] px-4 py-2 text-xs font-bold uppercase cursor-pointer"
+                            className="no-liquid rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black px-4 py-2 text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors"
                           >
-                            [ SEND ]
+                            Send
                           </button>
                         </form>
                       </div>
@@ -261,51 +279,51 @@ export const LiveClassroomHub: React.FC = () => {
               })}
             </div>
           ) : (
-            <div className="p-5 text-xs space-y-1">
-              <div className="font-bold uppercase">NO LIVE CLASS RUNNING RIGHT NOW.</div>
+            <div className="p-6 text-xs space-y-1 text-zinc-400">
+              <div className="font-bold text-white">No live class running right now.</div>
               <div>When a teacher starts a live session, it will appear here automatically.</div>
             </div>
           )}
         </div>
 
         {/* Upcoming Classes */}
-        <div className="bg-black border-2 border-[#00FF00]">
-          <div className="border-b-2 border-[#00FF00] px-4 py-2 flex items-center justify-between text-xs font-bold uppercase">
-            <span>[02] UPCOMING SCHEDULE</span>
-            <span>{upcomingSessions.length} SCHEDULED</span>
+        <div className="rounded-[22px] bg-[#111111] border border-zinc-800/80 overflow-hidden">
+          <div className="border-b border-zinc-800/80 px-5 py-3 flex items-center justify-between text-xs font-black uppercase tracking-wider">
+            <span className="text-white">Upcoming Schedule</span>
+            <span className="text-emerald-400">{upcomingSessions.length} Scheduled</span>
           </div>
 
           {upcomingSessions.length > 0 ? (
-            <div className="divide-y-2 divide-[#00FF00]">
+            <div className="divide-y divide-zinc-800/80">
               {upcomingSessions.map((session, idx) => (
                 <div
                   key={session.id}
-                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-zinc-900/40 transition-colors"
                 >
                   <div className="min-w-0 space-y-0.5">
-                    <div className="text-xs font-bold uppercase truncate">
-                      [{String(idx + 1).padStart(2, '0')}] {session.title}
+                    <div className="text-sm font-bold text-white truncate">
+                      {String(idx + 1).padStart(2, '0')}. {session.title}
                     </div>
-                    <div className="text-[11px] uppercase">
-                      SUBJECT: {session.subjectName} · TEACHER: {session.teacherName} · TIME: {session.scheduledTime || 'SOON'}
+                    <div className="text-xs text-zinc-400">
+                      {session.subjectName} · {session.teacherName} · {session.scheduledTime || 'Soon'}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleOpenClassDetails(session)}
-                    className="old-ui-inverted bg-[#00FF00] text-black border-2 border-[#00FF00] px-3 py-1.5 text-xs font-bold uppercase cursor-pointer shrink-0"
+                    className="no-liquid rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black px-3.5 py-2 text-xs font-bold uppercase tracking-wide cursor-pointer shrink-0 transition-colors shadow-[0_4px_12px_rgba(16,185,129,0.2)]"
                   >
-                    [ DETAILS ]
+                    Details
                   </button>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="p-4 text-xs">NO UPCOMING CLASSES SCHEDULED YET.</div>
+            <div className="p-5 text-xs text-zinc-400">No upcoming classes scheduled yet.</div>
           )}
         </div>
 
-        {/* Old UI Opaque Details Modal */}
+        {/* Old UI Details Modal */}
         {activePlayerClass &&
           createPortal(
             <div
@@ -313,27 +331,40 @@ export const LiveClassroomHub: React.FC = () => {
               onClick={(e) => {
                 if (e.target === e.currentTarget) setActivePlayerClass(null);
               }}
-              className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black"
+              className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
             >
-              <div className="w-full max-w-lg bg-black border-2 border-[#00FF00] text-[#00FF00] font-mono p-5 space-y-4">
-                <div className="flex items-start justify-between gap-3 border-b-2 border-[#00FF00] pb-3">
+              <div className="w-full max-w-lg rounded-[24px] bg-[#111111] border border-zinc-800 text-zinc-100 font-sans p-5 space-y-4 shadow-[0_20px_60px_rgba(0,0,0,0.85)]">
+                <div className="flex items-start justify-between gap-3 border-b border-zinc-800 pb-3">
                   <div>
-                    <div className="text-[11px] uppercase">[{activePlayerClass.subjectName}]</div>
-                    <h3 className="text-base font-bold uppercase mt-0.5">{activePlayerClass.title}</h3>
+                    <div className="text-[11px] font-black uppercase tracking-widest text-emerald-400">
+                      {activePlayerClass.subjectName}
+                    </div>
+                    <h3 className="text-base font-bold text-white mt-0.5">{activePlayerClass.title}</h3>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActivePlayerClass(null)}
-                    className="bg-black text-[#00FF00] border-2 border-[#00FF00] px-2.5 py-1 text-xs font-bold uppercase cursor-pointer"
+                    className="no-liquid flex items-center justify-center w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
                   >
-                    [ X ]
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="border-2 border-[#00FF00] p-3 text-xs space-y-1.5">
-                  <div>TEACHER: {activePlayerClass.teacherName}</div>
-                  <div>TIME: {activePlayerClass.scheduledTime || 'LIVE NOW'}</div>
-                  {activePlayerClass.description && <div>INFO: {activePlayerClass.description}</div>}
+                <div className="rounded-2xl bg-[#080a09] border border-zinc-800 p-3.5 text-xs space-y-1.5 text-zinc-300">
+                  <div>
+                    <span className="text-zinc-500 font-bold uppercase tracking-wider">Teacher:</span>{' '}
+                    {activePlayerClass.teacherName}
+                  </div>
+                  <div>
+                    <span className="text-zinc-500 font-bold uppercase tracking-wider">Time:</span>{' '}
+                    {activePlayerClass.scheduledTime || 'Live Now'}
+                  </div>
+                  {activePlayerClass.description && (
+                    <div>
+                      <span className="text-zinc-500 font-bold uppercase tracking-wider">Info:</span>{' '}
+                      {activePlayerClass.description}
+                    </div>
+                  )}
                 </div>
 
                 <a
@@ -344,9 +375,9 @@ export const LiveClassroomHub: React.FC = () => {
                   }
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="old-ui-inverted block w-full text-center bg-[#00FF00] text-black border-2 border-[#00FF00] py-2.5 px-4 text-xs font-bold uppercase cursor-pointer"
+                  className="block w-full text-center rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 px-4 text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors shadow-[0_4px_14px_rgba(16,185,129,0.25)]"
                 >
-                  [ JOIN CLASS (STUDENT VIEW) ]
+                  Join Class (Student View)
                 </a>
               </div>
             </div>,

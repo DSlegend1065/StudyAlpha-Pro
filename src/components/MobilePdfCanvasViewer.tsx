@@ -3,6 +3,8 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -13,7 +15,9 @@ import {
   Maximize2,
   Minimize2,
   RefreshCw,
-  X
+  X,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import {
   markBackendPdfProxyAvailable,
@@ -204,7 +208,7 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         }}
         className={
           isOldUi
-            ? 'relative mx-auto flex items-center justify-center bg-white rounded-md border border-blue-900/50 overflow-hidden select-none'
+            ? 'relative mx-auto flex items-center justify-center bg-white rounded-md shadow-[0_10px_30px_rgba(0,0,0,0.5)] border border-white/10 overflow-hidden select-none'
             : 'relative mx-auto flex items-center justify-center bg-white rounded-md shadow-[0_6px_22px_rgba(0,0,0,0.4)] overflow-hidden select-none'
         }
       >
@@ -220,11 +224,11 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
             aria-hidden="true"
             className={
               isOldUi
-                ? 'absolute inset-0 bg-[#0B111C] pointer-events-none flex items-center justify-center text-[11px] font-medium text-blue-300'
+                ? 'absolute inset-0 bg-[#141c2c] pointer-events-none flex items-center justify-center text-xs font-medium text-slate-400'
                 : 'absolute inset-0 bg-[#1B2233] pointer-events-none'
             }
           >
-            {isOldUi ? `Page ${pageNumber}` : null}
+            {isOldUi ? `Loading page ${pageNumber}...` : null}
           </div>
         )}
       </div>
@@ -1242,107 +1246,220 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     [numPages]
   );
 
-  const slotWidth = Math.floor(Math.max(240, (containerWidth - 20) * zoom));
+  const baseReadableWidth = isOldUi ? Math.min(containerWidth - 28, 920) : containerWidth - 20;
+  const slotWidth = Math.floor(Math.max(240, baseReadableWidth * zoom));
 
   return (
     <div
       className={`relative w-full h-full flex flex-col overflow-hidden select-none ${
-        isOldUi ? 'bg-black text-slate-100 font-sans' : 'bg-[#111521]'
+        isOldUi ? 'bg-[#0f1420] text-slate-100 font-sans' : 'bg-[#111521]'
       }`}
       onDoubleClick={(e) => {
         if ((e.target as HTMLElement)?.closest('[data-pdf-hud="true"]')) return;
         applyZoom(zoomRef.current > 1.25 ? 1 : 1.75, e.clientX, e.clientY);
       }}
     >
-      {/* Minimal Header Bar (Title, Page Counter, Direct Download, Fullscreen, Close) */}
-      <div
-        data-pdf-hud="true"
-        className={
-          isOldUi
-            ? 'h-12 px-3.5 flex items-center justify-between gap-2 bg-[#070B12] border-b border-blue-900/60 shrink-0 text-xs text-slate-100 z-30'
-            : 'h-11 px-3 flex items-center justify-between gap-2 bg-[#0B0F1A]/95 border-b border-white/10 shrink-0 text-xs text-slate-200 z-30'
-        }
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <FileText
-            className={`w-4 h-4 shrink-0 ${isOldUi ? 'text-emerald-400' : 'text-sky-400'}`}
-          />
-          <span
-            className="font-bold truncate max-w-[140px] sm:max-w-[360px] text-white"
-          >
-            {title || 'Document'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {numPages > 0 && !error && !passwordRequired && (
-            <span
-              className={`px-2 py-0.5 text-[11px] font-mono tabular-nums ${
-                isOldUi ? 'text-blue-300' : 'text-slate-300'
-              }`}
-            >
-              {activePage} / {numPages}
+      {/* Header Toolbar */}
+      {isOldUi ? (
+        <div
+          data-pdf-hud="true"
+          className="h-13 px-3 sm:px-5 flex items-center justify-between gap-2.5 bg-[#090d16] border-b border-zinc-800/90 shrink-0 text-xs text-slate-100 z-30"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FileText className="w-4 h-4 shrink-0 text-emerald-400" />
+            <span className="font-bold truncate max-w-[120px] xs:max-w-[180px] sm:max-w-xs md:max-w-md text-white">
+              {title || 'Document'}
             </span>
+          </div>
+
+          {numPages > 0 && !error && !passwordRequired && (
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              {/* Page Stepper */}
+              <div className="flex items-center gap-0.5 rounded-lg bg-zinc-900 border border-zinc-800 p-0.5">
+                <button
+                  type="button"
+                  disabled={activePage <= 1}
+                  onClick={() => scrollToPage(activePage - 1, true)}
+                  aria-label="Previous page"
+                  title="Previous page"
+                  className="no-liquid w-7 h-7 rounded-md hover:bg-zinc-800 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="px-2 text-[11px] font-mono font-semibold tabular-nums text-slate-200 whitespace-nowrap">
+                  {activePage} / {numPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={activePage >= numPages}
+                  onClick={() => scrollToPage(activePage + 1, true)}
+                  aria-label="Next page"
+                  title="Next page"
+                  className="no-liquid w-7 h-7 rounded-md hover:bg-zinc-800 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Zoom Stepper */}
+              <div className="hidden sm:flex items-center gap-0.5 rounded-lg bg-zinc-900 border border-zinc-800 p-0.5">
+                <button
+                  type="button"
+                  disabled={zoom <= MIN_ZOOM + 0.02}
+                  onClick={() => applyZoom(zoom - 0.2)}
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                  className="no-liquid w-7 h-7 rounded-md hover:bg-zinc-800 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyZoom(1)}
+                  title="Reset zoom to 100%"
+                  className="no-liquid px-2 h-7 rounded-md hover:bg-zinc-800 text-[11px] font-mono font-semibold tabular-nums text-slate-200 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  disabled={zoom >= MAX_ZOOM - 0.02}
+                  onClick={() => applyZoom(zoom + 0.2)}
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                  className="no-liquid w-7 h-7 rounded-md hover:bg-zinc-800 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
           )}
 
-          {onDownload && (
-            <button
-              type="button"
-              onClick={onDownload}
-              aria-label="Download PDF directly"
-              title="Direct Download PDF"
-              className={
-                isOldUi
-                  ? 'no-liquid w-8 h-8 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/40 text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors'
-                  : 'no-liquid w-8 h-8 rounded-full bg-emerald-500/20 hover:bg-emerald-500/80 text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition'
-              }
-            >
-              <Download className="w-4 h-4" />
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onDownload && (
+              <button
+                type="button"
+                onClick={onDownload}
+                aria-label="Download PDF directly"
+                title="Direct Download PDF"
+                className="no-liquid h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/35 text-emerald-300 hover:text-black font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                <span className="hidden md:inline text-[11px]">Download</span>
+              </button>
+            )}
 
-          {onToggleFullscreen && (
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen PDF'}
-              title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen PDF'}
-              className={
-                isOldUi
-                  ? 'no-liquid w-8 h-8 rounded-lg bg-blue-600/20 hover:bg-blue-600 border border-blue-500/40 text-blue-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors'
-                  : 'no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-sky-500/80 text-white flex items-center justify-center cursor-pointer transition'
-              }
-            >
-              {isFullscreen ? (
-                <Minimize2 className="w-4 h-4" />
-              ) : (
-                <Maximize2 className="w-4 h-4" />
-              )}
-            </button>
-          )}
+            {nativeViewerUrl && onAutoFallback && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onAutoFallbackRef.current) onAutoFallbackRef.current();
+                }}
+                aria-label="Open in Native Viewer"
+                title="Open in Native Viewer"
+                className="no-liquid hidden sm:flex w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-slate-300 hover:text-white items-center justify-center cursor-pointer transition-colors"
+              >
+                <ExternalLink className="w-4 h-4" />
+              </button>
+            )}
 
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close document"
-              title="Close PDF (Esc)"
-              className={
-                isOldUi
-                  ? 'no-liquid w-8 h-8 rounded-lg bg-[#0F1726] hover:bg-blue-600 border border-blue-900/70 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors'
-                  : 'no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition'
-              }
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen PDF'}
+                title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Browser Fullscreen'}
+                className="no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
+              </button>
+            )}
+
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close document"
+                title="Close PDF (Esc)"
+                className="no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-rose-600 border border-zinc-700/80 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          data-pdf-hud="true"
+          className="h-11 px-3 flex items-center justify-between gap-2 bg-[#0B0F1A]/95 border-b border-white/10 shrink-0 text-xs text-slate-200 z-30"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <FileText className="w-4 h-4 shrink-0 text-sky-400" />
+            <span className="font-bold truncate max-w-[140px] sm:max-w-[360px] text-white">
+              {title || 'Document'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {numPages > 0 && !error && !passwordRequired && (
+              <span className="px-2 py-0.5 text-[11px] font-mono tabular-nums text-slate-300">
+                {activePage} / {numPages}
+              </span>
+            )}
+
+            {onDownload && (
+              <button
+                type="button"
+                onClick={onDownload}
+                aria-label="Download PDF directly"
+                title="Direct Download PDF"
+                className="no-liquid w-8 h-8 rounded-full bg-emerald-500/20 hover:bg-emerald-500/80 text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )}
+
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen PDF'}
+                title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen PDF'}
+                className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-sky-500/80 text-white flex items-center justify-center cursor-pointer transition"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
+              </button>
+            )}
+
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close document"
+                title="Close PDF (Esc)"
+                className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Progressive Scrollable & Pinch-Zoomable Document Viewport */}
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 w-full overflow-auto px-2.5 py-3"
+        className={`flex-1 min-h-0 w-full overflow-auto ${
+          isOldUi ? 'px-3 sm:px-6 py-4 sm:py-6' : 'px-2.5 py-3'
+        }`}
         style={{
           WebkitOverflowScrolling: 'touch',
           touchAction: 'pan-x pan-y'
@@ -1357,7 +1474,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             }}
             className={
               isOldUi
-                ? 'mx-auto rounded-lg bg-[#0C1320] border border-blue-900/60 flex flex-col items-center justify-center gap-2 text-xs font-medium text-blue-300 px-4 text-center'
+                ? 'mx-auto rounded-lg bg-[#141c2c] border border-white/10 shadow-xl flex flex-col items-center justify-center gap-2 text-xs font-medium text-slate-300 px-4 text-center'
                 : 'mx-auto rounded-md bg-[#1B2233] animate-pulse shadow-[0_6px_22px_rgba(0,0,0,0.4)] flex flex-col items-center justify-center gap-2 text-xs font-medium text-slate-300 px-4 text-center'
             }
           >

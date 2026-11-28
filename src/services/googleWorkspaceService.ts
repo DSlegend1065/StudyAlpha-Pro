@@ -1005,6 +1005,27 @@ export function prefetchDriveVideoResolve(
   void resolveDriveVideoViaBackend(cleanUrl, options).catch(() => {});
 }
 
+let sameOriginDriveResolveUnavailableUntil = 0;
+let sameOriginDriveResolveConfirmedAvailable = false;
+
+function isLikelyStaticClientHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location.hostname || '').toLowerCase();
+  return (
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.github.io') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.web.app') ||
+    host.endsWith('.firebaseapp.com')
+  );
+}
+
+export function isSameOriginDriveBackendLikelyAvailable(): boolean {
+  if (sameOriginDriveResolveConfirmedAvailable) return true;
+  if (Date.now() < sameOriginDriveResolveUnavailableUntil) return false;
+  return !isLikelyStaticClientHost();
+}
+
 /**
  * Backend API pipeline:
  * 1. Sends clicked link (any Drive format) + optional in-memory Google Drive OAuth Bearer token
@@ -1035,44 +1056,70 @@ export async function resolveDriveVideoViaBackend(
       headers.Authorization = `Bearer ${token}`;
     }
 
-    try {
-      const resp = await fetch('/api/drive/resolve', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          url: cleanUrl,
-          ticket: cachedBackendStreamTicket || undefined
-        })
-      });
+    const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
+    const skipSameOriginForWorker = Boolean(
+      workerBase && isLikelyStaticClientHost() && !sameOriginDriveResolveConfirmedAvailable
+    );
+    const shouldTrySameOrigin =
+      !skipSameOriginForWorker && Date.now() >= sameOriginDriveResolveUnavailableUntil;
+    if (shouldTrySameOrigin) {
+      const sameOriginCtrl = new AbortController();
+      const sameOriginTimer =
+        typeof window !== 'undefined'
+          ? window.setTimeout(() => sameOriginCtrl.abort(), 4500)
+          : null;
+      try {
+        const resp = await fetch('/api/drive/resolve', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            url: cleanUrl,
+            ticket: cachedBackendStreamTicket || undefined
+          }),
+          signal: sameOriginCtrl.signal
+        });
+        if (sameOriginTimer !== null) window.clearTimeout(sameOriginTimer);
 
-      const ct = (resp.headers.get('content-type') || '').toLowerCase();
-      if (ct.includes('application/json')) {
-        const data = (await resp.json()) as BackendDriveResolveResult;
-        if (resp.ok && data?.ok && data.streamUrl) {
-          if (data.ticket && data.authenticated) {
-            cachedBackendStreamTicket = data.ticket;
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('application/json')) {
+          sameOriginDriveResolveConfirmedAvailable = true;
+          const data = (await resp.json()) as BackendDriveResolveResult;
+          if (resp.ok && data?.ok && data.streamUrl) {
+            if (data.ticket && data.authenticated) {
+              cachedBackendStreamTicket = data.ticket;
+            }
+            const finalKey = buildDriveResolveCacheKey(cleanUrl, options?.workerBaseUrl);
+            storeDriveResolveCache(cacheKey, data);
+            if (finalKey !== cacheKey) {
+              storeDriveResolveCache(finalKey, data);
+            }
+            return data;
           }
-          const finalKey = buildDriveResolveCacheKey(cleanUrl, options?.workerBaseUrl);
-          storeDriveResolveCache(cacheKey, data);
-          if (finalKey !== cacheKey) {
-            storeDriveResolveCache(finalKey, data);
-          }
-          return data;
+        } else if (resp.status === 404 || resp.status === 405 || ct.includes('text/html')) {
+          // Static host (e.g. Netlify) without Node Express backend -> skip same-origin for 5 minutes
+          sameOriginDriveResolveUnavailableUntil = Date.now() + 5 * 60 * 1000;
         }
+      } catch {
+        if (sameOriginTimer !== null) window.clearTimeout(sameOriginTimer);
+        // Fall through cleanly to configured Cloudflare Worker resolver if available
       }
-    } catch {
-      // Fall through cleanly to configured Cloudflare Worker resolver if available
     }
 
-    const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
     if (workerBase) {
+      const workerCtrl = new AbortController();
+      const workerTimer =
+        typeof window !== 'undefined'
+          ? window.setTimeout(() => workerCtrl.abort(), 5000)
+          : null;
       try {
         const resp = await fetch(`${workerBase}/api/drive/resolve`, {
           method: 'POST',
           mode: 'cors',
           headers,
-          body: JSON.stringify({ url: cleanUrl })
+          body: JSON.stringify({ url: cleanUrl }),
+          signal: workerCtrl.signal
         });
+        if (workerTimer !== null) window.clearTimeout(workerTimer);
         const ct = (resp.headers.get('content-type') || '').toLowerCase();
         if (!ct.includes('application/json')) return null;
         const data = (await resp.json()) as BackendDriveResolveResult;
@@ -1091,6 +1138,7 @@ export async function resolveDriveVideoViaBackend(
         storeDriveResolveCache(cacheKey, normalized);
         return normalized;
       } catch {
+        if (workerTimer !== null) window.clearTimeout(workerTimer);
         return null;
       }
     }

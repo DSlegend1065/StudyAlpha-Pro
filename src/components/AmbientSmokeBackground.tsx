@@ -60,8 +60,12 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
     return (
       <div
         aria-hidden="true"
-        className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-black"
-        style={{ contain: 'strict' }}
+        className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none"
+        style={{
+          contain: 'strict',
+          background:
+            'radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.12) 0%, transparent 50%), radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.05) 0%, transparent 50%), #020504'
+        }}
       />
     );
   }

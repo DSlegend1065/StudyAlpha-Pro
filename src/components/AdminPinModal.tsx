@@ -87,9 +87,17 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/85 font-sans text-slate-100 overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-slate-100 overflow-y-auto"
     >
-      <div className="relative z-10 my-auto w-full max-w-sm rounded-2xl bg-[#080D15] border border-blue-900/70 p-5 space-y-4 shadow-2xl">
+      <div
+        aria-hidden="true"
+        data-accent="admin"
+        className="premium-keycode-backdrop animate-backdropFade"
+      />
+      <div
+        data-accent="admin"
+        className="relative z-10 my-auto w-full max-w-sm rounded-2xl premium-keycode-modal p-5 space-y-4"
+      >
         <div className="flex items-start justify-between gap-2 border-b border-blue-950/80 pb-3">
           <div>
             <div className="text-xs font-semibold text-emerald-400">Admin Portal</div>
@@ -141,17 +149,22 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
       }}
       className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-y-auto"
     >
-      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
+      <div
+        aria-hidden="true"
+        data-accent="admin"
+        className="premium-keycode-backdrop animate-backdropFade"
+      />
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-glass-modal p-6 space-y-4 scrollbar-none select-text text-[#14171F] dark:text-[#F2F4F8]"
+        data-accent="admin"
+        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] premium-keycode-modal p-6 space-y-4 scrollbar-none select-text text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           type="button"
           onClick={onClose}
-          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer z-20"
+          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full premium-keycode-btn-secondary text-[#5A6275] dark:text-slate-300 hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer z-20"
           title="Close (Esc)"
           aria-label="Close"
         >
@@ -160,13 +173,13 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
 
         {/* Header Icon */}
         <div className="flex flex-col items-center text-center space-y-1.5 pt-1 shrink-0">
-          <div className="w-12 h-12 rounded-[18px] bg-gradient-to-br from-sky-500 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
+          <div className="w-12 h-12 rounded-[18px] bg-gradient-to-br from-sky-500 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-sky-500/25">
             <Lock className="w-5 h-5" />
           </div>
-          <h3 className="text-base sm:text-lg font-extrabold tracking-tight">
+          <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-[#14171F] dark:text-[#F2F4F8]">
             Admin Verification
           </h3>
-          <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
+          <p className="text-xs text-[#5A6275] dark:text-slate-400 font-medium">
             Enter verification code to open Admin Panel
           </p>
         </div>
@@ -174,7 +187,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
         {/* Verification Form */}
         <form onSubmit={handleSubmit} noValidate className="space-y-3">
           <div className="relative">
-            <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8] pointer-events-none" />
+            <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5A6275] dark:text-slate-400 pointer-events-none" />
             <input
               ref={inputRef}
               type="password"
@@ -184,10 +197,10 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
                 if (error) setError(null);
               }}
               placeholder="Enter verification code"
-              className={`w-full rounded-full liquid-acrylic-input pl-10 pr-4 py-3 text-center text-sm font-mono tracking-wider focus:outline-none transition uppercase font-bold ${
+              className={`w-full rounded-full premium-keycode-input pl-10 pr-4 py-3 text-center text-sm font-mono tracking-wider focus:outline-none transition uppercase font-bold ${
                 error
-                  ? 'border-rose-500 text-rose-600 dark:text-rose-300 ring-2 ring-rose-500/35'
-                  : 'text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35'
+                  ? '!border-rose-500 text-rose-600 dark:text-rose-300 ring-2 ring-rose-500/35'
+                  : 'text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-slate-400 focus:ring-2 focus:ring-sky-500/35'
               } ${isShaking ? 'animate-shake' : ''}`}
             />
           </div>
@@ -212,7 +225,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
           <button
             type="submit"
             disabled={isVerifying}
-            className="liquid-btn w-full min-h-[46px] rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide disabled:opacity-40 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20"
+            className="liquid-btn w-full min-h-[46px] rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide disabled:opacity-40 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-sky-500/25"
           >
             {isVerifying ? (
               <span>Checking code...</span>

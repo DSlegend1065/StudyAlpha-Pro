@@ -6,16 +6,20 @@ import {
   getDocFromServer,
   getDocs,
   setDoc,
-  deleteDoc
+  deleteDoc,
+  runTransaction
 } from 'firebase/firestore';
 import { getOrCreateRecognizedDeviceId } from '../services/authAndDeviceService';
 import {
   KeyRecordData,
+  LIFETIME_EXPIRES_AT,
+  getLifetimeMultiDeviceKeyConfig,
   generate20000KeyCollection,
   lookupKeyRecord,
   getSyncedLocalActivation,
   activateLocalKeyRecord,
   resetLocalKeyRecord,
+  clearAllLocalKeyActivations,
   toFirestoreKeyDocId,
   ensureFirestoreKeySyncStarted
 } from './twentyThousandKeys';
@@ -29,16 +33,37 @@ export interface LocalDeviceVerification {
   deviceId?: string;
   activatedAt: number;
   expiresAt: number;
-  durationType: '1_HOUR' | '28_DAYS';
+  durationType: '1_HOUR' | '28_DAYS' | 'LIFETIME';
+  unlocksAll?: boolean;
 }
 
 const LOCAL_VERIFICATION_STORAGE_KEY = 'sapro_device_key_verification_v1';
+const EXCLUSIVE_UNLOCK_STORAGE_KEY = 'study_alpha_exclusive_unlocked_v2';
 const CACHED_DEVICE_NAME_KEY = 'sapro_detected_device_name_v1';
 
 export const SPECIAL_1HR_KEYS = ['DSlegend1065', 'ADMIN1065', '6370830738'];
 
 export const ONE_HOUR_MS = 1 * 60 * 60 * 1000; // 1 hour
 export const TWENTY_EIGHT_DAYS_MS = 28 * 24 * 60 * 60 * 1000; // 28 days (672 hours)
+
+export function saveExclusiveLifetimeUnlock(code: string, deviceId?: string): void {
+  try {
+    const now = Date.now();
+    localStorage.setItem(
+      EXCLUSIVE_UNLOCK_STORAGE_KEY,
+      JSON.stringify({
+        code,
+        deviceId: deviceId || getOrCreateRecognizedDeviceId(),
+        unlockedAt: now,
+        permanent: true,
+        unlocksAll: true,
+        expiresAt: LIFETIME_EXPIRES_AT
+      })
+    );
+  } catch {
+    // ignore
+  }
+}
 
 export function getDeviceBadge(deviceName: string, deviceId?: string): string {
   const id = deviceId || getOrCreateRecognizedDeviceId();
@@ -167,7 +192,7 @@ export function getLocalDeviceVerification(): LocalDeviceVerification | null {
     if (!data || !data.verified || !data.expiresAt) return null;
 
     const now = Date.now();
-    if (now >= data.expiresAt) {
+    if (data.durationType !== 'LIFETIME' && now >= data.expiresAt) {
       return null;
     }
 
@@ -182,8 +207,25 @@ export function getLocalDeviceVerification(): LocalDeviceVerification | null {
     // Cross-check with O(1) locally synced Firestore activation cache
     if (data.keyUsed) {
       const liveRec = getSyncedLocalActivation(data.keyUsed);
-      if (liveRec && liveRec.isUsed && liveRec.boundDeviceId && liveRec.boundDeviceId !== currentDeviceId) {
-        // Another device owns this key in Firestore; revoke local proxy copy immediately
+      const multiConfig = getLifetimeMultiDeviceKeyConfig(data.keyUsed);
+      if (multiConfig) {
+        if (liveRec && liveRec.isUsed && Array.isArray(liveRec.boundDeviceIds) && liveRec.boundDeviceIds.length > 0) {
+          if (!liveRec.boundDeviceIds.includes(currentDeviceId)) {
+            // Admin reset or slot no longer contains this device
+            clearLocalVerification();
+            try {
+              localStorage.removeItem(EXCLUSIVE_UNLOCK_STORAGE_KEY);
+            } catch {}
+            return null;
+          }
+        }
+      } else if (
+        liveRec &&
+        liveRec.isUsed &&
+        liveRec.boundDeviceId &&
+        liveRec.boundDeviceId !== currentDeviceId
+      ) {
+        // Another device owns this 1-device key in Firestore; revoke local proxy copy immediately
         clearLocalVerification();
         return null;
       }
@@ -256,6 +298,9 @@ export function clearLocalVerification(): void {
  * Formats remaining milliseconds into a clean human-readable countdown string
  */
 export function formatRemainingDuration(expiresAt: number): string {
+  if (expiresAt >= LIFETIME_EXPIRES_AT - 86400000) {
+    return 'Lifetime access';
+  }
   const diff = expiresAt - Date.now();
   if (diff <= 0) return 'code expired';
 
@@ -299,6 +344,257 @@ export async function verifyAndLockKeyOnline(
   const now = Date.now();
   const currentDeviceId = getOrCreateRecognizedDeviceId();
   const deviceBadge = getDeviceBadge(deviceName, currentDeviceId);
+
+  // 0. Check Lifetime Multi-Device VIP Keys (e.g. 'dinu' -> max 5 devices, unlocks Exclusive + Aarambh + MPS Works for lifetime)
+  const lifetimeMultiConfig = getLifetimeMultiDeviceKeyConfig(cleanKey);
+  if (lifetimeMultiConfig) {
+    const canonicalKey = lifetimeMultiConfig.key;
+    const maxDevices = lifetimeMultiConfig.maxDevices;
+    const docId = toFirestoreKeyDocId(canonicalKey);
+    const keyDocRef = doc(db, 'accessKeys', docId);
+
+    let finalDeviceIds: string[] = [];
+    let finalDeviceBadges: string[] = [];
+    let slotNumber = 1;
+    let activatedAtTs = now;
+
+    try {
+      const txResult = await Promise.race([
+        runTransaction(db, async (tx) => {
+          const snap = await tx.get(keyDocRef);
+          const existing = snap.exists()
+            ? (snap.data() as Partial<KeyRecordData> & { key?: string })
+            : null;
+
+          const existingIds: string[] = Array.isArray(existing?.boundDeviceIds)
+            ? existing!.boundDeviceIds.filter(
+                (id): id is string => typeof id === 'string' && id.trim().length > 0
+              )
+            : existing?.boundDeviceId
+            ? [existing.boundDeviceId]
+            : [];
+
+          const existingBadges: string[] = Array.isArray(existing?.boundDevices)
+            ? existing!.boundDevices.filter(
+                (b): b is string => typeof b === 'string' && b.trim().length > 0
+              )
+            : existing?.boundDevice && existingIds.length > 0
+            ? [existing.boundDevice]
+            : [];
+
+          const existingIdx = existingIds.indexOf(currentDeviceId);
+          if (existingIdx !== -1) {
+            const nextBadges = [...existingBadges];
+            if (existingIdx < nextBadges.length) {
+              nextBadges[existingIdx] = deviceBadge;
+            } else {
+              nextBadges.push(deviceBadge);
+            }
+            const actTs = Number(existing?.activatedAt || now);
+            const summary = `${existingIds.length}/${maxDevices} Devices (${nextBadges.join(', ')})`.slice(
+              0,
+              260
+            );
+            tx.set(
+              keyDocRef,
+              {
+                key: canonicalKey,
+                type: 'LIFETIME',
+                durationHours: 0,
+                durationDays: 0,
+                maxDevices,
+                unlocksAll: lifetimeMultiConfig.unlocksAll,
+                isUsed: true,
+                boundDevice: summary,
+                boundDeviceId: existingIds[0] || currentDeviceId,
+                boundDeviceIds: existingIds,
+                boundDevices: nextBadges,
+                activatedAt: actTs,
+                expiresAt: LIFETIME_EXPIRES_AT,
+                updatedAt: new Date(now).toISOString()
+              },
+              { merge: true }
+            );
+            return {
+              allowed: true as const,
+              deviceIds: existingIds,
+              deviceBadges: nextBadges,
+              slot: existingIdx + 1,
+              activatedAt: actTs
+            };
+          }
+
+          if (existingIds.length >= maxDevices) {
+            return {
+              allowed: false as const,
+              deviceIds: existingIds,
+              deviceBadges: existingBadges,
+              slot: existingIds.length,
+              activatedAt: Number(existing?.activatedAt || now)
+            };
+          }
+
+          const nextIds = [...existingIds, currentDeviceId];
+          const nextBadges = [...existingBadges, deviceBadge];
+          const actTs = Number(existing?.activatedAt || now);
+          const summary = `${nextIds.length}/${maxDevices} Devices (${nextBadges.join(', ')})`.slice(
+            0,
+            260
+          );
+
+          tx.set(
+            keyDocRef,
+            {
+              key: canonicalKey,
+              type: 'LIFETIME',
+              durationHours: 0,
+              durationDays: 0,
+              maxDevices,
+              unlocksAll: lifetimeMultiConfig.unlocksAll,
+              isUsed: true,
+              boundDevice: summary,
+              boundDeviceId: nextIds[0] || currentDeviceId,
+              boundDeviceIds: nextIds,
+              boundDevices: nextBadges,
+              activatedAt: actTs,
+              expiresAt: LIFETIME_EXPIRES_AT,
+              updatedAt: new Date(now).toISOString()
+            },
+            { merge: true }
+          );
+
+          return {
+            allowed: true as const,
+            deviceIds: nextIds,
+            deviceBadges: nextBadges,
+            slot: nextIds.length,
+            activatedAt: actTs
+          };
+        }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500))
+      ]);
+
+      if (txResult) {
+        if (!txResult.allowed) {
+          const summary = `${txResult.deviceIds.length}/${maxDevices} Devices (${txResult.deviceBadges.join(', ')})`.slice(
+            0,
+            260
+          );
+          activateLocalKeyRecord(
+            canonicalKey,
+            summary,
+            LIFETIME_EXPIRES_AT - now,
+            txResult.deviceIds[0],
+            {
+              boundDeviceIds: txResult.deviceIds,
+              boundDevices: txResult.deviceBadges,
+              maxDevices,
+              unlocksAll: true,
+              fixedExpiresAt: LIFETIME_EXPIRES_AT
+            }
+          );
+          return {
+            success: false,
+            message: `Device limit reached: Key "${canonicalKey}" can only be used on ${maxDevices} devices (${txResult.deviceIds.length}/${maxDevices} slots used).`
+          };
+        }
+        finalDeviceIds = txResult.deviceIds;
+        finalDeviceBadges = txResult.deviceBadges;
+        slotNumber = txResult.slot;
+        activatedAtTs = txResult.activatedAt;
+      } else {
+        throw new Error('Transaction timeout');
+      }
+    } catch {
+      // Network fallback: enforce 5-device cap against synced local cache cleanly
+      const synced = getSyncedLocalActivation(canonicalKey);
+      const cachedIds = Array.isArray(synced?.boundDeviceIds)
+        ? [...synced!.boundDeviceIds]
+        : synced?.boundDeviceId
+        ? [synced.boundDeviceId]
+        : [];
+      const cachedBadges = Array.isArray(synced?.boundDevices) ? [...synced!.boundDevices] : [];
+      const existingIdx = cachedIds.indexOf(currentDeviceId);
+      if (existingIdx === -1 && cachedIds.length >= maxDevices) {
+        return {
+          success: false,
+          message: `Device limit reached: Key "${canonicalKey}" can only be used on ${maxDevices} devices (${cachedIds.length}/${maxDevices} slots used).`
+        };
+      }
+      if (existingIdx !== -1) {
+        finalDeviceIds = cachedIds;
+        finalDeviceBadges = cachedBadges.length ? cachedBadges : [deviceBadge];
+        slotNumber = existingIdx + 1;
+      } else {
+        finalDeviceIds = [...cachedIds, currentDeviceId];
+        finalDeviceBadges = [...cachedBadges, deviceBadge];
+        slotNumber = finalDeviceIds.length;
+      }
+      activatedAtTs = Number(synced?.activatedAt || now);
+      const fallbackSummary = `${finalDeviceIds.length}/${maxDevices} Devices (${finalDeviceBadges.join(', ')})`.slice(
+        0,
+        260
+      );
+      setDoc(
+        keyDocRef,
+        {
+          key: canonicalKey,
+          type: 'LIFETIME',
+          durationHours: 0,
+          durationDays: 0,
+          maxDevices,
+          unlocksAll: lifetimeMultiConfig.unlocksAll,
+          isUsed: true,
+          boundDevice: fallbackSummary,
+          boundDeviceId: finalDeviceIds[0] || currentDeviceId,
+          boundDeviceIds: finalDeviceIds,
+          boundDevices: finalDeviceBadges,
+          activatedAt: activatedAtTs,
+          expiresAt: LIFETIME_EXPIRES_AT,
+          updatedAt: new Date(now).toISOString()
+        },
+        { merge: true }
+      ).catch(() => {});
+    }
+
+    const summaryLabel = `${finalDeviceIds.length}/${maxDevices} Devices (${finalDeviceBadges.join(', ')})`.slice(
+      0,
+      260
+    );
+
+    activateLocalKeyRecord(
+      canonicalKey,
+      summaryLabel,
+      LIFETIME_EXPIRES_AT - now,
+      finalDeviceIds[0] || currentDeviceId,
+      {
+        boundDeviceIds: finalDeviceIds,
+        boundDevices: finalDeviceBadges,
+        maxDevices,
+        unlocksAll: true,
+        fixedExpiresAt: LIFETIME_EXPIRES_AT
+      }
+    );
+
+    const verification: LocalDeviceVerification = {
+      verified: true,
+      keyUsed: canonicalKey,
+      deviceName: deviceBadge,
+      deviceId: currentDeviceId,
+      activatedAt: activatedAtTs,
+      expiresAt: LIFETIME_EXPIRES_AT,
+      durationType: 'LIFETIME',
+      unlocksAll: true
+    };
+    saveLocalVerification(verification);
+    saveExclusiveLifetimeUnlock(canonicalKey, currentDeviceId);
+
+    return {
+      success: true,
+      message: `Lifetime VIP Unlocked (Device ${slotNumber}/${maxDevices}) — Exclusive Content, Aarambh Batch & MPS Works unlocked forever!`,
+      verification
+    };
+  }
 
   // 1. Identify whether the key is a Special 1-Hour Key or one of the 20,000 28-Day Keys
   const matchedSpecial1Hr = SPECIAL_1HR_KEYS.find(
@@ -486,11 +782,17 @@ export async function fetchAllAdminKeysFromFirebase(): Promise<Record<string, Ke
       snap.forEach((docSnap) => {
         const data = docSnap.data() as Partial<KeyRecordData> & { key?: string };
         const rawKey = data?.key || docSnap.id;
-        const target = map[rawKey] || map[rawKey.toUpperCase()];
+        const target = map[rawKey] || map[rawKey.toLowerCase()] || map[rawKey.toUpperCase()];
         if (target && data) {
           target.isUsed = Boolean(data.isUsed);
           target.boundDevice = data.boundDevice || '';
           target.boundDeviceId = data.boundDeviceId || '';
+          if (Array.isArray(data.boundDeviceIds)) {
+            target.boundDeviceIds = data.boundDeviceIds;
+          }
+          if (Array.isArray(data.boundDevices)) {
+            target.boundDevices = data.boundDevices;
+          }
           target.activatedAt = Number(data.activatedAt || 0);
           target.expiresAt = Number(data.expiresAt || 0);
         }
@@ -532,3 +834,56 @@ export async function resetSingleKeyInFirebase(keyCode: string): Promise<boolean
   }
   return true;
 }
+
+/**
+ * Resets activated access keys in Cloud Firestore (`accessKeys` collection) and clears
+ * local device verification/activation caches so users start fresh with unused keys.
+ * When `olderThanMs` is provided, only keys activated before that epoch timestamp are reset.
+ * Never touches `studyMaterials`, `permanentCloudVault`, `live_classes`, or `cloudFiles`.
+ */
+export async function resetAllAccessKeysInFirebase(olderThanMs?: number): Promise<number> {
+  if (typeof olderThanMs !== 'number') {
+    try {
+      localStorage.removeItem(LOCAL_VERIFICATION_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    clearAllLocalKeyActivations();
+  }
+
+  let resetCount = 0;
+  try {
+    const snap = await getDocs(collection(db, 'accessKeys'));
+    if (!snap.empty) {
+      const deletions: Promise<void>[] = [];
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as Partial<KeyRecordData> | undefined;
+        const activatedAt = typeof data?.activatedAt === 'number' ? data.activatedAt : 0;
+        const shouldReset =
+          typeof olderThanMs === 'number'
+            ? activatedAt === 0 || activatedAt < olderThanMs
+            : true;
+
+        if (shouldReset) {
+          const rawKey = data?.key || docSnap.id;
+          resetLocalKeyRecord(rawKey);
+          deletions.push(
+            deleteDoc(doc(db, 'accessKeys', docSnap.id))
+              .then(() => {
+                resetCount++;
+              })
+              .catch(() => {})
+          );
+        }
+      });
+      if (deletions.length > 0) {
+        await Promise.all(deletions);
+      }
+    }
+  } catch (err) {
+    console.debug('Reset accessKeys notice:', err);
+  }
+
+  return resetCount;
+}
+

@@ -386,7 +386,7 @@ export const FloatingNotepad: React.FC = () => {
               bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)',
               zIndex: 2147483640
             }}
-            className="no-liquid fixed flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-400/50 text-white px-4 py-2.5 font-sans text-xs font-semibold shadow-lg cursor-pointer transition-colors"
+            className="no-liquid fixed flex items-center gap-2 rounded-full bg-zinc-900 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-400 hover:text-black px-4 py-2.5 font-sans text-xs font-bold uppercase tracking-wider shadow-[0_0_20px_rgba(16,185,129,0.22)] active:scale-95 cursor-pointer transition-all duration-200"
           >
             <NotebookPen className="w-4 h-4 shrink-0" />
             <span>Notes{nonEmptyCount > 0 ? ` (${nonEmptyCount})` : ''}</span>

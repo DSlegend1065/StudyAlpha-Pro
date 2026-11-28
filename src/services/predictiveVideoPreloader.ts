@@ -2,6 +2,9 @@ import { StudyMaterial } from '../types';
 import { resolveDriveVideoViaBackend } from './googleWorkspaceService';
 import { getStoredWorkerBaseUrl } from './streamingConfigService';
 import { isDirectVideoFileUrl } from '../utils/driveUtils';
+import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
+import { prewarmExclusiveVideoBlob } from '../utils/exclusiveVideoBlobCache';
+import { isSlowConnection } from '../utils/networkAdaptation';
 
 const COURSE_PROGRESS_STORAGE_KEY = 'sapro_course_progress_v1';
 const LEGACY_PLAYBACK_PREFIX = 'studypulse_video_playback_time:';
@@ -51,6 +54,7 @@ export interface PredictNextVideosContext {
   currentDurationSec?: number;
   selectedSubjectId?: string | null;
   selectedSubFolderId?: string | null;
+  selectedCategoryFolderId?: string | null;
   selectedChapter?: string | null;
   maxCandidates?: number;
 }
@@ -69,12 +73,24 @@ function normalizeSubjectKey(rawId?: string | null): string {
 function isPreloadableVideoMaterial(mat: StudyMaterial): boolean {
   const rawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
   if (!rawUrl) return false;
-  if (rawUrl.startsWith('cloudfile://')) return false;
   if (/\/folders\//i.test(rawUrl)) return false;
   if (/(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(rawUrl)) return false;
 
   const sub = (mat.subFolderId || '').trim().toLowerCase();
   if (mat.type === 'photo' || sub === 'photos') return false;
+  if (isCloudFileUrl(rawUrl)) {
+    const isCloudPhotoOrPdf =
+      /[?&]type=(photo|pdf)/i.test(rawUrl) || /[?&]mime=(image|application\/pdf)/i.test(rawUrl);
+    if (isCloudPhotoOrPdf) return false;
+    return (
+      mat.type === 'video' ||
+      sub === 'lecture' ||
+      sub === 'corn' ||
+      sub === 'leaks' ||
+      /[?&]type=video/i.test(rawUrl) ||
+      /[?&]mime=video/i.test(rawUrl)
+    );
+  }
   if (
     ['notes', 'dpp', 'acp', 'module', 'test', 'qna', 'sample_papers', 'sheet', 'worksheet', 'revision'].includes(
       sub
@@ -284,6 +300,7 @@ export function predictNextHighProbabilityVideos(
     currentDurationSec = 0,
     selectedSubjectId,
     selectedSubFolderId,
+    selectedCategoryFolderId,
     selectedChapter,
     maxCandidates = 2
   } = ctx;
@@ -294,6 +311,13 @@ export function predictNextHighProbabilityVideos(
   const targetSubjectNorm = normalizeSubjectKey(
     currentMaterial?.subjectId || selectedSubjectId || progress.lastSubjectId || ''
   );
+  const activeCategory = (
+    currentMaterial?.categoryFolderId ||
+    selectedCategoryFolderId ||
+    ''
+  )
+    .trim()
+    .toLowerCase();
 
   // Filter to preloadable video lectures in the active/predicted subject (falling back to all if no subject active)
   const subjectLectures = sortCourseLectures(
@@ -301,6 +325,12 @@ export function predictNextHighProbabilityVideos(
       if (!isPreloadableVideoMaterial(m)) return false;
       if (targetSubjectNorm && normalizeSubjectKey(m.subjectId) !== targetSubjectNorm) {
         return false;
+      }
+      if (targetSubjectNorm.startsWith('exclusive_') && activeCategory) {
+        const itemCat = (m.categoryFolderId || (m.subFolderId === 'leaks' ? 'leaks' : 'corn'))
+          .trim()
+          .toLowerCase();
+        if (itemCat !== activeCategory) return false;
       }
       if (selectedSubFolderId && selectedSubFolderId !== 'lecture' && !currentMaterial) {
         const sub = (m.subFolderId || '').trim().toLowerCase();
@@ -463,6 +493,7 @@ let scheduledTimer: number | null = null;
 
 function isNetworkSuitableForPredictivePreload(): boolean {
   if (typeof navigator === 'undefined') return true;
+  if (isSlowConnection()) return false;
   const conn = (
     navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
@@ -471,7 +502,7 @@ function isNetworkSuitableForPredictivePreload(): boolean {
   if (!conn) return true;
   if (conn.saveData) return false;
   const eff = (conn.effectiveType || '').toLowerCase();
-  if (eff === 'slow-2g' || eff === '2g') return false;
+  if (eff === 'slow-2g' || eff === '2g' || eff === '3g') return false;
   return true;
 }
 
@@ -508,8 +539,24 @@ async function prebufferSingleCandidate(
   candidate: PredictiveVideoCandidate,
   signal: AbortSignal
 ): Promise<boolean> {
-  const { rawUrl, startSec, windowSec } = candidate;
+  const { rawUrl, startSec, windowSec, material } = candidate;
   if (signal.aborted) return false;
+
+  const isExclusiveCandidate =
+    normalizeSubjectKey(material.subjectId).startsWith('exclusive_') ||
+    Boolean(material.categoryFolderId);
+
+  // Exclusive Content uses browser cache-first pre-warmed blobs (Memory + Cache Storage) for 0ms open!
+  if (isExclusiveCandidate) {
+    const workerBaseUrl = getStoredWorkerBaseUrl() || undefined;
+    const warmed = await prewarmExclusiveVideoBlob(rawUrl, {
+      workerBaseUrl,
+      signal
+    }).catch(() => null);
+    if (warmed?.objectUrl) {
+      return true;
+    }
+  }
 
   if (isDriveUrl(rawUrl)) {
     const workerBaseUrl = getStoredWorkerBaseUrl() || undefined;
@@ -540,6 +587,12 @@ async function prebufferSingleCandidate(
     if (!resp.ok) return false;
     const data = (await resp.json().catch(() => null)) as { ok?: boolean; skipped?: string } | null;
     return Boolean(data?.ok && !data.skipped);
+  }
+
+  // Firestore-uploaded cloudfile:// videos (commonly used in Exclusive Content): warm RAM + IndexedDB cache!
+  if (isCloudFileUrl(rawUrl)) {
+    const resolved = await resolveCloudFileToObjectUrl(rawUrl).catch(() => null);
+    return Boolean(resolved?.objectUrl);
   }
 
   // Non-Drive direct MP4/WebM URL: warm browser HTTP cache with ~30 seconds (~3 MB) low-priority Range fetch

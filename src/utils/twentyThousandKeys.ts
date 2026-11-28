@@ -9,14 +9,44 @@ import {
 
 export interface KeyRecordData {
   key: string;
-  type: '1_HOUR' | '28_DAYS' | '3_HOURS';
+  type: '1_HOUR' | '28_DAYS' | '3_HOURS' | 'LIFETIME';
   durationHours: number;
   durationDays: number;
   isUsed: boolean;
   boundDevice: string;
   boundDeviceId?: string;
+  boundDeviceIds?: string[];
+  boundDevices?: string[];
+  maxDevices?: number;
+  unlocksAll?: boolean;
   activatedAt: number;
   expiresAt: number;
+}
+
+export const LIFETIME_EXPIRES_AT = Date.UTC(2099, 11, 31, 23, 59, 59);
+
+export interface LifetimeMultiDeviceKeyConfig {
+  key: string;
+  maxDevices: number;
+  unlocksAll: boolean;
+  scopeLabel: string;
+}
+
+export const LIFETIME_MULTI_DEVICE_KEYS: Record<string, LifetimeMultiDeviceKeyConfig> = {
+  DINU: {
+    key: 'dinu',
+    maxDevices: 5,
+    unlocksAll: true,
+    scopeLabel: 'Exclusive Content, Aarambh Batch & MPS Works'
+  }
+};
+
+export function getLifetimeMultiDeviceKeyConfig(
+  rawKey?: string | null
+): LifetimeMultiDeviceKeyConfig | null {
+  if (!rawKey) return null;
+  const upper = rawKey.trim().toUpperCase();
+  return LIFETIME_MULTI_DEVICE_KEYS[upper] || null;
 }
 
 const KEY_COUNT = 20000;
@@ -75,12 +105,14 @@ function getLocalActivations(): Record<string, Partial<KeyRecordData>> {
 export function getSyncedLocalActivation(rawKey: string): Partial<KeyRecordData> | null {
   const clean = rawKey.trim();
   if (!clean) return null;
+  const lower = clean.toLowerCase();
+  const upper = clean.toUpperCase();
   if (cachedKeysMap) {
-    const cachedRec = cachedKeysMap[clean] || cachedKeysMap[clean.toUpperCase()];
+    const cachedRec = cachedKeysMap[clean] || cachedKeysMap[lower] || cachedKeysMap[upper];
     if (cachedRec) return cachedRec;
   }
   const activations = getLocalActivations();
-  return activations[clean] || activations[clean.toUpperCase()] || null;
+  return activations[clean] || activations[lower] || activations[upper] || null;
 }
 
 function saveLocalActivation(key: string, data: Partial<KeyRecordData>) {
@@ -94,7 +126,7 @@ function saveLocalActivation(key: string, data: Partial<KeyRecordData>) {
 }
 
 /**
- * Generates and returns the deterministic 20,000 SA-PRO-* keys + 3 special 1-hour keys,
+ * Generates and returns the deterministic 20,000 SA-PRO-* keys + special lifetime & 1-hour keys,
  * hydrated with local and Cloud Firestore activation status.
  */
 export function generate20000KeyCollection(): {
@@ -106,11 +138,20 @@ export function generate20000KeyCollection(): {
   if (cachedKeysList && cachedKeysMap) {
     // Refresh activation states in place
     for (const item of cachedKeysList) {
-      const act = activations[item.key];
+      const act =
+        activations[item.key] ||
+        activations[item.key.toLowerCase()] ||
+        activations[item.key.toUpperCase()];
       if (act) {
         item.isUsed = Boolean(act.isUsed);
         item.boundDevice = act.boundDevice ?? item.boundDevice;
         item.boundDeviceId = act.boundDeviceId ?? item.boundDeviceId;
+        if (Array.isArray(act.boundDeviceIds)) {
+          item.boundDeviceIds = act.boundDeviceIds;
+        }
+        if (Array.isArray(act.boundDevices)) {
+          item.boundDevices = act.boundDevices;
+        }
         item.activatedAt = act.activatedAt ?? item.activatedAt;
         item.expiresAt = act.expiresAt ?? item.expiresAt;
       }
@@ -122,6 +163,33 @@ export function generate20000KeyCollection(): {
   const rand = mulberry32(20251065 + salt);
   const list: KeyRecordData[] = [];
   const map: Record<string, KeyRecordData> = {};
+
+  // 0. Add Lifetime Multi-Device VIP Keys (e.g. 'dinu' — 5 devices max, unlocks Exclusive + Aarambh + MPS Works)
+  for (const cfg of Object.values(LIFETIME_MULTI_DEVICE_KEYS)) {
+    const act =
+      activations[cfg.key] ||
+      activations[cfg.key.toLowerCase()] ||
+      activations[cfg.key.toUpperCase()];
+    const boundDeviceIds = Array.isArray(act?.boundDeviceIds) ? act!.boundDeviceIds : [];
+    const boundDevices = Array.isArray(act?.boundDevices) ? act!.boundDevices : [];
+    const record: KeyRecordData = {
+      key: cfg.key,
+      type: 'LIFETIME',
+      durationHours: 0,
+      durationDays: 0,
+      maxDevices: cfg.maxDevices,
+      unlocksAll: cfg.unlocksAll,
+      isUsed: Boolean(act?.isUsed || boundDeviceIds.length > 0),
+      boundDevice: act?.boundDevice || '',
+      boundDeviceId: act?.boundDeviceId || boundDeviceIds[0] || '',
+      boundDeviceIds,
+      boundDevices,
+      activatedAt: act?.activatedAt || 0,
+      expiresAt: act?.expiresAt || (boundDeviceIds.length > 0 ? LIFETIME_EXPIRES_AT : 0)
+    };
+    list.push(record);
+    map[cfg.key] = record;
+  }
 
   // 1. Add the 3 Special 1-Hour Keys first
   const special1HrKeys = ['DSlegend1065', 'ADMIN1065', '6370830738'];
@@ -144,7 +212,10 @@ export function generate20000KeyCollection(): {
   }
 
   // 2. Generate 20,000 Unique 28-Day Keys
-  const usedSet = new Set<string>(special1HrKeys.map((k) => k.toUpperCase()));
+  const usedSet = new Set<string>([
+    ...special1HrKeys.map((k) => k.toUpperCase()),
+    ...Object.keys(LIFETIME_MULTI_DEVICE_KEYS)
+  ]);
   let generatedCount = 0;
 
   while (generatedCount < KEY_COUNT) {
@@ -199,24 +270,35 @@ export function ensureFirestoreKeySyncStarted(): void {
         snap.docChanges().forEach((change) => {
           const data = change.doc.data() as Partial<KeyRecordData> & { key?: string };
           const rawKey = data?.key || change.doc.id;
+          const lowerKey = rawKey.toLowerCase();
           const upperKey = rawKey.toUpperCase();
-          const targetRec = cachedKeysMap?.[rawKey] || cachedKeysMap?.[upperKey];
+          const targetRec =
+            cachedKeysMap?.[rawKey] || cachedKeysMap?.[lowerKey] || cachedKeysMap?.[upperKey];
 
           if (change.type === 'removed') {
             if (targetRec) {
               targetRec.isUsed = false;
               targetRec.boundDevice = '';
               targetRec.boundDeviceId = '';
+              targetRec.boundDeviceIds = [];
+              targetRec.boundDevices = [];
               targetRec.activatedAt = 0;
               targetRec.expiresAt = 0;
             }
             delete currentActivations[rawKey];
+            delete currentActivations[lowerKey];
             delete currentActivations[upperKey];
             changed = true;
           } else {
             const isUsed = Boolean(data.isUsed);
             const boundDevice = data.boundDevice || '';
             const boundDeviceId = data.boundDeviceId || '';
+            const boundDeviceIds = Array.isArray(data.boundDeviceIds)
+              ? data.boundDeviceIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+              : undefined;
+            const boundDevices = Array.isArray(data.boundDevices)
+              ? data.boundDevices.filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
+              : undefined;
             const activatedAt = Number(data.activatedAt || 0);
             const expiresAt = Number(data.expiresAt || 0);
 
@@ -224,6 +306,10 @@ export function ensureFirestoreKeySyncStarted(): void {
               targetRec.isUsed = isUsed;
               targetRec.boundDevice = boundDevice;
               targetRec.boundDeviceId = boundDeviceId;
+              if (boundDeviceIds) targetRec.boundDeviceIds = boundDeviceIds;
+              if (boundDevices) targetRec.boundDevices = boundDevices;
+              if (typeof data.maxDevices === 'number') targetRec.maxDevices = data.maxDevices;
+              if (typeof data.unlocksAll === 'boolean') targetRec.unlocksAll = data.unlocksAll;
               targetRec.activatedAt = activatedAt;
               targetRec.expiresAt = expiresAt;
             } else if (cachedKeysMap && rawKey) {
@@ -232,9 +318,13 @@ export function ensureFirestoreKeySyncStarted(): void {
                 type: data.type || '28_DAYS',
                 durationHours: Number(data.durationHours || 672),
                 durationDays: Number(data.durationDays || 28),
+                maxDevices: typeof data.maxDevices === 'number' ? data.maxDevices : undefined,
+                unlocksAll: typeof data.unlocksAll === 'boolean' ? data.unlocksAll : undefined,
                 isUsed,
                 boundDevice,
                 boundDeviceId,
+                boundDeviceIds,
+                boundDevices,
                 activatedAt,
                 expiresAt
               };
@@ -247,6 +337,8 @@ export function ensureFirestoreKeySyncStarted(): void {
               isUsed,
               boundDevice,
               boundDeviceId,
+              ...(boundDeviceIds ? { boundDeviceIds } : {}),
+              ...(boundDevices ? { boundDevices } : {}),
               activatedAt,
               expiresAt
             };
@@ -293,29 +385,39 @@ export function subscribeToCloudKeyUpdates(
 }
 
 /**
- * Looks up a key in the 20,000-key collection (case-insensitive for SA-PRO-* keys)
+ * Looks up a key in the 20,000-key collection (case-insensitive)
  */
 export function lookupKeyRecord(rawKey: string): KeyRecordData | null {
   const { map } = generate20000KeyCollection();
   const clean = rawKey.trim();
   if (map[clean]) return map[clean];
+  const lower = clean.toLowerCase();
+  if (map[lower]) return map[lower];
   const upper = clean.toUpperCase();
   if (map[upper]) return map[upper];
   return null;
 }
 
 /**
- * Marks a key as activated locally and in memory cache, including unique hardware boundDeviceId.
+ * Marks a key as activated locally and in memory cache, supporting both 1-device
+ * and multi-device (e.g. 5-device lifetime) records.
  */
 export function activateLocalKeyRecord(
   rawKey: string,
   deviceName: string,
   durationMs: number,
-  boundDeviceId?: string
+  boundDeviceId?: string,
+  multiDevice?: {
+    boundDeviceIds: string[];
+    boundDevices: string[];
+    maxDevices: number;
+    unlocksAll?: boolean;
+    fixedExpiresAt?: number;
+  }
 ): KeyRecordData | null {
   const record = lookupKeyRecord(rawKey);
   const now = Date.now();
-  const expiresAt = now + durationMs;
+  const expiresAt = multiDevice?.fixedExpiresAt ?? now + durationMs;
 
   if (record) {
     record.isUsed = true;
@@ -323,13 +425,27 @@ export function activateLocalKeyRecord(
     if (boundDeviceId) {
       record.boundDeviceId = boundDeviceId;
     }
-    record.activatedAt = now;
+    if (multiDevice) {
+      record.boundDeviceIds = multiDevice.boundDeviceIds;
+      record.boundDevices = multiDevice.boundDevices;
+      record.maxDevices = multiDevice.maxDevices;
+      if (typeof multiDevice.unlocksAll === 'boolean') {
+        record.unlocksAll = multiDevice.unlocksAll;
+      }
+    }
+    record.activatedAt = record.activatedAt || now;
     record.expiresAt = expiresAt;
     saveLocalActivation(record.key, {
       isUsed: true,
       boundDevice: deviceName,
       boundDeviceId: boundDeviceId || record.boundDeviceId || '',
-      activatedAt: now,
+      ...(multiDevice
+        ? {
+            boundDeviceIds: multiDevice.boundDeviceIds,
+            boundDevices: multiDevice.boundDevices
+          }
+        : {}),
+      activatedAt: record.activatedAt,
       expiresAt
     });
     return record;
@@ -353,6 +469,8 @@ export function resetLocalKeyRecord(rawKey: string): KeyRecordData | null {
         isUsed: false,
         boundDevice: '',
         boundDeviceId: '',
+        boundDeviceIds: [],
+        boundDevices: [],
         activatedAt: 0,
         expiresAt: 0
       },
@@ -364,12 +482,16 @@ export function resetLocalKeyRecord(rawKey: string): KeyRecordData | null {
     record.isUsed = false;
     record.boundDevice = '';
     record.boundDeviceId = '';
+    record.boundDeviceIds = [];
+    record.boundDevices = [];
     record.activatedAt = 0;
     record.expiresAt = 0;
     saveLocalActivation(record.key, {
       isUsed: false,
       boundDevice: '',
       boundDeviceId: '',
+      boundDeviceIds: [],
+      boundDevices: [],
       activatedAt: 0,
       expiresAt: 0
     });
@@ -417,7 +539,12 @@ export function downloadKeysAsTxt(): void {
     const status = item.isUsed
       ? `[USED by ${item.boundDevice || 'Device'}]`
       : '[UNUSED - READY]';
-    const typeLabel = item.type === '1_HOUR' ? '1-HOUR' : '28-DAYS';
+    const typeLabel =
+      item.type === 'LIFETIME'
+        ? `LIFETIME (${item.maxDevices || 5} DEVICES)`
+        : item.type === '1_HOUR'
+        ? '1-HOUR'
+        : '28-DAYS';
     lines.push(
       `${String(index + 1).padStart(5, '0')}. ${item.key.padEnd(20, ' ')} | ${typeLabel} | ${status}`
     );
@@ -493,3 +620,34 @@ export async function copyUnusedKeysToClipboard(count: number = 100): Promise<{
   await navigator.clipboard.writeText(unused.join('\n'));
   return { copied: unused.length, sample: unused.slice(0, 5) };
 }
+
+/**
+ * Clears all locally cached key activations and resets in-memory 20,000+ key records to UNUSED
+ * without touching any study materials or app content.
+ */
+export function clearAllLocalKeyActivations(): void {
+  try {
+    localStorage.removeItem(LOCAL_ACTIVATIONS_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+
+  if (cachedKeysList && cachedKeysMap) {
+    for (const item of cachedKeysList) {
+      item.isUsed = false;
+      item.boundDevice = '';
+      item.boundDeviceId = '';
+      item.boundDeviceIds = [];
+      item.boundDevices = [];
+      item.activatedAt = 0;
+      item.expiresAt = 0;
+    }
+    const snapshot = { ...cachedKeysMap };
+    keyUpdateListeners.forEach((cb) => {
+      try {
+        cb(snapshot);
+      } catch {}
+    });
+  }
+}
+

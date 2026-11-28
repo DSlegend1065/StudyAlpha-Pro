@@ -21,7 +21,7 @@ import { LecturePlayerModal } from './components/LecturePlayerModal';
 import { StudyPhotoPreviewModal } from './components/StudyPhotoPreviewModal';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
 import { GoogleSignInGate } from './components/GoogleSignInGate';
-import { WelcomeBootOnboarding, ModeSwitchWelcomeOverlay } from './components/WelcomeBootOnboarding';
+import { WelcomeBootOnboarding } from './components/WelcomeBootOnboarding';
 import { AdminPinModal } from './components/AdminPinModal';
 import { TelegramModal } from './components/TelegramModal';
 import { Footer } from './components/Footer';
@@ -30,6 +30,7 @@ import { AmbientSmokeBackground } from './components/AmbientSmokeBackground';
 import { LivingBottomBubble } from './components/LivingBottomBubble';
 import { CustomCursorOverlay } from './components/CustomCursorOverlay';
 import { FloatingNotepad } from './components/FloatingNotepad';
+import { StudyMaterialMemeWidget } from './components/StudyMaterialMemeWidget';
 import { OfflineStatusIndicator } from './components/OfflineStatusIndicator';
 import {
   detectAndApplyDeviceOptimizations,
@@ -59,7 +60,6 @@ const MainAppContent: React.FC = () => {
     onboardingRequired,
     deviceKeyMismatch,
     uiMode,
-    modeSwitchTransition,
     soundEnabled
   } = useStudy();
 
@@ -110,7 +110,7 @@ const MainAppContent: React.FC = () => {
       if (!soundEnabled) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
-      if (target.closest('[data-modal="true"]')) return;
+      if (target.closest('[data-modal="true"], [data-meme-widget="true"]')) return;
       const interactive = target.closest(
         'button, a, [role="button"], .coloros-folder-card, .coloros17-note-card, .varom-os-note-card, .liquid-btn'
       );
@@ -218,7 +218,7 @@ const MainAppContent: React.FC = () => {
       data-ui-mode={uiMode}
       className={`min-h-screen w-full antialiased flex flex-col relative ${
         isOldUi
-          ? 'old-ui-active font-sans bg-black text-slate-100 selection:bg-emerald-500 selection:text-black'
+          ? 'old-ui-active font-sans bg-[#020504] text-white selection:bg-emerald-500/30 selection:text-emerald-200'
           : 'varom-ui-active font-sans bg-[#ECF4FC] text-[#14171F] selection:bg-sky-500 selection:text-white transition-colors duration-300'
       }`}
     >
@@ -256,7 +256,13 @@ const MainAppContent: React.FC = () => {
           className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0"
         >
           {isOldUi ? (
-            <div key={viewKey} className="w-full">
+            <motion.div
+              key={viewKey}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.26, ease: [0.16, 1, 0.36, 1] }}
+              className="w-full"
+            >
               {isAdminPortalOpen && isAdmin ? (
                 <AdminPortalPage
                   onSwitchToLiveMode={() => {
@@ -287,7 +293,7 @@ const MainAppContent: React.FC = () => {
                   onOpenAdmin={handleOpenAdmin}
                 />
               )}
-            </div>
+            </motion.div>
           ) : (
             <motion.div
               key={viewKey}
@@ -336,7 +342,7 @@ const MainAppContent: React.FC = () => {
       <LivingBottomBubble />
       {!isOldUi && <CustomCursorOverlay />}
       <FloatingNotepad />
-      <ModeSwitchWelcomeOverlay mode={modeSwitchTransition} />
+      <StudyMaterialMemeWidget />
 
       {activePreviewMaterial &&
       (activePreviewMaterial.type === 'photo' || activePreviewMaterial.subFolderId === 'photos') ? (
@@ -375,7 +381,7 @@ const MainAppContent: React.FC = () => {
             onClick={() => removeToast(t.id)}
             className={
               isOldUi
-                ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#0A1019] border border-blue-500/45 text-xs font-semibold text-slate-100 cursor-pointer'
+                ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#111111] border border-emerald-500/40 text-xs font-bold text-zinc-100 shadow-[0_10px_30px_rgba(16,185,129,0.16)] cursor-pointer'
                 : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full liquid-acrylic-bar text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] animate-fadeIn transition cursor-pointer'
             }
           >
@@ -384,7 +390,7 @@ const MainAppContent: React.FC = () => {
                 {t.type === 'success' ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 ) : t.type === 'error' ? (
-                  <AlertCircle className="w-4 h-4 text-blue-400 shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
                 ) : (
                   <Info className="w-4 h-4 text-emerald-400 shrink-0" />
                 )}
@@ -407,9 +413,7 @@ const MainAppContent: React.FC = () => {
 
 const AdaptiveMotionWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isLowEndDevice } = useMotionBlur();
-  const { uiMode } = useStudy();
-  const disableMotion = uiMode === 'old' || isLowEndDevice;
-  return <MotionConfig reducedMotion={disableMotion ? 'always' : 'user'}>{children}</MotionConfig>;
+  return <MotionConfig reducedMotion={isLowEndDevice ? 'always' : 'user'}>{children}</MotionConfig>;
 };
 
 export default function App() {

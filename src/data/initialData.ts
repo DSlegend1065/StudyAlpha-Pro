@@ -151,7 +151,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     iconName: 'Flower2',
     dpGradient: 'from-rose-900 via-pink-950 to-purple-950',
     symbol: 'MPS',
-    avatarUrl: '/mps-poster.jpg',
+    avatarUrl: '/mps-works-dp.mp4',
     allowedSubFolders: ['lecture', 'notes', 'qna', 'sample_papers']
   },
   {

@@ -11,6 +11,30 @@ const inflightResolves = new Map<
   string,
   Promise<{ objectUrl: string; mimeType: string; fileType: 'video' | 'photo' | 'pdf' }>
 >();
+const inflightProgressListeners = new Map<string, Set<(percent: number) => void>>();
+const inflightProgressValue = new Map<string, number>();
+
+function notifyCloudProgress(fileId: string, percent: number): void {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  inflightProgressValue.set(fileId, clamped);
+  const listeners = inflightProgressListeners.get(fileId);
+  if (!listeners || listeners.size === 0) return;
+  listeners.forEach((cb) => {
+    try {
+      cb(clamped);
+    } catch {}
+  });
+}
+
+function decodeBase64ChunkToBytes(chunkBase64: string): Uint8Array {
+  const bin = window.atob(chunkBase64);
+  const len = bin.length;
+  const arr = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    arr[i] = bin.charCodeAt(i);
+  }
+  return arr;
+}
 
 function parseCloudFileDescriptor(cloudUrl: string): {
   fileId: string;
@@ -344,10 +368,30 @@ export async function resolveCloudFileToObjectUrl(
     }
   }
 
-  // Share an existing inflight download between prefetch and user tap
+  // Share an existing inflight download between prefetch and user tap (including live progress!)
   const existingPromise = inflightResolves.get(fileId);
   if (existingPromise) {
+    if (onProgress) {
+      let set = inflightProgressListeners.get(fileId);
+      if (!set) {
+        set = new Set();
+        inflightProgressListeners.set(fileId, set);
+      }
+      set.add(onProgress);
+      const lastPct = inflightProgressValue.get(fileId);
+      if (typeof lastPct === 'number') {
+        try {
+          onProgress(lastPct);
+        } catch {}
+      }
+    }
     return existingPromise;
+  }
+
+  if (onProgress) {
+    const set = inflightProgressListeners.get(fileId) || new Set<(percent: number) => void>();
+    set.add(onProgress);
+    inflightProgressListeners.set(fileId, set);
   }
 
   const resolvePromise = (async (): Promise<{
@@ -355,16 +399,18 @@ export async function resolveCloudFileToObjectUrl(
     mimeType: string;
     fileType: 'video' | 'photo' | 'pdf';
   }> => {
-    // 2. Check device IndexedDB cache
+    // 2. Check device IndexedDB cache (0-network instant playback!)
     const cachedBlob = await getBlobFromIdb(fileId);
     if (cachedBlob) {
       const finalMime = cachedBlob.type || mimeType;
       memoryBlobCache.set(fileId, cachedBlob);
       const objUrl = URL.createObjectURL(cachedBlob);
       memoryObjectUrlCache.set(fileId, objUrl);
-      onProgress?.(100);
+      notifyCloudProgress(fileId, 100);
       return { objectUrl: objUrl, mimeType: finalMime, fileType: inferType(finalMime) };
     }
+
+    notifyCloudProgress(fileId, 2);
 
     // 3. Fetch metadata from Firestore if totalChunks wasn't in query string
     if (!totalChunks || isNaN(totalChunks) || totalChunks <= 0) {
@@ -377,51 +423,73 @@ export async function resolveCloudFileToObjectUrl(
       if (metaData.mimeType) mimeType = String(metaData.mimeType);
     }
 
-    // 4. Download chunks from Firestore in parallel batches of 8
-    const chunkParts: string[] = new Array(totalChunks).fill('');
-    const batchSize = 8;
-    for (let i = 0; i < totalChunks; i += batchSize) {
-      const batchPromises: Promise<void>[] = [];
-      for (let j = i; j < Math.min(i + batchSize, totalChunks); j++) {
-        const idx = j;
-        batchPromises.push(
-          getDoc(doc(db, 'cloudFiles', `${fileId}_chunk_${idx}`)).then((snap) => {
-            if (!snap.exists()) {
-              throw new Error(`Missing cloud file chunk ${idx + 1}/${totalChunks}`);
-            }
-            chunkParts[idx] = String((snap.data() as Record<string, unknown>)?.data || '');
-          })
-        );
-      }
-      await Promise.all(batchPromises);
-      const done = Math.min(i + batchSize, totalChunks);
-      onProgress?.(Math.round((done / totalChunks) * 100));
-    }
+    // 4. Sliding-window parallel chunk loader (16 concurrent reads over HTTP/2 + overlapped decode)
+    const rawParts: string[] = new Array(totalChunks).fill('');
+    const decodedSlices: Array<Uint8Array | null> = new Array(totalChunks).fill(null);
+    let canUseDirectDecodedSlices = true;
+    let nextIdx = 0;
+    let completedCount = 0;
+    const concurrency = Math.min(16, Math.max(1, totalChunks));
 
-    // Decode aligned chunks directly into Uint8Array slices to avoid multi-MB base64 string concat overhead
-    let blob: Blob;
-    const allIntermediateAligned = chunkParts
-      .slice(0, -1)
-      .every((part) => part.length > 0 && part.length % 4 === 0);
-
-    if (allIntermediateAligned && chunkParts.length > 0) {
-      const byteSlices: BlobPart[] = chunkParts.map((part) => {
-        const bin = window.atob(part);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) {
-          arr[i] = bin.charCodeAt(i);
+    const fetchChunkWithRetry = async (idx: number): Promise<string> => {
+      const ref = doc(db, 'cloudFiles', `${fileId}_chunk_${idx}`);
+      try {
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          throw new Error(`Missing cloud file chunk ${idx + 1}/${totalChunks}`);
         }
-        return arr;
-      });
-      blob = new Blob(byteSlices, { type: mimeType || 'application/octet-stream' });
+        return String((snap.data() as Record<string, unknown>)?.data || '');
+      } catch (firstErr) {
+        // One quick retry for transient mobile/network blips
+        const retrySnap = await getDoc(ref).catch(() => null);
+        if (retrySnap && retrySnap.exists()) {
+          return String((retrySnap.data() as Record<string, unknown>)?.data || '');
+        }
+        throw firstErr;
+      }
+    };
+
+    const worker = async () => {
+      while (true) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        if (idx >= totalChunks) return;
+
+        const part = await fetchChunkWithRetry(idx);
+        rawParts[idx] = part;
+
+        // Overlap base64 decoding with remaining network I/O so Blob creation takes ~1ms at the end
+        const isLast = idx === totalChunks - 1;
+        if (canUseDirectDecodedSlices && part.length > 0 && (isLast || part.length % 4 === 0)) {
+          try {
+            decodedSlices[idx] = decodeBase64ChunkToBytes(part);
+          } catch {
+            canUseDirectDecodedSlices = false;
+            decodedSlices[idx] = null;
+          }
+        } else if (!isLast) {
+          canUseDirectDecodedSlices = false;
+        }
+
+        completedCount += 1;
+        notifyCloudProgress(fileId, Math.max(3, Math.round((completedCount / totalChunks) * 98)));
+      }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+    let blob: Blob;
+    if (canUseDirectDecodedSlices && decodedSlices.every((s) => s !== null)) {
+      blob = new Blob(decodedSlices as BlobPart[], { type: mimeType || 'application/octet-stream' });
     } else {
-      blob = base64ToBlob(chunkParts.join(''), mimeType);
+      blob = base64ToBlob(rawParts.join(''), mimeType);
     }
 
     memoryBlobCache.set(fileId, blob);
     void saveBlobToIdb(fileId, blob).catch(() => {});
     const objectUrl = URL.createObjectURL(blob);
     memoryObjectUrlCache.set(fileId, objectUrl);
+    notifyCloudProgress(fileId, 100);
 
     return {
       objectUrl,
@@ -435,5 +503,17 @@ export async function resolveCloudFileToObjectUrl(
     return await resolvePromise;
   } finally {
     inflightResolves.delete(fileId);
+    inflightProgressListeners.delete(fileId);
+    inflightProgressValue.delete(fileId);
   }
+}
+
+/**
+ * Background fire-and-forget pre-warmer for cloudfile:// videos/files (IndexedDB + RAM).
+ * Deduplicates safely with active downloads so tapping Play attaches to in-progress work at 0ms.
+ */
+export function prefetchCloudFile(cloudUrl?: string | null): void {
+  if (!cloudUrl || !isCloudFileUrl(cloudUrl)) return;
+  if (getCloudFileObjectUrlSync(cloudUrl)) return;
+  void resolveCloudFileToObjectUrl(cloudUrl).catch(() => {});
 }

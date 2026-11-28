@@ -35,7 +35,7 @@ export default defineConfig({
       }
     }
   ],
-  assetsInclude: ['**/*.zip', '**/*.php', '**/*.webp', '**/*.avif'],
+  assetsInclude: ['**/*.zip', '**/*.php', '**/*.webp', '**/*.avif', '**/*.mp3'],
   build: {
     outDir: 'dist',
     chunkSizeWarningLimit: 1200,

@@ -1,10 +1,17 @@
-import { EXCLUSIVE_VAULT_DPS, MPS_GLASS_SOURCES, resolveOptimizedImageSources } from '../assets/mpsGlassAssets';
+import {
+  EXCLUSIVE_VAULT_DPS,
+  MPS_GLASS_SOURCES,
+  UI_PROFILE_DPS,
+  resolveOptimizedImageSources
+} from '../assets/mpsGlassAssets';
+import { isSlowConnection } from './networkAdaptation';
 
 const HIGH_PRIORITY_DPS = [
   '/a_polished_high_contrast_futuristic_neon_gaming.png',
   '/aarambh-batch.jpeg',
   '/mps-poster.jpg',
   '/exclusive-content-dp.jpg',
+  '/assets/aistudio/image_379a9d7d_92b7634e.jpg',
   '/IMG_20261013_231018.jpg',
   '/IMG_20261013_231032.jpg',
   '/IMG_20261013_231046.jpg',
@@ -12,7 +19,9 @@ const HIGH_PRIORITY_DPS = [
   MPS_GLASS_SOURCES.notes.fallback,
   MPS_GLASS_SOURCES.lecture.fallback,
   MPS_GLASS_SOURCES.qna.fallback,
-  MPS_GLASS_SOURCES.sample_papers.fallback
+  MPS_GLASS_SOURCES.sample_papers.fallback,
+  UI_PROFILE_DPS.varom,
+  UI_PROFILE_DPS.old
 ];
 
 const SECONDARY_FOLDER_DPS = [
@@ -27,6 +36,8 @@ const SECONDARY_FOLDER_DPS = [
   '/test-dp.jpg',
   '/module-dp.jpg',
   '/acp-dp.jpg',
+  '/liquid-glass-videos-dp.jpg',
+  '/liquid-glass-photos-dp.jpg',
   EXCLUSIVE_VAULT_DPS.corn,
   EXCLUSIVE_VAULT_DPS.leaks
 ];
@@ -67,33 +78,42 @@ export function isImageWarmInMemory(src: string): boolean {
   );
 }
 
-function detectSupportedModernFormat(): Promise<'avif' | 'webp' | 'fallback'> {
-  if (preferredFormat) return Promise.resolve(preferredFormat);
-  if (typeof document === 'undefined') return Promise.resolve('fallback');
-
-  const testImage = (dataUri: string) =>
-    new Promise<boolean>((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve(img.width > 0 && img.height > 0);
-      img.onerror = () => resolve(false);
-      img.src = dataUri;
-    });
-
-  const AVIF_PROBE =
-    'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8Wf8B8=';
-  const WEBP_PROBE =
-    'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
-
-  return testImage(AVIF_PROBE).then((supportsAvif) => {
-    if (supportsAvif) {
+/**
+ * Synchronous 0ms format probe so DP warming begins on frame 0 without awaiting async Image probes.
+ * Chromium/Firefox/Safari >=14 all support WebP synchronously via canvas check; AVIF is verified in background.
+ */
+function detectSupportedModernFormatSync(): 'avif' | 'webp' | 'fallback' {
+  if (preferredFormat) return preferredFormat;
+  if (typeof document === 'undefined') return 'fallback';
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    if (canvas.toDataURL('image/avif').startsWith('data:image/avif')) {
       preferredFormat = 'avif';
       return 'avif';
     }
-    return testImage(WEBP_PROBE).then((supportsWebp) => {
-      preferredFormat = supportsWebp ? 'webp' : 'fallback';
-      return preferredFormat;
-    });
-  });
+    if (canvas.toDataURL('image/webp').startsWith('data:image/webp')) {
+      preferredFormat = 'webp';
+      return 'webp';
+    }
+  } catch {
+    // Ignore canvas probe failures
+  }
+  return 'webp';
+}
+
+function upgradeAvifDetectionInBackground(): void {
+  if (typeof document === 'undefined' || preferredFormat === 'avif') return;
+  const AVIF_PROBE =
+    'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8Wf8B8=';
+  const probeImg = new Image();
+  probeImg.onload = () => {
+    if (probeImg.width > 0 && probeImg.height > 0) {
+      preferredFormat = 'avif';
+    }
+  };
+  probeImg.src = AVIF_PROBE;
 }
 
 function pickFastestUrl(src: string, format: 'avif' | 'webp' | 'fallback'): string {
@@ -115,10 +135,24 @@ function warmBatch(urls: string[], format: 'avif' | 'webp' | 'fallback', highPri
 
     const img = new Image();
     img.decoding = highPriority ? 'sync' : 'async';
-    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = highPriority ? 'high' : 'auto';
+    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = highPriority ? 'high' : 'low';
     img.onload = () => {
       markImageWarmInMemory(rawSrc);
       markImageWarmInMemory(fastest);
+    };
+    img.onerror = () => {
+      // Fallback gracefully to the base JPG/PNG if a modern variant failed to fetch
+      const resolved = resolveOptimizedImageSources(rawSrc);
+      if (resolved.fallback && fastest !== resolved.fallback && !PINNED_IMAGES.has(resolved.fallback)) {
+        const fbImg = new Image();
+        fbImg.decoding = 'async';
+        fbImg.onload = () => {
+          markImageWarmInMemory(rawSrc);
+          markImageWarmInMemory(resolved.fallback);
+        };
+        fbImg.src = resolved.fallback;
+        PINNED_IMAGES.set(resolved.fallback, fbImg);
+      }
     };
     img.src = fastest;
     PINNED_IMAGES.set(fastest, img);
@@ -142,11 +176,22 @@ export function warmUpAllFolderDps(): void {
   if (didPreload || typeof window === 'undefined') return;
   didPreload = true;
 
-  detectSupportedModernFormat().then((format) => {
-    // Immediately warm up and pin all primary + subject + subfolder DPs in RAM
-    warmBatch(HIGH_PRIORITY_DPS, format, true);
-    warmBatch(SECONDARY_FOLDER_DPS, format, false);
-  });
+  const format = detectSupportedModernFormatSync();
+  upgradeAvifDetectionInBackground();
+
+  // Warm visible root & hero folder DPs immediately on frame 0
+  warmBatch(HIGH_PRIORITY_DPS, format, true);
+
+  // On slower connections, stagger secondary subfolder DPs slightly so active route data & root DPs paint first
+  const scheduleSecondary = () => {
+    warmBatch(SECONDARY_FOLDER_DPS, preferredFormat || format, false);
+  };
+
+  if (isSlowConnection()) {
+    window.setTimeout(scheduleSecondary, 450);
+  } else {
+    scheduleSecondary();
+  }
 }
 
 // Kick off warmup as soon as this module is imported so DPs are already decoded before user navigation

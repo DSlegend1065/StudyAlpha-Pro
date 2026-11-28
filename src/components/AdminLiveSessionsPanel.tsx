@@ -113,12 +113,12 @@ export const AdminLiveSessionsPanel: React.FC = () => {
     playSound('click', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);
     try {
-      const { removedSessions } = await removeAndRestartAllDevices(adminLabel);
+      const { removedSessions, resetKeys } = await removeAndRestartAllDevices(adminLabel);
       setSessions([]);
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
       showToast(
-        `Removed ${removedSessions} device session(s) and triggered fresh restart across all devices!`,
+        `Restarted ${removedSessions} device(s) & reset ${resetKeys} key(s) cleanly — all study data preserved!`,
         'success'
       );
     } catch (err: any) {
@@ -168,7 +168,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
               ) : (
                 <Trash2 className="w-3.5 h-3.5" />
               )}
-              <span>{clearingAll ? 'Removing & Restarting...' : 'Remove & Restart All Devices'}</span>
+              <span>{clearingAll ? 'Restarting Devices & Keys...' : 'Restart All Devices & Keys'}</span>
             </button>
 
             {sessions.length > 0 && (

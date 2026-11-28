@@ -10,12 +10,14 @@ interface ProgressiveFolderImageProps {
   fallbackSrc?: string;
   priority?: 'auto' | 'high' | 'low';
   objectFit?: 'cover' | 'contain';
+  imgStyle?: React.CSSProperties;
   onAllFailed?: () => void;
 }
 
 /**
- * Ultra-Speed Zero-Delay Folder & DP Image Renderer (Locked 60FPS)
- * Renders pre-warmed and high-priority folder DPs synchronously in 0ms without fade-in lag or IntersectionObserver delay.
+ * Ultra-Speed Zero-Delay Folder & DP Image Renderer
+ * Renders pre-warmed and high-priority folder DPs synchronously with eager loading,
+ * compact AVIF/WebP variants, and clean backdrop until decoded.
  */
 const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   src,
@@ -24,12 +26,17 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   wrapperClassName = 'relative w-full h-full overflow-hidden',
   fallbackSrc,
   priority = 'auto',
+  imgStyle,
   onAllFailed
 }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [activeSrc, setActiveSrc] = useState<string>(src);
+  const [disableModernVariants, setDisableModernVariants] = useState<boolean>(false);
   const [fallbackTried, setFallbackTried] = useState<boolean>(false);
   const [failedCompletely, setFailedCompletely] = useState<boolean>(false);
+
+  const isWarm = isImageWarmInMemory(activeSrc);
+  const isEager = priority === 'high' || isWarm || activeSrc.startsWith('/');
 
   const handleImgRef = useCallback(
     (node: HTMLImageElement | null) => {
@@ -43,6 +50,7 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
 
   useEffect(() => {
     setActiveSrc(src);
+    setDisableModernVariants(false);
     setFallbackTried(false);
     setFailedCompletely(false);
     if (isImageWarmInMemory(src)) {
@@ -51,10 +59,17 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   }, [src]);
 
   const sources = useMemo(() => resolveOptimizedImageSources(activeSrc), [activeSrc]);
+  const hasModernVariants = Boolean(!disableModernVariants && (sources.avif || sources.webp));
 
   const handleImageError = () => {
+    // First fallback: if AVIF/WebP <source> failed to load or decode, drop <picture> variants and load the original image directly
+    if (hasModernVariants) {
+      setDisableModernVariants(true);
+      return;
+    }
     if (!fallbackTried && fallbackSrc && fallbackSrc !== activeSrc) {
       setFallbackTried(true);
+      setDisableModernVariants(true);
       setActiveSrc(fallbackSrc);
       return;
     }
@@ -80,23 +95,60 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   }
 
   return (
-    <div className={wrapperClassName}>
-      <picture className="block w-full h-full">
-        {sources.avif && <source type="image/avif" srcSet={sources.avif} />}
-        {sources.webp && <source type="image/webp" srcSet={sources.webp} />}
+    <div
+      className={`${wrapperClassName} bg-gradient-to-br from-slate-200/50 to-slate-300/40 dark:from-zinc-900 dark:to-zinc-800/80`}
+    >
+      {hasModernVariants ? (
+        <picture className="block w-full h-full">
+          {sources.avif && <source type="image/avif" srcSet={sources.avif} />}
+          {sources.webp && <source type="image/webp" srcSet={sources.webp} />}
+          <img
+            ref={handleImgRef}
+            src={sources.fallback}
+            alt={alt}
+            draggable={false}
+            loading={isEager ? 'eager' : 'lazy'}
+            decoding={priority === 'high' || isWarm ? 'sync' : 'async'}
+            {...({
+              fetchpriority: priority === 'high' || isWarm ? 'high' : priority
+            } as React.ImgHTMLAttributes<HTMLImageElement>)}
+            referrerPolicy="no-referrer"
+            onLoad={handleImageLoad}
+            onError={handleImageError}
+            style={{
+              WebkitUserSelect: 'none',
+              userSelect: 'none',
+              WebkitTouchCallout: 'none',
+              touchAction: 'pan-x pan-y',
+              ...imgStyle
+            }}
+            className={`block pointer-events-none select-none ${className}`}
+          />
+        </picture>
+      ) : (
         <img
           ref={handleImgRef}
-          src={sources.fallback}
+          src={sources.fallback || activeSrc}
           alt={alt}
-          loading={priority === 'high' ? 'eager' : 'lazy'}
-          decoding="async"
-          {...({ fetchpriority: priority } as React.ImgHTMLAttributes<HTMLImageElement>)}
+          draggable={false}
+          loading={isEager ? 'eager' : 'lazy'}
+          decoding={priority === 'high' || isWarm ? 'sync' : 'async'}
+          {...({
+            fetchpriority: priority === 'high' || isWarm ? 'high' : priority
+          } as React.ImgHTMLAttributes<HTMLImageElement>)}
           referrerPolicy="no-referrer"
           onLoad={handleImageLoad}
           onError={handleImageError}
-          className={className}
+          style={{
+            WebkitUserSelect: 'none',
+            userSelect: 'none',
+            WebkitTouchCallout: 'none',
+            touchAction: 'pan-x pan-y',
+            ...imgStyle
+          }}
+          className={`block pointer-events-none select-none ${className}`}
         />
-      </picture>
+      )}
     </div>
   );
 };
