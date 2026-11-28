@@ -381,8 +381,8 @@ const MainAppContent: React.FC = () => {
             onClick={() => removeToast(t.id)}
             className={
               isOldUi
-                ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#111111] border border-emerald-500/40 text-xs font-bold text-zinc-100 shadow-[0_10px_30px_rgba(16,185,129,0.16)] cursor-pointer'
-                : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full liquid-acrylic-bar text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] animate-fadeIn transition cursor-pointer'
+                ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#111111] border border-emerald-500/45 text-xs font-bold text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.85)] cursor-pointer'
+                : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 shadow-2xl text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] animate-fadeIn transition cursor-pointer'
             }
           >
             {isOldUi ? (

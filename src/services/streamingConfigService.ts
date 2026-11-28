@@ -6,9 +6,22 @@ export const DEFAULT_WORKER_EXAMPLE_URL = 'https://studyalpha-stream.workers.dev
 
 const STREAMING_CONFIG_DOC_ID = 'streamingEngine';
 
+const BLOCKED_NON_WORKER_HOSTS = new Set([
+  'moviplayer.com',
+  'www.moviplayer.com',
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+  'drive.google.com',
+  'docs.google.com',
+  'onlineplayer.app',
+  'www.onlineplayer.app'
+]);
+
 /**
  * Strictly validates and normalizes a Cloudflare Worker HTTPS base URL.
- * Blocks javascript:, data:, non-HTTPS, and malformed URLs.
+ * Blocks javascript:, data:, non-HTTPS, non-worker domains, and malformed URLs.
  */
 export function normalizeAndValidateWorkerUrl(rawInput: string): {
   valid: boolean;
@@ -50,7 +63,8 @@ export function normalizeAndValidateWorkerUrl(rawInput: string): {
     !host.includes('.') ||
     host === 'localhost' ||
     host.endsWith('.local') ||
-    /^(\d{1,3}\.){3}\d{1,3}$/.test(host)
+    /^(\d{1,3}\.){3}\d{1,3}$/.test(host) ||
+    BLOCKED_NON_WORKER_HOSTS.has(host)
   ) {
     return {
       valid: false,
@@ -75,8 +89,13 @@ export function normalizeAndValidateWorkerUrl(rawInput: string): {
 export function getStoredWorkerBaseUrl(): string {
   try {
     const raw = localStorage.getItem(STREAM_WORKER_STORAGE_KEY) || '';
+    if (!raw) return '';
     const check = normalizeAndValidateWorkerUrl(raw);
-    return check.valid ? check.normalized : '';
+    if (!check.valid) {
+      localStorage.removeItem(STREAM_WORKER_STORAGE_KEY);
+      return '';
+    }
+    return check.normalized;
   } catch {
     return '';
   }

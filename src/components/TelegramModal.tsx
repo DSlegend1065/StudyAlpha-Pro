@@ -100,7 +100,7 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
         <button
           onClick={onClose}
           aria-label="Close"
-          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full liquid-acrylic-tile flex items-center justify-center text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white cursor-pointer"
+          className="liquid-btn absolute top-4 right-4 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -134,7 +134,7 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
           </a>
           <button
             onClick={onClose}
-            className="liquid-btn w-full py-2.5 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white cursor-pointer"
+            className="liquid-btn w-full py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#475569] dark:text-[#CBD5E1] hover:text-[#14171F] dark:hover:text-white cursor-pointer"
           >
             Close
           </button>

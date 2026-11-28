@@ -228,59 +228,39 @@ html[data-ui-mode="old"] .liquid-glass-backdrop,
 .liquid-glass-modal {
   position: relative;
   z-index: 10;
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.78) 0%,
-    rgba(241, 248, 255, 0.66) 52%,
-    rgba(226, 242, 255, 0.74) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.86);
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
-    inset 0 -1.5px 3px rgba(56, 189, 248, 0.18),
-    inset 1px 0 1px rgba(255, 255, 255, 0.58),
-    0 24px 64px -12px rgba(15, 23, 42, 0.28),
-    0 0 0 1px rgba(14, 165, 233, 0.14),
-    0 0 42px rgba(56, 189, 248, 0.16);
-  backdrop-filter: blur(28px) saturate(210%);
-  -webkit-backdrop-filter: blur(28px) saturate(210%);
+    0 24px 64px -12px rgba(15, 23, 42, 0.34),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
 }
 
 .dark .liquid-glass-modal {
-  background: linear-gradient(
-    145deg,
-    rgba(24, 34, 56, 0.78) 0%,
-    rgba(13, 20, 36, 0.72) 55%,
-    rgba(18, 32, 54, 0.78) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #0f172a;
+  border: 1px solid #334155;
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.28),
-    inset 0 -1px 2px rgba(56, 189, 248, 0.22),
-    0 28px 70px -12px rgba(0, 0, 0, 0.78),
-    0 0 42px rgba(56, 189, 248, 0.18);
-  backdrop-filter: blur(28px) saturate(195%);
-  -webkit-backdrop-filter: blur(28px) saturate(195%);
+    0 28px 70px -12px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(148, 163, 184, 0.14);
 }
 
 html[data-ui-mode="old"] .liquid-glass-modal,
 .old-ui-active .liquid-glass-modal {
-  background: #080d15 !important;
-  border: 1px solid rgba(37, 99, 235, 0.42) !important;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85) !important;
+  background: #111111 !important;
+  border: 1px solid rgba(16, 185, 129, 0.45) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.92) !important;
   color: #f1f5f9 !important;
 }
 
 .low-end-device .liquid-glass-modal,
 .no-backdrop-blur .liquid-glass-modal {
-  background: rgba(248, 252, 255, 0.94);
+  background: #ffffff;
 }
 
 .dark.low-end-device .liquid-glass-modal,
 .dark.no-backdrop-blur .liquid-glass-modal {
-  background: rgba(15, 23, 42, 0.94);
+  background: #0f172a;
 }
 
 /* =====================================================================
@@ -2013,13 +1993,13 @@ html[data-ui-mode="old"] .sapro-cursor-layer,
    Ensures uniform card sizing and strict 3-column desktop grids (no flex wrap)
    ========================================================================== */
 
-/* Video / Lecture Grid: strictly 3 large, uniform cards per row on desktop */
+/* Video / Lecture Grid: 1 col mobile, 2 cols small tablet, 3 uniform cards per row on desktop */
 .sapro-video-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(1, minmax(0, 1fr));
   grid-auto-rows: 1fr;
   align-items: stretch;
-  gap: 0.625rem;
+  gap: 0.875rem;
   width: 100%;
 }
 
@@ -2028,17 +2008,17 @@ html[data-ui-mode="old"] .sapro-cursor-layer,
   height: 100%;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 480px) {
   .sapro-video-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.125rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
   }
 }
 
 @media (min-width: 1024px) {
   .sapro-video-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.5rem;
+    gap: 1.375rem;
   }
 }
 
@@ -2071,7 +2051,7 @@ html[data-ui-mode="old"] .sapro-cursor-layer,
   }
 }
 
-/* Portrait Folder Grid: 3 uniform 90-degree vertical rectangle folders per row on tablet & desktop */
+/* Folder Grid: 2 uniform landscape widescreen folder cards on phones, 3 per row on tablet & desktop */
 .sapro-folder-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2086,28 +2066,21 @@ html[data-ui-mode="old"] .sapro-cursor-layer,
   height: 100%;
 }
 
-@media (min-width: 480px) {
-  .sapro-folder-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.875rem;
-  }
-}
-
 @media (min-width: 640px) {
   .sapro-folder-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.25rem;
+    gap: 1.125rem;
   }
 }
 
 @media (min-width: 1024px) {
   .sapro-folder-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.5rem;
+    gap: 1.375rem;
   }
 }
 
-/* Centered 2-Folder Grid for 2-item Exclusive Vault sections (Porn/Leaks, Videos/Photos) */
+/* Centered 2-Folder Grid for 2-item Exclusive Vault sections (Corn/Leaks, Videos/Photos) */
 .sapro-folder-grid-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2115,7 +2088,7 @@ html[data-ui-mode="old"] .sapro-cursor-layer,
   align-items: stretch;
   gap: 0.875rem;
   width: 100%;
-  max-width: 36rem;
+  max-width: 40rem;
   margin-inline: auto;
 }
 
@@ -2126,28 +2099,28 @@ html[data-ui-mode="old"] .sapro-cursor-layer,
 
 @media (min-width: 640px) {
   .sapro-folder-grid-pair {
-    gap: 1.5rem;
-    max-width: 42rem;
+    gap: 1.375rem;
+    max-width: 46rem;
   }
 }
 
-/* 90-Degree Tilted Vertical Rectangle Folder Card with Pronounced Curved Corners */
+/* Widescreen 16:9 Folder Card with Concentric Curved Corners Matching Batch Folders */
 .sapro-portrait-folder {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   height: 100%;
   min-width: 0;
-  border-radius: 22px;
+  border-radius: 20px;
 }
 
 .sapro-portrait-folder-media {
   position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 11 / 16;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 14px;
 }
 
 .sapro-portrait-folder-media > * {
@@ -2159,11 +2132,11 @@ html[data-ui-mode="old"] .sapro-cursor-layer,
 
 @media (min-width: 640px) {
   .sapro-portrait-folder {
-    border-radius: 28px;
+    border-radius: 24px;
   }
 
   .sapro-portrait-folder-media {
-    border-radius: 20px;
+    border-radius: 16px;
   }
 }
 

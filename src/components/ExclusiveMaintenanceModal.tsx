@@ -74,14 +74,14 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
             <div>
               <h2
                 className={`text-lg sm:text-xl font-extrabold tracking-tight ${
-                  isOldUi ? 'text-white' : 'text-[#14171F]'
+                  isOldUi ? 'text-white' : 'text-[#14171F] dark:text-[#F2F4F8]'
                 }`}
               >
                 Folder Under Construction
               </h2>
               <p
                 className={`text-xs font-semibold mt-0.5 ${
-                  isOldUi ? 'text-amber-300/90' : 'text-amber-700'
+                  isOldUi ? 'text-amber-300/90' : 'text-amber-700 dark:text-amber-400'
                 }`}
               >
                 Temporarily Closed for Repair &amp; Upgrade
@@ -95,8 +95,8 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
             aria-label="Close maintenance notice"
             className={`no-liquid flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition cursor-pointer ${
               isOldUi
-                ? 'bg-white/10 text-slate-300 hover:bg-rose-500/80 hover:text-white'
-                : 'bg-slate-100 text-slate-600 hover:bg-rose-500 hover:text-white'
+                ? 'bg-zinc-900 text-slate-300 hover:bg-rose-500/80 hover:text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-500 hover:text-white'
             }`}
           >
             <X className="w-4 h-4" />
@@ -106,7 +106,7 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
         {/* Main Notice Message */}
         <p
           className={`text-sm leading-relaxed font-medium mb-4 ${
-            isOldUi ? 'text-slate-300' : 'text-[#475569]'
+            isOldUi ? 'text-slate-300' : 'text-[#475569] dark:text-[#CBD5E1]'
           }`}
         >
           The <span className="font-bold">Exclusive Content</span> folder has been temporarily removed from access while we perform essential system repairs, storage rebuilding, and content security upgrades.
@@ -116,17 +116,17 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
         <div
           className={`rounded-2xl p-4 space-y-2.5 mb-5 border ${
             isOldUi
-              ? 'bg-[#070B16] border-amber-500/25'
-              : 'bg-amber-50/80 border-amber-200/80'
+              ? 'bg-[#070B16] border-amber-500/30'
+              : 'bg-amber-50 dark:bg-[#162033] border-amber-200 dark:border-amber-500/30'
           }`}
         >
           <div className="flex items-start gap-2.5">
             <Wrench
               className={`w-4 h-4 shrink-0 mt-0.5 ${
-                isOldUi ? 'text-amber-400' : 'text-amber-600'
+                isOldUi ? 'text-amber-400' : 'text-amber-600 dark:text-amber-400'
               }`}
             />
-            <p className={`text-xs leading-relaxed ${isOldUi ? 'text-slate-300' : 'text-slate-700'}`}>
+            <p className={`text-xs leading-relaxed ${isOldUi ? 'text-slate-300' : 'text-slate-700 dark:text-slate-200'}`}>
               <span className="font-bold">Repair Notice:</span> Server media indexing, vault storage optimization, and file verification checks are actively underway.
             </p>
           </div>
@@ -134,10 +134,10 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
           <div className="flex items-start gap-2.5">
             <ShieldAlert
               className={`w-4 h-4 shrink-0 mt-0.5 ${
-                isOldUi ? 'text-rose-400' : 'text-rose-600'
+                isOldUi ? 'text-rose-400' : 'text-rose-600 dark:text-rose-400'
               }`}
             />
-            <p className={`text-xs leading-relaxed ${isOldUi ? 'text-slate-300' : 'text-slate-700'}`}>
+            <p className={`text-xs leading-relaxed ${isOldUi ? 'text-slate-300' : 'text-slate-700 dark:text-slate-200'}`}>
               <span className="font-bold">Access Restricted:</span> Entry is paused for all users during maintenance to prevent broken links or corrupted downloads.
             </p>
           </div>
@@ -145,10 +145,10 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
           <div className="flex items-start gap-2.5">
             <Clock
               className={`w-4 h-4 shrink-0 mt-0.5 ${
-                isOldUi ? 'text-sky-400' : 'text-sky-600'
+                isOldUi ? 'text-sky-400' : 'text-sky-600 dark:text-sky-400'
               }`}
             />
-            <p className={`text-xs leading-relaxed ${isOldUi ? 'text-slate-300' : 'text-slate-700'}`}>
+            <p className={`text-xs leading-relaxed ${isOldUi ? 'text-slate-300' : 'text-slate-700 dark:text-slate-200'}`}>
               <span className="font-bold">Coming Back Soon:</span> Once construction and quality testing are complete, this folder will reopen automatically.
             </p>
           </div>

@@ -1740,12 +1740,12 @@ app.post('/api/drive/resolve', async (req, res) => {
     }
   })();
 
-  // Never stall /api/drive/resolve for 9 seconds: race probeTask against a 2.2s fast ceiling while probe continues warming RAM cache
+  // Never stall /api/drive/resolve indefinitely: race probeTask against a 3.2s fast ceiling while probe continues warming RAM cache
   let fastCeilingTimer: ReturnType<typeof setTimeout> | null = null;
   const boundedProbeTask = Promise.race([
     probeTask,
     new Promise<null>((resolve) => {
-      fastCeilingTimer = setTimeout(() => resolve(null), 2200);
+      fastCeilingTimer = setTimeout(() => resolve(null), 3200);
     })
   ]);
   const [containerProbe] = await Promise.all([boundedProbeTask, metaTask]);
@@ -2249,12 +2249,18 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       localParams.set('ts', '1');
       localParams.set('startByte', String(startByte));
       ffInputArgs = [
+        '-reconnect',
+        '1',
+        '-reconnect_streamed',
+        '1',
+        '-reconnect_delay_max',
+        '2',
         '-fflags',
         '+nobuffer',
         '-analyzeduration',
-        '1200000',
+        '5000000',
         '-probesize',
-        '524288',
+        '4000000',
         '-i',
         `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`
       ];
@@ -2265,12 +2271,18 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         localParams.set('raw', '1');
       }
       ffInputArgs = [
+        '-reconnect',
+        '1',
+        '-reconnect_streamed',
+        '1',
+        '-reconnect_delay_max',
+        '2',
         '-fflags',
         '+nobuffer',
         '-analyzeduration',
-        '1200000',
+        '5000000',
         '-probesize',
-        '524288',
+        '4000000',
         ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
         '-i',
         `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`
@@ -2313,26 +2325,49 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       'pipe:1'
     ];
 
-    res.setHeader('Content-Type', 'video/mp4');
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(200);
     const ff = spawn('ffmpeg', ffArgs);
+    let headersCommitted = false;
     const killFfmpeg = () => {
       try {
         ff.kill('SIGKILL');
       } catch {}
     };
+    const commitHeaders = () => {
+      if (headersCommitted || res.headersSent) return;
+      headersCommitted = true;
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200);
+    };
     res.on('close', () => {
       if (!res.writableFinished) killFfmpeg();
     });
     res.on('error', killFfmpeg);
-    ff.stdout.pipe(res);
+    ff.stdout.on('data', (chunk: Buffer) => {
+      if (res.destroyed || res.writableEnded) return;
+      commitHeaders();
+      if (!res.write(chunk)) {
+        ff.stdout.pause();
+        res.once('drain', () => {
+          try {
+            ff.stdout.resume();
+          } catch {}
+        });
+      }
+    });
     ff.on('error', () => {
-      if (!res.headersSent) res.status(502).end();
-      else if (!res.writableEnded) res.end();
+      if (!headersCommitted && !res.headersSent) {
+        res.status(502).json({ ok: false, error: 'STREAM_TRANSCODE_FAILED' });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     });
     ff.on('close', () => {
-      if (!res.writableFinished && !res.writableEnded) res.end();
+      if (!headersCommitted && !res.headersSent) {
+        res.status(502).json({ ok: false, error: 'STREAM_TRANSCODE_EMPTY' });
+      } else if (!res.writableFinished && !res.writableEnded) {
+        res.end();
+      }
     });
     return;
   }
@@ -2347,6 +2382,12 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       '-hide_banner',
       '-loglevel',
       'error',
+      '-reconnect',
+      '1',
+      '-reconnect_streamed',
+      '1',
+      '-reconnect_delay_max',
+      '2',
       ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
       '-i',
       localTsUrl,
@@ -2360,26 +2401,49 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       'frag_keyframe+empty_moov+default_base_moof',
       'pipe:1'
     ];
-    res.setHeader('Content-Type', 'video/mp4');
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(200);
     const ff = spawn('ffmpeg', ffArgs);
+    let headersCommitted = false;
     const killFfmpeg = () => {
       try {
         ff.kill('SIGKILL');
       } catch {}
     };
+    const commitHeaders = () => {
+      if (headersCommitted || res.headersSent) return;
+      headersCommitted = true;
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200);
+    };
     res.on('close', () => {
       if (!res.writableFinished) killFfmpeg();
     });
     res.on('error', killFfmpeg);
-    ff.stdout.pipe(res);
+    ff.stdout.on('data', (chunk: Buffer) => {
+      if (res.destroyed || res.writableEnded) return;
+      commitHeaders();
+      if (!res.write(chunk)) {
+        ff.stdout.pause();
+        res.once('drain', () => {
+          try {
+            ff.stdout.resume();
+          } catch {}
+        });
+      }
+    });
     ff.on('error', () => {
-      if (!res.headersSent) res.status(502).end();
-      else if (!res.writableEnded) res.end();
+      if (!headersCommitted && !res.headersSent) {
+        res.status(502).json({ ok: false, error: 'STREAM_TRANSMUX_FAILED' });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     });
     ff.on('close', () => {
-      if (!res.writableFinished && !res.writableEnded) res.end();
+      if (!headersCommitted && !res.headersSent) {
+        res.status(502).json({ ok: false, error: 'STREAM_TRANSMUX_EMPTY' });
+      } else if (!res.writableFinished && !res.writableEnded) {
+        res.end();
+      }
     });
     return;
   }

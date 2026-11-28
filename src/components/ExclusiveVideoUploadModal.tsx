@@ -386,17 +386,17 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         }}
       />
       <div
-        className={`relative z-10 w-full max-w-2xl rounded-3xl text-slate-100 overflow-hidden flex flex-col my-auto max-h-[92vh] border backdrop-blur-2xl ${
+        className={`relative z-10 w-full max-w-2xl rounded-3xl text-slate-100 overflow-hidden flex flex-col my-auto max-h-[92vh] border ${
           isExclusive
-            ? 'border-pink-400/40 bg-[#160522]/78 shadow-[0_25px_70px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.22),0_0_40px_rgba(244,63,94,0.28)]'
-            : 'border-sky-400/40 bg-[#081226]/78 shadow-[0_25px_70px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.22),0_0_40px_rgba(14,165,233,0.26)]'
+            ? 'border-pink-400/45 bg-[#160522] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_40px_rgba(244,63,94,0.28)]'
+            : 'border-sky-400/45 bg-[#081226] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_40px_rgba(14,165,233,0.26)]'
         }`}
       >
         <div
           className={`relative z-10 px-6 py-5 border-b flex items-center justify-between ${
             isExclusive
-              ? 'border-pink-500/25 bg-[#1f0730]/70'
-              : 'border-sky-500/25 bg-[#0c1a36]/80'
+              ? 'border-pink-500/30 bg-[#1f0730]'
+              : 'border-sky-500/30 bg-[#0c1a36]'
           }`}
         >
           <div className="flex items-center gap-3">

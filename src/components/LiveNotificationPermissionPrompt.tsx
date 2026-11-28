@@ -148,7 +148,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
             initial={{ opacity: 0, y: -14, filter: 'blur(6px)' }}
             animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
             transition={{ duration: 0.2 }}
-            className="relative p-4 rounded-[24px] liquid-acrylic-card border-rose-500/40 shadow-2xl overflow-hidden text-[#14171F] dark:text-[#F2F4F8]"
+            className="relative p-4 rounded-[24px] bg-white dark:bg-[#0F172A] border-2 border-rose-500/75 shadow-2xl overflow-hidden text-[#14171F] dark:text-[#F2F4F8]"
           >
             <div className="flex items-start gap-3">
               {activeLiveAlert.customImageUrl ? (
@@ -204,7 +204,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
                   <button
                     type="button"
                     onClick={() => setActiveLiveAlert(null)}
-                    className="px-3.5 py-1.5 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] text-xs font-semibold cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-[#475569] dark:text-[#CBD5E1] text-xs font-semibold cursor-pointer"
                   >
                     Dismiss
                   </button>
@@ -253,7 +253,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
               <button
                 type="button"
                 onClick={() => setShowEntryPrompt(false)}
-                className="liquid-btn w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer"
+                className="liquid-btn w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer"
                 title="Close"
               >
                 <X className="w-4 h-4" />
@@ -265,7 +265,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
                 Install the <strong>Study Alpha pro</strong> app on your device and allow Chrome notifications so you never miss live classes or newly uploaded notes.
               </p>
 
-              <div className="p-3.5 rounded-[18px] liquid-acrylic-tile space-y-2 text-xs">
+              <div className="p-3.5 rounded-[18px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[#14171F] dark:text-[#F2F4F8] font-semibold">
                     <BellRing className="w-4 h-4 text-[#1A73E8] shrink-0" />
@@ -322,7 +322,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
               <button
                 type="button"
                 onClick={() => setShowEntryPrompt(false)}
-                className="liquid-btn w-full py-2.5 px-5 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] text-xs font-semibold cursor-pointer text-center"
+                className="liquid-btn w-full py-2.5 px-5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-[#475569] dark:text-[#CBD5E1] text-xs font-semibold cursor-pointer text-center"
               >
                 Continue to App
               </button>
@@ -348,7 +348,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
               <button
                 type="button"
                 onClick={() => setShowInstallGuide(false)}
-                className="liquid-btn w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] flex items-center justify-center cursor-pointer"
+                className="liquid-btn w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-[#5A6275] dark:text-[#9AA3B8] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -359,7 +359,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
               To install the app directly onto your phone or PC from Chrome:
             </p>
 
-            <ol className="mt-3 space-y-2 text-xs text-[#14171F] dark:text-[#F2F4F8] list-decimal list-inside p-3.5 rounded-[18px] liquid-acrylic-tile font-medium">
+            <ol className="mt-3 space-y-2 text-xs text-[#14171F] dark:text-[#F2F4F8] list-decimal list-inside p-3.5 rounded-[18px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-medium">
               <li>Tap the <strong>3-dot menu (⋮)</strong> or <strong>Share</strong> icon in Chrome.</li>
               <li>Select <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
               <li>Tap <strong>Install</strong> to launch in full-screen app mode.</li>
@@ -393,7 +393,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
               <button
                 type="button"
                 onClick={() => setShowDeniedModal(false)}
-                className="liquid-btn w-9 h-9 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer"
+                className="liquid-btn w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -404,7 +404,7 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
               Chrome notification access is currently blocked for this site. To enable live class alerts:
             </p>
 
-            <ol className="mt-3 space-y-2 text-xs text-[#14171F] dark:text-[#F2F4F8] list-decimal list-inside p-3.5 rounded-[18px] liquid-acrylic-tile font-medium">
+            <ol className="mt-3 space-y-2 text-xs text-[#14171F] dark:text-[#F2F4F8] list-decimal list-inside p-3.5 rounded-[18px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-medium">
               <li>Click the <strong>Tune / Lock icon</strong> in your Chrome address bar.</li>
               <li>Toggle <strong>Notifications</strong> to <strong>Allow</strong>.</li>
               <li>Reload the page to activate real-time alerts.</li>

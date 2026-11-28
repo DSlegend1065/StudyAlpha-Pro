@@ -1026,25 +1026,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       } else {
         setDriveFileMeta(null);
       }
-
-      // On slow/constrained connections, automatically start in compact 360p/480p fMP4 instead of multi-megabit raw HD
-      const net = getNetworkAdaptationState();
-      if (
-        !manualQualityOverrideRef.current &&
-        net.isSlowNetwork &&
-        net.recommendedQuality !== 'auto' &&
-        res?.supportsTranscode === true &&
-        res?.streamUrl
-      ) {
-        const resumeAt = Math.max(0, Math.floor(resumeTimeRef.current || 0));
-        if (resumeAt > 0) {
-          tsSeekOffsetRef.current = resumeAt;
-          setTsSeekOffsetSec(resumeAt);
-          setQualitySeekSec(resumeAt);
-          setCurrentTime(resumeAt);
-        }
-        setVideoQuality(net.recommendedQuality);
-      }
     };
 
     const syncHit = getCachedDriveResolveSync(rawMaterialUrl, {
@@ -1453,7 +1434,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         vid.removeAttribute('src');
         vid.load();
       } catch {}
-      isResettingVideoRef.current = false;
+      window.setTimeout(() => {
+        isResettingVideoRef.current = false;
+      }, 100);
 
       const isOffsetTsStream =
         rt.tsStartByte > 0 || streamUrl.includes('targetSec=') || tsSeekOffsetRef.current > 0;
@@ -1653,14 +1636,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       lastMountedMpegTsUrlRef.current = '';
       if (!useMpegTsMseMode && directVideoSrc && vid) {
         vid.preload = 'auto';
-        if (vid.getAttribute('src') !== directVideoSrc) {
-          try {
-            setBufferPhase('metadata');
-            setIsBuffering(true);
-            vid.src = directVideoSrc;
-            vid.load();
-          } catch {}
-        }
       }
       return;
     }
@@ -1902,41 +1877,43 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const armStallWatchdog = useCallback(() => {
     clearStallWatchdog();
     const armedAtTime = lastPlaybackTimeRef.current;
-    const isSlowNet = getNetworkAdaptationState().isSlowNetwork;
-    const watchdogMs = isSlowNet ? 5000 : 6500;
+    const currentReadyState = videoRef.current?.readyState ?? 0;
+    const watchdogMs =
+      videoQuality !== 'auto' || currentReadyState < 2 ? 14000 : 10000;
     stallWatchdogRef.current = window.setTimeout(() => {
       const vid = videoRef.current;
       if (!vid || vid.paused || vid.ended || !directVideoSrc) return;
-      if (vid.readyState >= 3 || (vid.currentTime || 0) > armedAtTime + 0.1) {
+      let hasForwardBuffer = false;
+      try {
+        if (vid.buffered.length > 0) {
+          const bufEnd = vid.buffered.end(vid.buffered.length - 1);
+          hasForwardBuffer = bufEnd > (vid.currentTime || 0) + 0.5;
+        }
+      } catch {}
+      if (vid.readyState >= 3 || (vid.currentTime || 0) > armedAtTime + 0.1 || hasForwardBuffer) {
         setIsBuffering(false);
+        return;
+      }
+
+      // If a transcoded quality preset stalled, recover immediately to Auto direct range stream
+      if (videoQuality !== 'auto') {
+        const currentLogical = isAnchoredStream
+          ? tsSeekOffsetRef.current + (vid.currentTime || 0)
+          : vid.currentTime || 0;
+        wasPlayingBeforeSwitchRef.current = true;
+        manualQualityOverrideRef.current = true;
+        resumeTimeRef.current = Math.max(0, currentLogical);
+        tsSeekOffsetRef.current = 0;
+        setTsSeekOffsetSec(0);
+        setQualitySeekSec(0);
+        setVideoQuality('auto');
+        setIsBuffering(true);
         return;
       }
 
       if (stallRecoveryCountRef.current === 0) {
         stallRecoveryCountRef.current = 1;
-        // Adaptive stall downgrade: if high-bitrate auto stream stalls on slow net, step down to 360p/480p seamlessly
-        if (
-          !manualQualityOverrideRef.current &&
-          canSelectQuality &&
-          (videoQuality === 'auto' || videoQuality === '1080p' || videoQuality === '720p')
-        ) {
-          markRuntimeSlowConnection();
-          const currentLogical = isAnchoredStream
-            ? tsSeekOffsetRef.current + (vid.currentTime || 0)
-            : vid.currentTime || 0;
-          const nextQ: VideoQuality = getNetworkAdaptationState().isVerySlowNetwork
-            ? '360p'
-            : '480p';
-          const seekFloor = Math.max(0, Math.floor(currentLogical));
-          wasPlayingBeforeSwitchRef.current = true;
-          tsSeekOffsetRef.current = seekFloor;
-          setTsSeekOffsetSec(seekFloor);
-          setQualitySeekSec(seekFloor);
-          setCurrentTime(seekFloor);
-          setVideoQuality(nextQ);
-          showToast(`Switched to ${nextQ} for faster loading`, 'info');
-          return;
-        }
+        markRuntimeSlowConnection();
         try {
           if (vid.readyState >= 1) {
             const maxDur =
@@ -1949,34 +1926,30 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         return;
       }
 
-      if (stallRecoveryCountRef.current < 3) {
+      if (stallRecoveryCountRef.current < 2) {
         stallRecoveryCountRef.current += 1;
-        // Second stall while at 480p -> drop one step further to 360p automatically
-        if (!manualQualityOverrideRef.current && canSelectQuality && videoQuality === '480p') {
-          markRuntimeSlowConnection();
-          const currentLogical = isAnchoredStream
-            ? tsSeekOffsetRef.current + (vid.currentTime || 0)
-            : vid.currentTime || 0;
-          const seekFloor = Math.max(0, Math.floor(currentLogical));
-          wasPlayingBeforeSwitchRef.current = true;
-          tsSeekOffsetRef.current = seekFloor;
-          setTsSeekOffsetSec(seekFloor);
-          setQualitySeekSec(seekFloor);
-          setCurrentTime(seekFloor);
-          setVideoQuality('360p');
-          showToast('Switched to 360p for low connection', 'info');
-          return;
-        }
-        resumeTimeRef.current = vid.currentTime || 0;
+        resumeTimeRef.current = isAnchoredStream
+          ? tsSeekOffsetRef.current + (vid.currentTime || 0)
+          : vid.currentTime || 0;
         setStreamReloadNonce((n) => n + 1);
+        return;
+      }
+
+      if (isDriveVideo && extractedDriveFileId && !driveIframeFallback) {
+        setDirectDriveHtml5Failed(true);
+        setDriveIframeFallback(true);
+        setDirectVideoSrc('');
+        setVideoError(false);
+        setIsBuffering(false);
       }
     }, watchdogMs);
   }, [
-    canSelectQuality,
     clearStallWatchdog,
     directVideoSrc,
+    driveIframeFallback,
+    extractedDriveFileId,
     isAnchoredStream,
-    showToast,
+    isDriveVideo,
     videoQuality
   ]);
 
@@ -4540,6 +4513,18 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         resumeTimeRef.current = vid.currentTime;
                       }
 
+                      // If live ffmpeg quality transcode failed, immediately fall back to Auto direct stream
+                      if (videoQuality !== 'auto') {
+                        manualQualityOverrideRef.current = true;
+                        tsSeekOffsetRef.current = 0;
+                        setTsSeekOffsetSec(0);
+                        setQualitySeekSec(0);
+                        setVideoQuality('auto');
+                        setVideoError(false);
+                        setIsBuffering(true);
+                        return;
+                      }
+
                       // Ignore transient error from optimistic same-origin mount while /api/drive/resolve is still settling
                       if (
                         isDriveVideo &&
@@ -4582,11 +4567,23 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         canProbeDirectBytes
                       ) {
                         tsProbeAttemptedRef.current = true;
-                        void fetch(directVideoSrc, { headers: { Range: 'bytes=0-511' } })
+                        void fetch(directVideoSrc, { headers: { Range: 'bytes=0-4095' } })
                           .then(async (resp) => {
                             if (!resp.ok) return false;
                             const buf = new Uint8Array(await resp.arrayBuffer());
-                            if (buf.length >= 377 && buf[0] === 0x47 && buf[188] === 0x47 && buf[376] === 0x47) {
+                            const maxOffset = Math.min(2048, buf.length - 377);
+                            let detectedTs = false;
+                            for (let off = 0; off <= maxOffset; off++) {
+                              if (
+                                buf[off] === 0x47 &&
+                                buf[off + 188] === 0x47 &&
+                                buf[off + 376] === 0x47
+                              ) {
+                                detectedTs = true;
+                                break;
+                              }
+                            }
+                            if (detectedTs) {
                               setIsMpegTsDetected(true);
                               setVideoError(false);
                               setIsBuffering(true);
@@ -4601,6 +4598,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             } else if (stallRecoveryCountRef.current < 2) {
                               stallRecoveryCountRef.current += 1;
                               setStreamReloadNonce((n) => n + 1);
+                            } else if (extractedDriveFileId) {
+                              setDirectDriveHtml5Failed(true);
+                              setDriveIframeFallback(true);
+                              setDirectVideoSrc('');
+                              setVideoError(false);
                             } else {
                               setVideoError(true);
                             }
@@ -4608,6 +4610,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           .catch(() => {
                             if (hasActiveWorkerUrl && backendResolved?.streamUrl) {
                               setWorkerStreamFailed(true);
+                            } else if (extractedDriveFileId) {
+                              setDirectDriveHtml5Failed(true);
+                              setDriveIframeFallback(true);
+                              setDirectVideoSrc('');
+                              setVideoError(false);
                             } else {
                               setVideoError(true);
                             }
@@ -4644,12 +4651,24 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               setStreamReloadNonce((n) => n + 1);
                               return;
                             }
+                            if (extractedDriveFileId) {
+                              setDirectDriveHtml5Failed(true);
+                              setDriveIframeFallback(true);
+                              setDirectVideoSrc('');
+                              setVideoError(false);
+                              return;
+                            }
                             setVideoError(true);
                           })
                           .catch(() => {
                             if (stallRecoveryCountRef.current < 2) {
                               stallRecoveryCountRef.current += 1;
                               setStreamReloadNonce((n) => n + 1);
+                            } else if (extractedDriveFileId) {
+                              setDirectDriveHtml5Failed(true);
+                              setDriveIframeFallback(true);
+                              setDirectVideoSrc('');
+                              setVideoError(false);
                             } else {
                               setVideoError(true);
                             }
@@ -4673,6 +4692,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       if (stallRecoveryCountRef.current < 2) {
                         stallRecoveryCountRef.current += 1;
                         setStreamReloadNonce((n) => n + 1);
+                        return;
+                      }
+                      if (isDriveVideo && extractedDriveFileId) {
+                        setDirectDriveHtml5Failed(true);
+                        setDriveIframeFallback(true);
+                        setDirectVideoSrc('');
+                        setVideoError(false);
                         return;
                       }
                       setVideoError(true);

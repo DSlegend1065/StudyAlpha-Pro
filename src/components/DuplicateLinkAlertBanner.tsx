@@ -45,10 +45,10 @@ export const DuplicateLinkAlertBanner: React.FC<DuplicateLinkAlertBannerProps> =
 
     const freshClass =
       variant === 'dark'
-        ? 'border-emerald-500/30 bg-emerald-950/35 text-emerald-300'
+        ? 'border-emerald-500/45 bg-[#062319] text-emerald-300'
         : variant === 'old'
-        ? 'border-emerald-500/35 bg-[#071510] text-emerald-300'
-        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+        ? 'border-emerald-500/45 bg-[#071510] text-emerald-300'
+        : 'border-emerald-500/45 bg-emerald-50 dark:bg-[#062319] text-emerald-800 dark:text-emerald-300';
 
     return (
       <motion.div
@@ -85,8 +85,8 @@ export const DuplicateLinkAlertBanner: React.FC<DuplicateLinkAlertBannerProps> =
 
   const cardRowClass =
     variant === 'dark' || variant === 'old'
-      ? 'bg-black/35 border-amber-400/25'
-      : 'bg-white/90 dark:bg-black/35 border-amber-500/25';
+      ? 'bg-[#100b04] border-amber-400/35'
+      : 'bg-white dark:bg-[#100b04] border-amber-500/35';
 
   const mutedTextClass =
     variant === 'dark' || variant === 'old'

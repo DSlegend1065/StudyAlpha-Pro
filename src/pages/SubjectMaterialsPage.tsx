@@ -886,7 +886,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     onTouchStart={warmLecture}
                     className="group old-ui-card-sheen h-full min-w-0 flex flex-col rounded-[16px] sm:rounded-[22px] bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] overflow-hidden cursor-pointer transition-all duration-200"
                   >
-                    <div className="relative aspect-[4/3] sm:aspect-video w-full overflow-hidden bg-black flex items-center justify-center border-b border-zinc-800/70">
+                    <div className="relative aspect-video w-full overflow-hidden bg-black flex items-center justify-center border-b border-zinc-800/70">
                       <LectureThumbnail
                         url={mat.driveUrl || mat.pdfUrl}
                         thumbnailUrl={mat.thumbnailUrl}
@@ -1665,7 +1665,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     onTouchStart={warmLecture}
                     className="group relative h-full min-w-0 flex flex-col rounded-2xl sm:rounded-[24px] overflow-hidden cursor-pointer coloros-folder-card coloros17-note-card liquid-acrylic-card"
                   >
-                    <div className="relative z-10 aspect-[4/3] sm:aspect-video w-full overflow-hidden bg-slate-900 flex items-center justify-center">
+                    <div className="relative z-10 aspect-video w-full overflow-hidden bg-slate-900 flex items-center justify-center">
                       <LectureThumbnail
                         url={mat.driveUrl || mat.pdfUrl}
                         thumbnailUrl={mat.thumbnailUrl}

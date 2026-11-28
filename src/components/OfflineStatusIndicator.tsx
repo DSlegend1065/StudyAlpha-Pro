@@ -56,13 +56,13 @@ export const OfflineStatusIndicator: React.FC = () => {
       aria-live="polite"
     >
       {isOffline ? (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full liquid-acrylic-dock text-amber-700 dark:text-amber-300 text-[11px] font-mono font-bold select-none">
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#0F172A] border border-amber-500/60 shadow-xl text-amber-700 dark:text-amber-300 text-[11px] font-mono font-bold select-none">
           <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
           <WifiOff className="w-3.5 h-3.5 shrink-0" />
           <span>Offline Mode · Cached Vault Active</span>
         </div>
       ) : showReconnected ? (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full liquid-acrylic-dock text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold select-none">
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#0F172A] border border-emerald-500/60 shadow-xl text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold select-none">
           <span className="w-2 h-2 rounded-full bg-emerald-500" />
           <Check className="w-3.5 h-3.5 shrink-0" />
           <span>Back Online · Cloud Synced</span>
