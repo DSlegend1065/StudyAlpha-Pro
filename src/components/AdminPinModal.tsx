@@ -87,27 +87,37 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-slate-100 overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 overflow-y-auto"
     >
       <div
         aria-hidden="true"
         data-accent="admin"
-        className="premium-keycode-backdrop animate-backdropFade"
+        className="fixed inset-0 pointer-events-none bg-black/80 backdrop-blur-md animate-backdropFade"
       />
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.36, 1] }}
         data-accent="admin"
-        className="relative z-10 my-auto w-full max-w-sm rounded-2xl premium-keycode-modal p-5 space-y-4"
+        className="relative z-10 my-auto w-full max-w-sm rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4"
       >
-        <div className="flex items-start justify-between gap-2 border-b border-blue-950/80 pb-3">
-          <div>
-            <div className="text-xs font-semibold text-emerald-400">Admin Portal</div>
-            <h3 className="text-base font-bold text-white mt-0.5">Admin Verification</h3>
+        <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-3.5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                Admin Portal
+              </div>
+              <h3 className="text-base font-extrabold text-white mt-0.5">Admin Verification</h3>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close admin verification"
-            className="no-liquid w-8 h-8 rounded-lg bg-[#0D1626] border border-blue-900/70 text-slate-300 hover:border-blue-500 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -123,11 +133,20 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
               if (error) setError(null);
             }}
             placeholder="Enter verification code"
-            className="w-full rounded-xl bg-[#05080E] border border-blue-900/70 px-3.5 py-2.5 text-center text-sm font-semibold text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+            className={`w-full rounded-xl bg-[#09090B] border px-3.5 py-2.5 text-center text-sm font-semibold text-white placeholder:text-zinc-500 focus:outline-none transition-colors ${
+              error
+                ? 'border-rose-500 text-rose-200 focus:border-rose-400'
+                : 'border-zinc-800 focus:border-emerald-500'
+            } ${isShaking ? 'animate-shake' : ''}`}
           />
 
           {error && (
-            <div className="rounded-xl border border-blue-500/45 bg-blue-950/35 p-2.5 text-xs font-medium text-blue-300 text-center" role="alert">
+            <div
+              className={`rounded-xl border border-rose-500/45 bg-rose-950/40 p-2.5 text-xs font-medium text-rose-300 text-center ${
+                isShaking ? 'animate-shake' : ''
+              }`}
+              role="alert"
+            >
               {error}
             </div>
           )}
@@ -135,12 +154,12 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
           <button
             type="submit"
             disabled={isVerifying}
-            className="no-liquid w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+            className="no-liquid w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold uppercase tracking-wide cursor-pointer disabled:opacity-50 transition-colors shadow-[0_4px_14px_rgba(16,185,129,0.28)]"
           >
             {isVerifying ? 'Checking code...' : 'Verify & Open'}
           </button>
         </form>
-      </div>
+      </motion.div>
     </div>
   ) : (
     <div

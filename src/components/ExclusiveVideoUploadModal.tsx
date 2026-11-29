@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   UploadCloud,
   FileText,
@@ -367,7 +368,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     }
   };
 
-  return (
+  const modalContent = (
     <div
       data-modal="true"
       data-glass-dialog="true"
@@ -380,22 +381,22 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         aria-hidden="true"
         className="fixed inset-0 pointer-events-none animate-backdropFade"
         style={{
-          backgroundColor: isExclusive ? 'rgba(18, 5, 27, 0.56)' : 'rgba(6, 13, 28, 0.56)',
-          backdropFilter: 'blur(10px) saturate(150%)',
-          WebkitBackdropFilter: 'blur(10px) saturate(150%)'
+          backgroundColor: isExclusive ? 'rgba(13, 6, 24, 0.76)' : 'rgba(6, 13, 28, 0.72)',
+          backdropFilter: 'blur(10px) saturate(135%)',
+          WebkitBackdropFilter: 'blur(10px) saturate(135%)'
         }}
       />
       <div
         className={`relative z-10 w-full max-w-2xl rounded-3xl text-slate-100 overflow-hidden flex flex-col my-auto max-h-[92vh] border ${
           isExclusive
-            ? 'border-pink-400/45 bg-[#160522] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_40px_rgba(244,63,94,0.28)]'
-            : 'border-sky-400/45 bg-[#081226] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_40px_rgba(14,165,233,0.26)]'
+            ? 'border-purple-400/45 bg-[#120820] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(168,85,247,0.22)]'
+            : 'border-sky-400/45 bg-[#081226] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(14,165,233,0.22)]'
         }`}
       >
         <div
           className={`relative z-10 px-6 py-5 border-b flex items-center justify-between ${
             isExclusive
-              ? 'border-pink-500/30 bg-[#1f0730]'
+              ? 'border-purple-500/30 bg-[#190b2c]'
               : 'border-sky-500/30 bg-[#0c1a36]'
           }`}
         >
@@ -403,7 +404,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
             <div
               className={`w-10 h-10 rounded-2xl border flex items-center justify-center ${
                 isExclusive
-                  ? 'bg-pink-500/20 border-pink-400/40 text-pink-400'
+                  ? 'bg-purple-500/20 border-purple-400/40 text-purple-300'
                   : 'bg-sky-500/20 border-sky-400/40 text-sky-400'
               }`}
             >
@@ -413,7 +414,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               <div
                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wider ${
                   isExclusive
-                    ? 'bg-pink-950/70 border-pink-500/40 text-pink-300'
+                    ? 'bg-purple-950/75 border-purple-500/40 text-purple-300'
                     : 'bg-sky-950/70 border-sky-500/40 text-sky-300'
                 }`}
               >
@@ -443,7 +444,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto relative z-10">
           <div
             className={`flex rounded-xl bg-slate-950/70 p-1 border ${
-              isExclusive ? 'border-pink-500/30' : 'border-sky-500/30'
+              isExclusive ? 'border-purple-500/30' : 'border-sky-500/30'
             }`}
           >
             <button
@@ -452,7 +453,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
                 uploadMode === 'file'
                   ? isExclusive
-                    ? 'bg-gradient-to-r from-pink-600 to-rose-600 text-white shadow-md'
+                    ? 'bg-gradient-to-r from-purple-600 to-violet-600 text-white shadow-md'
                     : 'bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-md'
                   : 'text-slate-400 hover:text-white'
               }`}
@@ -466,7 +467,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
                 uploadMode === 'link'
                   ? isExclusive
-                    ? 'bg-gradient-to-r from-pink-600 to-rose-600 text-white shadow-md'
+                    ? 'bg-gradient-to-r from-purple-600 to-violet-600 text-white shadow-md'
                     : 'bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-md'
                   : 'text-slate-400 hover:text-white'
               }`}
@@ -489,14 +490,14 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 onClick={() => !isSubmitting && fileInputRef.current?.click()}
                 className={`border-2 border-dashed rounded-2xl p-5 sm:p-6 text-center cursor-pointer bg-slate-950/50 transition group ${
                   isExclusive
-                    ? 'border-pink-500/40 hover:border-pink-400 hover:bg-pink-950/20'
+                    ? 'border-purple-500/40 hover:border-purple-400 hover:bg-purple-950/20'
                     : 'border-sky-500/40 hover:border-sky-400 hover:bg-sky-950/20'
                 }`}
               >
                 <div
                   className={`mx-auto w-12 h-12 rounded-2xl border flex items-center justify-center group-hover:scale-105 transition-transform mb-3 ${
                     isExclusive
-                      ? 'bg-pink-500/15 border-pink-500/30 text-pink-400'
+                      ? 'bg-purple-500/15 border-purple-500/30 text-purple-300'
                       : 'bg-sky-500/15 border-sky-500/30 text-sky-400'
                   }`}
                 >
@@ -505,7 +506,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 <div className="text-sm font-bold text-white">
                   {selectedFile ? selectedFile.name : 'Click to select Video, PDF, or Photo from Device'}
                 </div>
-                <p className={`text-xs mt-1 ${isExclusive ? 'text-pink-200/60' : 'text-sky-200/65'}`}>
+                <p className={`text-xs mt-1 ${isExclusive ? 'text-purple-200/65' : 'text-sky-200/65'}`}>
                   MP4, WebM, PDF, JPG, PNG • Uploads to App Cloud &amp; syncs live across devices
                 </p>
                 {selectedFile && (
@@ -546,7 +547,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                     linkAnalysis.isDuplicate
                       ? 'border-amber-400/70 focus:border-amber-400'
                       : isExclusive
-                      ? 'border-pink-500/35 focus:border-pink-400'
+                      ? 'border-purple-500/35 focus:border-purple-400'
                       : 'border-sky-500/35 focus:border-sky-400'
                   }`}
                 />
@@ -572,14 +573,14 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
             <div
               className={`rounded-2xl border p-4 space-y-3 ${
                 isExclusive
-                  ? 'border-pink-500/40 bg-gradient-to-br from-[#1f082e] to-[#14041f]'
+                  ? 'border-purple-500/40 bg-gradient-to-br from-[#1b0c2e] to-[#11061f]'
                   : 'border-sky-500/40 bg-gradient-to-br from-[#0b1b36] to-[#061124]'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span
                   className={`text-xs font-black uppercase tracking-wider ${
-                    isExclusive ? 'text-pink-300' : 'text-sky-300'
+                    isExclusive ? 'text-purple-300' : 'text-sky-300'
                   }`}
                 >
                   Cover Preview
@@ -613,7 +614,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 placeholder="e.g. Chapter 1 Notes"
                 className={`w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none ${
                   isExclusive
-                    ? 'border-pink-500/35 focus:border-pink-400'
+                    ? 'border-purple-500/35 focus:border-purple-400'
                     : 'border-sky-500/35 focus:border-sky-400'
                 }`}
               />
@@ -627,7 +628,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 <select
                   value={targetCategoryFolderId}
                   onChange={(e) => setTargetCategoryFolderId(e.target.value as 'corn' | 'leaks')}
-                  className="w-full rounded-xl border border-pink-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:border-pink-400 focus:outline-none"
+                  className="w-full rounded-xl border border-purple-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:border-purple-400 focus:outline-none"
                 >
                   <option value="corn">Vault</option>
                   <option value="leaks">Leaks</option>
@@ -644,7 +645,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 onChange={(e) => setSubFolderId(e.target.value)}
                 className={`w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:outline-none ${
                   isExclusive
-                    ? 'border-pink-500/35 focus:border-pink-400'
+                    ? 'border-purple-500/35 focus:border-purple-400'
                     : 'border-sky-500/35 focus:border-sky-400'
                 }`}
               >
@@ -681,7 +682,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 placeholder="e.g. Chapter 1"
                 className={`w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none ${
                   isExclusive
-                    ? 'border-pink-500/35 focus:border-pink-400'
+                    ? 'border-purple-500/35 focus:border-purple-400'
                     : 'border-sky-500/35 focus:border-sky-400'
                 }`}
               />
@@ -692,13 +693,13 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
             <div
               className={`rounded-xl border p-3 space-y-2 ${
                 isExclusive
-                  ? 'bg-pink-950/70 border-pink-500/40'
+                  ? 'bg-purple-950/70 border-purple-500/40'
                   : 'bg-sky-950/70 border-sky-500/40'
               }`}
             >
               <div
                 className={`flex items-center justify-between text-xs font-mono ${
-                  isExclusive ? 'text-pink-200' : 'text-sky-200'
+                  isExclusive ? 'text-purple-200' : 'text-sky-200'
                 }`}
               >
                 <span>{uploadStatusText}</span>
@@ -708,7 +709,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 <div
                   className={`h-full transition-all duration-200 ${
                     isExclusive
-                      ? 'bg-gradient-to-r from-pink-500 to-rose-400'
+                      ? 'bg-gradient-to-r from-purple-500 to-fuchsia-400'
                       : 'bg-gradient-to-r from-sky-500 to-cyan-400'
                   }`}
                   style={{ width: `${Math.max(5, uploadProgressPct)}%` }}
@@ -723,7 +724,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               disabled={isSubmitting || (uploadMode === 'file' ? !selectedFile : !resourceUrlInput)}
               className={`w-full py-3.5 rounded-xl text-white font-black text-sm uppercase tracking-wider shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 ${
                 isExclusive
-                  ? 'bg-gradient-to-r from-pink-600 via-rose-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 shadow-pink-600/30'
+                  ? 'bg-gradient-to-r from-purple-600 via-violet-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 shadow-purple-600/30'
                   : 'bg-gradient-to-r from-sky-500 via-cyan-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 shadow-sky-600/30'
               }`}
             >
@@ -739,4 +740,6 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

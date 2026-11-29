@@ -35,6 +35,18 @@ import { setInMemoryAccessToken } from './googleWorkspaceService';
 
 export type UiExperienceMode = 'old' | 'varom';
 
+export function isValidUiMode(val: unknown): val is UiExperienceMode {
+  return val === 'old' || val === 'varom';
+}
+
+function normalizeStoredUiMode(val: unknown): UiExperienceMode | null {
+  if (val === 'old' || val === 'varom') return val;
+  if (typeof val === 'string' && val.trim().toLowerCase() === 'studyos') {
+    return 'varom';
+  }
+  return null;
+}
+
 export interface DeviceDecisionRecord {
   deviceId: string;
   deviceName: string;
@@ -111,6 +123,7 @@ const UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_v2_';
 const LEGACY_UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_';
 const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v4';
 const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v4';
+const ACTIVE_UI_OVERRIDE_KEY = 'sapro_active_ui_override_v1';
 const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v4';
 const GLOBAL_RESTART_ACK_KEY = 'sapro_last_global_restart_ts_v2';
 
@@ -377,19 +390,59 @@ export function maskUniqueDeviceKey(key?: string | null): string {
   return `${key.slice(0, 4)}••••••${key.slice(-6).toUpperCase()}`;
 }
 
+export function getActiveUiOverride(): UiExperienceMode | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_UI_OVERRIDE_KEY);
+    const mode = normalizeStoredUiMode(raw);
+    if (mode) {
+      if (raw !== mode) localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, mode);
+      return mode;
+    }
+  } catch {}
+  return null;
+}
+
+export function saveActiveUiOverride(mode: UiExperienceMode, uid?: string | null): void {
+  try {
+    localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, mode);
+    localStorage.setItem(LOCKED_UI_STORAGE_KEY, mode);
+    if (uid) {
+      localStorage.setItem(LOCKED_UID_STORAGE_KEY, uid);
+    }
+  } catch {}
+}
+
 export function getCachedLockedUiMode(): UiExperienceMode | null {
   try {
-    const mode = localStorage.getItem(LOCKED_UI_STORAGE_KEY);
-    if (mode === 'old' || mode === 'varom') return mode;
+    const rawOverride = localStorage.getItem(ACTIVE_UI_OVERRIDE_KEY);
+    const override = normalizeStoredUiMode(rawOverride);
+    if (override) {
+      if (rawOverride !== override) localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, override);
+      return override;
+    }
+    const rawMode = localStorage.getItem(LOCKED_UI_STORAGE_KEY);
+    const mode = normalizeStoredUiMode(rawMode);
+    if (mode) {
+      if (rawMode !== mode) localStorage.setItem(LOCKED_UI_STORAGE_KEY, mode);
+      return mode;
+    }
   } catch {}
   return null;
 }
 
 export function getCachedLockedUiModeForUid(uid: string): UiExperienceMode | null {
   try {
+    const rawOverride = localStorage.getItem(ACTIVE_UI_OVERRIDE_KEY);
+    const override = normalizeStoredUiMode(rawOverride);
+    if (override) {
+      if (rawOverride !== override) localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, override);
+      return override;
+    }
     const storedUid = localStorage.getItem(LOCKED_UID_STORAGE_KEY);
-    const mode = localStorage.getItem(LOCKED_UI_STORAGE_KEY);
-    if (storedUid === uid && (mode === 'old' || mode === 'varom')) {
+    const rawMode = localStorage.getItem(LOCKED_UI_STORAGE_KEY);
+    const mode = normalizeStoredUiMode(rawMode);
+    if (storedUid === uid && mode) {
+      if (rawMode !== mode) localStorage.setItem(LOCKED_UI_STORAGE_KEY, mode);
       return mode;
     }
   } catch {}
@@ -400,6 +453,7 @@ function saveLocalUiLock(mode: UiExperienceMode, uid: string): void {
   try {
     localStorage.setItem(LOCKED_UI_STORAGE_KEY, mode);
     localStorage.setItem(LOCKED_UID_STORAGE_KEY, uid);
+    localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, mode);
   } catch {}
 }
 
@@ -574,12 +628,13 @@ export async function resolveDeviceAndUserUiDecision(
     if (devResult.snap.exists()) {
       const data = devResult.snap.data() as Partial<DeviceDecisionRecord>;
       const recordEpoch = typeof data.setupEpoch === 'number' ? data.setupEpoch : 1;
+      const normalizedDeviceChoice = normalizeStoredUiMode(data.uiChoice);
       if (
         recordEpoch >= CURRENT_SETUP_EPOCH &&
         data.locked &&
-        (data.uiChoice === 'old' || data.uiChoice === 'varom')
+        normalizedDeviceChoice
       ) {
-        deviceChoice = data.uiChoice;
+        deviceChoice = normalizedDeviceChoice;
       }
     }
   } else if (!isTransientFirestoreError(devResult.error)) {
@@ -629,12 +684,13 @@ export async function resolveDeviceAndUserUiDecision(
       }
 
       const recordEpoch = typeof uData.setupEpoch === 'number' ? uData.setupEpoch : 1;
+      const normalizedUserChoice = normalizeStoredUiMode(uData.uiChoice);
       if (
         recordEpoch >= CURRENT_SETUP_EPOCH &&
         uData.uiLocked &&
-        (uData.uiChoice === 'old' || uData.uiChoice === 'varom')
+        normalizedUserChoice
       ) {
-        userChoice = uData.uiChoice;
+        userChoice = normalizedUserChoice;
       }
     }
   } else if (!isTransientFirestoreError(userResult.error)) {
@@ -853,7 +909,7 @@ export async function lockPermanentUiDecision(
  */
 export function subscribeToUserDeviceKeyGuard(
   user: User,
-  currentDeviceName: string,
+  currentDeviceName: string | (() => string),
   onMismatch: (details: DeviceKeyMismatchDetails) => void
 ): () => void {
   if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
@@ -877,12 +933,14 @@ export function subscribeToUserDeviceKeyGuard(
           : null;
 
       if (authorizedKey && authorizedKey !== incomingKey) {
+        const resolvedName =
+          typeof currentDeviceName === 'function' ? currentDeviceName() : currentDeviceName;
         onMismatch({
           uid: user.uid,
           email: data?.email || user.email || 'student@studyalphapro.app',
           authorizedDeviceName: data?.deviceName || 'Authorized Primary Device',
           authorizedKeyPreview: maskUniqueDeviceKey(authorizedKey),
-          incomingDeviceName: currentDeviceName || 'Current Device',
+          incomingDeviceName: resolvedName || 'Current Device',
           incomingKeyPreview: maskUniqueDeviceKey(incomingKey)
         });
       }
@@ -1093,6 +1151,7 @@ export function setLastAcknowledgedRemoteResetTs(ts: number): void {
 export function clearLocalUiAndTempStateOnRemoteReset(resetTs: number): void {
   setLastAcknowledgedRemoteResetTs(resetTs);
   try {
+    localStorage.removeItem(ACTIVE_UI_OVERRIDE_KEY);
     localStorage.removeItem(LOCKED_UI_STORAGE_KEY);
     localStorage.removeItem(LOCKED_UID_STORAGE_KEY);
     localStorage.removeItem(DEFERRED_SIGNIN_KEY);
@@ -1121,6 +1180,7 @@ export function clearLocalStateForFullDeviceRestart(restartTs: number): void {
     removeAllPerUidDeviceKeysFromLocalStorage();
     localStorage.removeItem(UNIQUE_DEVICE_KEY_STORAGE_KEY);
     localStorage.removeItem(DEVICE_ID_STORAGE_KEY);
+    localStorage.removeItem(ACTIVE_UI_OVERRIDE_KEY);
     localStorage.removeItem(LOCKED_UI_STORAGE_KEY);
     localStorage.removeItem(LOCKED_UID_STORAGE_KEY);
     localStorage.removeItem(DEFERRED_SIGNIN_KEY);
@@ -1353,7 +1413,10 @@ export function subscribeToAllLiveSessions(
           identityLabel: d.identityLabel || d.email || 'Active Student',
           email: d.email ?? null,
           deviceName: d.deviceName || 'Smart Device',
-          uiMode: d.uiMode === 'old' || d.uiMode === 'pending' ? d.uiMode : 'varom',
+          uiMode:
+            d.uiMode === 'old' || d.uiMode === 'pending'
+              ? d.uiMode
+              : 'varom',
           isActive: Boolean(d.isActive),
           lastSeenAt: typeof d.lastSeenAt === 'number' ? d.lastSeenAt : 0,
           resetRequestedAt: typeof d.resetRequestedAt === 'number' ? d.resetRequestedAt : undefined,

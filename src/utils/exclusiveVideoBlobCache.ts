@@ -1,5 +1,4 @@
 import {
-  buildDirectDriveDownloadUrl,
   buildDriveProxyStreamUrl,
   buildWorkerStreamUrl,
   extractDriveFileId,
@@ -22,15 +21,40 @@ import {
 } from '../services/googleWorkspaceService';
 import { isSlowConnection } from './networkAdaptation';
 
-const CACHE_STORAGE_NAME = 'sapro-exclusive-video-blobs-v1';
-const IDB_NAME = 'sapro_exclusive_video_idb_v1';
+const CACHE_STORAGE_NAME = 'sapro-exclusive-video-blobs-v2';
+const LEGACY_CACHE_STORAGE_NAMES = ['sapro-exclusive-video-blobs-v1'];
+const IDB_NAME = 'sapro_exclusive_video_idb_v2';
+const LEGACY_IDB_NAMES = ['sapro_exclusive_video_idb_v1'];
 const IDB_STORE = 'video_blobs';
-const CACHE_URL_ORIGIN = 'https://sapro-exclusive-cache.local/v1/';
+const CACHE_URL_ORIGIN = 'https://sapro-exclusive-cache.local/v2/';
 
-const MAX_SINGLE_BLOB_BYTES = 95 * 1024 * 1024; // 95 MB cap per cached exclusive video
-const MAX_CACHE_ENTRIES = 10; // Keep up to 10 exclusive videos in persistent browser cache
-const MAX_MEMORY_ENTRIES = 14;
+const MAX_SINGLE_BLOB_BYTES = 35 * 1024 * 1024; // 35 MB cap per full-blob cached exclusive video (larger videos stream via 206 Range)
+const MAX_CACHE_ENTRIES = 8;
+const MAX_MEMORY_ENTRIES = 10;
 const FAILED_COOLDOWN_MS = 2 * 60 * 1000;
+
+let legacyPurgeTriggered = false;
+function purgeLegacyPoisonedCachesOnce(): void {
+  if (legacyPurgeTriggered || typeof window === 'undefined') return;
+  legacyPurgeTriggered = true;
+  try {
+    if ('caches' in window && typeof window.caches?.delete === 'function') {
+      for (const oldName of LEGACY_CACHE_STORAGE_NAMES) {
+        void window.caches.delete(oldName).catch(() => {});
+      }
+    }
+  } catch {}
+  try {
+    if ('indexedDB' in window && typeof window.indexedDB?.deleteDatabase === 'function') {
+      for (const oldDb of LEGACY_IDB_NAMES) {
+        try {
+          window.indexedDB.deleteDatabase(oldDb);
+        } catch {}
+      }
+    }
+  } catch {}
+}
+purgeLegacyPoisonedCachesOnce();
 
 export interface CachedExclusiveVideoEntry {
   objectUrl: string;
@@ -248,6 +272,29 @@ function isLikelyHtmlOrTextBytes(bytes: Uint8Array): boolean {
   );
 }
 
+function isLikelyMpegTsBytes(bytes: Uint8Array): boolean {
+  if (!bytes || bytes.length < 377) return false;
+  const maxOffset = Math.min(2048, bytes.length - 377);
+  for (let off = 0; off <= maxOffset; off++) {
+    if (bytes[off] === 0x47 && bytes[off + 188] === 0x47 && bytes[off + 376] === 0x47) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function isPlayableCachedBlob(blob: Blob): Promise<boolean> {
+  if (!blob || blob.size < 4096) return false;
+  try {
+    const headBytes = new Uint8Array(await blob.slice(0, Math.min(4096, blob.size)).arrayBuffer());
+    if (isLikelyHtmlOrTextBytes(headBytes)) return false;
+    if (isLikelyMpegTsBytes(headBytes)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isValidVideoContentType(ct: string): boolean {
   const lower = (ct || '').toLowerCase();
   if (!lower) return true; // Rely on magic bytes if header omitted
@@ -256,7 +303,8 @@ function isValidVideoContentType(ct: string): boolean {
     lower.includes('application/json') ||
     lower.includes('text/plain') ||
     lower.includes('application/xml') ||
-    lower.includes('text/xml')
+    lower.includes('text/xml') ||
+    lower.includes('mp2t')
   ) {
     return false;
   }
@@ -267,9 +315,52 @@ function isValidVideoContentType(ct: string): boolean {
     lower.includes('mp4') ||
     lower.includes('webm') ||
     lower.includes('matroska') ||
-    lower.includes('quicktime') ||
-    lower.includes('mp2t')
+    lower.includes('quicktime')
   );
+}
+
+/**
+ * Evicts a broken or unplayable cached Exclusive video blob from Memory, Cache Storage, and IndexedDB.
+ */
+export async function invalidateExclusiveVideoBlob(rawUrl?: string | null): Promise<void> {
+  if (!rawUrl || !rawUrl.trim()) return;
+  const key = normalizeExclusiveVideoCacheKey(rawUrl);
+  if (!key) return;
+
+  const existing = MEMORY_CACHE.get(key);
+  if (existing) {
+    MEMORY_CACHE.delete(key);
+    if (existing.source !== 'cloudfile' && existing.objectUrl.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(existing.objectUrl);
+      } catch {}
+    }
+  }
+  FAILED_ATTEMPTS.set(key, Date.now());
+
+  if (isCacheApiAvailable()) {
+    try {
+      const cache = await window.caches.open(CACHE_STORAGE_NAME);
+      await cache.delete(buildSyntheticCacheUrl(key));
+    } catch {}
+  }
+
+  try {
+    const database = await openExclusiveIdb();
+    if (database) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = database.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+  } catch {}
 }
 
 /**
@@ -322,31 +413,39 @@ export async function getCachedExclusiveVideoBlob(
   // Check persistent Cache Storage first
   const cacheHit = await readBlobFromCacheStorage(key);
   if (cacheHit) {
-    const objectUrl = URL.createObjectURL(cacheHit.blob);
-    const entry: CachedExclusiveVideoEntry = {
-      objectUrl,
-      mimeType: cacheHit.mimeType,
-      size: cacheHit.blob.size,
-      cachedAt: Date.now(),
-      source: 'cache-storage'
-    };
-    setMemoryEntry(key, entry);
-    return entry;
+    if (!(await isPlayableCachedBlob(cacheHit.blob))) {
+      void invalidateExclusiveVideoBlob(rawUrl);
+    } else {
+      const objectUrl = URL.createObjectURL(cacheHit.blob);
+      const entry: CachedExclusiveVideoEntry = {
+        objectUrl,
+        mimeType: cacheHit.mimeType,
+        size: cacheHit.blob.size,
+        cachedAt: Date.now(),
+        source: 'cache-storage'
+      };
+      setMemoryEntry(key, entry);
+      return entry;
+    }
   }
 
   // Fallback to IndexedDB store
   const idbHit = await readBlobFromIdb(key);
   if (idbHit) {
-    const objectUrl = URL.createObjectURL(idbHit.blob);
-    const entry: CachedExclusiveVideoEntry = {
-      objectUrl,
-      mimeType: idbHit.mimeType,
-      size: idbHit.blob.size,
-      cachedAt: Date.now(),
-      source: 'idb'
-    };
-    setMemoryEntry(key, entry);
-    return entry;
+    if (!(await isPlayableCachedBlob(idbHit.blob))) {
+      void invalidateExclusiveVideoBlob(rawUrl);
+    } else {
+      const objectUrl = URL.createObjectURL(idbHit.blob);
+      const entry: CachedExclusiveVideoEntry = {
+        objectUrl,
+        mimeType: idbHit.mimeType,
+        size: idbHit.blob.size,
+        cachedAt: Date.now(),
+        source: 'idb'
+      };
+      setMemoryEntry(key, entry);
+      return entry;
+    }
   }
 
   return null;
@@ -389,12 +488,14 @@ async function buildCandidateFetchTargets(
       }
     }
 
-    // 2. Same-origin backend Drive range proxy (if running on full-stack server)
+    // 2. Same-origin backend Drive proxy with raw=1 so full binary is fetched (NEVER clamped 206 partial chunks!)
     if (isSameOriginDriveBackendLikelyAvailable()) {
       const ticket = getCachedBackendDriveStreamTicketSync();
       const proxyUrl = buildDriveProxyStreamUrl(fileId, rk, ticket || undefined);
       if (proxyUrl) {
-        targets.push({ url: proxyUrl });
+        targets.push({
+          url: `${proxyUrl}${proxyUrl.includes('?') ? '&' : '?'}raw=1`
+        });
       }
     }
 
@@ -413,8 +514,6 @@ async function buildCandidateFetchTargets(
       });
     }
 
-    // 4. Direct Drive download URL fallback (if CORS is permitted by browser/proxy)
-    targets.push({ url: buildDirectDriveDownloadUrl(fileId, rk) });
     return targets;
   }
 
@@ -456,7 +555,8 @@ async function fetchVideoBlobSafely(
       signal: ctrl.signal
     });
 
-    if (!resp.ok) {
+    // Strictly require HTTP 200 OK full payload — NEVER cache a 206 Partial Content fragment as a full video!
+    if (resp.status !== 200 || resp.headers.get('content-range')) {
       try {
         await resp.body?.cancel();
       } catch {}
@@ -474,7 +574,7 @@ async function fetchVideoBlobSafely(
     const clHeader = resp.headers.get('content-length');
     const expectedBytes = clHeader ? Number(clHeader) : 0;
     if (Number.isFinite(expectedBytes) && expectedBytes > maxBytes) {
-      // Too large for full-blob browser caching; let native range streamer handle it cleanly
+      // Too large for full-blob browser caching; let native HTTP 206 range streamer handle it cleanly
       try {
         await resp.body?.cancel();
       } catch {}
@@ -484,8 +584,8 @@ async function fetchVideoBlobSafely(
     if (!resp.body) {
       const blob = await resp.blob();
       if (blob.size < 4096 || blob.size > maxBytes) return null;
-      const headBytes = new Uint8Array(await blob.slice(0, 32).arrayBuffer());
-      if (isLikelyHtmlOrTextBytes(headBytes)) return null;
+      if (expectedBytes > 0 && blob.size < expectedBytes) return null;
+      if (!(await isPlayableCachedBlob(blob))) return null;
       const finalMime =
         contentType && !contentType.includes('octet-stream') ? contentType : 'video/mp4';
       return {
@@ -498,6 +598,7 @@ async function fetchVideoBlobSafely(
     const chunks: Uint8Array[] = [];
     let totalReceived = 0;
     let verifiedHeader = false;
+    let headerPrefix = new Uint8Array(0);
 
     while (true) {
       const { done, value } = await reader.read();
@@ -505,12 +606,26 @@ async function fetchVideoBlobSafely(
       if (!value || value.byteLength === 0) continue;
 
       if (!verifiedHeader) {
-        verifiedHeader = true;
-        if (isLikelyHtmlOrTextBytes(value)) {
+        const merged = new Uint8Array(Math.min(4096, headerPrefix.length + value.byteLength));
+        merged.set(headerPrefix, 0);
+        merged.set(value.subarray(0, merged.length - headerPrefix.length), headerPrefix.length);
+        headerPrefix = merged;
+
+        if (headerPrefix.length >= 32 && isLikelyHtmlOrTextBytes(headerPrefix)) {
           try {
             await reader.cancel();
           } catch {}
           return null;
+        }
+        if (headerPrefix.length >= 564) {
+          verifiedHeader = true;
+          if (isLikelyMpegTsBytes(headerPrefix)) {
+            // Never blob-cache MPEG-TS streams (they must play through mpegts.js MSE)
+            try {
+              await reader.cancel();
+            } catch {}
+            return null;
+          }
         }
       }
 
@@ -528,7 +643,13 @@ async function fetchVideoBlobSafely(
       }
     }
 
-    if (totalReceived < 4096) return null;
+    // Reject truncated/incomplete network transfers
+    if (totalReceived < 4096 || (expectedBytes > 0 && totalReceived < expectedBytes)) {
+      return null;
+    }
+    if (!verifiedHeader && (isLikelyHtmlOrTextBytes(headerPrefix) || isLikelyMpegTsBytes(headerPrefix))) {
+      return null;
+    }
 
     const finalMime =
       contentType && !contentType.includes('octet-stream') ? contentType : 'video/mp4';

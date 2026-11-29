@@ -37,6 +37,7 @@ import {
   resolveDeviceAndUserUiDecision,
   lockPermanentUiDecision,
   lockLocalUiDecisionDeferred,
+  saveActiveUiOverride,
   subscribeToUserDeviceKeyGuard,
   upsertLiveSessionHeartbeat,
   subscribeToOwnLiveSessionReset,
@@ -135,6 +136,7 @@ interface StudyContextType {
   openSignInGate: () => void;
   signOutUser: () => Promise<void>;
   completeOnboardingChoice: (choice: UiExperienceMode) => Promise<void>;
+  switchUiMode: (mode: UiExperienceMode) => void;
   streamWorkerBaseUrl: string;
   updateStreamWorkerBaseUrl: (url: string) => Promise<{ ok: boolean; normalized: string; syncedCloud: boolean; error?: string }>;
   driveAccessToken: string | null;
@@ -162,20 +164,10 @@ const ADMIN_PIN_KEY = 'study_alpha_admin_pin_unlocked';
 const ADMIN_DEVICE_CLAIMED_KEY = 'study_alpha_admin_device_claimed_v1';
 const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v4';
 
-function isAdminDeviceClaimed(): boolean {
+function clearLegacyAdminDeviceClaim(): void {
   try {
-    const claimed = localStorage.getItem(ADMIN_DEVICE_CLAIMED_KEY);
-    return Boolean(claimed && claimed.trim().length > 0);
-  } catch {
-    return false;
-  }
-}
-
-function markAdminDeviceClaimed(): void {
-  try {
-    const deviceId = getOrCreateRecognizedDeviceId();
-    localStorage.setItem(ADMIN_DEVICE_CLAIMED_KEY, deviceId || 'claimed');
-    localStorage.setItem(ADMIN_PIN_KEY, 'true');
+    localStorage.removeItem(ADMIN_DEVICE_CLAIMED_KEY);
+    localStorage.removeItem(ADMIN_PIN_KEY);
   } catch {}
 }
 
@@ -629,7 +621,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => unsub();
   }, []);
 
-  const [isAdmin, setIsAdmin] = useState<boolean>(() => isAdminDeviceClaimed());
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => {
+    clearLegacyAdminDeviceClaim();
+    return false;
+  });
 
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
     try {
@@ -727,7 +722,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       root.setAttribute('data-ui-mode', mode);
       root.classList.toggle('varom-ui-active', mode === 'varom');
       root.classList.toggle('old-ui-active', mode === 'old');
-      // Varom UI permanently and fixedly runs in Light Mode; Old UI runs in classic Dark Mode
+      // Clean up any legacy attributes/classes from previously removed themes
+      root.classList.remove('studyos-ui-active');
+      root.removeAttribute('data-studyos-tone');
+      root.removeAttribute('data-sos-wobble');
+      root.removeAttribute('data-sos-jiggle');
       const effectiveTheme = mode === 'old' ? 'dark' : 'light';
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (effectiveTheme === 'light') {
@@ -743,7 +742,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
   }, [uiMode]);
 
-  const setTheme = useCallback((_t: 'amoled' | 'dark' | 'light') => {
+  const setTheme = useCallback((_nextTheme: 'amoled' | 'dark' | 'light') => {
     if (uiMode === 'old') {
       setThemeState('dark');
       applyThemeToDom('dark', 'old');
@@ -926,12 +925,16 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [showToast]);
 
-  // Real-time Firestore guard on users/{uid} to block concurrent logins if uniqueDeviceKey mismatches
+  const recognizedDeviceNameRef = useRef(recognizedDeviceName);
+  recognizedDeviceNameRef.current = recognizedDeviceName;
+
+  // Real-time Firestore guard on users/{uid} to block concurrent logins if uniqueDeviceKey mismatches.
+  // Keyed only on authUser?.uid so resolving recognizedDeviceName never tears down & re-subscribes the listener.
   useEffect(() => {
     if (!authUser) return;
     const unsubGuard = subscribeToUserDeviceKeyGuard(
       authUser,
-      recognizedDeviceName,
+      () => recognizedDeviceNameRef.current,
       (mismatch) => {
         setDeviceKeyMismatch(mismatch);
         setActivePreviewMaterial(null);
@@ -940,7 +943,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       unsubGuard();
     };
-  }, [authUser, recognizedDeviceName]);
+  }, [authUser]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthLoading(true);
@@ -995,7 +998,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     playSound('pop', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
     showToast('Entered Study Alpha pro — you can sign in anytime', 'info');
-  }, [applyThemeToDom, theme, soundEnabled, hapticsEnabled, showToast]);
+  }, [applyThemeToDom, soundEnabled, hapticsEnabled, showToast]);
 
   const openSignInGate = useCallback(() => {
     try {
@@ -1029,6 +1032,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const res = authUser
         ? await lockPermanentUiDecision(authUser, choice)
         : lockLocalUiDecisionDeferred(choice, recognizedDeviceName);
+      saveActiveUiOverride(res.uiMode, authUser?.uid);
       hasCompletedSessionIntroRef.current = true;
       setUiModeState(res.uiMode);
       setOnboardingRequired(false);
@@ -1052,6 +1056,28 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
     },
     [authUser, recognizedDeviceName, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
+  );
+
+  const switchUiMode = useCallback(
+    (mode: UiExperienceMode) => {
+      saveActiveUiOverride(mode, authUser?.uid);
+      setUiModeState(mode);
+      setOnboardingRequired(false);
+      if (mode === 'old') {
+        setThemeState('dark');
+        applyThemeToDom('dark', 'old');
+      } else {
+        setThemeState('light');
+        applyThemeToDom('light', 'varom');
+      }
+      playSound('success', soundEnabled);
+      triggerHaptic('medium', hapticsEnabled);
+      showToast(
+        mode === 'old' ? 'Switched to Old UI' : 'Switched to Varom UI',
+        'success'
+      );
+    },
+    [authUser?.uid, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
   );
 
   // Instant content availability: Pre-warm RAM cache & load high-performance IndexedDB cache in background at startup
@@ -1087,7 +1113,78 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const autoSyncedIdsRef = useRef<Set<string>>(new Set());
   const lastMaterialsSigRef = useRef<string>('');
 
-  // Real-time live session heartbeat & Admin remote "Reset to Start" command listener
+  const applyThemeToDomRef = useRef(applyThemeToDom);
+  applyThemeToDomRef.current = applyThemeToDom;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+
+  // Mount-once stable Firestore listeners for Admin remote restart/reset commands.
+  // Isolated from heartbeat state so UI mode or profile updates never churn Firestore watch targets.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let active = true;
+
+    // Automatically purge stale pre-Epoch-4 devices & access keys from Firestore once on startup
+    if (!didBootPurgeRef.current) {
+      didBootPurgeRef.current = true;
+      void purgeLegacyAndPreEpochDevicesOnBoot();
+    }
+
+    const unsubGlobalRestart = subscribeToGlobalDeviceRestart((triggeredAt, triggeredBy) => {
+      if (!active) return;
+      void removeOwnLiveSessionDoc();
+      clearLocalStateForFullDeviceRestart(triggeredAt);
+      clearAllLocalKeyActivations();
+      void signOutGoogleAccount().catch(() => {});
+      setActivePreviewMaterial(null);
+      setSelectedSubjectId(null);
+      setSelectedSubFolderId(null);
+      setSearchQuery('');
+      setIsSignInDeferred(false);
+      setOnboardingRequired(true);
+      showToastRef.current(
+        `App updated & restarting device${triggeredBy ? ` (${triggeredBy})` : ''}...`,
+        'info'
+      );
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 450);
+    });
+
+    const unsubRemoteReset = subscribeToOwnLiveSessionReset((resetRequestedAt, resetBy) => {
+      if (!active) return;
+      clearLocalUiAndTempStateOnRemoteReset(resetRequestedAt);
+      clearAllLocalKeyActivations();
+      setActivePreviewMaterial(null);
+      setSelectedSubjectId(null);
+      setSelectedSubFolderId(null);
+      setSearchQuery('');
+      setUiModeState('varom');
+      setThemeState('light');
+      applyThemeToDomRef.current('light', 'varom');
+      setIsSignInDeferred(false);
+      setOnboardingRequired(true);
+
+      try {
+        window.dispatchEvent(
+          new CustomEvent('study-alpha-remote-reset', { detail: { resetRequestedAt, resetBy } })
+        );
+      } catch {}
+
+      showToastRef.current(`Reset to starting screen${resetBy ? ` by ${resetBy}` : ''}`, 'info');
+      playSound('pop', soundEnabledRef.current);
+    });
+
+    return () => {
+      active = false;
+      unsubGlobalRestart();
+      unsubRemoteReset();
+    };
+  }, []);
+
+  // Live session heartbeat publisher (writes only; decoupled from onSnapshot listeners)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let active = true;
@@ -1118,64 +1215,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('pagehide', handlePageHide);
 
-    // Automatically purge stale pre-Epoch-4 devices & access keys from Firestore once on startup
-    if (!didBootPurgeRef.current) {
-      didBootPurgeRef.current = true;
-      void purgeLegacyAndPreEpochDevicesOnBoot();
-    }
-
-    const unsubGlobalRestart = subscribeToGlobalDeviceRestart((triggeredAt, triggeredBy) => {
-      if (!active) return;
-      void removeOwnLiveSessionDoc();
-      clearLocalStateForFullDeviceRestart(triggeredAt);
-      clearAllLocalKeyActivations();
-      void signOutGoogleAccount().catch(() => {});
-      setActivePreviewMaterial(null);
-      setSelectedSubjectId(null);
-      setSelectedSubFolderId(null);
-      setSearchQuery('');
-      setIsSignInDeferred(false);
-      setOnboardingRequired(true);
-      showToast(
-        `App updated & restarting device${triggeredBy ? ` (${triggeredBy})` : ''}...`,
-        'info'
-      );
-      window.setTimeout(() => {
-        window.location.reload();
-      }, 450);
-    });
-
-    const unsubRemoteReset = subscribeToOwnLiveSessionReset((resetRequestedAt, resetBy) => {
-      if (!active) return;
-      clearLocalUiAndTempStateOnRemoteReset(resetRequestedAt);
-      clearAllLocalKeyActivations();
-      setActivePreviewMaterial(null);
-      setSelectedSubjectId(null);
-      setSelectedSubFolderId(null);
-      setSearchQuery('');
-      setUiModeState('varom');
-      setThemeState('light');
-      applyThemeToDom('light', 'varom');
-      setIsSignInDeferred(false);
-      setOnboardingRequired(true);
-
-      try {
-        window.dispatchEvent(
-          new CustomEvent('study-alpha-remote-reset', { detail: { resetRequestedAt, resetBy } })
-        );
-      } catch {}
-
-      showToast(`Reset to starting screen${resetBy ? ` by ${resetBy}` : ''}`, 'info');
-      playSound('pop', soundEnabled);
-    });
-
     return () => {
       active = false;
       window.clearInterval(heartbeatTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handlePageHide);
-      unsubGlobalRestart();
-      unsubRemoteReset();
     };
   }, [
     authUser?.uid,
@@ -1183,10 +1227,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     authUser?.displayName,
     recognizedDeviceName,
     uiMode,
-    onboardingRequired,
-    applyThemeToDom,
-    showToast,
-    soundEnabled
+    onboardingRequired
   ]);
 
   // Real-time Firestore sync across ALL devices and BOTH UI modes (Old UI & Varom UI share 100% identical data)
@@ -1468,7 +1509,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [authUser?.uid]);
 
-  // Admin PIN verification — permanently claims Admin Portal for this device once unlocked
+  // Admin PIN verification (active session only — never permanently remembered on device)
   const unlockAdminWithPin = useCallback(async (pin: string) => {
     const cleanPin = pin.trim().toUpperCase();
     if (
@@ -1478,7 +1519,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cleanPin === '691469' ||
       cleanPin === 'ADMIN-SUPER-ACCESS-8249953796'
     ) {
-      markAdminDeviceClaimed();
+      clearLegacyAdminDeviceClaim();
       setIsAdmin(true);
       return { success: true };
     }
@@ -1486,8 +1527,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const logoutAdmin = useCallback(() => {
-    // Keep device claim intact so this device never has to re-enter the PIN code again
-    showToast('Returned to workspace (Admin device remains recognized)', 'info');
+    clearLegacyAdminDeviceClaim();
+    setIsAdmin(false);
+    showToast('Logged out of Admin Portal', 'info');
   }, [showToast]);
 
   // Create Material
@@ -2311,6 +2353,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       openSignInGate,
       signOutUser,
       completeOnboardingChoice,
+      switchUiMode,
       streamWorkerBaseUrl,
       updateStreamWorkerBaseUrl,
       driveAccessToken,
@@ -2374,6 +2417,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       openSignInGate,
       signOutUser,
       completeOnboardingChoice,
+      switchUiMode,
       streamWorkerBaseUrl,
       updateStreamWorkerBaseUrl,
       driveAccessToken,

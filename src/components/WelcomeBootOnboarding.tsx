@@ -304,7 +304,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                 'radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.14) 0%, transparent 50%), radial-gradient(circle at 80% 80%, rgba(14, 165, 233, 0.08) 0%, transparent 50%), #020504'
             }}
           >
-            <div className="relative z-10 flex-1 flex flex-col justify-between max-w-4xl w-full mx-auto py-2 sm:py-4 gap-6">
+            <div className="relative z-10 flex-1 flex flex-col justify-between max-w-3xl w-full mx-auto py-2 sm:py-4 gap-6">
               <div className="text-center space-y-2 pt-2">
                 <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-white">
                   Choose Your{' '}
@@ -317,7 +317,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 my-auto">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 my-auto">
                 {/* Option 1: Old UI (StudyPanda Emerald Dark) */}
                 <motion.button
                   type="button"
@@ -325,7 +325,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   whileTap={{ scale: 0.985 }}
                   onClick={() => handleSelectModeCard('old')}
                   disabled={isLocking}
-                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-6 sm:p-7 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-6 border bg-[#111111] ${
+                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-5 border bg-[#111111] ${
                     selectedChoice === 'old'
                       ? 'border-emerald-500 shadow-[0_14px_38px_rgba(16,185,129,0.22)] ring-1 ring-emerald-500/40'
                       : 'border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)]'
@@ -334,7 +334,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   <div className="flex items-center justify-between gap-3">
                     <OldUiCustomLogo size="sm" />
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider transition-colors ${
                         selectedChoice === 'old'
                           ? 'bg-emerald-500 text-black shadow-[0_0_16px_rgba(16,185,129,0.45)]'
                           : 'bg-zinc-900 border border-emerald-500/30 text-emerald-400'
@@ -351,12 +351,12 @@ export const WelcomeBootOnboarding: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="text-xl sm:text-2xl font-black tracking-tight text-white group-hover:text-emerald-400 transition-colors">
+                  <div className="space-y-1.5">
+                    <div className="text-xl font-black tracking-tight text-white group-hover:text-emerald-400 transition-colors">
                       Old UI
                     </div>
                     <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-                      Obsidian dark workspace with emerald glow accents, crisp fast cards, smooth animations, and instant free access to all regular batches.
+                      Obsidian dark workspace with emerald glow accents, crisp fast cards, and classic controls.
                     </p>
                   </div>
                 </motion.button>
@@ -368,7 +368,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   whileTap={{ scale: 0.985 }}
                   onClick={() => handleSelectModeCard('varom')}
                   disabled={isLocking}
-                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-6 sm:p-7 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-6 border ${
+                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-5 border ${
                     selectedChoice === 'varom'
                       ? 'border-sky-400 bg-white text-[#14171F] shadow-[0_18px_42px_-8px_rgba(14,165,233,0.42)] ring-1 ring-sky-400/50'
                       : 'border-white/15 bg-white/95 text-[#14171F] hover:border-sky-400/60 shadow-xl'
@@ -377,7 +377,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   <div className="flex items-center justify-between gap-3">
                     <VaromUiCustomLogo size="sm" />
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
                         selectedChoice === 'varom'
                           ? 'bg-[#1A73E8] text-white shadow-sm'
                           : 'bg-slate-100 text-slate-700'
@@ -394,15 +394,15 @@ export const WelcomeBootOnboarding: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-[#1A73E8]" />
-                      <span className="text-xl sm:text-2xl font-black tracking-tight text-[#14171F]">
+                      <span className="text-xl font-black tracking-tight text-[#14171F]">
                         Varom UI (beta)
                       </span>
                     </div>
                     <p className="text-xs sm:text-sm text-[#5A6275] leading-relaxed">
-                      Liquid Glass Varom OS interface — translucent refraction cards, soft daylight canvas, and 60fps spring motion.
+                      Liquid Glass Varom OS interface — translucent refraction cards and soft daylight canvas.
                     </p>
                   </div>
                 </motion.button>

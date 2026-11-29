@@ -51,8 +51,8 @@
         },
         "uiChoice": {
           "type": "string",
-          "enum": ["pending", "old", "varom"],
-          "description": "Irreversible UI selection ('old' for Old UI (dark), 'varom' for Varom UI (beta))."
+          "enum": ["pending", "old", "varom", "studyos"],
+          "description": "UI selection ('old' for Old UI (dark), 'varom' for Varom UI (beta), 'studyos' for StudyOS OriginOS 7 Edition)."
         },
         "uiLocked": {
           "type": "boolean",
@@ -115,8 +115,8 @@
         },
         "uiChoice": {
           "type": "string",
-          "enum": ["old", "varom"],
-          "description": "Permanently selected UI mode for this device."
+          "enum": ["old", "varom", "studyos"],
+          "description": "Selected UI mode for this device."
         },
         "locked": {
           "type": "boolean",
@@ -273,7 +273,7 @@
         },
         "uiMode": {
           "type": "string",
-          "enum": ["varom", "old", "pending"]
+          "enum": ["varom", "old", "studyos", "pending"]
         },
         "isActive": {
           "type": "boolean"

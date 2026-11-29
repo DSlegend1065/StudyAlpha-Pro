@@ -255,19 +255,7 @@ export function getExpiredLocalVerification(): LocalDeviceVerification | null {
   }
 }
 
-export function isAdminDeviceClaimed(): boolean {
-  try {
-    const claimed = localStorage.getItem('study_alpha_admin_device_claimed_v1');
-    return Boolean(claimed && claimed.trim().length > 0);
-  } catch {
-    return false;
-  }
-}
-
 export function isDeviceVerified(): boolean {
-  if (isAdminDeviceClaimed()) {
-    return true;
-  }
   return getLocalDeviceVerification() !== null;
 }
 

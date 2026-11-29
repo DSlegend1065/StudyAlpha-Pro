@@ -16,7 +16,6 @@ const CARD_TARGET_SELECTOR =
 const ACTION_TARGET_SELECTOR =
   'button, a, [role="button"], .liquid-btn, .nav-segment-btn, [data-cursor-target="button"]';
 const TEXT_INPUT_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
-const PROXIMITY_PX = 22;
 
 export const CustomCursorOverlay: React.FC = () => {
   const { isLowEndDevice } = useMotionBlur();
@@ -57,35 +56,12 @@ export const CustomCursorOverlay: React.FC = () => {
       }
     };
 
-    const resolveNearestCard = (clientX: number, clientY: number, target: EventTarget | null): HTMLElement | null => {
+    const resolveNearestCard = (target: EventTarget | null): HTMLElement | null => {
       const el = target instanceof Element ? target : null;
-      if (el && el.closest('[data-modal="true"], [data-video-modal="true"]')) {
+      if (!el || el.closest('[data-modal="true"], [data-video-modal="true"]')) {
         return null;
       }
-
-      const directCard = el?.closest(GLOW_CARD_SELECTOR) as HTMLElement | null;
-      if (directCard) return directCard;
-
-      // Also detect bringing the mouse cursor near a card border (within PROXIMITY_PX)
-      const cards = document.querySelectorAll(GLOW_CARD_SELECTOR);
-      let bestCard: HTMLElement | null = null;
-      let bestDist = PROXIMITY_PX + 1;
-
-      for (let i = 0; i < cards.length; i++) {
-        const card = cards[i] as HTMLElement;
-        const rect = card.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) continue;
-        if (rect.bottom < -PROXIMITY_PX || rect.top > window.innerHeight + PROXIMITY_PX) continue;
-
-        const dx = clientX < rect.left ? rect.left - clientX : clientX > rect.right ? clientX - rect.right : 0;
-        const dy = clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
-        const dist = Math.hypot(dx, dy);
-        if (dist <= PROXIMITY_PX && dist < bestDist) {
-          bestDist = dist;
-          bestCard = card;
-        }
-      }
-      return bestCard;
+      return el.closest(GLOW_CARD_SELECTOR) as HTMLElement | null;
     };
 
     const enableCustomCursorRing =
@@ -229,7 +205,7 @@ export const CustomCursorOverlay: React.FC = () => {
         return;
       }
 
-      const nearCard = resolveNearestCard(e.clientX, e.clientY, e.target);
+      const nearCard = resolveNearestCard(e.target);
       setGlowCard(nearCard);
 
       if (!enableCustomCursorRing || !dot || !ring) return;

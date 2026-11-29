@@ -334,7 +334,8 @@ export async function uploadFileToCloudFirestore(
 export async function resolveCloudFileToObjectUrl(
   cloudUrl: string,
   onProgress?: (percent: number) => void,
-  forceNewObjectUrl: boolean = false
+  forceNewObjectUrl: boolean = false,
+  priority: 'high' | 'low' = 'high'
 ): Promise<{ objectUrl: string; mimeType: string; fileType: 'video' | 'photo' | 'pdf' }> {
   const descriptor = parseCloudFileDescriptor(cloudUrl);
   const { fileId, rawType } = descriptor;
@@ -423,13 +424,14 @@ export async function resolveCloudFileToObjectUrl(
       if (metaData.mimeType) mimeType = String(metaData.mimeType);
     }
 
-    // 4. Sliding-window parallel chunk loader (16 concurrent reads over HTTP/2 + overlapped decode)
+    // 4. Sliding-window parallel chunk loader (high priority when user opens a video; gentle background concurrency for prefetch)
     const rawParts: string[] = new Array(totalChunks).fill('');
     const decodedSlices: Array<Uint8Array | null> = new Array(totalChunks).fill(null);
     let canUseDirectDecodedSlices = true;
     let nextIdx = 0;
     let completedCount = 0;
-    const concurrency = Math.min(16, Math.max(1, totalChunks));
+    const maxWorkers = priority === 'low' ? 4 : 10;
+    const concurrency = Math.min(maxWorkers, Math.max(1, totalChunks));
 
     const fetchChunkWithRetry = async (idx: number): Promise<string> => {
       const ref = doc(db, 'cloudFiles', `${fileId}_chunk_${idx}`);
@@ -515,5 +517,5 @@ export async function resolveCloudFileToObjectUrl(
 export function prefetchCloudFile(cloudUrl?: string | null): void {
   if (!cloudUrl || !isCloudFileUrl(cloudUrl)) return;
   if (getCloudFileObjectUrlSync(cloudUrl)) return;
-  void resolveCloudFileToObjectUrl(cloudUrl).catch(() => {});
+  void resolveCloudFileToObjectUrl(cloudUrl, undefined, false, 'low').catch(() => {});
 }

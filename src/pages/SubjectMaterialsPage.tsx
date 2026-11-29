@@ -9,10 +9,6 @@ import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import { isDirectVideoFileUrl } from '../utils/driveUtils';
 import { isCloudFileUrl, prefetchCloudFile } from '../utils/cloudFileStorage';
 import {
-  prewarmExclusiveVideoBlob,
-  prewarmExclusiveVideosBatch
-} from '../utils/exclusiveVideoBlobCache';
-import {
   prefetchPdfStream,
   triggerDirectMaterialDownload
 } from '../utils/directDownloadService';
@@ -263,11 +259,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           selectedSubFolderId: selectedSubFolderId || 'lecture',
           selectedCategoryFolderId: isExclusiveSubject ? exclusiveCategory : null,
           selectedChapter,
-          maxCandidates: isExclusiveSubject ? 3 : 2
+          maxCandidates: 2
         },
-        isExclusiveSubject ? 60 : 120
+        isExclusiveSubject ? 260 : 220
       );
-    }, isExclusiveSubject ? 100 : 240);
+    }, isExclusiveSubject ? 350 : 280);
 
     return () => {
       window.clearTimeout(timer);
@@ -283,35 +279,33 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     studyMaterials
   ]);
 
-  // Proactively pre-warm top Exclusive Content videos into browser Cache Storage + RAM blobs
+  // Gently warm lightweight Drive resolve metadata for top Exclusive Content videos
+  // without competing with user taps or saturating mobile/Firestore connections
   useEffect(() => {
     if (!isExclusiveSubject || isExclusiveLocked || visibleMaterials.length === 0) return;
 
-    const abortCtrl = new AbortController();
     const timer = window.setTimeout(() => {
-      const exclusiveUrls = visibleMaterials
+      const topUrls = visibleMaterials
         .filter((m) => !isYouTubeMaterial(m))
         .map((m) => (m.driveUrl || m.pdfUrl || '').trim())
-        .filter(Boolean);
-      if (exclusiveUrls.length > 0) {
-        prewarmExclusiveVideosBatch(exclusiveUrls, {
-          maxCount: 2,
-          signal: abortCtrl.signal
-        });
+        .filter(Boolean)
+        .slice(0, 2);
+      for (const url of topUrls) {
+        if (isCloudFileUrl(url)) {
+          prefetchCloudFile(url);
+        } else {
+          prefetchDriveVideoResolve(url);
+        }
       }
-    }, 2200);
+    }, 1400);
 
     return () => {
       window.clearTimeout(timer);
-      abortCtrl.abort();
     };
   }, [isExclusiveSubject, isExclusiveLocked, exclusiveCategory, visibleMaterials]);
 
-  const warmVideoMaterialUrl = (rawUrl: string, isExclusiveVideo: boolean = false) => {
+  const warmVideoMaterialUrl = (rawUrl: string, _isExclusiveVideo: boolean = false) => {
     if (!rawUrl) return;
-    if (isExclusiveVideo) {
-      void prewarmExclusiveVideoBlob(rawUrl);
-    }
     if (isCloudFileUrl(rawUrl)) {
       prefetchCloudFile(rawUrl);
     } else {

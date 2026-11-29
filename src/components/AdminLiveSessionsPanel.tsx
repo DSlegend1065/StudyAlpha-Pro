@@ -200,7 +200,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
         </div>
 
         {/* Metrics Strip */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-2xl liquid-acrylic-tile p-3.5">
             <span className="text-[11px] font-semibold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-emerald-500" />

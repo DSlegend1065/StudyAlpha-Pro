@@ -3,7 +3,6 @@ import { resolveDriveVideoViaBackend } from './googleWorkspaceService';
 import { getStoredWorkerBaseUrl } from './streamingConfigService';
 import { isDirectVideoFileUrl } from '../utils/driveUtils';
 import { isCloudFileUrl, resolveCloudFileToObjectUrl } from '../utils/cloudFileStorage';
-import { prewarmExclusiveVideoBlob } from '../utils/exclusiveVideoBlobCache';
 import { isSlowConnection } from '../utils/networkAdaptation';
 
 const COURSE_PROGRESS_STORAGE_KEY = 'sapro_course_progress_v1';
@@ -546,14 +545,12 @@ async function prebufferSingleCandidate(
     normalizeSubjectKey(material.subjectId).startsWith('exclusive_') ||
     Boolean(material.categoryFolderId);
 
-  // Exclusive Content uses browser cache-first pre-warmed blobs (Memory + Cache Storage) for 0ms open!
-  if (isExclusiveCandidate) {
-    const workerBaseUrl = getStoredWorkerBaseUrl() || undefined;
-    const warmed = await prewarmExclusiveVideoBlob(rawUrl, {
-      workerBaseUrl,
-      signal
-    }).catch(() => null);
-    if (warmed?.objectUrl) {
+  // Exclusive cloudfile:// uploads warm directly into IndexedDB + RAM for instant playback.
+  // Exclusive Drive/external videos use lightweight /api/drive/resolve + 30s RAM prebuffer below
+  // instead of downloading multi-dozen-MB full blobs that starve mobile connections.
+  if (isExclusiveCandidate && isCloudFileUrl(rawUrl)) {
+    const resolved = await resolveCloudFileToObjectUrl(rawUrl, undefined, false, 'low').catch(() => null);
+    if (resolved?.objectUrl) {
       return true;
     }
   }
@@ -591,7 +588,7 @@ async function prebufferSingleCandidate(
 
   // Firestore-uploaded cloudfile:// videos (commonly used in Exclusive Content): warm RAM + IndexedDB cache!
   if (isCloudFileUrl(rawUrl)) {
-    const resolved = await resolveCloudFileToObjectUrl(rawUrl).catch(() => null);
+    const resolved = await resolveCloudFileToObjectUrl(rawUrl, undefined, false, 'low').catch(() => null);
     return Boolean(resolved?.objectUrl);
   }
 

@@ -20,7 +20,7 @@
     "@types/express": "^5.0.6",
     "clsx": "^2.1.1",
     "express": "^5.3.0",
-    "firebase": "^10.12.0",
+    "firebase": "^13.4.0",
     "framer-motion": "^14.3.0",
     "lucide-react": "^0.380.0",
     "mpegts.js": "^1.8.2",

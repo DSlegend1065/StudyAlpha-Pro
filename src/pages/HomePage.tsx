@@ -59,6 +59,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
   const isOldUi = uiMode === 'old';
+
   const cardTransition = isLowEndDevice
     ? { duration: 0.14, ease: [0.2, 0, 0, 1] as const }
     : CARD_SPRING;
@@ -646,79 +647,77 @@ export const HomePage: React.FC<HomePageProps> = ({
             className="space-y-7"
           >
             {/* Living Flow Bento Hero (Varom UI) */}
-            {(
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
-                {/* Primary Hero Bento Tile */}
-                <div className="lg:col-span-8 relative overflow-hidden rounded-[24px] sm:rounded-[28px] liquid-acrylic-card p-4 xs:p-5 sm:p-8 flex flex-col justify-between min-w-0">
-                  {/* Ambient Luminous Inner Gradient Orb */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -right-14 -top-14 h-64 w-64 rounded-full"
-                    style={{
-                      background: 'radial-gradient(circle, rgba(14,165,233,0.16) 0%, rgba(16,185,129,0.06) 45%, transparent 72%)'
-                    }}
-                  />
-                  <div className="relative z-10 space-y-2.5 sm:space-y-3 max-w-2xl min-w-0">
-                    <div className="inline-flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-sky-700 dark:text-sky-400 tracking-wide">
-                      <span className="rounded-lg bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 font-mono font-bold text-sky-700 dark:text-sky-300 shrink-0">
-                        2026–27 Batch
-                      </span>
-                      <span className="opacity-60">·</span>
-                      <span className="break-words">Class 10th CBSE &amp; MPS Portal</span>
-                    </div>
-                    <h1 className="text-xl xs:text-2xl sm:text-4xl font-bold text-[#14171F] dark:text-[#F2F4F8] tracking-tight leading-tight text-balance break-words">
-                      Unlock Your Potential with{' '}
-                      <span className="text-sky-600 dark:text-sky-400">Study Alpha </span>
-                      <span className="text-amber-600 dark:text-amber-400">pro</span>
-                    </h1>
-                    <p className="text-xs xs:text-sm sm:text-[15px] text-[#5A6275] dark:text-[#9AA3B8] leading-relaxed max-w-xl">
-                      Direct HD video lectures, curated PDF study notes, practice sheets, Q&amp;A banks, and sample papers in a fluid, distraction-free workspace.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Companion Bento Stats Tile */}
-                <div className="lg:col-span-4 rounded-[24px] sm:rounded-[28px] liquid-acrylic-card p-4 xs:p-5 sm:p-6 flex flex-col justify-between gap-3.5 sm:gap-4 min-w-0">
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3 h-full">
-                    <div className="rounded-2xl liquid-acrylic-tile p-3 xs:p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
-                      <span className="text-[11px] sm:text-xs font-medium text-[#5A6275] dark:text-[#9AA3B8] truncate">
-                        Academic Batch
-                      </span>
-                      <div className="mt-1 min-w-0">
-                        <span className="block text-lg xs:text-xl sm:text-2xl xl:text-3xl font-bold text-[#14171F] dark:text-[#F2F4F8] font-mono tabular-nums tracking-tight whitespace-nowrap">
-                          2026–27
-                        </span>
-                        <span className="block text-[10px] sm:text-[11px] font-semibold text-sky-600 dark:text-sky-400 truncate mt-0.5">
-                          2026–27 Batch
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl liquid-acrylic-tile p-3 xs:p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
-                      <span className="text-[11px] sm:text-xs font-medium text-[#5A6275] dark:text-[#9AA3B8] truncate">
-                        Student Access
-                      </span>
-                      <div className="mt-1 min-w-0">
-                        <span className="block text-lg xs:text-xl sm:text-2xl xl:text-3xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums tracking-tight whitespace-nowrap">
-                          100%
-                        </span>
-                        <span className="block text-[10px] sm:text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 truncate mt-0.5">
-                          Direct Free
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5A6275] dark:text-[#9AA3B8] pt-1">
-                    <span className="truncate">{aarambhSubjectsCount} Core Subjects</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-semibold text-[#14171F] dark:text-[#F2F4F8] truncate">
-                      CBSE &amp; MPS Portal
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
+              {/* Primary Hero Bento Tile */}
+              <div className="lg:col-span-8 relative overflow-hidden rounded-[24px] sm:rounded-[28px] liquid-acrylic-card p-4 xs:p-5 sm:p-8 flex flex-col justify-between min-w-0">
+                {/* Ambient Luminous Inner Gradient Orb */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-14 -top-14 h-64 w-64 rounded-full"
+                  style={{
+                    background: 'radial-gradient(circle, rgba(14,165,233,0.14) 0%, rgba(16,185,129,0.05) 45%, transparent 72%)'
+                  }}
+                />
+                <div className="relative z-10 space-y-2.5 sm:space-y-3 max-w-2xl min-w-0">
+                  <div className="inline-flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-sky-700 dark:text-sky-400 tracking-wide">
+                    <span className="rounded-lg bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 font-mono font-bold text-sky-700 dark:text-sky-300 shrink-0">
+                      2026–27 Batch
                     </span>
+                    <span className="opacity-60">·</span>
+                    <span className="break-words">Class 10th CBSE &amp; MPS Portal</span>
                   </div>
+                  <h1 className="text-xl xs:text-2xl sm:text-4xl font-bold text-[#14171F] dark:text-[#F2F4F8] tracking-tight leading-tight text-balance break-words">
+                    Unlock Your Potential with{' '}
+                    <span className="text-sky-600 dark:text-sky-400">Study Alpha </span>
+                    <span className="text-amber-600 dark:text-amber-400">pro</span>
+                  </h1>
+                  <p className="text-xs xs:text-sm sm:text-[15px] text-[#5A6275] dark:text-[#9AA3B8] leading-relaxed max-w-xl">
+                    Direct HD video lectures, curated PDF study notes, practice sheets, Q&amp;A banks, and sample papers in a fluid, distraction-free workspace.
+                  </p>
                 </div>
               </div>
-            )}
+
+              {/* Companion Bento Stats Tile */}
+              <div className="lg:col-span-4 rounded-[24px] sm:rounded-[28px] liquid-acrylic-card p-4 xs:p-5 sm:p-6 flex flex-col justify-between gap-3.5 sm:gap-4 min-w-0">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3 h-full">
+                  <div className="rounded-2xl liquid-acrylic-tile p-3 xs:p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+                    <span className="text-[11px] sm:text-xs font-medium text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                      Academic Batch
+                    </span>
+                    <div className="mt-1 min-w-0">
+                      <span className="block text-lg xs:text-xl sm:text-2xl xl:text-3xl font-bold text-[#14171F] dark:text-[#F2F4F8] font-mono tabular-nums tracking-tight whitespace-nowrap">
+                        2026–27
+                      </span>
+                      <span className="block text-[10px] sm:text-[11px] font-semibold text-sky-600 dark:text-sky-400 truncate mt-0.5">
+                        2026–27 Batch
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl liquid-acrylic-tile p-3 xs:p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+                    <span className="text-[11px] sm:text-xs font-medium text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                      Student Access
+                    </span>
+                    <div className="mt-1 min-w-0">
+                      <span className="block text-lg xs:text-xl sm:text-2xl xl:text-3xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums tracking-tight whitespace-nowrap">
+                        100%
+                      </span>
+                      <span className="block text-[10px] sm:text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 truncate mt-0.5">
+                        Direct Free
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5A6275] dark:text-[#9AA3B8] pt-1">
+                  <span className="truncate">{aarambhSubjectsCount} Core Subjects</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-semibold text-[#14171F] dark:text-[#F2F4F8] truncate">
+                    CBSE &amp; MPS Portal
+                  </span>
+                </div>
+              </div>
+            </div>
 
             {/* Study Batches Section Header */}
             <div className="flex items-center justify-between px-1">

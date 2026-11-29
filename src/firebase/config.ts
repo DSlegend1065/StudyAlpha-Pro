@@ -3,7 +3,6 @@ import {
   initializeFirestore,
   getFirestore,
   memoryLocalCache,
-  enableNetwork,
   setLogLevel,
   doc,
   getDocFromServer,
@@ -49,17 +48,14 @@ export const app: FirebaseApp =
   getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
 // Enterprise Firestore using provisioned firestoreDatabaseId.
-// Uses experimentalForceLongPolling + memoryLocalCache() so embedded iframes, mobile carriers,
-// and strict proxies never drop Firestore's WebChannel stream with false "client is offline" errors.
+// Uses experimentalAutoDetectLongPolling + memoryLocalCache() so embedded iframes and strict proxies
+// automatically fall back cleanly without forced 15s long-polling resets that desync WatchChangeAggregator.
 let dbInstance: Firestore;
 try {
   dbInstance = initializeFirestore(
     app,
     {
-      experimentalForceLongPolling: true,
-      experimentalLongPollingOptions: {
-        timeoutSeconds: 15
-      },
+      experimentalAutoDetectLongPolling: true,
       localCache: memoryLocalCache()
     },
     firebaseAppletConfig.firestoreDatabaseId
@@ -189,7 +185,7 @@ async function verifyFirestoreConfigReachable(): Promise<boolean> {
   }
 }
 
-// Startup Firestore connection validation with enableNetwork recovery & progressive backoff
+// Startup Firestore connection validation with progressive backoff (no disruptive enableNetwork restarts)
 export async function testFirestoreConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
@@ -217,7 +213,6 @@ export async function testFirestoreConnection(): Promise<boolean> {
         return false;
       }
       if (attempt < retryDelaysMs.length) {
-        await enableNetwork(db).catch(() => {});
         await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
       }
     }
@@ -232,7 +227,6 @@ export async function testFirestoreConnection(): Promise<boolean> {
     if (!configValid) {
       console.error('Please check your Firebase configuration.');
     } else {
-      await enableNetwork(db).catch(() => {});
       return true;
     }
   }

@@ -8,6 +8,7 @@ import {
   verifyAndLockKeyOnline
 } from '../utils/deviceKeyVerification';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { useStudy } from '../context/StudyContext';
 
 interface DeviceAccessKeyModalProps {
   isOpen: boolean;
@@ -22,6 +23,8 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
   onSuccess,
   targetTitle
 }) => {
+  const { uiMode } = useStudy();
+  const isOldUi = uiMode === 'old';
   const [deviceName, setDeviceName] = useState<string>(getDetectedDeviceNameSync);
   const [keyCode, setKeyCode] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -123,7 +126,139 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
   );
   const whatsappUrl = `https://wa.me/918249953796?text=${whatsappMessage}`;
 
-  const modalContent = (
+  const modalContent = isOldUi ? (
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isVerifying) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 overflow-y-auto"
+    >
+      <div
+        aria-hidden="true"
+        data-accent="sapro"
+        className="fixed inset-0 pointer-events-none bg-black/80 backdrop-blur-md animate-backdropFade"
+      />
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.36, 1] }}
+        data-accent="sapro"
+        className="relative z-10 my-auto w-full max-w-[376px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4 select-text"
+      >
+        <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-3.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                1-Key-Per-Device Protected
+              </div>
+              <h3 className="text-base font-extrabold text-white leading-tight truncate">
+                Access Key Code
+              </h3>
+              {targetTitle && (
+                <p className="text-[11px] text-zinc-400 font-mono truncate mt-0.5">
+                  {targetTitle}
+                </p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            title="Close (Esc)"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleVerify} noValidate className="space-y-3">
+          <div className="relative">
+            <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
+            <input
+              ref={inputRef}
+              type="text"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              value={keyCode}
+              onChange={(e) => {
+                setKeyCode(e.target.value);
+                if (errorMessage) setErrorMessage('');
+              }}
+              placeholder="ENTER SA-PRO KEY"
+              className={`w-full rounded-xl bg-[#09090B] border pl-10 pr-4 py-2.5 text-center text-sm font-mono tracking-wider uppercase font-bold text-white placeholder:text-zinc-500 focus:outline-none transition-colors ${
+                errorMessage
+                  ? 'border-rose-500 text-rose-200 focus:border-rose-400'
+                  : 'border-zinc-800 focus:border-emerald-500'
+              } ${isShaking ? 'animate-shake' : ''}`}
+            />
+          </div>
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className={`rounded-xl border border-rose-500/45 bg-rose-950/40 p-3 text-center space-y-1 ${
+                isShaking ? 'animate-shake' : ''
+              }`}
+            >
+              <div className="flex items-center justify-center gap-1.5 text-rose-300 font-bold text-xs uppercase tracking-wider">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>Incorrect Key Code</span>
+              </div>
+              <p className="text-xs text-rose-200/90 font-medium leading-relaxed">
+                {errorMessage}
+              </p>
+            </div>
+          )}
+
+          {isSuccess && (
+            <div className="rounded-xl bg-emerald-950/45 border border-emerald-500/40 p-2.5 text-center text-xs text-emerald-300 font-bold">
+              {successMessage || 'Verified! Unlocking content...'}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={isVerifying || isSuccess}
+            className="no-liquid w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 text-xs font-bold uppercase tracking-wide disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 transition-colors shadow-[0_4px_14px_rgba(16,185,129,0.28)]"
+          >
+            {isVerifying ? (
+              <span>Verifying...</span>
+            ) : isSuccess ? (
+              <>
+                <ShieldCheck className="w-4 h-4" />
+                <span>Unlocked</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="w-4 h-4" />
+                <span>Verify Access</span>
+              </>
+            )}
+          </button>
+        </form>
+
+        <div className="pt-3 border-t border-zinc-800 text-[11px] text-amber-300/90 font-medium leading-relaxed text-center">
+          <span>! If you dont have keys contact :- </span>
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block text-emerald-400 underline font-bold transition"
+          >
+            8249953796
+          </a>
+          <span> whatsapp only .</span>
+        </div>
+      </motion.div>
+    </div>
+  ) : (
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) {
