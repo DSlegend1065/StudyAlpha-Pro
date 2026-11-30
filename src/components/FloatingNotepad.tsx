@@ -20,6 +20,7 @@ import { useMotionBlur } from '../context/MotionBlurContext';
 import { reportSilentGlitch } from '../services/backgroundOptimizerService';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { useSwipeDrag } from '../utils/swipePhysics';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 export interface StudentNote {
   id: string;
@@ -80,6 +81,7 @@ export const FloatingNotepad: React.FC = () => {
   const { notesSyncDebounceMs, isLowEndDevice } = useMotionBlur();
 
   const [isOpen, setIsOpen] = useState(false);
+  useModalScrollLock(isOpen);
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [notes, setNotes] = useState<StudentNote[]>(() => loadSavedNotes());
   const [activeNoteId, setActiveNoteId] = useState<string>(() => {
@@ -437,17 +439,19 @@ export const FloatingNotepad: React.FC = () => {
       {isOpen && (
         <div
           data-modal="true"
+          data-modal-root="true"
           data-notepad-sheet="true"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
-          className={`fixed inset-0 z-[2147483647] flex items-end sm:items-center justify-center sm:p-4 ${
+          className={`fixed inset-0 z-[2147483647] flex items-end sm:items-center justify-center sm:p-4 overflow-hidden overscroll-none ${
             isOldUi ? 'bg-black/85 font-sans' : ''
           }`}
         >
           {!isOldUi && <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />}
           <motion.div
             ref={notepadSheetRef}
+            data-modal-card="true"
             data-notepad-sheet="true"
             data-swipeable={isOldUi ? undefined : 'true'}
             initial={isOldUi ? false : { opacity: 0, y: isLowEndDevice ? 6 : 24, scale: isLowEndDevice ? 1 : 0.96 }}
@@ -460,7 +464,7 @@ export const FloatingNotepad: React.FC = () => {
             }`}
           >
             {/* Mobile Grab Handle + Swipeable Header */}
-            <div ref={(el) => { notepadHandleRef.current = el; }}>
+            <div data-allow-touch-drag="true" ref={(el) => { notepadHandleRef.current = el; }}>
               {!isOldUi && (
                 <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0 cursor-grab active:cursor-grabbing">
                   <div className="w-10 h-1 rounded-full bg-slate-400/50" />

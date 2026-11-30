@@ -26,7 +26,7 @@ import { isSlowConnection, isVerySlowConnection } from './networkAdaptation';
 
 const MIDFRAME_IDB_NAME = 'sapro_video_midframes_v4';
 const MIDFRAME_IDB_STORE = 'frames';
-const MAX_CONCURRENT_SERVER_EXTRACTIONS = 4;
+const MAX_CONCURRENT_SERVER_EXTRACTIONS = 6;
 const MAX_CONCURRENT_VIDEO_DECODERS = 2;
 const FAILED_RETRY_COOLDOWN_MS = 12_000;
 
@@ -159,11 +159,16 @@ export function subscribeMidframeReady(
   };
 }
 
+let cachedIdbPromise: Promise<IDBDatabase | null> | null = null;
+let didStartIdbHydration = false;
+
 function openMidframeIdb(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
     return Promise.resolve(null);
   }
-  return new Promise((resolve) => {
+  if (cachedIdbPromise) return cachedIdbPromise;
+
+  cachedIdbPromise = new Promise((resolve) => {
     try {
       const req = window.indexedDB.open(MIDFRAME_IDB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -172,12 +177,73 @@ function openMidframeIdb(): Promise<IDBDatabase | null> {
           db.createObjectStore(MIDFRAME_IDB_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          cachedIdbPromise = null;
+        };
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {}
+          cachedIdbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        cachedIdbPromise = null;
+        resolve(null);
+      };
     } catch {
+      cachedIdbPromise = null;
       resolve(null);
     }
   });
+
+  return cachedIdbPromise;
+}
+
+/**
+ * Bulk-hydrates all cached video midframes from IndexedDB into RAM once on startup
+ * so revisiting any video/lectures folder renders thumbnails synchronously on frame 0.
+ */
+export function hydrateMidframeMemoryCacheFromIdb(): void {
+  if (didStartIdbHydration || typeof window === 'undefined' || !('indexedDB' in window)) {
+    return;
+  }
+  didStartIdbHydration = true;
+
+  void openMidframeIdb().then((db) => {
+    if (!db) return;
+    try {
+      const tx = db.transaction(MIDFRAME_IDB_STORE, 'readonly');
+      const store = tx.objectStore(MIDFRAME_IDB_STORE);
+      const cursorReq = store.openCursor();
+      let count = 0;
+      const MAX_HYDRATE = 240;
+
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor || count >= MAX_HYDRATE) return;
+        const key = typeof cursor.key === 'string' ? cursor.key : '';
+        const val = cursor.value;
+        if (key && typeof val === 'string' && val.startsWith('data:image/') && val.length > 400) {
+          if (!EXTRACTED_FRAME_CACHE.has(key)) {
+            EXTRACTED_FRAME_CACHE.set(key, val);
+            notifyMidframeListeners(key, val);
+          }
+          count++;
+        }
+        cursor.continue();
+      };
+    } catch {
+      // Ignore IDB cursor hydration errors
+    }
+  });
+}
+
+if (typeof window !== 'undefined') {
+  hydrateMidframeMemoryCacheFromIdb();
 }
 
 async function readMidframeFromIdb(cacheKey: string): Promise<string | null> {
@@ -957,4 +1023,30 @@ export function extractVideoFrameThumbnail(
 
   INFLIGHT_EXTRACTIONS.set(cacheKey, task);
   return task;
+}
+
+/**
+ * Quietly pre-warms thumbnails for the top videos in a subject or video folder
+ * so cards paint immediately when the user enters the Lectures/Videos view.
+ */
+export function prewarmFolderVideoMidframes(
+  urls: string[],
+  isExclusive: boolean = false,
+  maxCount: number = 6
+): void {
+  if (typeof window === 'undefined' || !urls.length || isVerySlowConnection()) return;
+  let queued = 0;
+  for (const rawUrl of urls) {
+    if (queued >= maxCount) break;
+    const clean = (rawUrl || '').trim();
+    if (!clean) continue;
+    // Skip YouTube (uses instant img.youtube.com thumbnails)
+    if (/(?:youtube\.com|youtu\.be)/i.test(clean)) continue;
+    const key = buildVideoFrameCacheKey(clean, isExclusive);
+    if (!key || EXTRACTED_FRAME_CACHE.has(key) || INFLIGHT_EXTRACTIONS.has(key)) {
+      continue;
+    }
+    queued++;
+    void extractVideoFrameThumbnail(clean, isExclusive, { priority: false });
+  }
 }

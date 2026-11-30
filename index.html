@@ -45,7 +45,7 @@
           if ('caches' in window) {
             caches.keys().then(function (keys) {
               keys.forEach(function (k) {
-                if (k !== 'study-alpha-v8') caches.delete(k);
+                if (k !== 'study-alpha-v9') caches.delete(k);
               });
             }).catch(function () {});
           }
@@ -70,12 +70,20 @@
     <link rel="preload" as="image" href="/mps-poster.avif" type="image/avif" fetchpriority="high" />
     <link rel="preload" as="image" href="/exclusive-content-dp.avif" type="image/avif" fetchpriority="high" />
     <link rel="preload" as="image" href="/study-material-dp.avif" type="image/avif" fetchpriority="high" />
+    <link rel="preload" as="image" href="/lecture-dp.avif" type="image/avif" fetchpriority="high" />
+    <link rel="preload" as="image" href="/liquid-glass-videos-dp.avif" type="image/avif" fetchpriority="high" />
+    <link rel="preload" as="image" href="/liquid-glass-photos-dp.avif" type="image/avif" />
+    <link rel="preload" as="image" href="/notes-dp.avif" type="image/avif" />
+    <link rel="preload" as="image" href="/dpp-dp.avif" type="image/avif" />
+    <link rel="preload" as="image" href="/test-dp.avif" type="image/avif" />
+    <link rel="preload" as="image" href="/module-dp.avif" type="image/avif" />
+    <link rel="preload" as="image" href="/acp-dp.avif" type="image/avif" />
     <link rel="preload" as="image" href="/IMG_20261013_231018.avif" type="image/avif" />
     <link rel="preload" as="image" href="/IMG_20261013_231032.avif" type="image/avif" />
     <link rel="preload" as="image" href="/IMG_20261013_231046.avif" type="image/avif" />
     <link rel="preload" as="image" href="/IMG_20261013_231056.avif" type="image/avif" />
-    <link rel="preload" as="image" href="/notes-dp.avif" type="image/avif" />
-    <link rel="preload" as="image" href="/lecture-dp.avif" type="image/avif" />
+    <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin />
+    <link rel="preconnect" href="https://img.youtube.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://apis.google.com" crossorigin />

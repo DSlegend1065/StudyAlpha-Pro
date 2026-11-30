@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Radio,
   Plus,
@@ -15,10 +15,8 @@ import {
   ShieldCheck,
   BookOpen,
   Send,
-  Check,
-  AlertTriangle
+  Check
 } from 'lucide-react';
-import { findDuplicateLiveClasses } from '../utils/linkIntelligence';
 import { LiveClass, LiveNotificationPayload, Subject } from '../types';
 import {
   subscribeToLiveClasses,
@@ -70,18 +68,8 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
   const [selectedPresetAvatar, setSelectedPresetAvatar] = useState<AdminAvatarVariant | null>(null);
   const [description, setDescription] = useState('');
   const [startImmediately, setStartImmediately] = useState(false);
-  const [allowDuplicateClassLink, setAllowDuplicateClassLink] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const customImageFileRef = useRef<HTMLInputElement>(null);
-
-  const duplicateClassMatches = useMemo(
-    () => findDuplicateLiveClasses(classroomUrl, classes),
-    [classroomUrl, classes]
-  );
-
-  useEffect(() => {
-    setAllowDuplicateClassLink(false);
-  }, [classroomUrl]);
 
   const [classroomCourses, setClassroomCourses] = useState<ClassroomCourse[]>([]);
   const [isLoadingCourses, setIsLoadingCourses] = useState(false);
@@ -212,17 +200,6 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
     e.preventDefault();
     if (!title.trim()) {
       showToast('Please enter a class title', 'error');
-      return;
-    }
-
-    if (duplicateClassMatches.length > 0 && !allowDuplicateClassLink) {
-      const existing = duplicateClassMatches[0].liveClass;
-      playSound('error', soundEnabled);
-      triggerHaptic('error', hapticsEnabled);
-      showToast(
-        `This class link is already added as "${existing.title}" (${existing.scheduledTime}).`,
-        'error'
-      );
       return;
     }
 
@@ -600,39 +577,8 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
                 placeholder="https://classroom.google.com/c/..."
                 value={classroomUrl}
                 onChange={(e) => setClassroomUrl(e.target.value)}
-                className={`w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 min-h-[44px] ${
-                  duplicateClassMatches.length > 0
-                    ? 'border-amber-500/70 focus:ring-amber-500/40'
-                    : 'focus:ring-sky-500/35'
-                }`}
+                className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
               />
-              {duplicateClassMatches.length > 0 && (
-                <div
-                  role="alert"
-                  className="mt-2 rounded-2xl border border-amber-500/45 bg-amber-50 dark:bg-[#191308] p-3.5 space-y-2 text-amber-950 dark:text-amber-50"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-extrabold">
-                        This class link is already added · {duplicateClassMatches[0].matchReason}
-                      </p>
-                      <p className="text-[11px] text-amber-800/85 dark:text-amber-200/80 mt-0.5">
-                        Existing class: <span className="font-bold">{duplicateClassMatches[0].liveClass.title}</span> ({duplicateClassMatches[0].liveClass.scheduledTime})
-                      </p>
-                    </div>
-                  </div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs font-semibold text-amber-800 dark:text-amber-200">
-                    <input
-                      type="checkbox"
-                      checked={allowDuplicateClassLink}
-                      onChange={(e) => setAllowDuplicateClassLink(e.target.checked)}
-                      className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
-                    />
-                    <span>Schedule another session with this same link anyway</span>
-                  </label>
-                </div>
-              )}
             </div>
 
             <div className="space-y-2.5 md:col-span-3 pt-1">

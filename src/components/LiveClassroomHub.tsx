@@ -27,6 +27,7 @@ import {
 } from '../utils/liveClassroomService';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { useStudy } from '../context/StudyContext';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.85 };
 
@@ -66,6 +67,7 @@ export const LiveClassroomHub: React.FC = () => {
   const [liveClasses, setLiveClasses] = useState<LiveClass[]>([]);
   const [liveViewersCount, setLiveViewersCount] = useState<number>(1);
   const [activePlayerClass, setActivePlayerClass] = useState<LiveClass | null>(null);
+  useModalScrollLock(Boolean(activePlayerClass));
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>(() =>
     getNotificationPermissionStatus()
   );
@@ -328,12 +330,16 @@ export const LiveClassroomHub: React.FC = () => {
           createPortal(
             <div
               data-modal="true"
+              data-modal-root="true"
               onClick={(e) => {
                 if (e.target === e.currentTarget) setActivePlayerClass(null);
               }}
-              className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+              className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-hidden overscroll-none"
             >
-              <div className="w-full max-w-lg rounded-[24px] bg-[#111111] border border-zinc-800 text-zinc-100 font-sans p-5 space-y-4 shadow-[0_20px_60px_rgba(0,0,0,0.85)]">
+              <div
+                data-modal-card="true"
+                className="w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[24px] bg-[#111111] border border-zinc-800 text-zinc-100 font-sans p-5 space-y-4 shadow-[0_20px_60px_rgba(0,0,0,0.85)]"
+              >
                 <div className="flex items-start justify-between gap-3 border-b border-zinc-800 pb-3">
                   <div>
                     <div className="text-[11px] font-black uppercase tracking-widest text-emerald-400">
@@ -767,14 +773,18 @@ export const LiveClassroomHub: React.FC = () => {
         createPortal(
           <div
             data-modal="true"
+            data-modal-root="true"
             data-glass-dialog="true"
             onClick={(e) => {
               if (e.target === e.currentTarget) setActivePlayerClass(null);
             }}
-            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
+            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none"
           >
             <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
-            <div className="relative z-10 my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-glass-modal p-5 sm:p-6 space-y-5">
+            <div
+              data-modal-card="true"
+              className="relative z-10 my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] liquid-glass-modal p-5 sm:p-6 space-y-5"
+            >
               <button
                 type="button"
                 onClick={() => setActivePlayerClass(null)}

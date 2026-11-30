@@ -4,6 +4,7 @@ import {
   detectAndApplyDeviceOptimizations,
   getCachedDeviceProfile
 } from '../utils/deviceAdapter';
+import { isAnyModalScrollLocked } from '../utils/useModalScrollLock';
 
 export interface RuntimeOptimizationState {
   animationTier: AnimationTier;
@@ -70,9 +71,12 @@ function applySilentHealingDirectives(
       });
     } else if (action.includes('reset_scroll')) {
       try {
-        document.body.classList.remove('modal-open');
-        document.body.style.overflow = '';
-        document.documentElement.style.overflow = '';
+        if (!isAnyModalScrollLocked()) {
+          document.documentElement.classList.remove('modal-open');
+          document.body.classList.remove('modal-open');
+          document.body.style.overflow = '';
+          document.documentElement.style.overflow = '';
+        }
       } catch {}
     } else if (action.includes('compact') || action.includes('clear_stale')) {
       try {

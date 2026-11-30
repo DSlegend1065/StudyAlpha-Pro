@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStudy } from '../context/StudyContext';
 import { triggerHaptic } from '../utils/soundAndHaptics';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 import memeImg1 from '../assets/memes/study_meme_1.jpg';
 import memeImg2 from '../assets/memes/study_meme_2.jpg';
 import memeImg3 from '../assets/memes/study_meme_3.jpg';
@@ -60,6 +61,7 @@ export const StudyMaterialMemeWidget: React.FC = () => {
   const { hapticsEnabled } = useStudy();
 
   const [isOpen, setIsOpen] = useState(false);
+  useModalScrollLock(isOpen);
   const [activeIndex, setActiveIndex] = useState(0);
   const [useFallbackImg, setUseFallbackImg] = useState<Record<number, boolean>>({});
 
@@ -423,6 +425,7 @@ export const StudyMaterialMemeWidget: React.FC = () => {
       {isOpen && (
         <div
           data-modal="true"
+          data-modal-root="true"
           data-glass-dialog="true"
           data-meme-widget="true"
           role="dialog"
@@ -436,11 +439,11 @@ export const StudyMaterialMemeWidget: React.FC = () => {
             height: '100dvh',
             zIndex: 2147483647,
             backgroundColor: '#000000',
-            touchAction: 'manipulation',
+            touchAction: 'none',
             WebkitUserSelect: 'none',
             userSelect: 'none'
           }}
-          className="fixed inset-0 w-screen h-[100dvh] bg-black overflow-hidden flex items-center justify-center cursor-pointer select-none"
+          className="fixed inset-0 w-screen h-[100dvh] bg-black overflow-hidden overscroll-none flex items-center justify-center cursor-pointer select-none"
         >
           <img
             ref={handleMemeImgRef}

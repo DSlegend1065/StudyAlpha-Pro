@@ -196,18 +196,15 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
     const driveId = extractGoogleDriveId(url);
     if (driveId) {
       const slowNet = isSlowConnection();
+      // Direct zero-redirect lh3 CDN URL loads 2-3x faster than drive.google.com/thumbnail (which 302-redirects)
+      const directFastDriveThumb = `https://lh3.googleusercontent.com/d/${driveId}=${slowNet ? 'w320' : 'w480'}`;
+      const altDriveThumb = getGoogleDriveAltThumbnail(url);
       const compactDriveThumb = getGoogleDriveThumbnail(url, slowNet ? 'w320' : 'w480');
       const primaryDriveThumb = getGoogleDriveThumbnail(url, 'w640');
-      const altDriveThumb = getGoogleDriveAltThumbnail(url);
-      if (slowNet) {
-        if (compactDriveThumb) list.push(compactDriveThumb);
-        if (altDriveThumb) list.push(altDriveThumb);
-        if (primaryDriveThumb) list.push(primaryDriveThumb);
-      } else {
-        if (primaryDriveThumb) list.push(primaryDriveThumb);
-        if (altDriveThumb) list.push(altDriveThumb);
-        if (compactDriveThumb) list.push(compactDriveThumb);
-      }
+      list.push(directFastDriveThumb);
+      if (altDriveThumb && altDriveThumb !== directFastDriveThumb) list.push(altDriveThumb);
+      if (compactDriveThumb) list.push(compactDriveThumb);
+      if (!slowNet && primaryDriveThumb) list.push(primaryDriveThumb);
     }
     return Array.from(new Set(list));
   }, [url, thumbnailUrl, hasCustomThumb, ytId, extractedFrame]);
@@ -232,7 +229,8 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
     if (!el) return;
 
     const { viewportRootMargin } = getRuntimeOptimizationState();
-    const rootMargin = viewportRootMargin || '220px 0px';
+    const parsedPx = parseInt((viewportRootMargin || '').split('px')[0] || '0', 10);
+    const rootMargin = Number.isFinite(parsedPx) && parsedPx >= 450 ? viewportRootMargin : '450px 0px';
 
     return observeThumbnailVisibility(el, rootMargin, () => {
       setInViewport(true);
@@ -307,18 +305,19 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
     priority
   ]);
 
-  // Show authentic candidate image (extracted 50% middle frame, custom thumb, YouTube thumb, or Drive preview)
-  // If middle-frame seek failed and no usable image candidate exists/loads, fall through to AI-generated placeholder frame.
-  const shouldUseAiPlaceholder =
-    (!activeSrc || hasError) || (midframeSeekFailed && !extractedFrame && !hasAuthenticNonDriveCustomThumb && !ytId);
+  // Show authentic candidate image (extracted 50% middle frame, custom thumb, YouTube thumb, or fast Drive preview).
+  // Never discard an already-valid activeSrc just because background 50% midframe extraction timed out.
+  const shouldUseAiPlaceholder = !activeSrc || hasError;
 
   if (!shouldUseAiPlaceholder && activeSrc) {
+    const isInstantDataFrame = activeSrc.startsWith('data:');
     return (
       <div
         ref={containerRef}
         data-thumbnail-in-viewport={inViewport ? 'true' : 'false'}
         data-thumbnail-loaded={primaryLoaded ? 'true' : 'false'}
         data-midframe-ready={extractedFrame ? 'true' : 'false'}
+        data-midframe-failed={midframeSeekFailed ? 'true' : 'false'}
         className="relative w-full h-full overflow-hidden bg-black"
       >
         {!primaryLoaded && (
@@ -333,17 +332,17 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
 
         {inViewport && (
           <img
-            key={activeSrc.startsWith('data:') ? `midframe-${frameCacheKey}` : activeSrc}
+            key={isInstantDataFrame ? `midframe-${frameCacheKey}` : activeSrc}
             src={activeSrc}
             alt={title}
-            loading={priority ? 'eager' : 'lazy'}
-            decoding="async"
+            loading={priority || isInstantDataFrame ? 'eager' : 'lazy'}
+            decoding={priority || primaryLoaded || isInstantDataFrame ? 'sync' : 'async'}
             {...({
               fetchpriority: priority ? 'high' : 'auto'
             } as React.ImgHTMLAttributes<HTMLImageElement>)}
             referrerPolicy="no-referrer"
             onLoad={() => {
-              if (!activeSrc.startsWith('data:')) {
+              if (!isInstantDataFrame) {
                 WARM_IMAGE_URL_CACHE.add(activeSrc);
               }
               setPrimaryLoaded(true);
@@ -355,8 +354,10 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
                 setHasError(true);
               }
             }}
-            className={`${className} transition-opacity duration-150 ease-out ${
-              primaryLoaded ? 'opacity-100' : 'opacity-0'
+            className={`${className} ${
+              primaryLoaded || isInstantDataFrame
+                ? 'opacity-100'
+                : 'opacity-0 transition-opacity duration-150 ease-out'
             }`}
           />
         )}

@@ -4,11 +4,6 @@ import { useStudy } from '../context/StudyContext';
 import { StudyMaterial } from '../types';
 import { getAutoLectureThumbnail } from '../utils/driveUtils';
 import {
-  analyzeLinkAgainstMaterials,
-  DuplicateMaterialMatch
-} from '../utils/linkIntelligence';
-import { DuplicateLinkAlertBanner } from '../components/DuplicateLinkAlertBanner';
-import {
   uploadFileToCloudFirestore,
   formatFileBytes
 } from '../utils/cloudFileStorage';
@@ -304,14 +299,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
   const [editingStreamMatId, setEditingStreamMatId] = useState<string | null>(null);
   const [editPrimaryUrl, setEditPrimaryUrl] = useState('');
-  const [allowDuplicateAdd, setAllowDuplicateAdd] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const directFileUploadInputRef = useRef<HTMLInputElement>(null);
   const lectureDpInputRef = useRef<HTMLInputElement>(null);
   const editDpInputRef = useRef<HTMLInputElement>(null);
-  const savedLessonsSectionRef = useRef<HTMLDivElement>(null);
-  const lastAlertedLinkKeyRef = useRef<string>('');
   const [editingMaterialForDp, setEditingMaterialForDp] = useState<StudyMaterial | null>(null);
 
   const [filterSubject, setFilterSubject] = useState<string>('physics');
@@ -386,55 +378,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       )
       .slice(0, 40);
   }, [studyMaterials, materialsSearch]);
-
-  const newUrlAnalysis = useMemo(
-    () =>
-      analyzeLinkAgainstMaterials(newUrl, studyMaterials, subjects, subFolders, {
-        targetSubjectId: newSubjectId,
-        targetSubFolderId: newSubFolderId,
-        includeExclusive: true
-      }),
-    [newUrl, studyMaterials, subjects, subFolders, newSubjectId, newSubFolderId]
-  );
-
-  const editUrlAnalysis = useMemo(
-    () =>
-      editingStreamMatId
-        ? analyzeLinkAgainstMaterials(editPrimaryUrl, studyMaterials, subjects, subFolders, {
-            excludeMaterialId: editingStreamMatId,
-            includeExclusive: true
-          })
-        : null,
-    [editPrimaryUrl, editingStreamMatId, studyMaterials, subjects, subFolders]
-  );
-
-  // Reset duplicate override & trigger subtle feedback when a duplicate link is first recognized
-  useEffect(() => {
-    setAllowDuplicateAdd(false);
-    const key = newUrlAnalysis.fingerprint.canonicalKey;
-    if (newUrlAnalysis.isDuplicate && key && lastAlertedLinkKeyRef.current !== key) {
-      lastAlertedLinkKeyRef.current = key;
-      playSound('pop', soundEnabled);
-      triggerHaptic('medium', hapticsEnabled);
-    } else if (!newUrlAnalysis.isDuplicate) {
-      lastAlertedLinkKeyRef.current = '';
-    }
-  }, [
-    newUrl,
-    newUrlAnalysis.isDuplicate,
-    newUrlAnalysis.fingerprint.canonicalKey,
-    soundEnabled,
-    hapticsEnabled
-  ]);
-
-  const handleInspectExistingMatch = (match: DuplicateMaterialMatch) => {
-    setMaterialsSearch(match.material.title);
-    playSound('click', soundEnabled);
-    triggerHaptic('light', hapticsEnabled);
-    setTimeout(() => {
-      savedLessonsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
-  };
 
   const handleDirectDeviceFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -542,17 +485,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     const effectiveUrl = newUrl.trim() || (newSubFolderId === 'photos' ? newThumbnailUrl.trim() : '');
     if (!newTitle.trim() || !effectiveUrl) {
       showToast('Please enter a title and either paste a link or upload a file from your device', 'error');
-      return;
-    }
-
-    if (newUrlAnalysis.isDuplicate && !allowDuplicateAdd) {
-      const existing = newUrlAnalysis.matches[0];
-      playSound('error', soundEnabled);
-      triggerHaptic('error', hapticsEnabled);
-      showToast(
-        `This content is already added as "${existing.material.title}" in ${existing.locationLabel}.`,
-        'error'
-      );
       return;
     }
 
@@ -1137,24 +1069,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                     }
                   }}
                   placeholder="Paste Video, PDF, or Image link"
-                  className={`w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:outline-none min-h-[44px] ${
-                    newUrlAnalysis.isDuplicate
-                      ? 'border-amber-500/70 focus:ring-amber-500/40'
-                      : 'focus:ring-sky-500/35'
-                  }`}
-                />
-
-                <DuplicateLinkAlertBanner
-                  analysis={newUrlAnalysis}
-                  variant={uiMode === 'old' ? 'old' : 'adaptive'}
-                  allowDuplicateOverride={allowDuplicateAdd}
-                  onToggleAllowDuplicate={setAllowDuplicateAdd}
-                  onClearLink={() => {
-                    setNewUrl('');
-                    setAllowDuplicateAdd(false);
-                  }}
-                  onInspectMatch={handleInspectExistingMatch}
-                  inspectButtonLabel="Show in List"
+                  className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                 />
 
                 {isUploadingDeviceFile && deviceUploadStatus && (
@@ -1284,10 +1199,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             </form>
           </div>
 
-          <div
-            ref={savedLessonsSectionRef}
-            className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4"
-          >
+          <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <h3 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
                 Saved Lessons ({studyMaterials.length})
@@ -1436,14 +1348,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                               className="w-full rounded-full liquid-acrylic-input px-3.5 py-2 text-xs font-mono text-[#14171F] dark:text-[#F2F4F8] focus:outline-none"
                             />
                           </div>
-                          {editUrlAnalysis && editUrlAnalysis.isDuplicate && (
-                            <DuplicateLinkAlertBanner
-                              analysis={editUrlAnalysis}
-                              variant={uiMode === 'old' ? 'old' : 'adaptive'}
-                              compact
-                              showFreshConfirmation={false}
-                            />
-                          )}
                           <div className="flex flex-wrap items-center justify-end gap-2">
                             <button
                               type="button"

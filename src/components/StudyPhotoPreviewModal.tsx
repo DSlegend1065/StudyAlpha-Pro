@@ -10,6 +10,7 @@ import {
   resolveCloudFileToObjectUrl
 } from '../utils/cloudFileStorage';
 import { triggerDirectMaterialDownload } from '../utils/directDownloadService';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 interface StudyPhotoPreviewModalProps {
   material: StudyMaterial;
@@ -56,19 +57,15 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
     };
   }, [isCloudPhoto, rawUrl]);
 
-  useEffect(() => {
-    const savedBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.body.classList.add('modal-open');
+  useModalScrollLock(true);
 
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.classList.remove('modal-open');
-      document.body.style.overflow = savedBodyOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [onClose]);
@@ -92,11 +89,13 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
         if (e.target === e.currentTarget && !isOldUi) handleClose();
       }}
       data-modal="true"
-      className={`study-modal-overlay modal-backdrop fixed inset-0 z-[2147483647] flex items-center justify-center select-none ${
+      data-modal-root="true"
+      className={`study-modal-overlay modal-backdrop fixed inset-0 z-[2147483647] flex items-center justify-center select-none overflow-hidden overscroll-none ${
         isOldUi ? 'p-0 bg-[#090d16]' : 'p-3 sm:p-4 bg-black/90'
       }`}
     >
       <div
+        data-modal-card="true"
         className={`relative w-full overflow-hidden flex flex-col ${
           isOldUi
             ? 'h-[100dvh] bg-[#090d16] text-white'

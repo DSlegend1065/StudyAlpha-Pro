@@ -1,10 +1,22 @@
-// Service Worker for Persistent Live Class Push Notifications & Offline Support
-const CACHE_NAME = 'study-alpha-v8';
+// Service Worker for Persistent Live Class Push Notifications & Instant DP Caching
+const CACHE_NAME = 'study-alpha-v9';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/thunder-logo.svg',
   '/pwa-192x192.png',
-  '/pwa-512x512.png'
+  '/pwa-512x512.png',
+  '/aarambh-batch.avif',
+  '/mps-poster.avif',
+  '/exclusive-content-dp.avif',
+  '/study-material-dp.avif',
+  '/lecture-dp.avif',
+  '/liquid-glass-videos-dp.avif',
+  '/liquid-glass-photos-dp.avif',
+  '/notes-dp.avif',
+  '/dpp-dp.avif',
+  '/test-dp.avif',
+  '/module-dp.avif',
+  '/acp-dp.avif'
 ];
 
 // Install Event
@@ -12,7 +24,11 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE).catch(() => {});
+      return Promise.all(
+        ASSETS_TO_CACHE.map((url) =>
+          cache.add(url).catch(() => {})
+        )
+      );
     })
   );
 });
@@ -32,6 +48,42 @@ self.addEventListener('activate', (event) => {
         );
       })
     ])
+  );
+});
+
+// Fetch Event: Cache-First for static folder DP images and public video midframe thumbnails
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Never intercept ranged media requests (like MP4 streaming) or authenticated API calls
+  if (req.headers.has('range') || req.headers.has('authorization')) return;
+
+  const isStaticDpImage =
+    /\.(avif|webp|jpe?g|png|svg)$/i.test(url.pathname) &&
+    !url.pathname.startsWith('/api/');
+
+  const isPublicMidframe =
+    (url.pathname === '/api/drive/midframe' || url.pathname === '/api/video/midframe') &&
+    !url.searchParams.has('ticket');
+
+  if (!isStaticDpImage && !isPublicMidframe) return;
+
+  event.respondWith(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((networkRes) => {
+          if (networkRes && networkRes.ok && networkRes.status === 200) {
+            cache.put(req, networkRes.clone()).catch(() => {});
+          }
+          return networkRes;
+        });
+      })
+    )
   );
 });
 

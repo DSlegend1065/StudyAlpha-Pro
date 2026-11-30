@@ -9,6 +9,7 @@ import {
 } from '../utils/deviceKeyVerification';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { useStudy } from '../context/StudyContext';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 interface DeviceAccessKeyModalProps {
   isOpen: boolean;
@@ -38,32 +39,29 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
   const isVerifyingRef = useRef(isVerifying);
   isVerifyingRef.current = isVerifying;
 
+  useModalScrollLock(isOpen);
+
   useEffect(() => {
-    if (isOpen) {
-      document.body.classList.add('modal-open');
-      setKeyCode('');
-      setErrorMessage('');
-      setIsSuccess(false);
-      setSuccessMessage('');
-      setIsShaking(false);
+    if (!isOpen) return;
+    setKeyCode('');
+    setErrorMessage('');
+    setIsSuccess(false);
+    setSuccessMessage('');
+    setIsShaking(false);
 
-      detectUserDeviceName().then((detected) => {
-        setDeviceName(detected);
-      });
+    detectUserDeviceName().then((detected) => {
+      setDeviceName(detected);
+    });
 
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape' && !isVerifyingRef.current) {
-          onCloseRef.current();
-        }
-      };
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        window.removeEventListener('keydown', handleKeyDown);
-        document.body.classList.remove('modal-open');
-      };
-    } else {
-      document.body.classList.remove('modal-open');
-    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isVerifyingRef.current) {
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -128,12 +126,13 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
 
   const modalContent = isOldUi ? (
     <div
+      data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) {
           onClose();
         }
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 overflow-hidden overscroll-none"
     >
       <div
         aria-hidden="true"
@@ -145,7 +144,8 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.22, ease: [0.16, 1, 0.36, 1] }}
         data-accent="sapro"
-        className="relative z-10 my-auto w-full max-w-[376px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4 select-text"
+        data-modal-card="true"
+        className="relative z-10 my-auto w-full max-w-[376px] max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4 select-text"
       >
         <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-3.5">
           <div className="flex items-center gap-3 min-w-0">
@@ -260,12 +260,13 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
     </div>
   ) : (
     <div
+      data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) {
           onClose();
         }
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-hidden overscroll-none"
     >
       <div
         aria-hidden="true"
@@ -277,7 +278,8 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
         data-accent="sapro"
-        className="relative z-10 my-auto w-full max-w-[368px] max-h-[92dvh] overflow-y-auto scrollbar-none rounded-[28px] premium-keycode-modal p-6 space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
+        data-modal-card="true"
+        className="relative z-10 my-auto w-full max-w-[368px] max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] premium-keycode-modal p-6 space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           type="button"

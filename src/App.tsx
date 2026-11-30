@@ -38,6 +38,7 @@ import {
 } from './utils/deviceAdapter';
 import { warmUpAllFolderDps } from './utils/imagePreloader';
 import { playSound } from './utils/soundAndHaptics';
+import { resetModalSavedScrollPosition } from './utils/useModalScrollLock';
 import { CheckCircle2, AlertCircle, Info, Palette } from 'lucide-react';
 
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 560, damping: 34, mass: 0.6 };
@@ -68,6 +69,7 @@ const MainAppContent: React.FC = () => {
   const [homeView, setHomeView] = useState<'root' | 'aarambh' | 'mps' | 'exclusive'>('root');
   const [isAdminPortalOpen, setIsAdminPortalOpen] = useState<boolean>(false);
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState<boolean>(false);
+  const [preservePlayerFullscreen, setPreservePlayerFullscreen] = useState<boolean>(false);
 
   useEffect(() => {
     detectAndApplyDeviceOptimizations();
@@ -132,6 +134,7 @@ const MainAppContent: React.FC = () => {
       setIsAdminPortalOpen(false);
       setIsAdminPinModalOpen(false);
       setIsTelegramModalOpen(false);
+      resetModalSavedScrollPosition();
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     };
     window.addEventListener('study-alpha-remote-reset', handleRemoteReset);
@@ -146,6 +149,7 @@ const MainAppContent: React.FC = () => {
   }, [uiMode, activePreviewMaterial?.id, activePreviewMaterial?.type]);
 
   useEffect(() => {
+    resetModalSavedScrollPosition();
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [selectedSubjectId, isAdminPortalOpen, activeNavTab]);
 
@@ -355,7 +359,15 @@ const MainAppContent: React.FC = () => {
         <LecturePlayerModal
           key={`doc-${activePreviewMaterial.id}`}
           material={activePreviewMaterial}
-          onClose={() => setActivePreviewMaterial(null)}
+          initialFullscreen={preservePlayerFullscreen}
+          onSelectMaterial={(nextMat, keepFs) => {
+            setPreservePlayerFullscreen(Boolean(keepFs));
+            setActivePreviewMaterial(nextMat);
+          }}
+          onClose={() => {
+            setPreservePlayerFullscreen(false);
+            setActivePreviewMaterial(null);
+          }}
         />
       ) : null}
 

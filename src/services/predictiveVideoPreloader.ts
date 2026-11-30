@@ -7,7 +7,7 @@ import { isSlowConnection } from '../utils/networkAdaptation';
 
 const COURSE_PROGRESS_STORAGE_KEY = 'sapro_course_progress_v1';
 const LEGACY_PLAYBACK_PREFIX = 'studypulse_video_playback_time:';
-const PRELOAD_WINDOW_SECONDS = 30;
+const PRELOAD_WINDOW_SECONDS = 60;
 const PRELOAD_FRESH_TTL_MS = 12 * 60 * 1000;
 const MAX_PROGRESS_RECORDS = 240;
 
@@ -287,6 +287,53 @@ function sortCourseLectures(items: StudyMaterial[]): StudyMaterial[] {
 }
 
 /**
+ * Returns the immediate next playable video lecture in the same chapter/category/subject sequence.
+ */
+export function getNextLectureInSequence(
+  allMaterials: StudyMaterial[],
+  currentMaterial: StudyMaterial | null | undefined
+): StudyMaterial | null {
+  if (!allMaterials || allMaterials.length === 0 || !currentMaterial?.id) return null;
+  const targetSubjectNorm = normalizeSubjectKey(currentMaterial.subjectId);
+  const activeCategory = (currentMaterial.categoryFolderId || '').trim().toLowerCase();
+
+  const subjectLectures = sortCourseLectures(
+    allMaterials.filter((m) => {
+      if (!isPreloadableVideoMaterial(m)) return false;
+      if (targetSubjectNorm && normalizeSubjectKey(m.subjectId) !== targetSubjectNorm) {
+        return false;
+      }
+      if (targetSubjectNorm.startsWith('exclusive_') && activeCategory) {
+        const itemCat = (m.categoryFolderId || (m.subFolderId === 'leaks' ? 'leaks' : 'corn'))
+          .trim()
+          .toLowerCase();
+        if (itemCat !== activeCategory) return false;
+      }
+      return true;
+    })
+  );
+
+  if (subjectLectures.length < 2) return null;
+
+  const activeChapter = (currentMaterial.chapter || '').trim().toLowerCase();
+  if (activeChapter && activeChapter !== 'general') {
+    const chapterLectures = subjectLectures.filter(
+      (m) => (m.chapter || '').trim().toLowerCase() === activeChapter
+    );
+    const chapIdx = chapterLectures.findIndex((m) => m.id === currentMaterial.id);
+    if (chapIdx >= 0 && chapIdx + 1 < chapterLectures.length) {
+      return chapterLectures[chapIdx + 1];
+    }
+  }
+
+  const subjIdx = subjectLectures.findIndex((m) => m.id === currentMaterial.id);
+  if (subjIdx >= 0 && subjIdx + 1 < subjectLectures.length) {
+    return subjectLectures[subjIdx + 1];
+  }
+  return null;
+}
+
+/**
  * Predicts the highest-probability next videos (and exact start second) based on the user's current course progress.
  */
 export function predictNextHighProbabilityVideos(
@@ -479,12 +526,14 @@ export function predictNextHighProbabilityVideos(
 }
 
 // ============================================================================
-// BANDWIDTH-AWARE 30-SECOND PREDICTIVE PRE-BUFFER QUEUE
+// BANDWIDTH-AWARE 60-SECOND PREDICTIVE & ACTIVE ROLLING PRE-BUFFER ENGINE
 // ============================================================================
 
 const PRELOADED_SEGMENTS = new Map<string, number>(); // key -> expiresAt
 let activePreloadAbort: AbortController | null = null;
 let activePreloadKey = '';
+let activeAheadAbort: AbortController | null = null;
+let activeAheadKey = '';
 let pendingQueue: PredictiveVideoCandidate[] = [];
 let isQueueRunning = false;
 let isPausedForActivePlayback = false;
@@ -592,16 +641,16 @@ async function prebufferSingleCandidate(
     return Boolean(resolved?.objectUrl);
   }
 
-  // Non-Drive direct MP4/WebM URL: warm browser HTTP cache with ~30 seconds (~3 MB) low-priority Range fetch
+  // Non-Drive direct MP4/WebM URL: warm browser HTTP cache with ~60 seconds (~6 MB) low-priority Range fetch
   if (isDirectVideoFileUrl(rawUrl)) {
     const resp = await fetch(rawUrl, {
       method: 'GET',
-      headers: { Range: 'bytes=0-3145727' },
+      headers: { Range: 'bytes=0-6291455' },
       signal,
       priority: 'low' as RequestPriority
     } as RequestInit).catch(() => null);
     if (resp && resp.ok) {
-      // Drain body cleanly so the browser HTTP cache commits the 30-second segment
+      // Drain body cleanly so the browser HTTP cache commits the 60-second segment
       await resp.arrayBuffer().catch(() => {});
       return true;
     }
@@ -628,7 +677,7 @@ async function drainPredictiveQueue(): Promise<void> {
       const ctrl = new AbortController();
       activePreloadAbort = ctrl;
       activePreloadKey = segKey;
-      const timeoutId = window.setTimeout(() => ctrl.abort(), 14_000);
+      const timeoutId = window.setTimeout(() => ctrl.abort(), 22_000);
 
       try {
         const ok = await prebufferSingleCandidate(next, ctrl.signal);
@@ -656,6 +705,97 @@ async function drainPredictiveQueue(): Promise<void> {
 }
 
 /**
+ * Cancels any in-flight rolling +60s ahead pre-fetch for the currently playing video.
+ */
+export function cancelActiveAheadPrefetch(): void {
+  if (activeAheadAbort) {
+    try {
+      activeAheadAbort.abort();
+    } catch {}
+    activeAheadAbort = null;
+    activeAheadKey = '';
+  }
+}
+
+/**
+ * Intelligent Rolling +60s Active-Video Pre-Fetcher:
+ * While the current lecture plays smoothly, warms the next 60 seconds ahead of the playhead
+ * in the server's 0ms RAM prebuffer cache (without starving active playback or slow networks).
+ */
+export function prefetchActiveVideoAhead(input: {
+  rawUrl: string;
+  currentTimeSec: number;
+  durationSec: number;
+  bufferedAheadSec: number;
+  isMpegTs?: boolean;
+  isAuthenticated?: boolean;
+}): void {
+  if (typeof window === 'undefined') return;
+  const rawUrl = (input.rawUrl || '').trim();
+  if (!rawUrl || input.isAuthenticated || isPausedForActivePlayback) return;
+  if (!isNetworkSuitableForPredictivePreload()) return;
+
+  const { currentTimeSec, durationSec, bufferedAheadSec, isMpegTs } = input;
+  if (!Number.isFinite(currentTimeSec) || !Number.isFinite(durationSec) || durationSec <= 0) return;
+  // MPEG-TS streams sequentially through mpegts.js with a 95s forward lazyLoad window; avoid duplicate upstream reads
+  if (isMpegTs) return;
+  // Wait until active playback has >= 4s buffered, skip if >= 55s already buffered or < 12s left
+  if (bufferedAheadSec < 4 || bufferedAheadSec >= 55) return;
+  const remainingSec = durationSec - currentTimeSec;
+  if (remainingSec < 12) return;
+  if (!isDriveUrl(rawUrl)) return;
+
+  const targetStartSec = Math.min(
+    Math.max(0, currentTimeSec + Math.max(0, bufferedAheadSec - 2)),
+    Math.max(0, durationSec - 10)
+  );
+  // Slide in 30-second buckets so each 60-second RAM window overlaps smoothly with the next
+  const bucketSec = Math.floor(targetStartSec / 30) * 30;
+  const aheadKey = `ahead:${rawUrl}|b:${bucketSec}`;
+
+  if (aheadKey === activeAheadKey || isSegmentAlreadyPreloaded(aheadKey)) {
+    return;
+  }
+
+  cancelActiveAheadPrefetch();
+
+  const ctrl = new AbortController();
+  activeAheadAbort = ctrl;
+  activeAheadKey = aheadKey;
+  const timeoutId = window.setTimeout(() => ctrl.abort(), 18_000);
+
+  void (async () => {
+    try {
+      const resp = await fetch('/api/drive/prebuffer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: rawUrl,
+          startSec: bucketSec,
+          windowSec: PRELOAD_WINDOW_SECONDS
+        }),
+        signal: ctrl.signal,
+        priority: 'low' as RequestPriority
+      } as RequestInit);
+
+      if (!resp.ok || ctrl.signal.aborted) return;
+      const data = (await resp.json().catch(() => null)) as { ok?: boolean; skipped?: string } | null;
+      if (data?.ok && !data.skipped && !ctrl.signal.aborted) {
+        markSegmentPreloaded(aheadKey);
+      }
+    } catch {
+      // Silent background fail — never impacts active playback
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (activeAheadAbort === ctrl) {
+        activeAheadAbort = null;
+        activeAheadKey = '';
+      }
+    }
+  })();
+}
+
+/**
  * Pause predictive preloading immediately while an active video is buffering or seeking
  * so the active stream receives 100% of available bandwidth.
  */
@@ -672,6 +812,7 @@ export function pausePredictivePreloading(): void {
     activePreloadAbort = null;
     activePreloadKey = '';
   }
+  cancelActiveAheadPrefetch();
 }
 
 /**
@@ -686,7 +827,7 @@ export function resumePredictivePreloading(): void {
 
 /**
  * Evaluates course progress, selects the highest-probability next videos, and schedules
- * background 30-second pre-loading after a gentle debounce delay.
+ * background 60-second pre-loading after a gentle debounce delay.
  */
 export function schedulePredictiveVideoPreload(
   ctx: PredictNextVideosContext,

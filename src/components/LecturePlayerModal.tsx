@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { StudyMaterial } from '../types';
 import {
@@ -43,6 +43,7 @@ import {
   pauseExclusiveBackgroundPrewarm,
   resumeExclusiveBackgroundPrewarm
 } from '../utils/exclusiveVideoBlobCache';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 import {
   pauseBackgroundMidframes,
   resumeBackgroundMidframes
@@ -63,7 +64,10 @@ import {
   recordCourseVideoProgress,
   schedulePredictiveVideoPreload,
   pausePredictivePreloading,
-  resumePredictivePreloading
+  resumePredictivePreloading,
+  getNextLectureInSequence,
+  prefetchActiveVideoAhead,
+  cancelActiveAheadPrefetch
 } from '../services/predictiveVideoPreloader';
 import { useStudy } from '../context/StudyContext';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
@@ -89,13 +93,15 @@ import {
   Check,
   Sun,
   KeyRound,
-  Download
+  Download,
+  SkipForward
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
 interface LecturePlayerModalProps {
   material: StudyMaterial;
   onClose: () => void;
+  onSelectMaterial?: (material: StudyMaterial, keepFullscreen?: boolean) => void;
   initialFullscreen?: boolean;
 }
 
@@ -316,6 +322,7 @@ function useVideoPlaybackPersistence({
 export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   material,
   onClose,
+  onSelectMaterial,
   initialFullscreen = false
 }) => {
   const {
@@ -1237,6 +1244,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             if (!useWorkerForTs && tsTargetSeek && tsTargetSeek.targetSec > 1.5) {
               tsParams.set('targetSec', tsTargetSeek.targetSec.toFixed(2));
               tsParams.set('seekId', tsTargetSeek.seekId);
+              if (lastKnownDurationRef.current > 1) {
+                tsParams.set('durSec', lastKnownDurationRef.current.toFixed(1));
+              }
             } else {
               tsParams.set('startByte', String(tsStartByte));
             }
@@ -1265,19 +1275,21 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           streamReloadNonce > 0
             ? `${baseBackendUrl}${retrySep}retry=${streamReloadNonce}`
             : baseBackendUrl;
-      } else if (stillResolvingBackend || (!workerProbeDone && canOptimisticSameOrigin)) {
-        // Zero-wait optimistic mount: begin buffering byte 0 in parallel with /api/drive/resolve for public Drive files
-        if (canOptimisticSameOrigin) {
-          const optimisticProxy = withLowNet(
-            buildDriveProxyStreamUrl(extractedDriveFileId, media.resourceKey)
-          );
-          nextSrc =
-            streamReloadNonce > 0
-              ? `${optimisticProxy}&retry=${streamReloadNonce}`
-              : optimisticProxy;
-        } else {
-          nextSrc = '';
-        }
+      } else if (
+        (stillResolvingBackend || !directDriveHtml5Failed) &&
+        canOptimisticSameOrigin
+      ) {
+        // Use same-origin /api/drive/stream both optimistically AND if /api/drive/resolve timed out transiently,
+        // avoiding unnecessary fallback to drive.usercontent.google.com or Google Drive iframe!
+        const optimisticProxy = withLowNet(
+          buildDriveProxyStreamUrl(extractedDriveFileId, media.resourceKey)
+        );
+        nextSrc =
+          streamReloadNonce > 0
+            ? `${optimisticProxy}&retry=${streamReloadNonce}`
+            : optimisticProxy;
+      } else if (stillResolvingBackend) {
+        nextSrc = '';
       } else if (driveDirectBlobUrl) {
         nextSrc = driveDirectBlobUrl;
       } else if (!driveDirectLoading && !directDriveHtml5Failed) {
@@ -1316,6 +1328,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       return;
     }
     optimisticMountErrorRef.current = false;
+
+    // If commitVideoSeek already synchronously mounted this exact MPEG-TS MSE URL, adopt it cleanly without clobbering playback/buffering state!
+    if (
+      nextSrc &&
+      useMpegTsMseMode &&
+      mpegtsPlayerRef.current &&
+      lastMountedMpegTsUrlRef.current === nextSrc &&
+      !destroyedMpegTsPlayersRef.current.has(mpegtsPlayerRef.current)
+    ) {
+      lastResolvedDirectSrcRef.current = nextSrc;
+      setDirectVideoSrc(nextSrc);
+      return;
+    }
 
     // Preserve active playback timestamp across stream reloads/fallbacks so video never jumps back to 0:00
     const activeVid = videoRef.current;
@@ -1465,10 +1490,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           // Compact stash buffer batches small TCP packets into fewer main-thread MSE appends for smoother UI & playback
           enableStashBuffer: true,
           stashInitialSize: slowNet ? 64 * 1024 : 128 * 1024,
-          // Keep lazyLoad enabled only from byte 0; use lighter buffer windows on slow connections
+          // Keep lazyLoad enabled only from byte 0; maintain a >60s forward buffer on healthy connections
           lazyLoad: !isOffsetTsStream,
-          lazyLoadMaxDuration: slowNet ? 28 : 90,
-          lazyLoadRecoverDuration: slowNet ? 10 : 25,
+          lazyLoadMaxDuration: slowNet ? 28 : 95,
+          lazyLoadRecoverDuration: slowNet ? 10 : 35,
           autoCleanupSourceBuffer: true,
           autoCleanupMaxBackwardDuration: slowNet ? 24 : 60,
           autoCleanupMinBackwardDuration: slowNet ? 10 : 20,
@@ -1551,7 +1576,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       player.on(
         mpegts.Events.ERROR,
         (errType: unknown, errDetail: unknown, errInfo?: { code?: number; msg?: string }) => {
-          if (mpegtsPlayerRef.current !== player) return;
+          if (
+            mpegtsPlayerRef.current !== player ||
+            isResettingVideoRef.current ||
+            isScrubbingRef.current
+          ) {
+            return;
+          }
           const typeStr = String(errType || '');
           const detailStr = String(errDetail || '');
           const statusCode = Number(errInfo?.code || 0);
@@ -1594,7 +1625,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               setTsProxyFailed(true);
               return;
             }
-            if (stallRecoveryCountRef.current < 2) {
+            if (stallRecoveryCountRef.current < 3) {
               stallRecoveryCountRef.current += 1;
               if (stallRecoveryCountRef.current >= 2) {
                 streamLowNetRef.current = true;
@@ -1626,7 +1657,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               lastMountedMpegTsUrlRef.current = '';
               setIsBuffering(true);
               setBufferPhase('buffering');
-              setStreamReloadNonce((n) => n + 1);
+              window.setTimeout(() => {
+                setStreamReloadNonce((n) => n + 1);
+              }, 600);
               return;
             }
             if (cur.backendSupportsTranscode === true && cur.backendStreamUrl && !cur.tsMseFailed) {
@@ -1889,9 +1922,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     }
   }, [controlsVisible, duration, isAnchoredStream, isMpegTsDetected, tsTotalDurationSec]);
 
+  const menuOpenRef = useRef<boolean>(false);
+  menuOpenRef.current = showSpeedMenu || showQualityMenu;
+
   const scheduleHideControls = useCallback(() => {
     const now = Date.now();
-    if (controlsVisibleRef.current && now - lastMouseWakeAtRef.current < 220) {
+    if (controlsVisibleRef.current && now - lastMouseWakeAtRef.current < 160) {
       return;
     }
     lastMouseWakeAtRef.current = now;
@@ -1903,13 +1939,18 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       setControlsVisible(true);
     }
     controlsTimeoutRef.current = window.setTimeout(() => {
-      if (videoRef.current && !videoRef.current.paused && !isScrubbingRef.current) {
+      if (
+        videoRef.current &&
+        !videoRef.current.paused &&
+        !isScrubbingRef.current &&
+        !menuOpenRef.current
+      ) {
         controlsVisibleRef.current = false;
         setControlsVisible(false);
         setShowSpeedMenu(false);
         setShowQualityMenu(false);
       }
-    }, 2800);
+    }, 3200);
   }, []);
 
   const clearStallWatchdog = useCallback(() => {
@@ -1955,22 +1996,46 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   const armStallWatchdog = useCallback(() => {
     clearStallWatchdog();
-    const armedAtTime = lastPlaybackTimeRef.current;
-    const currentReadyState = videoRef.current?.readyState ?? 0;
+    if (isScrubbingRef.current) return;
+    const vidInit = videoRef.current;
+    const armedAtTime = vidInit?.currentTime ?? lastPlaybackTimeRef.current;
+    const currentReadyState = vidInit?.readyState ?? 0;
+    let armedBufferedEnd = 0;
+    try {
+      if (vidInit && vidInit.buffered.length > 0) {
+        armedBufferedEnd = vidInit.buffered.end(vidInit.buffered.length - 1);
+      }
+    } catch {}
+    const slowBonus = getNetworkAdaptationState().isSlowNetwork ? 6000 : 0;
     const watchdogMs =
-      videoQuality !== 'auto' || currentReadyState < 2 ? 14000 : 10000;
+      (videoQuality !== 'auto' || currentReadyState < 2 ? 22000 : 16000) + slowBonus;
     stallWatchdogRef.current = window.setTimeout(() => {
       const vid = videoRef.current;
-      if (!vid || vid.paused || vid.ended || !directVideoSrc) return;
+      if (
+        !vid ||
+        vid.paused ||
+        vid.ended ||
+        !directVideoSrc ||
+        isScrubbingRef.current ||
+        tsSeekInflightRef.current !== 0
+      ) {
+        return;
+      }
+      let currentBufferedEnd = 0;
       let hasForwardBuffer = false;
       try {
         if (vid.buffered.length > 0) {
-          const bufEnd = vid.buffered.end(vid.buffered.length - 1);
-          hasForwardBuffer = bufEnd > (vid.currentTime || 0) + 0.5;
+          currentBufferedEnd = vid.buffered.end(vid.buffered.length - 1);
+          hasForwardBuffer = currentBufferedEnd > (vid.currentTime || 0) + 0.5;
         }
       } catch {}
       if (vid.readyState >= 3 || (vid.currentTime || 0) > armedAtTime + 0.1 || hasForwardBuffer) {
         setIsBuffering(false);
+        return;
+      }
+      // If bytes are actively downloading (buffer grew since arming), stay patient instead of killing a working stream
+      if (currentBufferedEnd > armedBufferedEnd + 0.25) {
+        armStallWatchdog();
         return;
       }
 
@@ -2005,7 +2070,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         return;
       }
 
-      if (stallRecoveryCountRef.current < 2) {
+      if (stallRecoveryCountRef.current < 3) {
         stallRecoveryCountRef.current += 1;
         const currentLogical = isAnchoredStream
           ? tsSeekOffsetRef.current + (vid.currentTime || 0)
@@ -2073,6 +2138,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     videoQuality
   ]);
 
+  const [upNextCountdown, setUpNextCountdown] = useState<number | null>(null);
+  const upNextTimerRef = useRef<number | null>(null);
+
+  const cancelUpNextCountdown = useCallback(() => {
+    if (upNextTimerRef.current !== null) {
+      window.clearInterval(upNextTimerRef.current);
+      upNextTimerRef.current = null;
+    }
+    setUpNextCountdown(null);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
@@ -2080,6 +2156,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       if (verticalOsdTimerRef.current) window.clearTimeout(verticalOsdTimerRef.current);
       if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
       if (stallWatchdogRef.current) window.clearTimeout(stallWatchdogRef.current);
+      if (upNextTimerRef.current !== null) window.clearInterval(upNextTimerRef.current);
+      cancelActiveAheadPrefetch();
     };
   }, []);
 
@@ -2087,11 +2165,23 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     const vid = videoRef.current;
     if (!vid) return;
 
+    cancelUpNextCountdown();
     if (!playerInitializedRef.current) {
       ensurePlayerDimensionsAndStandardFit();
     }
 
     if (vid.paused || vid.ended) {
+      setVideoError(false);
+      stallRecoveryCountRef.current = 0;
+      if (vid.error) {
+        wasPlayingBeforeSwitchRef.current = true;
+        pendingPlayAfterSeekRef.current = true;
+        setIsBuffering(true);
+        setBufferPhase('initializing');
+        setStreamReloadNonce((n) => n + 1);
+        scheduleHideControls();
+        return;
+      }
       pendingPlayAfterSeekRef.current = true;
       wasPlayingBeforeSwitchRef.current = true;
       if (vid.readyState < 3) {
@@ -2123,10 +2213,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     } else {
       pendingPlayAfterSeekRef.current = false;
       wasPlayingBeforeSwitchRef.current = false;
+      pendingSeekTargetRef.current = null;
+      clearStallWatchdog();
+      if (mpegtsPlayerRef.current) {
+        try {
+          mpegtsPlayerRef.current.pause();
+        } catch {}
+      }
       vid.pause();
+      setIsPlaying(false);
+      setIsBuffering(false);
+      setBufferPhase('paused-ready');
     }
     scheduleHideControls();
-  }, [ensurePlayerDimensionsAndStandardFit, scheduleHideControls]);
+  }, [cancelUpNextCountdown, clearStallWatchdog, ensurePlayerDimensionsAndStandardFit, scheduleHideControls]);
 
   const effectiveTotalDuration =
     isMpegTsDetected && tsTotalDurationSec > 0
@@ -2134,6 +2234,31 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       : duration > 0
       ? duration
       : lastKnownDurationRef.current;
+
+  const getLiveTotalDuration = useCallback((): number => {
+    if (Number.isFinite(effectiveTotalDuration) && effectiveTotalDuration > 0) {
+      return effectiveTotalDuration;
+    }
+    if (Number.isFinite(lastKnownDurationRef.current) && lastKnownDurationRef.current > 0) {
+      return lastKnownDurationRef.current;
+    }
+    const vid = videoRef.current;
+    if (vid) {
+      if (Number.isFinite(vid.duration) && vid.duration > 0) {
+        lastKnownDurationRef.current = vid.duration;
+        return vid.duration;
+      }
+      try {
+        if (vid.seekable && vid.seekable.length > 0) {
+          const seekEnd = vid.seekable.end(vid.seekable.length - 1);
+          if (Number.isFinite(seekEnd) && seekEnd > 0) {
+            return isAnchoredStream ? tsSeekOffsetRef.current + seekEnd : seekEnd;
+          }
+        }
+      } catch {}
+    }
+    return 0;
+  }, [effectiveTotalDuration, isAnchoredStream]);
 
   const videoPersistenceKey = material.id || extractedDriveFileId || rawMaterialUrl;
   const {
@@ -2182,14 +2307,65 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     networkState.isSlowNetwork
   ]);
 
-  // Course progress tracking + predictive 30-second next-lecture pre-loading while watching
+  // Course progress tracking + intelligent rolling +60s active-video & next-lecture pre-fetcher
   const lastCourseProgressSyncAtRef = useRef<number>(0);
+  const lastAheadPrefetchAtRef = useRef<number>(0);
   const predictiveStageRef = useRef<number>(0);
+
+  const nextLecture = useMemo(
+    () => (isVideoLecture && onSelectMaterial ? getNextLectureInSequence(studyMaterials, material) : null),
+    [isVideoLecture, onSelectMaterial, studyMaterials, material]
+  );
+
+  const handleTransitionToNextLecture = useCallback(() => {
+    if (!nextLecture || !onSelectMaterial) return;
+    cancelUpNextCountdown();
+    cancelActiveAheadPrefetch();
+    const vid = videoRef.current;
+    if (vid && !vid.ended) {
+      savePlaybackTime();
+    }
+    triggerHaptic('light', hapticsEnabled);
+    playSound('click', soundEnabled);
+    onSelectMaterial(nextLecture, isFullscreen || isRotatedLandscape);
+  }, [
+    cancelUpNextCountdown,
+    hapticsEnabled,
+    isFullscreen,
+    isRotatedLandscape,
+    nextLecture,
+    onSelectMaterial,
+    savePlaybackTime,
+    soundEnabled
+  ]);
+
+  const startUpNextCountdown = useCallback(() => {
+    if (!nextLecture || !onSelectMaterial) return;
+    cancelUpNextCountdown();
+    let remaining = 5;
+    setUpNextCountdown(remaining);
+    upNextTimerRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        if (upNextTimerRef.current !== null) {
+          window.clearInterval(upNextTimerRef.current);
+          upNextTimerRef.current = null;
+        }
+        setUpNextCountdown(null);
+        handleTransitionToNextLecture();
+      } else {
+        setUpNextCountdown(remaining);
+      }
+    }, 1000);
+  }, [cancelUpNextCountdown, handleTransitionToNextLecture, nextLecture, onSelectMaterial]);
 
   useEffect(() => {
     predictiveStageRef.current = 0;
     lastCourseProgressSyncAtRef.current = 0;
-  }, [material.id]);
+    lastAheadPrefetchAtRef.current = 0;
+    cancelUpNextCountdown();
+    cancelActiveAheadPrefetch();
+  }, [cancelUpNextCountdown, material.id]);
 
   const syncCourseProgressAndPredictive = useCallback(
     (logicalCur: number) => {
@@ -2207,13 +2383,43 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         });
       }
 
+      // Rolling +60s active-video pre-fetcher: while playing smoothly, buffer the next 60s ahead of the playhead in RAM
+      if (
+        effectiveTotalDuration > 15 &&
+        now - lastAheadPrefetchAtRef.current >= 6000 &&
+        !networkState.isSlowNetwork
+      ) {
+        lastAheadPrefetchAtRef.current = now;
+        let bufferedAheadSec = 0;
+        try {
+          const curRaw = vid.currentTime || 0;
+          for (let i = 0; i < vid.buffered.length; i++) {
+            const bStart = vid.buffered.start(i);
+            const bEnd = vid.buffered.end(i);
+            if (curRaw >= bStart - 0.5 && curRaw <= bEnd + 0.5) {
+              bufferedAheadSec = Math.max(0, bEnd - curRaw);
+              break;
+            }
+          }
+        } catch {}
+
+        prefetchActiveVideoAhead({
+          rawUrl: rawMaterialUrl,
+          currentTimeSec: logicalCur,
+          durationSec: effectiveTotalDuration,
+          bufferedAheadSec,
+          isMpegTs: isMpegTsDetected,
+          isAuthenticated: Boolean(backendResolved?.authenticated || driveAccessToken)
+        });
+      }
+
       const ratio =
         effectiveTotalDuration > 0
           ? Math.max(0, Math.min(1, logicalCur / effectiveTotalDuration))
           : 0;
 
-      // Stage 1: Once current lecture plays smoothly past 8s (or 10%), pre-load the next 30s of high-probability next video(s)
-      if (predictiveStageRef.current < 1 && (logicalCur >= 8 || ratio >= 0.1)) {
+      // Stage 1: Once current lecture plays smoothly past 6s (or 8%), pre-load the next 60s of high-probability next video(s)
+      if (predictiveStageRef.current < 1 && (logicalCur >= 6 || ratio >= 0.08)) {
         predictiveStageRef.current = 1;
         schedulePredictiveVideoPreload(
           {
@@ -2226,7 +2432,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           450
         );
       } else if (
-        // Stage 2: Approaching end (>= 65% or last 3 minutes) -> re-verify & refresh next lecture's 30s buffer in RAM
+        // Stage 2: Approaching end (>= 65% or last 3 minutes) -> re-verify & refresh next lecture's 60s buffer in RAM
         predictiveStageRef.current < 2 &&
         (ratio >= 0.65 || (effectiveTotalDuration > 180 && effectiveTotalDuration - logicalCur <= 180))
       ) {
@@ -2243,7 +2449,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         );
       }
     },
-    [effectiveTotalDuration, isVideoLecture, material, studyMaterials]
+    [
+      backendResolved?.authenticated,
+      driveAccessToken,
+      effectiveTotalDuration,
+      isMpegTsDetected,
+      isVideoLecture,
+      material,
+      networkState.isSlowNetwork,
+      rawMaterialUrl,
+      studyMaterials
+    ]
   );
 
   // Restore saved timestamp on anchored MPEG-TS lectures by anchoring initial stream offset
@@ -2348,10 +2564,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     (targetTime: number, explicitShouldPlay?: boolean) => {
       const vid = videoRef.current;
       if (!vid || !Number.isFinite(targetTime)) return;
-      const maxDur =
-        Number.isFinite(effectiveTotalDuration) && effectiveTotalDuration > 0
-          ? effectiveTotalDuration
-          : Infinity;
+      const liveDur = getLiveTotalDuration();
+      const maxDur = liveDur > 0 ? liveDur : Infinity;
       const clamped = Math.max(0, Math.min(maxDur, targetTime));
 
       const shouldPlay =
@@ -2363,6 +2577,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 wasPlayingBeforeSwitchRef.current
             );
 
+      cancelUpNextCountdown();
+      cancelActiveAheadPrefetch();
       const reqId = ++tsSeekSeqRef.current;
       resumeTimeRef.current = 0;
       tsInitialResumeRequestedRef.current = videoPersistenceKey;
@@ -2564,6 +2780,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           } else {
             tsParams.set('targetSec', clamped.toFixed(2));
             tsParams.set('seekId', seekId);
+            if (liveDur > 1) {
+              lastKnownDurationRef.current = liveDur;
+              tsParams.set('durSec', liveDur.toFixed(1));
+            }
             setTsStartByte(0);
             setTsTargetSeek({ targetSec: clamped, seekId });
             setTsSeekOffsetSec(clamped);
@@ -2730,9 +2950,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       backendResolved?.streamUrl,
       backendResolved?.ticket,
       canUseMpegTsMse,
+      cancelUpNextCountdown,
       clearStallWatchdog,
       effectiveTotalDuration,
       extractedDriveFileId,
+      getLiveTotalDuration,
       hasActiveWorkerUrl,
       isAnchoredStream,
       isMpegTsDetected,
@@ -3017,16 +3239,21 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   const handleStagePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      // Only real mouse hover wakes controls on move; touch synthetic mousemove must never fight tap-to-toggle!
+      if (e.pointerType === 'mouse' && !gestureRef.current?.active) {
+        scheduleHideControls();
+      }
       const g = gestureRef.current;
       if (!g || !g.active || g.pointerId !== e.pointerId) return;
 
       const dx = g.rotated ? e.clientY - g.startY : e.clientX - g.startX;
       const dy = g.rotated ? -(e.clientX - g.startX) : e.clientY - g.startY;
-      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+      const moveTolerance = e.pointerType === 'mouse' ? 10 : 18;
+      if (Math.abs(dx) > moveTolerance || Math.abs(dy) > moveTolerance) {
         g.moved = true;
       }
 
-      if (!g.verticalMode && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+      if (!g.verticalMode && Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx) * 1.25) {
         g.verticalMode = g.half === 'left' ? 'brightness' : 'volume';
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -3053,8 +3280,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         setVerticalOsd({ kind: 'volume', percent: Math.round(nextVol * 100) });
       }
     },
-    []
+    [scheduleHideControls]
   );
+
+  const handleStagePointerCancel = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+    gestureRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
+    if (g.verticalMode) {
+      setVerticalOsd(null);
+    }
+  }, []);
 
   const handleStagePointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -3108,27 +3349,34 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       if (g.isMiddle) {
         handleTogglePlay();
       } else {
-        // Off-center single taps only show/hide controls & close menus so playing video never pauses outside the middle or Pause button
+        // Off-center single taps cleanly toggle controls visibility & close menus without pausing playback
         singleTapTimerRef.current = window.setTimeout(() => {
           singleTapTimerRef.current = null;
           setShowSpeedMenu(false);
           setShowQualityMenu(false);
-          if (controlsVisible && videoRef.current && !videoRef.current.paused && !videoRef.current.ended) {
+          if (
+            controlsVisibleRef.current &&
+            videoRef.current &&
+            !videoRef.current.paused &&
+            !videoRef.current.ended
+          ) {
+            controlsVisibleRef.current = false;
             setControlsVisible(false);
           } else {
             scheduleHideControls();
           }
-        }, 230);
+        }, 210);
       }
     },
-    [controlsVisible, handleSeekBy, handleTogglePlay, scheduleHideControls]
+    [handleSeekBy, handleTogglePlay, scheduleHideControls]
   );
 
-  // Pointer-capture custom scrubber (never sticks on finger slide-off, cancel, or rotated landscape)
+  // Window-locked pointer scrubber (smooth 60fps forward/backward drag without mid-drag stream aborts or lost-capture resets)
   const getTimeFromScrubberPointer = useCallback(
     (clientX: number, clientY: number) => {
       const track = scrubberTrackRef.current;
-      if (!track || effectiveTotalDuration <= 0) return 0;
+      const totalDur = getLiveTotalDuration();
+      if (!track || totalDur <= 0) return 0;
       const rect = track.getBoundingClientRect();
       const ratio = isRotatedLandscape
         ? rect.height > 0
@@ -3138,14 +3386,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         ? (clientX - rect.left) / rect.width
         : 0;
       const clamped = Math.max(0, Math.min(1, ratio));
-      return clamped * effectiveTotalDuration;
+      return clamped * totalDur;
     },
-    [effectiveTotalDuration, isRotatedLandscape]
+    [getLiveTotalDuration, isRotatedLandscape]
   );
 
   const finishScrubbing = useCallback(
     (commit: boolean) => {
-      if (scrubberPointerIdRef.current === null && !isScrubbing) return;
+      if (scrubberPointerIdRef.current === null && !isScrubbingRef.current) return;
       scrubberPointerIdRef.current = null;
       const finalTarget = scrubTargetRef.current;
       const shouldResumePlay = wasPlayingBeforeScrubRef.current;
@@ -3153,12 +3401,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       isScrubbingRef.current = false;
       setIsScrubbing(false);
       setScrubPreviewTime(null);
-      if (commit && effectiveTotalDuration > 0) {
+      const totalDur = getLiveTotalDuration();
+      if (commit && totalDur > 0) {
         commitVideoSeek(finalTarget, shouldResumePlay);
       }
       scheduleHideControls();
     },
-    [commitVideoSeek, effectiveTotalDuration, isScrubbing, scheduleHideControls]
+    [commitVideoSeek, getLiveTotalDuration, scheduleHideControls]
   );
 
   const handleScrubberPointerDown = useCallback(
@@ -3166,15 +3415,18 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       e.stopPropagation();
       e.preventDefault();
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const totalDur = getLiveTotalDuration();
+      if (totalDur <= 0) return;
+
       const vid = videoRef.current;
-      if (scrubberPointerIdRef.current === null && !isScrubbing) {
+      if (scrubberPointerIdRef.current === null && !isScrubbingRef.current) {
         wasPlayingBeforeScrubRef.current = Boolean(
           (vid && !vid.paused && !vid.ended) ||
             pendingPlayAfterSeekRef.current ||
             wasPlayingBeforeSwitchRef.current
         );
       }
-      // Pause immediately at 0ms when user touches the timeline so old audio/video never keeps playing
+      // Pause smoothly while dragging so audio/video stays quiet and no mid-drag HTTP range aborts fire
       stopPlaybackImmediatelyForSeek(false);
       scrubberPointerIdRef.current = e.pointerId;
       try {
@@ -3185,47 +3437,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       isScrubbingRef.current = true;
       setIsScrubbing(true);
       setScrubPreviewTime(val);
-
-      if (vid && vid.readyState >= 1) {
-        if (isAnchoredStream) {
-          const localVal = val - tsSeekOffsetRef.current;
-          if (localVal >= 0) {
-            try {
-              for (let i = 0; i < vid.buffered.length; i++) {
-                if (localVal >= vid.buffered.start(i) && localVal <= vid.buffered.end(i)) {
-                  vid.currentTime = localVal;
-                  break;
-                }
-              }
-            } catch {}
-          }
-        } else {
-          let bufferedHit = false;
-          try {
-            for (let i = 0; i < vid.buffered.length; i++) {
-              if (val >= vid.buffered.start(i) && val <= vid.buffered.end(i)) {
-                bufferedHit = true;
-                break;
-              }
-            }
-          } catch {}
-          try {
-            if (bufferedHit) {
-              vid.currentTime = val;
-            } else if (typeof vid.fastSeek === 'function') {
-              lastScrubNativeSeekAtRef.current = Date.now();
-              vid.fastSeek(val);
-            } else {
-              lastScrubNativeSeekAtRef.current = Date.now();
-              vid.currentTime = val;
-            }
-          } catch {}
-        }
-      }
-
+      setCurrentTime(val);
       scheduleHideControls();
     },
-    [getTimeFromScrubberPointer, isAnchoredStream, isScrubbing, scheduleHideControls, stopPlaybackImmediatelyForSeek]
+    [getLiveTotalDuration, getTimeFromScrubberPointer, scheduleHideControls, stopPlaybackImmediatelyForSeek]
   );
 
   const handleScrubberPointerMove = useCallback(
@@ -3235,54 +3450,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         const val = getTimeFromScrubberPointer(e.clientX, e.clientY);
         scrubTargetRef.current = val;
         setScrubPreviewTime(val);
-        const vid = videoRef.current;
-        if (vid && vid.readyState >= 1) {
-          if (isAnchoredStream) {
-            const localVal = val - tsSeekOffsetRef.current;
-            if (localVal >= 0 && Math.abs(vid.currentTime - localVal) > 0.08) {
-              try {
-                for (let i = 0; i < vid.buffered.length; i++) {
-                  if (localVal >= vid.buffered.start(i) && localVal <= vid.buffered.end(i)) {
-                    vid.currentTime = localVal;
-                    break;
-                  }
-                }
-              } catch {}
-            }
-          } else if (Math.abs(vid.currentTime - val) > 0.06) {
-            let bufferedHit = false;
-            try {
-              for (let i = 0; i < vid.buffered.length; i++) {
-                if (val >= vid.buffered.start(i) && val <= vid.buffered.end(i)) {
-                  bufferedHit = true;
-                  break;
-                }
-              }
-            } catch {}
-            if (bufferedHit) {
-              try {
-                vid.currentTime = val;
-              } catch {}
-            } else if (
-              typeof vid.fastSeek === 'function' &&
-              Date.now() - lastScrubNativeSeekAtRef.current >= 90
-            ) {
-              lastScrubNativeSeekAtRef.current = Date.now();
-              try {
-                vid.fastSeek(val);
-              } catch {}
-            }
-          }
-        }
+        setCurrentTime(val);
         scheduleHideControls();
         return;
       }
-      if (e.pointerType === 'mouse' && effectiveTotalDuration > 0) {
+      if (e.pointerType === 'mouse' && getLiveTotalDuration() > 0) {
         const hoverSec = Math.floor(getTimeFromScrubberPointer(e.clientX, e.clientY));
         setHoverScrubTime((prev) => (prev === hoverSec ? prev : hoverSec));
       }
     },
-    [effectiveTotalDuration, getTimeFromScrubberPointer, isAnchoredStream, scheduleHideControls]
+    [getLiveTotalDuration, getTimeFromScrubberPointer, scheduleHideControls]
   );
 
   const handleScrubberPointerUp = useCallback(
@@ -3291,7 +3468,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       if (scrubberPointerIdRef.current !== e.pointerId) return;
       const finalVal = getTimeFromScrubberPointer(e.clientX, e.clientY);
       scrubTargetRef.current = finalVal;
-      // Commit scrub BEFORE releasing pointer capture so lostpointercapture cannot cancel the seek
+      setCurrentTime(finalVal);
       finishScrubbing(true);
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -3311,25 +3488,45 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           e.currentTarget.releasePointerCapture(e.pointerId);
         }
       } catch {}
-      // Commit the latest dragged timestamp rather than reverting on touch drift/capture loss
+      // Commit the latest dragged timestamp rather than reverting on touch drift
       finishScrubbing(true);
     },
     [finishScrubbing]
   );
 
-  // Global failsafe so timeline scrubber can NEVER remain stuck in scrubbing state
+  // Window-level pointer tracking during active drag so dragging stays 100% locked even if finger/mouse leaves the thin bar
   useEffect(() => {
     if (!isScrubbing) return;
-    const onGlobalEnd = () => finishScrubbing(true);
-    window.addEventListener('pointerup', onGlobalEnd);
-    window.addEventListener('pointercancel', onGlobalEnd);
-    window.addEventListener('blur', onGlobalEnd);
-    return () => {
-      window.removeEventListener('pointerup', onGlobalEnd);
-      window.removeEventListener('pointercancel', onGlobalEnd);
-      window.removeEventListener('blur', onGlobalEnd);
+    const onGlobalMove = (ev: PointerEvent) => {
+      if (scrubberPointerIdRef.current !== null && ev.pointerId !== scrubberPointerIdRef.current) {
+        return;
+      }
+      const val = getTimeFromScrubberPointer(ev.clientX, ev.clientY);
+      scrubTargetRef.current = val;
+      setScrubPreviewTime(val);
+      setCurrentTime(val);
     };
-  }, [finishScrubbing, isScrubbing]);
+    const onGlobalUp = (ev: PointerEvent) => {
+      if (scrubberPointerIdRef.current !== null && ev.pointerId !== scrubberPointerIdRef.current) {
+        return;
+      }
+      const finalVal = getTimeFromScrubberPointer(ev.clientX, ev.clientY);
+      scrubTargetRef.current = finalVal;
+      setCurrentTime(finalVal);
+      finishScrubbing(true);
+    };
+    const onGlobalCancel = () => finishScrubbing(true);
+    window.addEventListener('pointermove', onGlobalMove, { passive: true });
+    window.addEventListener('pointerup', onGlobalUp);
+    window.addEventListener('pointercancel', onGlobalCancel);
+    window.addEventListener('blur', onGlobalCancel);
+    return () => {
+      window.removeEventListener('pointermove', onGlobalMove);
+      window.removeEventListener('pointerup', onGlobalUp);
+      window.removeEventListener('pointercancel', onGlobalCancel);
+      window.removeEventListener('blur', onGlobalCancel);
+    };
+  }, [finishScrubbing, getTimeFromScrubberPointer, isScrubbing]);
 
   // Pointer-capture custom volume bar (orientation-aware in rotated landscape)
   const applyVolumeFromPointer = useCallback(
@@ -3630,15 +3827,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     });
   }, [material, pdfStreamTicket, showToast]);
 
-  useEffect(() => {
-    const savedBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.body.classList.add('modal-open');
-    return () => {
-      document.body.classList.remove('modal-open');
-      document.body.style.overflow = savedBodyOverflow;
-    };
-  }, []);
+  useModalScrollLock(true);
 
   const handleClose = useCallback(() => {
     markManualCloseAndSave();
@@ -3833,6 +4022,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       }}
       className="study-modal-overlay modal-backdrop"
       data-modal="true"
+      data-modal-root="true"
       data-old-ui={isOldUi ? 'true' : 'false'}
       data-video-modal={isVideoLecture ? 'true' : 'false'}
       data-fullscreen={isFullscreen || isRotatedLandscape ? 'true' : 'false'}
@@ -3872,6 +4062,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         ref={modalBoxRef}
         className="study-modal-box"
         data-modal-box="true"
+        data-modal-card="true"
         data-old-ui={isOldUi ? 'true' : 'false'}
         data-mode={isVideoLecture ? 'video' : 'pdf'}
         data-fullscreen={isFullscreen ? 'true' : 'false'}
@@ -3921,11 +4112,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             <div
               ref={videoWrapperRef}
               data-video-wrapper="true"
-              onMouseMove={scheduleHideControls}
               onPointerDown={directVideoSrc ? handleStagePointerDown : undefined}
               onPointerMove={directVideoSrc ? handleStagePointerMove : undefined}
               onPointerUp={directVideoSrc ? handleStagePointerUp : undefined}
-              onPointerCancel={directVideoSrc ? handleStagePointerUp : undefined}
+              onPointerCancel={directVideoSrc ? handleStagePointerCancel : undefined}
               className="study-video-wrapper relative w-full bg-black overflow-hidden select-none flex items-center justify-center"
               style={
                 isFullscreen || isRotatedLandscape
@@ -4499,7 +4689,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         pendingSeekTargetRef.current = null;
                         lastPlaybackTimeRef.current = vid.currentTime || 0;
                         updatePlaybackProgress(logicalSeeked, effectiveTotalDuration);
-                        if (!isScrubbing) {
+                        if (!isScrubbingRef.current) {
                           setCurrentTime(logicalSeeked);
                         }
                       }
@@ -4509,10 +4699,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       wasPlayingBeforeSwitchRef.current = false;
                       if (resumeAfterSeek && vid.paused) {
                         hasAttemptedInitialAutoPlayRef.current = true;
-                        void vid.play().catch(() => {
-                          setIsPlaying(false);
-                          setIsBuffering(false);
-                          setBufferPhase('paused-ready');
+                        void vid.play().catch((err: unknown) => {
+                          const errName = (err as { name?: string })?.name || '';
+                          if (errName === 'AbortError') {
+                            pendingPlayAfterSeekRef.current = true;
+                          } else {
+                            setIsPlaying(false);
+                            setIsBuffering(false);
+                            setBufferPhase('paused-ready');
+                          }
                         });
                       } else if (vid.readyState >= 2) {
                         setIsBuffering(false);
@@ -4520,6 +4715,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       }
                     }}
                     onWaiting={() => {
+                      if (isScrubbingRef.current) return;
                       if (videoRef.current && videoRef.current.readyState < 3) {
                         setBufferPhase(videoRef.current.readyState <= 1 ? 'initializing' : 'buffering');
                         setIsBuffering(true);
@@ -4529,6 +4725,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       }
                     }}
                     onStalled={() => {
+                      if (isScrubbingRef.current) return;
                       if (videoRef.current && videoRef.current.readyState < 3) {
                         setBufferPhase('stalled');
                         setIsBuffering(true);
@@ -4616,6 +4813,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       setIsBuffering(false);
                       setBufferPhase('paused-ready');
                       setControlsVisible(true);
+                      if (nextLecture && onSelectMaterial) {
+                        startUpNextCountdown();
+                      }
                     }}
                     onTimeUpdate={(e) => {
                       const vid = e.currentTarget;
@@ -4645,7 +4845,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       const seekGraceActive =
                         tsSeekInflightRef.current !== 0 ||
                         vid.seeking ||
-                        pendingPlayAfterSeekRef.current ||
+                        (pendingPlayAfterSeekRef.current && elapsedSinceSeek < 2500) ||
                         isNativeInitialResetLag;
                       if (vid.readyState >= 2 && !seekGraceActive) {
                         setIsBuffering((prev) => (prev ? false : prev));
@@ -4654,6 +4854,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       }
                       if (!seekGraceActive) {
                         pendingSeekTargetRef.current = null;
+                        if (elapsedSinceSeek >= 2500 && !vid.paused) {
+                          pendingPlayAfterSeekRef.current = false;
+                        }
                         if (seekReconcileRef.current) {
                           seekReconcileRef.current.frameCommitted = true;
                         }
@@ -4675,8 +4878,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }}
                     onError={(e) => {
                       const vid = e.currentTarget;
-                      // Ignore synthetic errors caused by intentional src resets, active anchored seeks, or active MSE management
+                      const rawErrCode = vid.error?.code || 0;
+                      // Ignore synthetic errors caused by MEDIA_ERR_ABORTED, active scrubbing, intentional src resets, active anchored seeks, or active MSE management
                       if (
+                        rawErrCode === 1 ||
+                        isScrubbingRef.current ||
                         isResettingVideoRef.current ||
                         tsSeekInflightRef.current !== 0 ||
                         (useMpegTsMseMode && Boolean(mpegtsPlayerRef.current)) ||
@@ -4837,9 +5043,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             }
                             if (hasActiveWorkerUrl && backendResolved?.streamUrl) {
                               setWorkerStreamFailed(true);
-                            } else if (stallRecoveryCountRef.current < 2) {
+                            } else if (stallRecoveryCountRef.current < 3) {
                               stallRecoveryCountRef.current += 1;
-                              setStreamReloadNonce((n) => n + 1);
+                              setIsBuffering(true);
+                              window.setTimeout(() => {
+                                setStreamReloadNonce((n) => n + 1);
+                              }, 700);
                             } else if (extractedDriveFileId) {
                               setDirectDriveHtml5Failed(true);
                               setDriveIframeFallback(true);
@@ -4852,6 +5061,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           .catch(() => {
                             if (hasActiveWorkerUrl && backendResolved?.streamUrl) {
                               setWorkerStreamFailed(true);
+                            } else if (stallRecoveryCountRef.current < 3) {
+                              stallRecoveryCountRef.current += 1;
+                              setIsBuffering(true);
+                              window.setTimeout(() => {
+                                setStreamReloadNonce((n) => n + 1);
+                              }, 800);
                             } else if (extractedDriveFileId) {
                               setDirectDriveHtml5Failed(true);
                               setDriveIframeFallback(true);
@@ -4909,9 +5124,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               setVideoQuality(getNetworkAdaptationState().isSlowNetwork ? '480p' : '720p');
                               return;
                             }
-                            if (stallRecoveryCountRef.current < 2) {
+                            if (stallRecoveryCountRef.current < 3) {
                               stallRecoveryCountRef.current += 1;
-                              setStreamReloadNonce((n) => n + 1);
+                              setIsBuffering(true);
+                              window.setTimeout(() => {
+                                setStreamReloadNonce((n) => n + 1);
+                              }, 700);
                               return;
                             }
                             if (extractedDriveFileId) {
@@ -4924,9 +5142,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             setVideoError(true);
                           })
                           .catch(() => {
-                            if (stallRecoveryCountRef.current < 2) {
+                            if (stallRecoveryCountRef.current < 3) {
                               stallRecoveryCountRef.current += 1;
-                              setStreamReloadNonce((n) => n + 1);
+                              setIsBuffering(true);
+                              window.setTimeout(() => {
+                                setStreamReloadNonce((n) => n + 1);
+                              }, 800);
                             } else if (extractedDriveFileId) {
                               setDirectDriveHtml5Failed(true);
                               setDriveIframeFallback(true);
@@ -4951,10 +5172,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         setVideoError(false);
                         return;
                       }
-                      // Soft range-retry up to 2 times cleanly
-                      if (stallRecoveryCountRef.current < 2) {
+                      // Soft range-retry up to 3 times cleanly before falling back
+                      if (stallRecoveryCountRef.current < 3) {
                         stallRecoveryCountRef.current += 1;
-                        setStreamReloadNonce((n) => n + 1);
+                        setIsBuffering(true);
+                        window.setTimeout(() => {
+                          setStreamReloadNonce((n) => n + 1);
+                        }, 700);
                         return;
                       }
                       if (isDriveVideo && extractedDriveFileId) {
@@ -5156,7 +5380,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       )}
 
                       {/* OLD UI ONLY: Center Frosted Glass YouTube Play/Pause Disc */}
-                      {!videoError && (
+                      {!videoError && upNextCountdown === null && (
                         <div
                           data-hud-control="true"
                           onPointerDown={(e) => e.stopPropagation()}
@@ -5185,6 +5409,55 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         </div>
                       )}
 
+                      {/* OLD UI ONLY: Seamless Up Next Transition Card */}
+                      {!videoError && upNextCountdown !== null && nextLecture && (
+                        <div
+                          data-hud-control="true"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          className="absolute inset-0 z-30 flex items-center justify-center px-4 bg-black/55 backdrop-blur-sm"
+                        >
+                          <div
+                            className={`w-full max-w-sm rounded-2xl p-4 sm:p-5 bg-neutral-950/95 border shadow-2xl space-y-3 ${
+                              isAarambhPurpleTheme ? 'border-purple-400/35' : 'border-white/15'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`text-[11px] font-bold uppercase tracking-wider ${
+                                  isAarambhPurpleTheme ? 'text-purple-300' : 'text-emerald-300'
+                                }`}
+                              >
+                                Up Next in {upNextCountdown}s
+                              </span>
+                            </div>
+                            <p className="text-sm sm:text-base font-bold text-white line-clamp-2 leading-snug">
+                              {nextLecture.title}
+                            </p>
+                            <div className="flex items-center gap-2.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={handleTransitionToNextLecture}
+                                className={`no-liquid flex-1 py-2 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition ${
+                                  isAarambhPurpleTheme
+                                    ? 'bg-purple-600 hover:bg-purple-500'
+                                    : 'bg-emerald-600 hover:bg-emerald-500'
+                                }`}
+                              >
+                                <SkipForward className="w-4 h-4" />
+                                <span>Play Now</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelUpNextCountdown}
+                                className="no-liquid py-2 px-3.5 rounded-xl font-semibold text-xs sm:text-sm text-white/85 hover:text-white bg-white/10 hover:bg-white/15 cursor-pointer active:scale-95 transition"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       {/* OLD UI ONLY: YouTube Floating Frosted Glass Bottom Dock */}
                       <div
                         data-hud-control="true"
@@ -5205,30 +5478,30 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           {/* Full-Width Interactive Scrubber */}
                           {(() => {
                             const activePreviewTime = isScrubbing ? scrubPreviewTime : hoverScrubTime;
+                            const scrubDur = effectiveTotalDuration > 0 ? effectiveTotalDuration : lastKnownDurationRef.current;
                             return (
                               <div
                                 ref={scrubberTrackRef}
                                 role="slider"
                                 aria-label="Timeline"
                                 aria-valuemin={0}
-                                aria-valuemax={Math.round(effectiveTotalDuration || 0)}
+                                aria-valuemax={Math.round(scrubDur || 0)}
                                 aria-valuenow={Math.round(effectiveTime || 0)}
                                 onPointerDown={handleScrubberPointerDown}
                                 onPointerMove={handleScrubberPointerMove}
                                 onPointerUp={handleScrubberPointerUp}
                                 onPointerCancel={handleScrubberPointerCancel}
-                                onLostPointerCapture={handleScrubberPointerCancel}
                                 onPointerLeave={() => setHoverScrubTime(null)}
                                 style={{ touchAction: 'none' }}
-                                className="relative w-full h-5 flex items-center cursor-pointer group select-none"
+                                className="relative w-full h-8 flex items-center cursor-pointer group select-none"
                               >
-                                {activePreviewTime !== null && effectiveTotalDuration > 0 && (
+                                {activePreviewTime !== null && scrubDur > 0 && (
                                   <span
-                                    className="old-ui-yt-glass-pill pointer-events-none absolute -top-8 -translate-x-1/2 px-2 py-0.5 rounded-md text-[11px] font-mono font-bold text-white tabular-nums whitespace-nowrap"
+                                    className="old-ui-yt-glass-pill pointer-events-none absolute -top-8 -translate-x-1/2 px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold text-white tabular-nums whitespace-nowrap shadow-lg"
                                     style={{
                                       left: `${Math.max(
                                         6,
-                                        Math.min(94, ((activePreviewTime || 0) / effectiveTotalDuration) * 100)
+                                        Math.min(94, ((activePreviewTime || 0) / scrubDur) * 100)
                                       )}%`
                                     }}
                                   >
@@ -5314,6 +5587,18 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               >
                                 <RotateCw className="w-4 h-4" />
                               </button>
+
+                              {nextLecture && (
+                                <button
+                                  type="button"
+                                  onClick={handleTransitionToNextLecture}
+                                  aria-label={`Next lecture: ${nextLecture.title}`}
+                                  title={`Next: ${nextLecture.title}`}
+                                  className="no-liquid p-1.5 rounded-lg bg-transparent hover:bg-white/12 text-white/90 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
+                                >
+                                  <SkipForward className="w-4 h-4" />
+                                </button>
+                              )}
 
                               {/* Mute + Pointer-Capture Volume Track */}
                               <div className="flex items-center gap-1 shrink-0">
@@ -5681,7 +5966,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       )}
 
                       {/* Freely Floating Center Play/Pause Button (Zero Boxes) */}
-                      {!videoError && (
+                      {!videoError && upNextCountdown === null && (
                         <div
                           data-hud-control="true"
                           onPointerDown={(e) => e.stopPropagation()}
@@ -5707,6 +5992,55 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               <Play className="w-11 h-11 sm:w-12 sm:h-12 fill-current ml-1" />
                             )}
                           </button>
+                        </div>
+                      )}
+
+                      {/* Seamless Up Next Auto-Transition Card */}
+                      {!videoError && upNextCountdown !== null && nextLecture && (
+                        <div
+                          data-hud-control="true"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          className="absolute inset-0 z-30 flex items-center justify-center px-4 bg-black/55 backdrop-blur-sm"
+                        >
+                          <div
+                            className={`w-full max-w-sm rounded-2xl p-4 sm:p-5 bg-neutral-950/95 border shadow-2xl space-y-3 ${
+                              isAarambhPurpleTheme ? 'border-purple-400/35' : 'border-white/15'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`text-[11px] font-bold uppercase tracking-wider ${
+                                  isAarambhPurpleTheme ? 'text-purple-300' : 'text-sky-300'
+                                }`}
+                              >
+                                Up Next in {upNextCountdown}s
+                              </span>
+                            </div>
+                            <p className="text-sm sm:text-base font-bold text-white line-clamp-2 leading-snug">
+                              {nextLecture.title}
+                            </p>
+                            <div className="flex items-center gap-2.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={handleTransitionToNextLecture}
+                                className={`no-liquid flex-1 py-2 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition ${
+                                  isAarambhPurpleTheme
+                                    ? 'bg-purple-600 hover:bg-purple-500'
+                                    : 'bg-sky-600 hover:bg-sky-500'
+                                }`}
+                              >
+                                <SkipForward className="w-4 h-4" />
+                                <span>Play Now</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelUpNextCountdown}
+                                className="no-liquid py-2 px-3.5 rounded-xl font-semibold text-xs sm:text-sm text-white/85 hover:text-white bg-white/10 hover:bg-white/15 cursor-pointer active:scale-95 transition"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       )}
 
@@ -5764,31 +6098,36 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                   role="slider"
                                   aria-label="Timeline"
                                   aria-valuemin={0}
-                                  aria-valuemax={Math.round(effectiveTotalDuration || 0)}
+                                  aria-valuemax={Math.round(effectiveTotalDuration || lastKnownDurationRef.current || 0)}
                                   aria-valuenow={Math.round(effectiveTime || 0)}
                                   onPointerDown={handleScrubberPointerDown}
                                   onPointerMove={handleScrubberPointerMove}
                                   onPointerUp={handleScrubberPointerUp}
                                   onPointerCancel={handleScrubberPointerCancel}
-                                  onLostPointerCapture={handleScrubberPointerCancel}
                                   onPointerLeave={() => setHoverScrubTime(null)}
                                   style={{ touchAction: 'none' }}
                                   className="relative flex-1 h-8 flex items-center cursor-pointer group select-none"
                                 >
                                   {/* Live Drag / Hover Floating Timestamp Tooltip */}
-                                  {activePreviewTime !== null && effectiveTotalDuration > 0 && (
-                                    <span
-                                      className={`pointer-events-none absolute -top-5 -translate-x-1/2 text-[11px] font-mono font-bold tabular-nums drop-shadow-[0_2px_10px_rgba(0,0,0,1)] ${previewTextClass}`}
-                                      style={{
-                                        left: `${Math.max(
-                                          5,
-                                          Math.min(95, ((activePreviewTime || 0) / effectiveTotalDuration) * 100)
-                                        )}%`
-                                      }}
-                                    >
-                                      {formatTime(activePreviewTime || 0)}
-                                    </span>
-                                  )}
+                                  {activePreviewTime !== null &&
+                                    (effectiveTotalDuration > 0 || lastKnownDurationRef.current > 0) && (
+                                      <span
+                                        className={`pointer-events-none absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded-md bg-black/80 border border-white/15 text-[11px] font-mono font-bold tabular-nums whitespace-nowrap shadow-lg ${previewTextClass}`}
+                                        style={{
+                                          left: `${Math.max(
+                                            6,
+                                            Math.min(
+                                              94,
+                                              ((activePreviewTime || 0) /
+                                                (effectiveTotalDuration || lastKnownDurationRef.current)) *
+                                                100
+                                            )
+                                          )}%`
+                                        }}
+                                      >
+                                        {formatTime(activePreviewTime || 0)}
+                                      </span>
+                                    )}
 
                                   {/* Slim, Long Flowing Light-Fog Wake (Zero Effect at Starting Point; Ignites When Playback Starts) */}
                                   <div
@@ -5914,6 +6253,18 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               >
                                 <RotateCw className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                               </button>
+
+                              {nextLecture && (
+                                <button
+                                  type="button"
+                                  onClick={handleTransitionToNextLecture}
+                                  aria-label={`Next lecture: ${nextLecture.title}`}
+                                  title={`Next: ${nextLecture.title}`}
+                                  className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
+                                >
+                                  <SkipForward className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                                </button>
+                              )}
 
                               {/* Mute Button + Custom Pointer-Capture Volume Track */}
                               <div className="flex items-center gap-1.5 shrink-0 ml-0.5 sm:ml-1">

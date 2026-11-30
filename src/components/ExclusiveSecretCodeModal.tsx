@@ -18,6 +18,7 @@ import {
   getSyncedLocalActivation
 } from '../utils/twentyThousandKeys';
 import { getOrCreateRecognizedDeviceId } from '../services/authAndDeviceService';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 const EXCLUSIVE_UNLOCK_STORAGE_KEY = 'study_alpha_exclusive_unlocked_v2';
 const CUSTOM_EXCLUSIVE_KEYS_STORAGE = 'study_alpha_custom_exclusive_keys_v1';
@@ -171,6 +172,8 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
   onCloseRef.current = onClose;
   const isVerifyingRef = useRef(isVerifying);
   isVerifyingRef.current = isVerifying;
+
+  useModalScrollLock(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -347,10 +350,11 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
   if (isOldUi) {
     return createPortal(
       <div
+        data-modal-root="true"
         onClick={(e) => {
           if (e.target === e.currentTarget && !isVerifying) onClose();
         }}
-        className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto font-sans text-zinc-100"
+        className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none font-sans text-zinc-100"
       >
         <div
           aria-hidden="true"
@@ -362,7 +366,8 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
           animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={{ duration: 0.22, ease: [0.16, 1, 0.36, 1] }}
           data-accent="exclusive"
-          className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto rounded-[22px] bg-[#111111] border border-purple-500/40 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4"
+          data-modal-card="true"
+          className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-purple-500/40 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4"
         >
           <div className="flex items-start justify-between gap-3 border-b border-zinc-800 pb-3.5">
             <div className="flex items-center gap-3">
@@ -479,10 +484,11 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
 
   return createPortal(
     <div
+      data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none"
     >
       <div
         aria-hidden="true"
@@ -494,7 +500,8 @@ export const ExclusiveSecretCodeModal: React.FC<ExclusiveSecretCodeModalProps> =
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
         data-accent="exclusive"
-        className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto rounded-[28px] premium-keycode-modal p-5 sm:p-7 text-[#14171F] dark:text-[#F2F4F8]"
+        data-modal-card="true"
+        className="relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] premium-keycode-modal p-5 sm:p-7 text-[#14171F] dark:text-[#F2F4F8]"
       >
         {/* Top Row: Simple Icon + Title + Close Button */}
         <div className="flex items-start justify-between gap-3 mb-5">

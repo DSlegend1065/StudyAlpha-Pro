@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import dns from 'node:dns/promises';
@@ -321,8 +322,8 @@ interface DrivePrebufferSegmentEntry {
 }
 const DRIVE_PREBUFFER_SEGMENTS = new Map<string, DrivePrebufferSegmentEntry>();
 const DRIVE_PREBUFFER_TTL_MS = 15 * 60 * 1000;
-const MAX_DRIVE_PREBUFFER_ITEM_BYTES = 6 * 1024 * 1024; // 6 MB cap (~30s HD video)
-const MAX_DRIVE_PREBUFFER_TOTAL_BYTES = 48 * 1024 * 1024; // 48 MB strict global RAM cap
+const MAX_DRIVE_PREBUFFER_ITEM_BYTES = 12 * 1024 * 1024; // 12 MB cap (~60s HD video)
+const MAX_DRIVE_PREBUFFER_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MB strict global RAM cap
 let drivePrebufferTotalBytes = 0;
 
 interface DriveTsResumePrebufferEntry {
@@ -336,7 +337,7 @@ interface DriveTsResumePrebufferEntry {
   expiresAt: number;
 }
 const DRIVE_TS_RESUME_PREBUFFER = new Map<string, DriveTsResumePrebufferEntry>();
-const MAX_DRIVE_TS_RESUME_TOTAL_BYTES = 24 * 1024 * 1024; // 24 MB strict RAM cap for mid-video TS resume slices
+const MAX_DRIVE_TS_RESUME_TOTAL_BYTES = 32 * 1024 * 1024; // 32 MB strict RAM cap for mid-video TS resume slices
 let driveTsResumeTotalBytes = 0;
 
 const INFLIGHT_PREBUFFERS = new Map<string, Promise<{ ok: boolean; prebufferedBytes: number; startByte: number }>>();
@@ -1929,11 +1930,11 @@ app.post('/api/drive/prebuffer', async (req, res) => {
 
     const rawStartSec = Number(body.startSec || 0);
     const startSec = Number.isFinite(rawStartSec) && rawStartSec > 0 ? Math.min(86400, rawStartSec) : 0;
-    const rawWindowSec = Number(body.windowSec || 30);
+    const rawWindowSec = Number(body.windowSec || 60);
     const windowSec =
       Number.isFinite(rawWindowSec) && rawWindowSec > 0
-        ? Math.max(5, Math.min(45, Math.round(rawWindowSec)))
-        : 30;
+        ? Math.max(5, Math.min(60, Math.round(rawWindowSec)))
+        : 60;
 
     const fileKey = `${fileId}:${resourceKey || ''}`;
     const inflightKey = `${fileKey}:${startSec <= 1.5 ? 0 : Math.floor(startSec / 10) * 10}`;
@@ -1952,7 +1953,7 @@ app.post('/api/drive/prebuffer', async (req, res) => {
     const task = (async () => {
       activePrebufferCount += 1;
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 12_000);
+      const timer = setTimeout(() => ctrl.abort(), 18_000);
       try {
         const info = await probeDriveContainerInfo(fileId, resourceKey, '', ctrl.signal);
         if (!info || !info.sizeBytes || info.sizeBytes <= 0) {
@@ -1974,7 +1975,7 @@ app.post('/api/drive/prebuffer', async (req, res) => {
             ? 'video/webm'
             : 'video/mp4';
 
-        // Case A: Preload the first 30 seconds from byte 0 (next lecture in sequence)
+        // Case A: Preload the first 60 seconds from byte 0 (next lecture in sequence)
         if (startSec <= 1.5 || !info.durationSec || info.durationSec <= 0) {
           const existingStart = getPrebufferSegmentAtStart(fileKey);
           if (existingStart && existingStart.buffer.byteLength >= Math.min(targetBytes, totalSize) * 0.9) {
@@ -1982,16 +1983,20 @@ app.post('/api/drive/prebuffer', async (req, res) => {
           }
 
           const cachedHead = getCachedDriveHead(fileKey);
-          const headBuf = cachedHead?.buffer || null;
-          const headLen = headBuf ? headBuf.byteLength : 0;
+          const baseBuf =
+            existingStart && existingStart.buffer.byteLength > (cachedHead?.buffer.byteLength || 0)
+              ? existingStart.buffer
+              : cachedHead?.buffer || null;
+          const baseLen = baseBuf ? baseBuf.byteLength : 0;
+          const baseCt = existingStart?.contentType || cachedHead?.contentType || '';
           const endByte = Math.min(totalSize - 1, targetBytes - 1);
 
-          if (headBuf && headLen >= endByte + 1) {
-            setPrebufferSegment(fileKey, 0, headBuf, totalSize, cachedHead?.contentType || defaultCt);
-            return { ok: true, prebufferedBytes: headLen, startByte: 0 };
+          if (baseBuf && baseLen >= endByte + 1) {
+            setPrebufferSegment(fileKey, 0, baseBuf, totalSize, baseCt || defaultCt);
+            return { ok: true, prebufferedBytes: baseLen, startByte: 0 };
           }
 
-          const fetchFrom = headLen;
+          const fetchFrom = baseLen;
           const slice = await fetchDriveRangeBuffer(
             fileId,
             resourceKey,
@@ -2001,12 +2006,12 @@ app.post('/api/drive/prebuffer', async (req, res) => {
             ctrl.signal
           );
           if (!slice || slice.buffer.byteLength === 0) {
-            return { ok: false, prebufferedBytes: headLen, startByte: 0 };
+            return { ok: false, prebufferedBytes: baseLen, startByte: 0 };
           }
 
-          const fullBuf = headBuf ? Buffer.concat([headBuf, slice.buffer]) : slice.buffer;
+          const fullBuf = baseBuf ? Buffer.concat([baseBuf, slice.buffer]) : slice.buffer;
           const ct =
-            cachedHead?.contentType ||
+            baseCt ||
             (slice.contentType && !slice.contentType.includes('octet-stream')
               ? slice.contentType
               : defaultCt);
@@ -2067,11 +2072,12 @@ app.post('/api/drive/prebuffer', async (req, res) => {
           };
         }
 
-        // Case C: Mid-video resume prebuffer for MP4/WebM (next 30 seconds around resume byte offset)
+        // Case C: Mid-video resume & rolling +60s prebuffer for MP4/WebM
         const ratio = Math.max(0, Math.min(0.98, startSec / info.durationSec));
         const approxStart = Math.floor((ratio * totalSize) / 4096) * 4096;
         const existingMid = findPrebufferSegmentCovering(fileKey, approxStart);
-        if (existingMid && existingMid.startByte + existingMid.buffer.byteLength - approxStart >= 512 * 1024) {
+        const requiredCoverage = Math.min(targetBytes, Math.max(512 * 1024, totalSize - approxStart)) * 0.75;
+        if (existingMid && existingMid.startByte + existingMid.buffer.byteLength - approxStart >= requiredCoverage) {
           return {
             ok: true,
             prebufferedBytes: existingMid.buffer.byteLength,
@@ -2657,11 +2663,16 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         } else {
           const info = await probeDriveContainerInfo(fileId, resourceKey, authToken, abortCtrl.signal);
           if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) return;
-          if (info && info.containerFormat === 'mpegts' && info.sizeBytes && info.durationSec) {
+          const rawClientDur = Number(req.query.durSec || 0);
+          const clientDurSec =
+            Number.isFinite(rawClientDur) && rawClientDur > 1 ? Math.min(86400, rawClientDur) : 0;
+          const effectiveTsDur =
+            info?.durationSec && info.durationSec > 0 ? info.durationSec : clientDurSec;
+          if (info && info.containerFormat === 'mpegts' && info.sizeBytes && effectiveTsDur > 0) {
             fastPatPmtPrefix = info.patPmtPrefix || null;
             fastTotalSizeBytes = info.sizeBytes;
-            fastDurationSec = info.durationSec;
-            const ratio = Math.max(0, Math.min(0.995, parsedTargetSec / info.durationSec));
+            fastDurationSec = effectiveTsDur;
+            const ratio = Math.max(0, Math.min(0.995, parsedTargetSec / effectiveTsDur));
             const approxByte = Math.floor((ratio * info.sizeBytes) / 188) * 188;
             const windowEnd = Math.min(info.sizeBytes - 1, approxByte + 262143);
             const slice = await fetchDriveRangeBuffer(
@@ -2948,57 +2959,64 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         }
 
         // Fast MP4/WebM Range from RAM (0ms instant 206 with exact Content-Length matching cached RAM bytes — zero ERR_CONTENT_LENGTH_MISMATCH!)
-        if (!isTsStream && method === 'GET' && totalSize > 0 && hasValidIncomingRange) {
-          const rangeMatch = incomingRange.match(/^bytes=(\d+)-(\d*)$/i);
-          if (rangeMatch) {
-            const reqStart = Number(rangeMatch[1]);
-            const reqEndRaw = rangeMatch[2] ? Number(rangeMatch[2]) : null;
-            const coveringSeg =
-              Number.isFinite(reqStart) && reqStart >= 0
-                ? findPrebufferSegmentCovering(headCacheKey, reqStart) ||
-                  (reqStart < headLen
-                    ? {
-                        fileKey: headCacheKey,
-                        startByte: 0,
-                        buffer: headBuf,
-                        totalSizeBytes: totalSize,
-                        contentType: headCt,
-                        expiresAt: Date.now() + 60_000
-                      }
-                    : null)
-                : null;
+        // Checked even when cachedHead is absent/evicted so rolling mid-video 60s prebuffer segments still hit RAM at 0ms.
+      }
 
-            if (coveringSeg) {
-              const segStart = coveringSeg.startByte;
-              const segEndExclusive = segStart + coveringSeg.buffer.byteLength;
-              const segOffset = reqStart - segStart;
-              const segCt = coveringSeg.contentType || headCt;
-              const segTotal = coveringSeg.totalSizeBytes || totalSize;
-              const effectiveSteadyCap = isLowNet
-                ? LOW_NET_DRIVE_CHUNK_SIZE_BYTES
-                : DRIVE_CHUNK_SIZE_BYTES;
-              const requestedEnd =
-                reqEndRaw !== null && Number.isFinite(reqEndRaw) && reqEndRaw >= reqStart
-                  ? Math.min(reqEndRaw, segTotal - 1, reqStart + effectiveSteadyCap - 1)
-                  : Math.min(segTotal - 1, segEndExclusive - 1);
+      if (!isTsStream && method === 'GET' && hasValidIncomingRange) {
+        const rangeMatch = incomingRange.match(/^bytes=(\d+)-(\d*)$/i);
+        if (rangeMatch) {
+          const reqStart = Number(rangeMatch[1]);
+          const reqEndRaw = rangeMatch[2] ? Number(rangeMatch[2]) : null;
+          const headBuf = cachedHead?.buffer || null;
+          const headLen = headBuf ? headBuf.byteLength : 0;
+          const headTotal = cachedHead?.totalSizeBytes || 0;
+          const headCt = cachedHead?.contentType || 'video/mp4';
 
-              // Serve exact slice from RAM when the whole requested window fits OR >= 32 KB is already warm for an open-ended range
-              const serveEnd = Math.min(requestedEnd, segEndExclusive - 1);
-              const sliceLen = serveEnd - reqStart + 1;
-              const canServeDirectlyFromRam =
-                requestedEnd < segEndExclusive || (reqEndRaw === null && sliceLen >= 32768);
+          const coveringSeg =
+            Number.isFinite(reqStart) && reqStart >= 0
+              ? findPrebufferSegmentCovering(headCacheKey, reqStart) ||
+                (headBuf && headTotal > 0 && reqStart < headLen
+                  ? {
+                      fileKey: headCacheKey,
+                      startByte: 0,
+                      buffer: headBuf,
+                      totalSizeBytes: headTotal,
+                      contentType: headCt,
+                      expiresAt: Date.now() + 60_000
+                    }
+                  : null)
+              : null;
 
-              if (canServeDirectlyFromRam && sliceLen > 0) {
-                const slice = coveringSeg.buffer.subarray(segOffset, serveEnd - segStart + 1);
-                res.setHeader('Content-Type', segCt);
-                res.setHeader('Accept-Ranges', 'bytes');
-                res.setHeader('Cache-Control', 'public, max-age=3600');
-                res.setHeader('X-Content-Type-Options', 'nosniff');
-                res.setHeader('Content-Range', `bytes ${reqStart}-${serveEnd}/${segTotal}`);
-                res.setHeader('Content-Length', String(slice.byteLength));
-                res.status(206).end(slice);
-                return;
-              }
+          if (coveringSeg && coveringSeg.totalSizeBytes > 0) {
+            const segStart = coveringSeg.startByte;
+            const segEndExclusive = segStart + coveringSeg.buffer.byteLength;
+            const segOffset = reqStart - segStart;
+            const segCt = coveringSeg.contentType || headCt;
+            const segTotal = coveringSeg.totalSizeBytes;
+            const effectiveSteadyCap = isLowNet
+              ? LOW_NET_DRIVE_CHUNK_SIZE_BYTES
+              : DRIVE_CHUNK_SIZE_BYTES;
+            const requestedEnd =
+              reqEndRaw !== null && Number.isFinite(reqEndRaw) && reqEndRaw >= reqStart
+                ? Math.min(reqEndRaw, segTotal - 1, reqStart + effectiveSteadyCap - 1)
+                : Math.min(segTotal - 1, segEndExclusive - 1);
+
+            // Serve exact slice from RAM when the whole requested window fits OR >= 32 KB is already warm for an open-ended range
+            const serveEnd = Math.min(requestedEnd, segEndExclusive - 1);
+            const sliceLen = serveEnd - reqStart + 1;
+            const canServeDirectlyFromRam =
+              requestedEnd < segEndExclusive || (reqEndRaw === null && sliceLen >= 32768);
+
+            if (canServeDirectlyFromRam && sliceLen > 0) {
+              const slice = coveringSeg.buffer.subarray(segOffset, serveEnd - segStart + 1);
+              res.setHeader('Content-Type', segCt);
+              res.setHeader('Accept-Ranges', 'bytes');
+              res.setHeader('Cache-Control', 'public, max-age=3600');
+              res.setHeader('X-Content-Type-Options', 'nosniff');
+              res.setHeader('Content-Range', `bytes ${reqStart}-${serveEnd}/${segTotal}`);
+              res.setHeader('Content-Length', String(slice.byteLength));
+              res.status(206).end(slice);
+              return;
             }
           }
         }
@@ -3289,10 +3307,61 @@ app.head('/api/drive/stream', handleDriveStreamRequest);
 // (handles MP4, MKV, HEVC/H.265, MPEG-TS, MOV, WebM, large files, and external CORS-blocked URLs)
 const DRIVE_MIDFRAME_CACHE = new Map<string, { buf: Buffer; cachedAt: number }>();
 const DRIVE_MIDFRAME_INFLIGHT = new Map<string, Promise<Buffer | null>>();
-const DRIVE_MIDFRAME_MAX_ENTRIES = 160;
-const MAX_CONCURRENT_FFMPEG_MIDFRAMES = 4;
+const DRIVE_MIDFRAME_MAX_ENTRIES = 240;
+const DRIVE_MIDFRAME_DISK_DIR = path.join(os.tmpdir(), 'sapro-midframe-cache');
+const DRIVE_MIDFRAME_DISK_MAX_FILES = 400;
+const MAX_CONCURRENT_FFMPEG_MIDFRAMES = 6;
 let activeFfmpegMidframes = 0;
 const FFMPEG_MIDFRAME_QUEUE: Array<() => void> = [];
+
+try {
+  fs.mkdirSync(DRIVE_MIDFRAME_DISK_DIR, { recursive: true });
+} catch {}
+
+function getMidframeDiskPath(cacheKey: string): string {
+  const hash = crypto.createHash('sha1').update(cacheKey).digest('hex');
+  return path.join(DRIVE_MIDFRAME_DISK_DIR, `${hash}.jpg`);
+}
+
+function readMidframeFromDisk(cacheKey: string): Buffer | null {
+  try {
+    const filePath = getMidframeDiskPath(cacheKey);
+    if (!fs.existsSync(filePath)) return null;
+    const buf = fs.readFileSync(filePath);
+    if (buf.length > 400 && buf[0] === 0xff && buf[1] === 0xd8) {
+      return buf;
+    }
+  } catch {}
+  return null;
+}
+
+function writeMidframeToDiskAsync(cacheKey: string, jpg: Buffer): void {
+  try {
+    const filePath = getMidframeDiskPath(cacheKey);
+    fs.promises
+      .writeFile(filePath, jpg)
+      .then(async () => {
+        try {
+          const files = await fs.promises.readdir(DRIVE_MIDFRAME_DISK_DIR);
+          if (files.length > DRIVE_MIDFRAME_DISK_MAX_FILES) {
+            const stats = await Promise.all(
+              files.map(async (f) => {
+                const p = path.join(DRIVE_MIDFRAME_DISK_DIR, f);
+                const st = await fs.promises.stat(p).catch(() => null);
+                return st ? { p, mtimeMs: st.mtimeMs } : null;
+              })
+            );
+            const valid = stats
+              .filter((x): x is { p: string; mtimeMs: number } => Boolean(x))
+              .sort((a, b) => a.mtimeMs - b.mtimeMs);
+            const excess = valid.slice(0, Math.max(1, valid.length - DRIVE_MIDFRAME_DISK_MAX_FILES));
+            await Promise.all(excess.map((item) => fs.promises.unlink(item.p).catch(() => {})));
+          }
+        } catch {}
+      })
+      .catch(() => {});
+  } catch {}
+}
 
 function runFfmpegMidframeLimited<T>(fn: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -3314,22 +3383,29 @@ function runFfmpegMidframeLimited<T>(fn: () => Promise<T>): Promise<T> {
   });
 }
 
-function storeMidframeCacheEntry(cacheKey: string, jpg: Buffer): void {
+function storeMidframeCacheEntry(cacheKey: string, jpg: Buffer, persistDisk = true): void {
   DRIVE_MIDFRAME_CACHE.set(cacheKey, { buf: jpg, cachedAt: Date.now() });
   while (DRIVE_MIDFRAME_CACHE.size > DRIVE_MIDFRAME_MAX_ENTRIES) {
     const oldestKey = DRIVE_MIDFRAME_CACHE.keys().next().value;
     if (!oldestKey) break;
     DRIVE_MIDFRAME_CACHE.delete(oldestKey);
   }
+  if (persistDisk) {
+    writeMidframeToDiskAsync(cacheKey, jpg);
+  }
 }
 
-function probeRemoteVideoDurationSec(streamUrl: string, timeoutMs = 18000): Promise<number> {
+function probeRemoteVideoDurationSec(streamUrl: string, timeoutMs = 8000): Promise<number> {
   return new Promise<number>((resolve) => {
     let settled = false;
     let out = '';
     const proc = spawn('ffprobe', [
       '-v',
       'error',
+      '-probesize',
+      '1500000',
+      '-analyzeduration',
+      '1500000',
       '-reconnect',
       '1',
       '-reconnect_streamed',
@@ -3368,7 +3444,7 @@ function captureStreamFrameJpeg(
   seekSec: number,
   options?: { timeoutMs?: number; noAccurateSeek?: boolean }
 ): Promise<Buffer | null> {
-  const timeoutMs = options?.timeoutMs ?? 22000;
+  const timeoutMs = options?.timeoutMs ?? 15000;
   return new Promise<Buffer | null>((resolve) => {
     let settled = false;
     const chunks: Buffer[] = [];
@@ -3376,6 +3452,12 @@ function captureStreamFrameJpeg(
       '-hide_banner',
       '-loglevel',
       'error',
+      '-threads',
+      '2',
+      '-probesize',
+      '1500000',
+      '-analyzeduration',
+      '1500000',
       '-reconnect',
       '1',
       '-reconnect_streamed',
@@ -3389,9 +3471,9 @@ function captureStreamFrameJpeg(
       '-frames:v',
       '1',
       '-vf',
-      "scale='min(480,iw)':-2",
+      "scale='min(420,iw)':-2",
       '-q:v',
-      '4',
+      '5',
       '-f',
       'image2pipe',
       '-vcodec',
@@ -3431,7 +3513,7 @@ async function extractExactMidframeFromSeekableUrl(
 ): Promise<Buffer | null> {
   let durationSec = knownDurationSec > 0.15 ? knownDurationSec : 0;
   if (!durationSec) {
-    durationSec = await probeRemoteVideoDurationSec(streamUrl, 18000);
+    durationSec = await probeRemoteVideoDurationSec(streamUrl, 8000);
   }
 
   if (durationSec > 0.15) {
@@ -3485,9 +3567,19 @@ app.get('/api/drive/midframe', async (req, res) => {
       DRIVE_MIDFRAME_CACHE.delete(cacheKey);
       DRIVE_MIDFRAME_CACHE.set(cacheKey, cached);
       res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Cache-Control', hasAuthAttempt ? 'private, max-age=3600' : 'public, max-age=86400');
+      res.setHeader('Cache-Control', hasAuthAttempt ? 'private, max-age=3600' : 'public, max-age=604800, immutable');
       res.status(200).send(cached.buf);
       return;
+    }
+    if (!hasAuthAttempt) {
+      const diskHit = readMidframeFromDisk(cacheKey);
+      if (diskHit) {
+        storeMidframeCacheEntry(cacheKey, diskHit, false);
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+        res.status(200).send(diskHit);
+        return;
+      }
     }
 
     let task = DRIVE_MIDFRAME_INFLIGHT.get(cacheKey);
@@ -3560,7 +3652,7 @@ app.get('/api/drive/midframe', async (req, res) => {
         }
 
         if (jpg) {
-          storeMidframeCacheEntry(cacheKey, jpg);
+          storeMidframeCacheEntry(cacheKey, jpg, !hasAuthAttempt);
         }
         return jpg;
       }).finally(() => {
@@ -3575,7 +3667,7 @@ app.get('/api/drive/midframe', async (req, res) => {
       return;
     }
     res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', hasAuthAttempt ? 'private, max-age=3600' : 'public, max-age=86400');
+    res.setHeader('Cache-Control', hasAuthAttempt ? 'private, max-age=3600' : 'public, max-age=604800, immutable');
     res.status(200).send(jpegBuf);
   } catch {
     if (!res.headersSent) {
@@ -3607,8 +3699,16 @@ app.get('/api/video/midframe', async (req, res) => {
       DRIVE_MIDFRAME_CACHE.delete(cacheKey);
       DRIVE_MIDFRAME_CACHE.set(cacheKey, cached);
       res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
       res.status(200).send(cached.buf);
+      return;
+    }
+    const diskHit = readMidframeFromDisk(cacheKey);
+    if (diskHit) {
+      storeMidframeCacheEntry(cacheKey, diskHit, false);
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      res.status(200).send(diskHit);
       return;
     }
 
@@ -3617,7 +3717,7 @@ app.get('/api/video/midframe', async (req, res) => {
       task = runFfmpegMidframeLimited(async (): Promise<Buffer | null> => {
         const jpg = await extractExactMidframeFromSeekableUrl(normalizedUrl, 0);
         if (jpg) {
-          storeMidframeCacheEntry(cacheKey, jpg);
+          storeMidframeCacheEntry(cacheKey, jpg, true);
         }
         return jpg;
       }).finally(() => {
@@ -3632,7 +3732,7 @@ app.get('/api/video/midframe', async (req, res) => {
       return;
     }
     res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
     res.status(200).send(jpegBuf);
   } catch {
     if (!res.headersSent) {
@@ -4819,6 +4919,38 @@ app.post('/api/bg/diagnose-glitch', async (req, res) => {
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
+
+  // Serve static folder DP images & looping MP4/WebM media directly with immutable caching
+  // before Vite middleware so dev/preview never forces slow Cache-Control: no-cache revalidations.
+  const publicRootDir = path.resolve(__dirname, 'public');
+  if (fs.existsSync(publicRootDir)) {
+    const fastPublicMediaStatic = express.static(publicRootDir, {
+      acceptRanges: true,
+      etag: true,
+      lastModified: true,
+      maxAge: '365d',
+      immutable: true,
+      index: false,
+      setHeaders(res, filePath) {
+        if (/\.(avif|webp|png|jpe?g|svg|mp4|webm|mp3|ico)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      }
+    });
+    app.use((req, res, next) => {
+      if (
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        /\.(avif|webp|png|jpe?g|svg|mp4|webm|mp3|ico)$/i.test(req.path) &&
+        !req.path.startsWith('/api/') &&
+        !req.path.startsWith('/src/') &&
+        !req.path.startsWith('/node_modules/')
+      ) {
+        fastPublicMediaStatic(req, res, next);
+        return;
+      }
+      next();
+    });
+  }
 
   // Always serve /audio and /memes with full HTTP 206 Range support (required by Safari/iOS <audio>)
   const publicAudioDir = path.resolve(__dirname, 'public/audio');

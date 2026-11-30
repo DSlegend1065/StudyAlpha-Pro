@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { Lock, X, ShieldCheck, KeyRound, AlertTriangle } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 interface AdminPinModalProps {
   isOpen: boolean;
@@ -21,6 +22,8 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
   const inputRef = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  useModalScrollLock(isOpen);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -84,10 +87,11 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
 
   const modalContent = isOldUi ? (
     <div
+      data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 overflow-hidden overscroll-none"
     >
       <div
         aria-hidden="true"
@@ -99,7 +103,8 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.22, ease: [0.16, 1, 0.36, 1] }}
         data-accent="admin"
-        className="relative z-10 my-auto w-full max-w-sm rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4"
+        data-modal-card="true"
+        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4"
       >
         <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-3.5">
           <div className="flex items-center gap-3">
@@ -163,10 +168,11 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
     </div>
   ) : (
     <div
+      data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isVerifying) onClose();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-hidden overscroll-none"
     >
       <div
         aria-hidden="true"
@@ -178,7 +184,8 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({ isOpen, onClose, o
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
         data-accent="admin"
-        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] premium-keycode-modal p-6 space-y-4 scrollbar-none select-text text-[#14171F] dark:text-[#F2F4F8]"
+        data-modal-card="true"
+        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain rounded-[28px] premium-keycode-modal p-6 space-y-4 scrollbar-none select-text text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           type="button"

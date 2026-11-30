@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import {
@@ -20,8 +20,6 @@ import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
 import { MpsDpVideo } from '../components/MpsDpVideo';
 import { useMotionBlur } from '../context/MotionBlurContext';
-import { analyzeLinkAgainstMaterials } from '../utils/linkIntelligence';
-import { DuplicateLinkAlertBanner } from '../components/DuplicateLinkAlertBanner';
 import { openStudyMaterialMeme } from '../components/StudyMaterialMemeWidget';
 
 interface HomePageProps {
@@ -123,14 +121,6 @@ export const HomePage: React.FC<HomePageProps> = ({
       onSelectSubject(subjectId);
     });
   };
-
-  const pastedLinkAnalysis = useMemo(
-    () =>
-      analyzeLinkAgainstMaterials(searchQuery, studyMaterials, subjects, subFolders, {
-        includeExclusive: isAdmin || isExclusiveContentUnlocked()
-      }),
-    [searchQuery, studyMaterials, subjects, subFolders, isAdmin]
-  );
 
   const filteredSubjects = subjects.filter((s) => {
     if (currentView === 'aarambh' && (s.id === 'mps_works' || s.id.startsWith('exclusive_'))) return false;
@@ -487,24 +477,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                       data-bare="true"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search subjects or paste a link to check..."
+                      placeholder="Search subjects..."
                       className="w-full bg-transparent border-0 text-zinc-200 text-xs sm:text-sm rounded-xl pl-10 pr-4 py-2 placeholder:text-zinc-600 font-medium focus:outline-none"
                     />
                   </div>
                 </div>
-                {pastedLinkAnalysis.fingerprint.isLikelyLink && (
-                  <DuplicateLinkAlertBanner
-                    analysis={pastedLinkAnalysis}
-                    variant="old"
-                    compact
-                    onClearLink={() => setSearchQuery('')}
-                    onInspectMatch={(match) => {
-                      setSearchQuery('');
-                      handleSelectSubject(match.material.subjectId);
-                    }}
-                    inspectButtonLabel="Open Folder"
-                  />
-                )}
               </div>
             )}
 
@@ -952,23 +929,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search subjects or paste a link to check..."
+                    placeholder="Search subjects..."
                     className="w-full rounded-full liquid-acrylic-input pl-11 pr-4 py-3 text-sm font-medium text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 transition"
                   />
                 </div>
-                {pastedLinkAnalysis.fingerprint.isLikelyLink && (
-                  <DuplicateLinkAlertBanner
-                    analysis={pastedLinkAnalysis}
-                    variant="adaptive"
-                    compact
-                    onClearLink={() => setSearchQuery('')}
-                    onInspectMatch={(match) => {
-                      setSearchQuery('');
-                      handleSelectSubject(match.material.subjectId);
-                    }}
-                    inspectButtonLabel="Open Folder"
-                  />
-                )}
               </div>
             )}
 

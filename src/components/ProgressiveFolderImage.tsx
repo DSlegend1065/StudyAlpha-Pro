@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveOptimizedImageSources } from '../assets/mpsGlassAssets';
-import { isImageWarmInMemory, markImageWarmInMemory } from '../utils/imagePreloader';
+import {
+  ensureFolderDpCached,
+  getCachedFolderDpUrlSync,
+  invalidateCachedFolderDpUrl,
+  isImageWarmInMemory,
+  markImageWarmInMemory,
+  subscribeCachedFolderDp
+} from '../utils/imagePreloader';
 
 interface ProgressiveFolderImageProps {
   src: string;
@@ -16,8 +23,8 @@ interface ProgressiveFolderImageProps {
 
 /**
  * Ultra-Speed Zero-Delay Folder & DP Image Renderer
- * Renders pre-warmed and high-priority folder DPs synchronously with eager loading,
- * compact AVIF/WebP variants, and clean backdrop until decoded.
+ * Serves IndexedDB-cached folder DPs synchronously from in-memory blob URLs on revisits,
+ * and falls back cleanly to compact AVIF/WebP <picture> variants on first visit.
  */
 const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   src,
@@ -30,18 +37,25 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   onAllFailed
 }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const loadedFromNetworkRef = useRef<boolean>(false);
   const [activeSrc, setActiveSrc] = useState<string>(src);
+  const [cachedBlobUrl, setCachedBlobUrl] = useState<string | null>(() =>
+    getCachedFolderDpUrlSync(src)
+  );
+  const [blobFailed, setBlobFailed] = useState<boolean>(false);
   const [disableModernVariants, setDisableModernVariants] = useState<boolean>(false);
   const [fallbackTried, setFallbackTried] = useState<boolean>(false);
   const [failedCompletely, setFailedCompletely] = useState<boolean>(false);
 
-  const isWarm = isImageWarmInMemory(activeSrc);
+  const activeBlobUrl = !blobFailed ? cachedBlobUrl : null;
+  const isWarm = Boolean(activeBlobUrl) || isImageWarmInMemory(activeSrc);
   const isEager = priority === 'high' || isWarm || activeSrc.startsWith('/');
 
   const handleImgRef = useCallback(
     (node: HTMLImageElement | null) => {
       imgRef.current = node;
       if (node && node.complete && node.naturalWidth > 0) {
+        loadedFromNetworkRef.current = true;
         markImageWarmInMemory(activeSrc);
       }
     },
@@ -49,7 +63,10 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   );
 
   useEffect(() => {
+    loadedFromNetworkRef.current = false;
     setActiveSrc(src);
+    setCachedBlobUrl(getCachedFolderDpUrlSync(src));
+    setBlobFailed(false);
     setDisableModernVariants(false);
     setFallbackTried(false);
     setFailedCompletely(false);
@@ -58,8 +75,28 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
     }
   }, [src]);
 
+  useEffect(() => {
+    if (blobFailed || !activeSrc) return;
+    const syncHit = getCachedFolderDpUrlSync(activeSrc);
+    if (syncHit) {
+      setCachedBlobUrl(syncHit);
+      return;
+    }
+    return subscribeCachedFolderDp(activeSrc, (blobUrl) => {
+      if (!loadedFromNetworkRef.current) {
+        setCachedBlobUrl(blobUrl);
+      }
+    });
+  }, [activeSrc, blobFailed]);
+
   const sources = useMemo(() => resolveOptimizedImageSources(activeSrc), [activeSrc]);
   const hasModernVariants = Boolean(!disableModernVariants && (sources.avif || sources.webp));
+
+  const handleBlobError = () => {
+    invalidateCachedFolderDpUrl(activeSrc);
+    setBlobFailed(true);
+    setCachedBlobUrl(null);
+  };
 
   const handleImageError = () => {
     // First fallback: if AVIF/WebP <source> failed to load or decode, drop <picture> variants and load the original image directly
@@ -70,6 +107,8 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
     if (!fallbackTried && fallbackSrc && fallbackSrc !== activeSrc) {
       setFallbackTried(true);
       setDisableModernVariants(true);
+      setBlobFailed(false);
+      setCachedBlobUrl(getCachedFolderDpUrlSync(fallbackSrc));
       setActiveSrc(fallbackSrc);
       return;
     }
@@ -78,7 +117,16 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
   };
 
   const handleImageLoad = () => {
+    loadedFromNetworkRef.current = true;
     markImageWarmInMemory(activeSrc);
+    // Quietly persist any newly loaded same-origin folder DP into IndexedDB for next visit
+    if (
+      !activeBlobUrl &&
+      activeSrc.startsWith('/') &&
+      !getCachedFolderDpUrlSync(activeSrc)
+    ) {
+      void ensureFolderDpCached(activeSrc, false);
+    }
   };
 
   if (failedCompletely) {
@@ -98,7 +146,30 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
     <div
       className={`${wrapperClassName} bg-gradient-to-br from-slate-200/50 to-slate-300/40 dark:from-zinc-900 dark:to-zinc-800/80`}
     >
-      {hasModernVariants ? (
+      {activeBlobUrl ? (
+        <img
+          ref={handleImgRef}
+          src={activeBlobUrl}
+          alt={alt}
+          draggable={false}
+          loading="eager"
+          decoding="sync"
+          {...({
+            fetchpriority: 'high'
+          } as React.ImgHTMLAttributes<HTMLImageElement>)}
+          referrerPolicy="no-referrer"
+          onLoad={handleImageLoad}
+          onError={handleBlobError}
+          style={{
+            WebkitUserSelect: 'none',
+            userSelect: 'none',
+            WebkitTouchCallout: 'none',
+            touchAction: 'pan-x pan-y',
+            ...imgStyle
+          }}
+          className={`block pointer-events-none select-none ${className}`}
+        />
+      ) : hasModernVariants ? (
         <picture className="block w-full h-full">
           {sources.avif && <source type="image/avif" srcSet={sources.avif} />}
           {sources.webp && <source type="image/webp" srcSet={sources.webp} />}

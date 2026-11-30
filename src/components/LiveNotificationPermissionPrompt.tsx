@@ -19,6 +19,7 @@ import {
 import { LiveNotificationPayload } from '../types';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { useStudy } from '../context/StudyContext';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -105,6 +106,8 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
 
   const shouldShowEntryBanner =
     showEntryPrompt && (!isStandaloneInstalled || permission !== 'granted');
+
+  useModalScrollLock(Boolean(shouldShowEntryBanner || showInstallGuide || showDeniedModal));
 
   useEffect(() => {
     if (!showDeniedModal && !showInstallGuide && !shouldShowEntryBanner) return;
@@ -276,10 +279,11 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
       {/* 2. App Install + Chrome Notification Permission Prompt */}
       {shouldShowEntryBanner && (
         <div
+          data-modal-root="true"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowEntryPrompt(false);
           }}
-          className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[2147483646] flex items-center justify-center p-4 overflow-hidden overscroll-none"
         >
           <div
             aria-hidden="true"
@@ -293,7 +297,8 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
             initial={{ opacity: 0, scale: 0.95, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.78 }}
-            className={`relative z-10 my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-6 ${
+            data-modal-card="true"
+            className={`relative z-10 my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none p-5 sm:p-6 ${
               isOldUi
                 ? 'rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-zinc-100 font-sans'
                 : 'rounded-[28px] liquid-glass-modal text-[#14171F] dark:text-[#F2F4F8]'
@@ -460,10 +465,11 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
       {/* 3. Install App Quick Instructions Modal (Fallback when browser requires manual menu tap) */}
       {showInstallGuide && (
         <div
+          data-modal-root="true"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowInstallGuide(false);
           }}
-          className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none"
         >
           <div
             aria-hidden="true"
@@ -477,7 +483,8 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.2 }}
-            className={`relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto p-5 sm:p-6 ${
+            data-modal-card="true"
+            className={`relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none p-5 sm:p-6 ${
               isOldUi
                 ? 'rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-zinc-100 font-sans'
                 : 'rounded-[26px] liquid-glass-modal text-[#14171F] dark:text-[#F2F4F8]'
@@ -546,10 +553,11 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
       {/* 4. Notification Blocked / Denied Guidance Modal */}
       {showDeniedModal && (
         <div
+          data-modal-root="true"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowDeniedModal(false);
           }}
-          className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none"
         >
           <div
             aria-hidden="true"
@@ -563,7 +571,8 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.2 }}
-            className={`relative z-10 my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-6 ${
+            data-modal-card="true"
+            className={`relative z-10 my-auto w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none p-5 sm:p-6 ${
               isOldUi
                 ? 'rounded-[22px] bg-[#111111] border border-rose-500/40 shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-zinc-100 font-sans'
                 : 'rounded-[28px] liquid-glass-modal text-[#14171F] dark:text-[#F2F4F8]'

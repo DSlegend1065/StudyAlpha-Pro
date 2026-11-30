@@ -959,8 +959,26 @@ button:not(:disabled):active,
 }
 
 /* Study Media Modal / Fullscreen Player Architecture */
+html.modal-open,
 body.modal-open {
   overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+body.modal-open #root {
+  pointer-events: none !important;
+  touch-action: none !important;
+  user-select: none !important;
+}
+
+[data-modal-root="true"] {
+  overscroll-behavior: none !important;
+  touch-action: none;
+}
+
+[data-modal-root="true"] [data-modal-card="true"] {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .study-modal-overlay:not([data-pip-active="true"]),

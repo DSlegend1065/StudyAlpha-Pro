@@ -5,6 +5,7 @@ import { StudyMaterial } from '../types';
 import { FolderIcon } from '../components/FolderIcon';
 import { CustomGoogleEmoji } from '../components/CustomGoogleEmoji';
 import { LectureThumbnail } from '../components/LectureThumbnail';
+import { LecturePreviewRow } from '../components/LecturePreviewRow';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import { isDirectVideoFileUrl } from '../utils/driveUtils';
 import { isCloudFileUrl, prefetchCloudFile } from '../utils/cloudFileStorage';
@@ -14,6 +15,7 @@ import {
 } from '../utils/directDownloadService';
 import { prefetchDriveVideoResolve } from '../services/googleWorkspaceService';
 import { schedulePredictiveVideoPreload } from '../services/predictiveVideoPreloader';
+import { prewarmFolderVideoMidframes } from '../utils/videoMidframeExtractor';
 import {
   ArrowLeft,
   ArrowRight,
@@ -42,8 +44,6 @@ import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
 import { MpsDpVideo } from '../components/MpsDpVideo';
 import { EXCLUSIVE_VAULT_DPS, MPS_GLASS_SOURCES } from '../assets/mpsGlassAssets';
 import { useMotionBlur } from '../context/MotionBlurContext';
-import { analyzeLinkAgainstMaterials } from '../utils/linkIntelligence';
-import { DuplicateLinkAlertBanner } from '../components/DuplicateLinkAlertBanner';
 
 const SUBFOLDER_DEFAULT_DPS: Record<string, string> = {
   lecture: '/lecture-dp.jpg',
@@ -106,15 +106,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
 
-  const pastedLinkAnalysis = useMemo(
-    () =>
-      analyzeLinkAgainstMaterials(localSearch, studyMaterials, subjects, subFolders, {
-        targetSubjectId: selectedSubjectId || undefined,
-        targetSubFolderId: selectedSubFolderId || undefined,
-        includeExclusive: isAdmin || isExclusiveContentUnlocked()
-      }),
-    [localSearch, studyMaterials, subjects, subFolders, selectedSubjectId, selectedSubFolderId, isAdmin]
-  );
   const [isExclusiveLocked, setIsExclusiveLocked] = useState<boolean>(() => {
     if (isAdmin) return false;
     return selectedSubjectId?.startsWith('exclusive_') ? !isExclusiveContentUnlocked() : false;
@@ -240,6 +231,45 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const visibleMaterials = useMemo(() => {
     return activeMaterials.slice(0, visibleCount);
   }, [activeMaterials, visibleCount]);
+
+  // Pre-warm top video thumbnails only for Exclusive Content (regular Lectures use instant black + purple icon previews)
+  useEffect(() => {
+    if (!isExclusiveSubject || isExclusiveLocked || subjectMaterials.length === 0) return;
+    if (selectedSubFolderId && selectedSubFolderId !== 'lecture') return;
+
+    const timer = window.setTimeout(() => {
+      const videoCandidates = subjectMaterials
+        .filter((m) => {
+          const sub = (m.subFolderId || '').trim().toLowerCase();
+          if (sub === 'photos' || m.type === 'photo') return false;
+          if (isExclusiveSubject && exclusiveCategory) {
+            const itemCat = m.categoryFolderId || (sub === 'leaks' ? 'leaks' : 'corn');
+            if (itemCat !== exclusiveCategory) return false;
+          }
+          return (
+            sub === 'lecture' ||
+            sub === 'corn' ||
+            sub === 'leaks' ||
+            m.type === 'video' ||
+            normalizeSubjectId(m.subjectId) === 'marathon'
+          );
+        })
+        .sort((a, b) => {
+          const orderA = typeof a.orderIndex === 'number' ? a.orderIndex : Infinity;
+          const orderB = typeof b.orderIndex === 'number' ? b.orderIndex : Infinity;
+          if (orderA !== orderB) return orderA - orderB;
+          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+        })
+        .map((m) => (m.driveUrl || m.pdfUrl || '').trim())
+        .filter(Boolean);
+
+      if (videoCandidates.length > 0) {
+        prewarmFolderVideoMidframes(videoCandidates, isExclusiveSubject, 6);
+      }
+    }, 120);
+
+    return () => window.clearTimeout(timer);
+  }, [isExclusiveLocked, subjectMaterials, selectedSubFolderId, isExclusiveSubject, exclusiveCategory]);
 
   // Course-progress predictive pre-loading: pre-buffers the next 30 seconds of the highest-probability videos
   // (including Exclusive Content corn/leaks categories and cloudfile:// videos as soon as the vault opens)
@@ -779,24 +809,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         data-bare="true"
                         value={localSearch}
                         onChange={(e) => setLocalSearch(e.target.value)}
-                        placeholder={`Search ${selectedSubFolderId} files or paste a link...`}
+                        placeholder={`Search ${selectedSubFolderId} files...`}
                         className="w-full bg-transparent border-0 text-zinc-200 text-xs sm:text-sm rounded-xl pl-10 pr-4 py-2 placeholder:text-zinc-600 font-medium focus:outline-none"
                       />
                     </div>
                   </div>
-                  {pastedLinkAnalysis.fingerprint.isLikelyLink && (
-                    <DuplicateLinkAlertBanner
-                      analysis={pastedLinkAnalysis}
-                      variant="old"
-                      compact
-                      onClearLink={() => setLocalSearch('')}
-                      onInspectMatch={(match) => {
-                        setLocalSearch('');
-                        handleOpenMaterial(match.material);
-                      }}
-                      inspectButtonLabel="Open Content"
-                    />
-                  )}
                 </div>
 
                 {/* StudyPanda Animated Chapter Filter Tabs */}
@@ -856,6 +873,32 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   {localSearch ? 'No items matched your search query.' : 'No materials have been added to this folder yet.'}
                 </p>
               </div>
+            ) : isLectureFolder && !isExclusiveSubject ? (
+              <div className="flex flex-col gap-2.5 sm:gap-3">
+                {visibleMaterials.map((mat, idx) => {
+                  const lectureRawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
+                  const warmLecture = () => {
+                    if (lectureRawUrl && !isYouTubeMaterial(mat)) {
+                      warmVideoMaterialUrl(lectureRawUrl, false);
+                    }
+                  };
+                  return (
+                    <LecturePreviewRow
+                      key={mat.id}
+                      material={mat}
+                      subjectTitle={subject.title}
+                      index={idx}
+                      variant="old"
+                      isAdmin={isAdmin}
+                      confirmDeleteId={confirmDeleteId}
+                      isLowEndDevice={isLowEndDevice}
+                      onOpen={handleOpenMaterial}
+                      onDelete={handleDelete}
+                      onWarm={warmLecture}
+                    />
+                  );
+                })}
+              </div>
             ) : isLectureFolder ? (
               <div className="sapro-video-grid">
                 {visibleMaterials.map((mat, idx) => {
@@ -887,7 +930,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         title={mat.title}
                         chapter={mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
                         isExclusive={isMatExclusive}
-                        priority={idx < 6}
+                        priority={idx < 8}
                       />
                       <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center pointer-events-none z-10">
                         <div className="w-10 h-10 sm:w-12 sm:h-12 bg-emerald-500 rounded-full flex items-center justify-center text-black shadow-[0_0_24px_rgba(16,185,129,0.55)]">
@@ -1532,7 +1575,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         type="text"
                         value={localSearch}
                         onChange={(e) => setLocalSearch(e.target.value)}
-                        placeholder={`Search ${selectedSubFolderId} materials or paste a link...`}
+                        placeholder={`Search ${selectedSubFolderId} materials...`}
                         className="w-full rounded-full liquid-acrylic-input pl-11 pr-9 py-2.5 text-sm font-medium text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 transition"
                       />
                       {localSearch && (
@@ -1545,19 +1588,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       )}
                     </div>
                   </div>
-                  {pastedLinkAnalysis.fingerprint.isLikelyLink && (
-                    <DuplicateLinkAlertBanner
-                      analysis={pastedLinkAnalysis}
-                      variant="adaptive"
-                      compact
-                      onClearLink={() => setLocalSearch('')}
-                      onInspectMatch={(match) => {
-                        setLocalSearch('');
-                        handleOpenMaterial(match.material);
-                      }}
-                      inspectButtonLabel="Open Content"
-                    />
-                  )}
 
                   {chapters.length > 0 && (
                     <ElasticScrollRow className="py-0.5">
@@ -1611,19 +1641,37 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
             {/* Materials Grid */}
             {isCatalogSyncing && activeMaterials.length === 0 ? (
-              <div className="sapro-video-grid">
-                {Array.from({ length: 6 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-[26px] liquid-acrylic-card overflow-hidden p-4 space-y-3 animate-pulse"
-                  >
-                    <div className="aspect-video w-full rounded-[18px] bg-slate-800/60" />
-                    <div className="h-4 w-3/4 rounded-full bg-slate-700/50" />
-                    <div className="h-3 w-1/2 rounded-full bg-slate-700/40" />
-                    <div className="h-8 w-full rounded-full bg-slate-700/35 mt-2" />
-                  </div>
-                ))}
-              </div>
+              isLectureFolder && !isExclusiveSubject ? (
+                <div className="flex flex-col gap-2.5 sm:gap-3">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-3 sm:gap-4 rounded-[18px] sm:rounded-[20px] p-2.5 sm:p-3.5 bg-white/80 dark:bg-[#121624]/80 border border-slate-200/70 dark:border-white/[0.06] animate-pulse"
+                    >
+                      <div className="w-[112px] h-[66px] sm:w-[144px] sm:h-[82px] shrink-0 rounded-xl bg-slate-900/90" />
+                      <div className="flex-1 space-y-2.5">
+                        <div className="h-4 w-3/4 rounded-full bg-slate-300/60 dark:bg-slate-700/50" />
+                        <div className="h-3 w-1/2 rounded-full bg-slate-300/45 dark:bg-slate-700/35" />
+                      </div>
+                      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-200/70 dark:bg-slate-800/70 shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="sapro-video-grid">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-[26px] liquid-acrylic-card overflow-hidden p-4 space-y-3 animate-pulse"
+                    >
+                      <div className="aspect-video w-full rounded-[18px] bg-slate-800/60" />
+                      <div className="h-4 w-3/4 rounded-full bg-slate-700/50" />
+                      <div className="h-3 w-1/2 rounded-full bg-slate-700/40" />
+                      <div className="h-8 w-full rounded-full bg-slate-700/35 mt-2" />
+                    </div>
+                  ))}
+                </div>
+              )
             ) : activeMaterials.length === 0 ? (
               <div className="rounded-[28px] liquid-acrylic-card p-12 text-center space-y-2.5">
                 <Layers className="w-9 h-9 mx-auto text-[#5A6275] dark:text-[#9AA3B8]" />
@@ -1635,6 +1683,32 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     ? 'No items matched your search query.'
                     : 'No materials have been added to this folder yet.'}
                 </p>
+              </div>
+            ) : isLectureFolder && !isExclusiveSubject ? (
+              <div className="flex flex-col gap-2.5 sm:gap-3">
+                {visibleMaterials.map((mat, idx) => {
+                  const lectureRawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
+                  const warmLecture = () => {
+                    if (lectureRawUrl && !isYouTubeMaterial(mat)) {
+                      warmVideoMaterialUrl(lectureRawUrl, false);
+                    }
+                  };
+                  return (
+                    <LecturePreviewRow
+                      key={mat.id}
+                      material={mat}
+                      subjectTitle={subject.title}
+                      index={idx}
+                      variant="varom"
+                      isAdmin={isAdmin}
+                      confirmDeleteId={confirmDeleteId}
+                      isLowEndDevice={isLowEndDevice}
+                      onOpen={handleOpenMaterial}
+                      onDelete={handleDelete}
+                      onWarm={warmLecture}
+                    />
+                  );
+                })}
               </div>
             ) : isLectureFolder ? (
               <div className="sapro-video-grid">
@@ -1666,7 +1740,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         title={mat.title}
                         chapter={mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
                         isExclusive={isMatExclusive}
-                        priority={idx < 6}
+                        priority={idx < 8}
                       />
 
                       <div className="absolute bottom-1.5 right-1.5 sm:bottom-2.5 sm:right-2.5 z-20 inline-flex items-center gap-1 text-[9px] sm:text-[11px] font-mono font-extrabold bg-black/75 text-white px-1.5 sm:px-2.5 py-0.5 rounded-full">

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { Send, X } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 interface TelegramModalProps {
   isOpen: boolean;
@@ -12,6 +13,8 @@ interface TelegramModalProps {
 export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose }) => {
   const { uiMode } = useStudy();
   const isOldUi = uiMode === 'old';
+
+  useModalScrollLock(isOpen);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -25,16 +28,18 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
 
   const modalContent = isOldUi ? (
     <div
+      data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md font-sans text-zinc-100 select-none overflow-y-auto"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md font-sans text-zinc-100 select-none overflow-hidden overscroll-none"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.36, 1] }}
-        className="relative z-10 my-auto w-full max-w-sm rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.85)] p-6 space-y-4 text-center"
+        data-modal-card="true"
+        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.85)] p-6 space-y-4 text-center"
       >
         <button
           type="button"
@@ -85,17 +90,19 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
     </div>
   ) : (
     <div
+      data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 select-none overflow-y-auto"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 select-none overflow-hidden overscroll-none"
     >
       <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-[28px] liquid-glass-modal p-6 space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
+        data-modal-card="true"
+        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] liquid-glass-modal p-6 space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
       >
         <button
           onClick={onClose}

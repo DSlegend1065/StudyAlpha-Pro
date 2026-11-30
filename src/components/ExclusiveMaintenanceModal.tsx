@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { Construction, Wrench, ShieldAlert, Clock, X } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 export interface ExclusiveMaintenanceModalProps {
   isOpen: boolean;
@@ -16,6 +17,8 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
 }) => {
   const { uiMode, soundEnabled, hapticsEnabled } = useStudy();
   const isOldUi = uiMode === 'old';
+
+  useModalScrollLock(isOpen);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -36,16 +39,17 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
 
   return createPortal(
     <div
+      data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleDismiss();
       }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none"
     >
       <div
         aria-hidden="true"
         className={
           isOldUi
-            ? 'fixed inset-0 pointer-events-none bg-black/82 animate-backdropFade'
+            ? 'fixed inset-0 pointer-events-none bg-black/82 backdrop-blur-md animate-backdropFade'
             : 'liquid-glass-backdrop animate-backdropFade'
         }
       />
@@ -53,7 +57,8 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
         initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 620, damping: 36, mass: 0.52 }}
-        className={`relative z-10 w-full max-w-md my-auto overflow-hidden ${
+        data-modal-card="true"
+        className={`relative z-10 w-full max-w-md my-auto max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none ${
           isOldUi
             ? 'rounded-2xl bg-[#0B1120] border border-amber-500/35 p-5 sm:p-6 text-white shadow-2xl'
             : 'rounded-[28px] liquid-glass-modal p-5 sm:p-7 text-[#14171F] dark:text-[#F2F4F8]'
