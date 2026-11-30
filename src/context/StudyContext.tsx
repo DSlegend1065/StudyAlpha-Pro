@@ -61,6 +61,12 @@ import {
   saveWorkerBaseUrlToCloudAndLocal
 } from '../services/streamingConfigService';
 import {
+  SaProKeyCodeConfig,
+  getCachedSaProKeyCodeConfig,
+  subscribeToSaProKeyCodeConfig,
+  saveSaProKeyCodeRequirement
+} from '../services/saProKeyCodeConfigService';
+import {
   DEFAULT_DRIVE_GMAIL,
   getAccessTokenSync,
   subscribeToDriveTokenState,
@@ -139,6 +145,9 @@ interface StudyContextType {
   switchUiMode: (mode: UiExperienceMode) => void;
   streamWorkerBaseUrl: string;
   updateStreamWorkerBaseUrl: (url: string) => Promise<{ ok: boolean; normalized: string; syncedCloud: boolean; error?: string }>;
+  saProKeyCodeRequired: boolean;
+  saProKeyCodeConfig: SaProKeyCodeConfig;
+  setSaProKeyCodeRequired: (required: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
   driveAccessToken: string | null;
   driveConnectedEmail: string | null;
   isDriveSigningIn: boolean;
@@ -602,6 +611,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activePreviewMaterial, setActivePreviewMaterial] = useState<StudyMaterial | null>(null);
   const [streamWorkerBaseUrl, setStreamWorkerBaseUrl] = useState<string>(() => getStoredWorkerBaseUrl());
+  const [saProKeyCodeConfig, setSaProKeyCodeConfig] = useState<SaProKeyCodeConfig>(() =>
+    getCachedSaProKeyCodeConfig()
+  );
   const [driveAccessToken, setDriveAccessToken] = useState<string | null>(() => getAccessTokenSync());
   const [driveConnectedEmail, setDriveConnectedEmail] = useState<string | null>(null);
   const [isDriveSigningIn, setIsDriveSigningIn] = useState<boolean>(false);
@@ -609,6 +621,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     const unsub = subscribeToWorkerBaseUrl((nextUrl) => {
       setStreamWorkerBaseUrl(nextUrl);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeToSaProKeyCodeConfig((nextConfig) => {
+      setSaProKeyCodeConfig(nextConfig);
     });
     return () => unsub();
   }, []);
@@ -2248,6 +2267,31 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [authUser?.email, recognizedDeviceName]
   );
 
+  const setSaProKeyCodeRequired = useCallback(
+    async (
+      required: boolean
+    ): Promise<{ ok: boolean; syncedCloud: boolean; error?: string }> => {
+      if (!isAdmin) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          error: 'Only verified admins can change the live SA-PRO keycode setting.'
+        };
+      }
+      const updater = authUser?.displayName || authUser?.email || 'Admin';
+      const result = await saveSaProKeyCodeRequirement(required, updater);
+      if (result.ok) {
+        setSaProKeyCodeConfig(result.config);
+      }
+      return {
+        ok: result.ok,
+        syncedCloud: result.syncedCloud,
+        error: result.error
+      };
+    },
+    [isAdmin, authUser?.displayName, authUser?.email]
+  );
+
   const connectGoogleDriveAccount = useCallback(
     async (preferredEmail: string = DEFAULT_DRIVE_GMAIL): Promise<boolean> => {
       setIsDriveSigningIn(true);
@@ -2356,6 +2400,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       switchUiMode,
       streamWorkerBaseUrl,
       updateStreamWorkerBaseUrl,
+      saProKeyCodeRequired: saProKeyCodeConfig.requireSaProKeyCode,
+      saProKeyCodeConfig,
+      setSaProKeyCodeRequired,
       driveAccessToken,
       driveConnectedEmail,
       isDriveSigningIn,
@@ -2420,6 +2467,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       switchUiMode,
       streamWorkerBaseUrl,
       updateStreamWorkerBaseUrl,
+      saProKeyCodeConfig,
+      setSaProKeyCodeRequired,
       driveAccessToken,
       driveConnectedEmail,
       isDriveSigningIn,

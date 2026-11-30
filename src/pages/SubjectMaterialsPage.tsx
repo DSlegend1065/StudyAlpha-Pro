@@ -107,6 +107,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     setActivePreviewMaterial,
     deleteStudyMaterial,
     isAdmin,
+    saProKeyCodeRequired,
     soundEnabled,
     hapticsEnabled,
     showToast,
@@ -144,6 +145,17 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   useEffect(() => {
     setVisibleCount(24);
   }, [selectedChapter, localSearch, exclusiveCategory]);
+
+  // If an admin turns OFF the live SA-PRO keycode requirement while the SA-PRO prompt is open, unlock immediately
+  useEffect(() => {
+    if (!saProKeyCodeRequired && isDeviceKeyModalOpen) {
+      setIsDeviceKeyModalOpen(false);
+      if (pendingMaterial) {
+        setActivePreviewMaterial(pendingMaterial);
+        setPendingMaterial(null);
+      }
+    }
+  }, [saProKeyCodeRequired, isDeviceKeyModalOpen, pendingMaterial, setActivePreviewMaterial]);
 
   const normalizeSubjectId = (rawId: string | undefined | null): string => {
     const clean = (rawId || '').trim().toLowerCase().replace(/^aarambh[_-]/, '');
@@ -416,6 +428,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     if (
       !isAdmin &&
       !isOldUi &&
+      saProKeyCodeRequired &&
       !isExclusiveMaterial(normalizedMat) &&
       !isYouTubeMaterial(normalizedMat) &&
       !isDeviceVerified()

@@ -2,11 +2,6 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { StudyMaterial } from '../types';
-import { getAutoLectureThumbnail } from '../utils/driveUtils';
-import {
-  uploadFileToCloudFirestore,
-  formatFileBytes
-} from '../utils/cloudFileStorage';
 import {
   UploadCloud,
   Download,
@@ -85,7 +80,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     completeOnboardingChoice,
     authUser,
     authLoading,
-    signInWithGoogle
+    signInWithGoogle,
+    saProKeyCodeRequired,
+    setSaProKeyCodeRequired
   } = useStudy();
 
   const isPrimaryAdminGoogleSignedIn = Boolean(
@@ -130,6 +127,33 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [isCheckingToday, setIsCheckingToday] = useState(false);
   const [isClearingToday, setIsClearingToday] = useState(false);
   const [confirmClearToday, setConfirmClearToday] = useState(false);
+  const [isTogglingSaProKey, setIsTogglingSaProKey] = useState(false);
+
+  const handleQuickToggleSaProKey = async () => {
+    if (isTogglingSaProKey) return;
+    const nextValue = !saProKeyCodeRequired;
+    setIsTogglingSaProKey(true);
+    playSound('click', soundEnabled);
+    try {
+      const res = await setSaProKeyCodeRequired(nextValue);
+      if (res.ok) {
+        playSound('success', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        showToast(
+          nextValue
+            ? 'Live SA-PRO keycode requirement is now ON.'
+            : 'Live SA-PRO keycode requirement is now OFF (SA-PRO only).',
+          'success'
+        );
+      } else {
+        showToast(res.error || 'Could not update SA-PRO keycode setting.', 'error');
+      }
+    } catch {
+      showToast('Could not update SA-PRO keycode setting.', 'error');
+    } finally {
+      setIsTogglingSaProKey(false);
+    }
+  };
 
   const [aiStatusData, setAiStatusData] = useState<{
     configured: boolean;
@@ -287,22 +311,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [newSubFolderId, setNewSubFolderId] = useState('lecture');
   const [newCategoryFolderId, setNewCategoryFolderId] = useState<'corn' | 'leaks'>('corn');
   const [newUrl, setNewUrl] = useState('');
-  const [newThumbnailUrl, setNewThumbnailUrl] = useState('');
-  const [newChapter, setNewChapter] = useState('');
-  const [newSize, setNewSize] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isUploadingDeviceFile, setIsUploadingDeviceFile] = useState(false);
-  const [deviceUploadStatus, setDeviceUploadStatus] = useState('');
-  const [deviceUploadPct, setDeviceUploadPct] = useState(0);
-  const [uploadedDeviceFileName, setUploadedDeviceFileName] = useState('');
   const [materialsSearch, setMaterialsSearch] = useState('');
   const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
   const [editingStreamMatId, setEditingStreamMatId] = useState<string | null>(null);
   const [editPrimaryUrl, setEditPrimaryUrl] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const directFileUploadInputRef = useRef<HTMLInputElement>(null);
-  const lectureDpInputRef = useRef<HTMLInputElement>(null);
   const editDpInputRef = useRef<HTMLInputElement>(null);
   const [editingMaterialForDp, setEditingMaterialForDp] = useState<StudyMaterial | null>(null);
 
@@ -379,50 +394,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       .slice(0, 40);
   }, [studyMaterials, materialsSearch]);
 
-  const handleDirectDeviceFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsUploadingDeviceFile(true);
-    setDeviceUploadPct(5);
-    setDeviceUploadStatus('Preparing file for live cloud upload...');
-    setUploadedDeviceFileName(file.name);
-
-    if (!newTitle.trim()) {
-      const cleanName = file.name
-        .replace(/\.[^/.]+$/, '')
-        .replace(/[-_]/g, ' ')
-        .replace(/\b\w/g, (c) => c.toUpperCase());
-      setNewTitle(cleanName);
-    }
-    if (!newSize.trim()) {
-      setNewSize(formatFileBytes(file.size));
-    }
-
-    try {
-      const uploaded = await uploadFileToCloudFirestore(file, (pct, msg) => {
-        setDeviceUploadPct(pct);
-        setDeviceUploadStatus(msg);
-      });
-      setNewUrl(uploaded.cloudUrl);
-      if (uploaded.fileType === 'photo' && !newThumbnailUrl) {
-        setNewThumbnailUrl(uploaded.cloudUrl);
-      }
-      playSound('success', soundEnabled);
-      triggerHaptic('success', hapticsEnabled);
-      showToast(`"${file.name}" uploaded to Cloud! Click Save Lesson to publish live.`, 'success');
-    } catch (err: any) {
-      showToast(err?.message || 'Could not upload file to cloud', 'error');
-      setUploadedDeviceFileName('');
-    } finally {
-      setIsUploadingDeviceFile(false);
-      setDeviceUploadStatus('');
-      setDeviceUploadPct(0);
-      e.target.value = '';
-    }
-  };
-
-  const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>, isEditMode = false) => {
+  const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -438,7 +410,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         const img = new window.Image();
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          const maxDim = isEditMode ? 480 : newSubFolderId === 'photos' ? 960 : 480;
+          const maxDim = 480;
           let width = img.width;
           let height = img.height;
           if (width > maxDim || height > maxDim) {
@@ -453,22 +425,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
-          if (ctx) {
+          if (ctx && editingMaterialForDp) {
             ctx.drawImage(img, 0, 0, width, height);
             const compressedBase64 = canvas.toDataURL('image/jpeg', 0.75);
-
-            if (isEditMode && editingMaterialForDp) {
-              updateStudyMaterial(editingMaterialForDp.id, { thumbnailUrl: compressedBase64 });
-              showToast(`Updated photo for "${editingMaterialForDp.title}".`, 'success');
-              setEditingMaterialForDp(null);
-            } else {
-              setNewThumbnailUrl(compressedBase64);
-              // If the user is adding to the Photos subfolder and hasn't entered a link, use the photo as the primary URL too
-              if (newSubFolderId === 'photos' && !newUrl.trim()) {
-                setNewUrl(compressedBase64);
-              }
-              showToast('Photo ready for live cloud sync.', 'success');
-            }
+            updateStudyMaterial(editingMaterialForDp.id, { thumbnailUrl: compressedBase64 });
+            showToast(`Updated photo for "${editingMaterialForDp.title}".`, 'success');
+            setEditingMaterialForDp(null);
             playSound('pop', soundEnabled);
             triggerHaptic('medium', hapticsEnabled);
           }
@@ -482,9 +444,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const handleAddMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveUrl = newUrl.trim() || (newSubFolderId === 'photos' ? newThumbnailUrl.trim() : '');
+    const effectiveUrl = newUrl.trim();
     if (!newTitle.trim() || !effectiveUrl) {
-      showToast('Please enter a title and either paste a link or upload a file from your device', 'error');
+      showToast('Please enter the material name and link', 'error');
       return;
     }
 
@@ -516,20 +478,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         subFolderId: newSubFolderId,
         categoryFolderId: newSubjectId === 'exclusive_content' ? newCategoryFolderId : undefined,
         driveUrl: effectiveUrl,
-        thumbnailUrl: newThumbnailUrl.trim() || undefined,
         type: inferredType,
-        chapter: newChapter.trim() || 'General',
-        size:
-          newSize.trim() ||
-          (isPhoto ? 'Photo' : inferredType === 'video' ? 'HD Video' : 'PDF')
+        chapter: 'General',
+        size: isPhoto ? 'Photo' : inferredType === 'video' ? 'HD Video' : 'PDF'
       });
 
       setNewTitle('');
       setNewUrl('');
-      setNewThumbnailUrl('');
-      setNewChapter('');
-      setNewSize('');
-      setUploadedDeviceFileName('');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
       showToast('Lesson saved & broadcasted live to all devices.', 'success');
@@ -844,6 +799,67 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           </div>
         </div>
 
+        {/* Live SA-PRO Keycode Quick Control Strip (SA-PRO Only) */}
+        <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-8 h-8 rounded-[12px] flex items-center justify-center shrink-0 text-white ${
+                saProKeyCodeRequired
+                  ? 'bg-gradient-to-br from-emerald-500 to-teal-600'
+                  : 'bg-gradient-to-br from-amber-500 to-orange-500'
+              }`}
+            >
+              <Key className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs sm:text-sm font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                  Live SA-PRO Keycode
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    saProKeyCodeRequired
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {saProKeyCodeRequired ? 'Required (ON)' : 'Bypassed (OFF)'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-medium truncate">
+                Controls SA-PRO access key prompt live across all devices (Exclusive codes stay locked).
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={saProKeyCodeRequired}
+            aria-label="Toggle live SA-PRO keycode requirement"
+            disabled={isTogglingSaProKey}
+            onClick={handleQuickToggleSaProKey}
+            className="no-liquid inline-flex items-center gap-2.5 self-start sm:self-center shrink-0 px-3 py-1.5 rounded-full liquid-acrylic-tile cursor-pointer disabled:opacity-60"
+          >
+            <span className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+              {isTogglingSaProKey ? 'Syncing...' : saProKeyCodeRequired ? 'ON' : 'OFF'}
+            </span>
+            <span
+              className={`relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                saProKeyCodeRequired
+                  ? 'bg-emerald-500'
+                  : 'bg-slate-400/75 dark:bg-slate-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                  saProKeyCodeRequired ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+
         {/* Liquid Droplet Admin Tab Bar */}
         <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
           <ElasticScrollRow>
@@ -897,25 +913,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 Add New Lesson or File
               </h2>
               <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                Pick a subject and folder, paste your link, and click save.
+                Pick a subject and folder, enter the material name and link, and click Save Lesson.
               </p>
             </div>
 
             <form onSubmit={handleAddMaterial} className="space-y-5">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                  Title <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Example: Light Chapter - Part 1"
-                  className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-sm text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
-                />
-              </div>
-
               <div className="space-y-2">
                 <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
                   <FolderOpen className="w-4 h-4 text-sky-600 dark:text-sky-400" />
@@ -1024,168 +1026,32 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </div>
               )}
 
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                    Resource Link (or Upload File from Device) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="file"
-                    ref={directFileUploadInputRef}
-                    accept="video/*,image/*,application/pdf,.mp4,.webm,.mov,.pdf,.jpg,.jpeg,.png"
-                    onChange={handleDirectDeviceFileSelect}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => directFileUploadInputRef.current?.click()}
-                    disabled={isUploadingDeviceFile}
-                    className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>
-                      {isUploadingDeviceFile
-                        ? `Uploading (${deviceUploadPct}%)...`
-                        : 'Upload File from Device'}
-                    </span>
-                  </button>
-                </div>
-
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                  Material Name <span className="text-rose-500">*</span>
+                </label>
                 <input
                   type="text"
-                  required={!newThumbnailUrl || newSubFolderId !== 'photos'}
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="Enter material name"
+                  className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-sm text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                  Link <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
                   value={newUrl}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNewUrl(val);
-                    const autoThumb = getAutoLectureThumbnail(val);
-                    if (
-                      autoThumb &&
-                      (!newThumbnailUrl ||
-                        newThumbnailUrl.includes('drive.google.com/thumbnail') ||
-                        newThumbnailUrl.includes('img.youtube.com'))
-                    ) {
-                      setNewThumbnailUrl(autoThumb);
-                    }
-                  }}
-                  placeholder="Paste Video, PDF, or Image link"
+                  onChange={(e) => setNewUrl(e.target.value)}
+                  placeholder="Paste material link"
                   className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                 />
-
-                {isUploadingDeviceFile && deviceUploadStatus && (
-                  <div className="p-3 rounded-[16px] bg-sky-500/12 border border-sky-500/30 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-mono font-bold text-sky-700 dark:text-sky-300">
-                      <span>{deviceUploadStatus}</span>
-                      <span>{deviceUploadPct}%</span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-200"
-                        style={{ width: `${Math.max(5, deviceUploadPct)}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {uploadedDeviceFileName && !isUploadingDeviceFile && (
-                  <p className="text-xs font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                    ✓ Cloud file ready: {uploadedDeviceFileName}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-2.5 pt-1">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
-                    Cover Photo (Optional)
-                  </label>
-                  <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
-                    Shown only on this lesson
-                  </span>
-                </div>
-
-                <input
-                  type="file"
-                  ref={lectureDpInputRef}
-                  accept="image/*"
-                  onChange={(e) => handleImageFileSelect(e, false)}
-                  className="hidden"
-                />
-
-                {newThumbnailUrl ? (
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-[18px] liquid-acrylic-tile">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={newThumbnailUrl}
-                        alt="Cover preview"
-                        className="w-12 h-12 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
-                          Photo added
-                        </p>
-                        <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] truncate">
-                          Ready to save with this lesson
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => lectureDpInputRef.current?.click()}
-                        className="liquid-btn px-3.5 py-1.5 rounded-full liquid-acrylic-tile text-xs font-bold cursor-pointer min-h-[36px]"
-                      >
-                        Change
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNewThumbnailUrl('')}
-                        className="liquid-btn p-2 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 cursor-pointer"
-                        title="Remove photo"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => lectureDpInputRef.current?.click()}
-                    className="liquid-btn w-full flex items-center justify-center gap-2 py-3.5 px-5 rounded-full border border-dashed border-black/20 dark:border-white/25 hover:border-sky-500 liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer min-h-[48px]"
-                  >
-                    <UploadCloud className="w-4 h-4 text-sky-500" />
-                    <span>Choose Photo from Device</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                    Chapter Name (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={newChapter}
-                    onChange={(e) => setNewChapter(e.target.value)}
-                    placeholder="Example: Chapter 1"
-                    className="w-full rounded-full liquid-acrylic-input px-4 py-2.5 text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                    Size or Length (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={newSize}
-                    onChange={(e) => setNewSize(e.target.value)}
-                    placeholder="Example: 2 MB or 45 Min"
-                    className="w-full rounded-full liquid-acrylic-input px-4 py-2.5 text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
-                  />
-                </div>
               </div>
 
               <button
@@ -1229,7 +1095,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               type="file"
               ref={editDpInputRef}
               accept="image/*"
-              onChange={(e) => handleImageFileSelect(e, true)}
+              onChange={handleImageFileSelect}
               className="hidden"
             />
 

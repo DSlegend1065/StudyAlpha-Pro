@@ -130,6 +130,15 @@ service cloud.firestore {
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
+    function isValidSaProKeyCodeConfig(data) {
+      return data.keys().hasAll(['requireSaProKeyCode', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['requireSaProKeyCode', 'updatedAt', 'updatedBy', 'updatedAtMs']) &&
+        data.requireSaProKeyCode is bool &&
+        data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64 &&
+        data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedBy.size() <= 120 &&
+        (!('updatedAtMs' in data) || data.updatedAtMs is number);
+    }
+
     // Connection validation document for startup check
     match /test/{docId} {
       allow get: if docId == 'connection';
@@ -240,8 +249,12 @@ service cloud.firestore {
     match /liveMaterialsConfig/{docId} {
       allow get: if isValidId(docId);
       allow list: if request.time != null;
-      allow create, update: if isValidId(docId) && incoming().keys().size() <= 20;
-      allow delete: if isValidId(docId);
+      allow create, update: if isValidId(docId) && (
+        docId == 'saProKeyCodeConfig'
+          ? isValidSaProKeyCodeConfig(incoming())
+          : incoming().keys().size() <= 20
+      );
+      allow delete: if isValidId(docId) && docId != 'saProKeyCodeConfig';
     }
 
     match /live_classes/{classId} {

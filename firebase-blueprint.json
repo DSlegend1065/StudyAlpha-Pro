@@ -315,6 +315,29 @@
         }
       },
       "required": ["workerBaseUrl"]
+    },
+    "SaProKeyCodeConfig": {
+      "title": "SaProKeyCodeConfig",
+      "description": "Live toggle controlled from Admin Portal to turn the SA-PRO access keycode requirement ON or OFF across all devices (does not affect Exclusive Content codes).",
+      "type": "object",
+      "properties": {
+        "requireSaProKeyCode": {
+          "type": "boolean",
+          "description": "When true, students must verify an SA-PRO access keycode before opening regular Study Alpha Pro materials. When false, the SA-PRO keycode prompt is bypassed live."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAtMs": {
+          "type": "integer"
+        }
+      },
+      "required": ["requireSaProKeyCode", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -336,7 +359,7 @@
     },
     "/liveMaterialsConfig/{docId}": {
       "schema": { "$ref": "#/entities/StreamingEngineConfig" },
-      "description": "Runtime configuration documents including Cloudflare Worker streaming engine settings and global device restart signals."
+      "description": "Runtime configuration documents including Cloudflare Worker streaming engine settings, live SA-PRO keycode requirement toggle (saProKeyCodeConfig), and global device restart signals."
     },
     "/live_classes/{classId}": {
       "schema": { "$ref": "#/entities/LiveClassSession" },

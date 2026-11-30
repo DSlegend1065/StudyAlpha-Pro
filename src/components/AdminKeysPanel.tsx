@@ -37,6 +37,7 @@ import {
   saveCustomExclusiveKey
 } from './ExclusiveSecretCodeModal';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { useStudy } from '../context/StudyContext';
 
 interface AdminKeysPanelProps {
   soundEnabled: boolean;
@@ -58,6 +59,9 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
   hapticsEnabled,
   showToast
 }) => {
+  const { saProKeyCodeRequired, saProKeyCodeConfig, setSaProKeyCodeRequired } = useStudy();
+  const [isTogglingSaProKey, setIsTogglingSaProKey] = useState(false);
+
   const [allAdminKeysCache, setAllAdminKeysCache] = useState<Record<string, KeyRecordData>>(
     () => buildCanonicalKeysMap()
   );
@@ -73,6 +77,36 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
   );
   const [confirmUploadAll, setConfirmUploadAll] = useState(false);
   const [confirmNewBatch, setConfirmNewBatch] = useState(false);
+
+  const handleToggleSaProKeyRequirement = async () => {
+    if (isTogglingSaProKey) return;
+    const nextValue = !saProKeyCodeRequired;
+    setIsTogglingSaProKey(true);
+    playSound('click', soundEnabled);
+    try {
+      const res = await setSaProKeyCodeRequired(nextValue);
+      if (res.ok) {
+        playSound('success', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        showToast(
+          nextValue
+            ? res.syncedCloud
+              ? 'Live SA-PRO keycode requirement turned ON for all users.'
+              : 'SA-PRO keycode turned ON locally (will sync when online).'
+            : res.syncedCloud
+            ? 'Live SA-PRO keycode requirement turned OFF — students can open SA-PRO materials without a keycode.'
+            : 'SA-PRO keycode turned OFF locally (will sync when online).',
+          'success'
+        );
+      } else {
+        showToast(res.error || 'Could not update SA-PRO keycode setting.', 'error');
+      }
+    } catch {
+      showToast('Could not update SA-PRO keycode setting.', 'error');
+    } finally {
+      setIsTogglingSaProKey(false);
+    }
+  };
 
   useEffect(() => {
     setAllAdminKeysCache(buildCanonicalKeysMap());
@@ -200,6 +234,77 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* 0. Live SA-PRO Keycode Requirement Toggle (SA-PRO Only) */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px] text-white shadow-sm transition-colors ${
+                saProKeyCodeRequired
+                  ? 'bg-gradient-to-br from-emerald-500 to-teal-600'
+                  : 'bg-gradient-to-br from-amber-500 to-orange-500'
+              }`}
+            >
+              <Key className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                  Live SA-PRO Keycode Requirement
+                </h2>
+                <span
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                    saProKeyCodeRequired
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {saProKeyCodeRequired ? 'ON · Key Required' : 'OFF · Open Access'}
+                </span>
+              </div>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-1 leading-relaxed">
+                {saProKeyCodeRequired
+                  ? 'Students must verify an SA-PRO keycode before opening Study Alpha Pro materials. Turn OFF to let students access SA-PRO content directly.'
+                  : 'SA-PRO keycode verification is currently paused live. Students can open Study Alpha Pro materials without entering a keycode.'}
+              </p>
+              <p className="text-[11px] text-[#5A6275]/90 dark:text-[#9AA3B8]/90 font-semibold mt-1.5">
+                Only SA-PRO keycodes are affected — Exclusive Content &amp; Admin Portal codes remain unchanged.
+                {saProKeyCodeConfig.updatedAtMs > 0 && (
+                  <>
+                    {' · '}Updated {new Date(saProKeyCodeConfig.updatedAtMs).toLocaleString()}
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 self-start sm:self-center shrink-0">
+            <span className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+              {isTogglingSaProKey ? 'Saving...' : saProKeyCodeRequired ? 'ON' : 'OFF'}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={saProKeyCodeRequired}
+              aria-label="Toggle live SA-PRO keycode requirement"
+              disabled={isTogglingSaProKey}
+              onClick={handleToggleSaProKeyRequirement}
+              className={`no-liquid relative inline-flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors duration-200 cursor-pointer disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+                saProKeyCodeRequired
+                  ? 'bg-emerald-500 shadow-[0_0_16px_rgba(16,185,129,0.35)]'
+                  : 'bg-slate-400/70 dark:bg-slate-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 ${
+                  saProKeyCodeRequired ? 'translate-x-6' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* 1. Clear Overview Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="rounded-[24px] liquid-acrylic-card p-4">
