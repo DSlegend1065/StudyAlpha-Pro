@@ -13,6 +13,7 @@ import {
   buildDesktopVlcProtocolUrl
 } from '../utils/driveUtils';
 import mpegts from 'mpegts.js';
+import { reportDetectedVideoDuration } from '../utils/videoDurationService';
 import {
   DEFAULT_DRIVE_GMAIL,
   GoogleDriveVideoFile,
@@ -520,6 +521,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     () => (initialResolvedDurationSec > 0 ? initialResolvedDurationSec : 0)
   );
   const [bufferedPct, setBufferedPct] = useState<number>(0);
+
+  useEffect(() => {
+    const effectiveDur =
+      isMpegTsDetected && tsTotalDurationSec > 0 ? tsTotalDurationSec : duration;
+    const rawMaterialUrl = (material.driveUrl || material.pdfUrl || '').trim();
+    if (rawMaterialUrl && Number.isFinite(effectiveDur) && effectiveDur > 0.5) {
+      reportDetectedVideoDuration(rawMaterialUrl, effectiveDur);
+    }
+  }, [material.driveUrl, material.pdfUrl, duration, tsTotalDurationSec, isMpegTsDetected]);
   const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
   const [scrubPreviewTime, setScrubPreviewTime] = useState<number | null>(null);
   const [hoverScrubTime, setHoverScrubTime] = useState<number | null>(null);

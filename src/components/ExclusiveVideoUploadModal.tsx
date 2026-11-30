@@ -21,6 +21,11 @@ import {
 } from '../utils/cloudFileStorage';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { extractMidframeFromFile } from '../utils/videoMidframeExtractor';
+import {
+  probeFileVideoDuration,
+  detectVideoDuration,
+  formatVideoDuration
+} from '../utils/videoDurationService';
 import { useModalScrollLock } from '../utils/useModalScrollLock';
 
 interface ExclusiveVideoUploadModalProps {
@@ -74,6 +79,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef<boolean>(false);
+  const lastDurationProbeUrlRef = useRef<string>('');
 
   useModalScrollLock(isOpen);
 
@@ -159,6 +165,11 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
     if (isVideo) {
       setSubFolderId('lecture');
+      void probeFileVideoDuration(file).then((durSec) => {
+        if (durSec !== null && durSec > 0.5) {
+          setCustomSize(formatVideoDuration(durSec));
+        }
+      });
       if (isExclusive) {
         setIsRecognizing(true);
         setRecognitionStatus('Capturing exact 50% middle frame DP...');
@@ -195,6 +206,20 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       playSound('pop', soundEnabled);
     } else {
       setRecognitionStatus('');
+    }
+
+    if (
+      (subFolderId === 'lecture' || isExclusive) &&
+      trimmed &&
+      /^https?:\/\//i.test(trimmed) &&
+      trimmed !== lastDurationProbeUrlRef.current
+    ) {
+      lastDurationProbeUrlRef.current = trimmed;
+      void detectVideoDuration(trimmed, { priority: true }).then((durSec) => {
+        if (durSec !== null && durSec > 0.5 && lastDurationProbeUrlRef.current === trimmed) {
+          setCustomSize((prev) => (prev.trim() ? prev : formatVideoDuration(durSec)));
+        }
+      });
     }
   };
 

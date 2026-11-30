@@ -16,6 +16,7 @@ import {
 import { prefetchDriveVideoResolve } from '../services/googleWorkspaceService';
 import { schedulePredictiveVideoPreload } from '../services/predictiveVideoPreloader';
 import { prewarmFolderVideoMidframes } from '../utils/videoMidframeExtractor';
+import { prewarmVideoDurations, useVideoDuration } from '../utils/videoDurationService';
 import {
   ArrowLeft,
   ArrowRight,
@@ -66,6 +67,25 @@ const MPS_GLASS_DPS: Record<string, string> = {
 };
 
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 620, damping: 36, mass: 0.52 };
+
+const VideoPictureDurationLabel: React.FC<{
+  url?: string;
+  size?: string;
+  fallbackText: string;
+  priority?: boolean;
+}> = ({ url, size, fallbackText, priority }) => {
+  const { formattedDuration } = useVideoDuration(url, size, {
+    priority,
+    enabled: Boolean(url)
+  });
+  const fallbackLabel =
+    size && !/google drive/i.test(size) ? size : fallbackText;
+  return (
+    <span className={formattedDuration ? 'inline tabular-nums' : 'hidden sm:inline'}>
+      {formattedDuration || fallbackLabel}
+    </span>
+  );
+};
 
 interface SubjectMaterialsPageProps {
   onBack: () => void;
@@ -232,9 +252,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     return activeMaterials.slice(0, visibleCount);
   }, [activeMaterials, visibleCount]);
 
-  // Pre-warm top video thumbnails only for Exclusive Content (regular Lectures use instant black + purple icon previews)
+  // Pre-warm video durations (all subjects) and video midframes (Exclusive Content only)
+  // as soon as a subject opens so durations appear immediately inside lecture/video preview boxes.
   useEffect(() => {
-    if (!isExclusiveSubject || isExclusiveLocked || subjectMaterials.length === 0) return;
+    if (isExclusiveLocked || subjectMaterials.length === 0) return;
     if (selectedSubFolderId && selectedSubFolderId !== 'lecture') return;
 
     const timer = window.setTimeout(() => {
@@ -264,9 +285,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         .filter(Boolean);
 
       if (videoCandidates.length > 0) {
-        prewarmFolderVideoMidframes(videoCandidates, isExclusiveSubject, 6);
+        prewarmVideoDurations(videoCandidates, 12);
+        if (isExclusiveSubject) {
+          prewarmFolderVideoMidframes(videoCandidates, true, 6);
+        }
       }
-    }, 120);
+    }, 100);
 
     return () => window.clearTimeout(timer);
   }, [isExclusiveLocked, subjectMaterials, selectedSubFolderId, isExclusiveSubject, exclusiveCategory]);
@@ -939,7 +963,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       </div>
                       <div className="absolute bottom-1.5 right-1.5 sm:bottom-2.5 sm:right-2.5 z-20 inline-flex items-center gap-1 text-[9px] sm:text-[11px] font-mono font-bold bg-black/80 border border-emerald-500/35 text-emerald-400 px-1.5 sm:px-2.5 py-0.5 rounded-lg">
                         <Play className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-400 fill-emerald-400" />
-                        <span className="hidden sm:inline">{mat.size && !/google drive/i.test(mat.size) ? mat.size : 'HD Video'}</span>
+                        <VideoPictureDurationLabel
+                          url={mat.driveUrl || mat.pdfUrl}
+                          size={mat.size}
+                          fallbackText="HD Video"
+                          priority={idx < 8}
+                        />
                       </div>
                     </div>
 
@@ -1745,7 +1774,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
                       <div className="absolute bottom-1.5 right-1.5 sm:bottom-2.5 sm:right-2.5 z-20 inline-flex items-center gap-1 text-[9px] sm:text-[11px] font-mono font-extrabold bg-black/75 text-white px-1.5 sm:px-2.5 py-0.5 rounded-full">
                         <Play className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-sky-400 fill-sky-400" />
-                        <span className="hidden sm:inline">{mat.size && !/google drive/i.test(mat.size) ? mat.size : 'HD VIDEO'}</span>
+                        <VideoPictureDurationLabel
+                          url={mat.driveUrl || mat.pdfUrl}
+                          size={mat.size}
+                          fallbackText="HD VIDEO"
+                          priority={idx < 8}
+                        />
                       </div>
                     </div>
 

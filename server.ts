@@ -3742,6 +3742,334 @@ app.get('/api/video/midframe', async (req, res) => {
 });
 
 // ============================================================================
+// AUTOMATIC VIDEO DURATION DETECTION ENDPOINT (/api/video/duration)
+// Probes real video duration for Google Drive, YouTube, and SSRF-validated
+// external video URLs with bounded RAM + disk caching and concurrency control.
+// ============================================================================
+
+const YT_VIDEO_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
+const VIDEO_DURATION_CACHE = new Map<string, { durationSec: number; cachedAt: number }>();
+const VIDEO_DURATION_INFLIGHT = new Map<string, Promise<number>>();
+const VIDEO_DURATION_MAX_ENTRIES = 1000;
+const VIDEO_DURATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const VIDEO_DURATION_DISK_FILE = path.join(os.tmpdir(), 'sapro-video-durations.json');
+const MAX_CONCURRENT_DURATION_PROBES = 6;
+let activeDurationProbes = 0;
+const DURATION_PROBE_QUEUE: Array<() => void> = [];
+let durationDiskFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Hydrate previously probed public video durations from tmp disk cache on boot
+try {
+  if (fs.existsSync(VIDEO_DURATION_DISK_FILE)) {
+    const raw = fs.readFileSync(VIDEO_DURATION_DISK_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, { durationSec: number; cachedAt: number }>;
+    const now = Date.now();
+    for (const [k, v] of Object.entries(parsed || {})) {
+      if (
+        v &&
+        Number.isFinite(v.durationSec) &&
+        v.durationSec > 0.5 &&
+        now - (v.cachedAt || 0) < VIDEO_DURATION_TTL_MS
+      ) {
+        VIDEO_DURATION_CACHE.set(k, { durationSec: v.durationSec, cachedAt: v.cachedAt });
+        if (VIDEO_DURATION_CACHE.size >= VIDEO_DURATION_MAX_ENTRIES) break;
+      }
+    }
+  }
+} catch {}
+
+function scheduleDurationDiskFlush(): void {
+  if (durationDiskFlushTimer) return;
+  durationDiskFlushTimer = setTimeout(() => {
+    durationDiskFlushTimer = null;
+    try {
+      const snapshot: Record<string, { durationSec: number; cachedAt: number }> = {};
+      for (const [k, v] of VIDEO_DURATION_CACHE.entries()) {
+        if (!k.startsWith('priv:')) {
+          snapshot[k] = v;
+        }
+      }
+      void fs.promises.writeFile(VIDEO_DURATION_DISK_FILE, JSON.stringify(snapshot), 'utf8').catch(() => {});
+    } catch {}
+  }, 1500);
+}
+
+function storeVideoDurationCacheEntry(cacheKey: string, durationSec: number, persistDisk: boolean): void {
+  if (!Number.isFinite(durationSec) || durationSec <= 0.5) return;
+  VIDEO_DURATION_CACHE.set(cacheKey, { durationSec, cachedAt: Date.now() });
+  while (VIDEO_DURATION_CACHE.size > VIDEO_DURATION_MAX_ENTRIES) {
+    const oldestKey = VIDEO_DURATION_CACHE.keys().next().value;
+    if (!oldestKey) break;
+    VIDEO_DURATION_CACHE.delete(oldestKey);
+  }
+  if (persistDisk) {
+    scheduleDurationDiskFlush();
+  }
+}
+
+function runDurationProbeLimited<T>(fn: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeDurationProbes++;
+      fn()
+        .then(resolve, reject)
+        .finally(() => {
+          activeDurationProbes = Math.max(0, activeDurationProbes - 1);
+          const next = DURATION_PROBE_QUEUE.shift();
+          if (next) next();
+        });
+    };
+    if (activeDurationProbes < MAX_CONCURRENT_DURATION_PROBES) {
+      start();
+    } else {
+      DURATION_PROBE_QUEUE.push(start);
+    }
+  });
+}
+
+function formatServerVideoDuration(seconds: number): string {
+  const safe = Math.max(1, Math.round(seconds));
+  if (safe < 60) {
+    return `${safe} sec`;
+  }
+  const totalMins = Math.round(safe / 60);
+  if (totalMins < 60) {
+    return `${totalMins} min`;
+  }
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return mins === 0 ? `${hours}h` : `${hours}h ${mins} min`;
+}
+
+function parseIso8601DurationSec(iso: string): number {
+  const match = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!match) return 0;
+  const h = parseInt(match[1] || '0', 10);
+  const m = parseInt(match[2] || '0', 10);
+  const s = parseInt(match[3] || '0', 10);
+  return h * 3600 + m * 60 + s;
+}
+
+async function probeYouTubeDurationSec(videoId: string): Promise<number> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6500);
+  try {
+    const resp = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+      method: 'GET',
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9'
+      },
+      signal: ctrl.signal
+    });
+    if (!resp.ok) return 0;
+    const html = await resp.text();
+    const lenMatch = html.match(/"lengthSeconds"\s*:\s*"(\d+)"/);
+    if (lenMatch) {
+      const sec = parseInt(lenMatch[1], 10);
+      if (Number.isFinite(sec) && sec > 0) return sec;
+    }
+    const isoMatch = html.match(/itemprop="duration"\s+content="(PT[^"]+)"/i);
+    if (isoMatch) {
+      const sec = parseIso8601DurationSec(isoMatch[1]);
+      if (sec > 0) return sec;
+    }
+    return 0;
+  } catch {
+    return 0;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.get('/api/video/duration', async (req, res) => {
+  try {
+    const ytId = String(req.query.yt || '').trim();
+    const fileId = String(req.query.id || '').trim();
+    const resourceKey = String(req.query.rk || '').trim();
+    const ticket = String(req.query.ticket || '').trim();
+    const rawUrl = String(req.query.url || '').trim();
+    const hasAuthAttempt = Boolean(ticket || getBearerTokenFromReq(req));
+    setStreamCorsHeaders(res, req, hasAuthAttempt);
+
+    // 1. YouTube video duration probe
+    if (ytId) {
+      if (!YT_VIDEO_ID_REGEX.test(ytId)) {
+        res.status(400).json({ ok: false, error: 'INVALID_YOUTUBE_ID' });
+        return;
+      }
+      const cacheKey = `yt:${ytId}`;
+      const cached = VIDEO_DURATION_CACHE.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < VIDEO_DURATION_TTL_MS) {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+        res.status(200).json({
+          ok: true,
+          durationSec: cached.durationSec,
+          formatted: formatServerVideoDuration(cached.durationSec)
+        });
+        return;
+      }
+
+      let task = VIDEO_DURATION_INFLIGHT.get(cacheKey);
+      if (!task) {
+        task = runDurationProbeLimited(() => probeYouTubeDurationSec(ytId)).finally(() => {
+          VIDEO_DURATION_INFLIGHT.delete(cacheKey);
+        });
+        VIDEO_DURATION_INFLIGHT.set(cacheKey, task);
+      }
+
+      const durationSec = await task;
+      if (durationSec <= 0.5) {
+        res.status(404).json({ ok: false, error: 'DURATION_NOT_FOUND' });
+        return;
+      }
+      storeVideoDurationCacheEntry(cacheKey, durationSec, true);
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.status(200).json({
+        ok: true,
+        durationSec,
+        formatted: formatServerVideoDuration(durationSec)
+      });
+      return;
+    }
+
+    // 2. Google Drive video duration probe (container header probe first, ffprobe fallback)
+    if (fileId) {
+      if (!DRIVE_FILE_ID_REGEX.test(fileId)) {
+        res.status(400).json({ ok: false, error: 'INVALID_FILE_ID' });
+        return;
+      }
+      if (resourceKey && !DRIVE_RK_REGEX.test(resourceKey)) {
+        res.status(400).json({ ok: false, error: 'INVALID_RESOURCE_KEY' });
+        return;
+      }
+
+      pruneExpiredDriveTickets();
+      const ticketEntry = ticket ? DRIVE_STREAM_TICKETS.get(ticket) : undefined;
+      const authToken = ticketEntry?.accessToken || getBearerTokenFromReq(req);
+
+      const publicCacheKey = `drive:${fileId}:${resourceKey}`;
+      const tokenScope = authToken
+        ? crypto.createHash('sha256').update(authToken).digest('hex').slice(0, 16)
+        : '';
+      const cacheKey = tokenScope ? `priv:${tokenScope}:${publicCacheKey}` : publicCacheKey;
+      const cached = VIDEO_DURATION_CACHE.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < VIDEO_DURATION_TTL_MS) {
+        res.setHeader('Cache-Control', tokenScope ? 'private, max-age=3600' : 'public, max-age=604800');
+        res.status(200).json({
+          ok: true,
+          durationSec: cached.durationSec,
+          formatted: formatServerVideoDuration(cached.durationSec)
+        });
+        return;
+      }
+
+      let task = VIDEO_DURATION_INFLIGHT.get(cacheKey);
+      if (!task) {
+        task = runDurationProbeLimited(async (): Promise<number> => {
+          // Step A: Fast byte-range container metadata probe (~200-400ms, no FFmpeg needed)
+          const probeCtrl = new AbortController();
+          const probeTimer = setTimeout(() => probeCtrl.abort(), 7500);
+          const containerInfo = await probeDriveContainerInfo(
+            fileId,
+            resourceKey,
+            authToken,
+            probeCtrl.signal
+          )
+            .catch(() => null)
+            .finally(() => clearTimeout(probeTimer));
+
+          if (containerInfo?.durationSec && containerInfo.durationSec > 0.5) {
+            return containerInfo.durationSec;
+          }
+
+          // Step B: Fallback to ffprobe via local Drive stream proxy
+          const localParams = new URLSearchParams({ id: fileId, raw: '1' });
+          if (resourceKey) localParams.set('rk', resourceKey);
+          if (ticket) localParams.set('ticket', ticket);
+          const localUrl = `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`;
+          return probeRemoteVideoDurationSec(localUrl, 8500);
+        }).finally(() => {
+          VIDEO_DURATION_INFLIGHT.delete(cacheKey);
+        });
+        VIDEO_DURATION_INFLIGHT.set(cacheKey, task);
+      }
+
+      const durationSec = await task;
+      if (durationSec <= 0.5) {
+        res.status(404).json({ ok: false, error: 'DURATION_NOT_FOUND' });
+        return;
+      }
+      storeVideoDurationCacheEntry(cacheKey, durationSec, !tokenScope);
+      res.setHeader('Cache-Control', tokenScope ? 'private, max-age=3600' : 'public, max-age=604800');
+      res.status(200).json({
+        ok: true,
+        durationSec,
+        formatted: formatServerVideoDuration(durationSec)
+      });
+      return;
+    }
+
+    // 3. Direct external HTTP(S) video URL duration probe (SSRF-validated)
+    if (rawUrl) {
+      if (rawUrl.length > 2048) {
+        res.status(400).json({ ok: false, error: 'INVALID_VIDEO_URL' });
+        return;
+      }
+      const safeUrl = await assertSafePublicHttpUrl(rawUrl);
+      if (!safeUrl) {
+        res.status(400).json({ ok: false, error: 'UNSAFE_VIDEO_URL' });
+        return;
+      }
+
+      const normalizedUrl = safeUrl.toString();
+      const cacheKey = `ext:${crypto.createHash('sha1').update(normalizedUrl).digest('hex')}`;
+      const cached = VIDEO_DURATION_CACHE.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < VIDEO_DURATION_TTL_MS) {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+        res.status(200).json({
+          ok: true,
+          durationSec: cached.durationSec,
+          formatted: formatServerVideoDuration(cached.durationSec)
+        });
+        return;
+      }
+
+      let task = VIDEO_DURATION_INFLIGHT.get(cacheKey);
+      if (!task) {
+        task = runDurationProbeLimited(() =>
+          probeRemoteVideoDurationSec(normalizedUrl, 8500)
+        ).finally(() => {
+          VIDEO_DURATION_INFLIGHT.delete(cacheKey);
+        });
+        VIDEO_DURATION_INFLIGHT.set(cacheKey, task);
+      }
+
+      const durationSec = await task;
+      if (durationSec <= 0.5) {
+        res.status(404).json({ ok: false, error: 'DURATION_NOT_FOUND' });
+        return;
+      }
+      storeVideoDurationCacheEntry(cacheKey, durationSec, true);
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.status(200).json({
+        ok: true,
+        durationSec,
+        formatted: formatServerVideoDuration(durationSec)
+      });
+      return;
+    }
+
+    res.status(400).json({ ok: false, error: 'MISSING_VIDEO_IDENTIFIER' });
+  } catch {
+    if (!res.headersSent) {
+      res.status(502).json({ ok: false, error: 'DURATION_PROBE_ERROR' });
+    }
+  }
+});
+
+// ============================================================================
 // ULTRA-FAST PDF STREAMING & BOUNDED LRU RAM CACHE (/api/pdf/stream)
 // + Static PDF.js v6 WASM / CMap / Standard Fonts / ICC Assets (/pdfjs/*)
 // ============================================================================

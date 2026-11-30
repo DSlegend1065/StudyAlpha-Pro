@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Calendar, ChevronRight, Clock, Play, Trash2 } from 'lucide-react';
 import { StudyMaterial } from '../types';
+import { useVideoDuration } from '../utils/videoDurationService';
 
 interface LecturePreviewRowProps {
   material: StudyMaterial;
@@ -27,12 +28,6 @@ function formatLectureDate(rawDate?: string): string | null {
   });
 }
 
-function resolveDurationLabel(size?: string): string | null {
-  const clean = (size || '').trim();
-  if (!clean || /google drive/i.test(clean)) return null;
-  return clean;
-}
-
 const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
   material,
   subjectTitle,
@@ -46,15 +41,20 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
   onWarm
 }) => {
   const isOld = variant === 'old';
-  const durationLabel = resolveDurationLabel(material.size);
+  const rawVideoUrl = (material.driveUrl || material.pdfUrl || '').trim();
+  const { formattedDuration } = useVideoDuration(rawVideoUrl, material.size, {
+    priority: index < 10,
+    enabled: Boolean(rawVideoUrl)
+  });
+
   const chapterLabel =
     material.chapter && material.chapter.trim().toLowerCase() !== 'general'
       ? material.chapter.trim()
       : null;
   const formattedDate = formatLectureDate(material.createdAt);
 
-  const primaryMetaLabel = durationLabel || chapterLabel || 'HD Lecture';
-  const secondaryText = !formattedDate && durationLabel && chapterLabel ? chapterLabel : null;
+  const primaryMetaLabel = formattedDuration || chapterLabel || 'HD Lecture';
+  const secondaryText = !formattedDate && formattedDuration && chapterLabel ? chapterLabel : null;
 
   return (
     <motion.div
@@ -86,7 +86,7 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
           : 'bg-white/95 dark:bg-[#121624]/92 border border-slate-200/90 dark:border-white/[0.08] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_18px_rgba(0,0,0,0.34)] hover:border-violet-400/60 dark:hover:border-violet-500/45 hover:shadow-[0_6px_22px_rgba(99,68,245,0.10)] dark:hover:bg-[#161B2E]/95'
       }`}
     >
-      {/* Left Black Thumbnail Box with Centered Purple Circle & White Play/Pause Icon (Zero Video Frame) */}
+      {/* Left Black Thumbnail Box with Centered Purple Circle & Auto-Detected Duration Overlay */}
       <div
         className="relative w-[112px] h-[66px] sm:w-[144px] sm:h-[82px] shrink-0 rounded-xl overflow-hidden bg-[#06080F] border border-white/[0.08] flex items-center justify-center"
         style={{
@@ -98,9 +98,9 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
           <Play className="w-4 h-4 sm:w-[18px] sm:h-[18px] fill-white text-white ml-0.5" />
         </div>
 
-        {durationLabel && (
-          <span className="absolute bottom-1 right-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[9.5px] sm:text-[10.5px] font-bold text-white/95 tabular-nums leading-none tracking-tight">
-            {durationLabel}
+        {formattedDuration && (
+          <span className="absolute bottom-1 right-1.5 px-1.5 py-0.5 rounded bg-black/80 border border-white/10 text-[9.5px] sm:text-[10.5px] font-bold text-white tabular-nums leading-none tracking-tight">
+            {formattedDuration}
           </span>
         )}
       </div>
