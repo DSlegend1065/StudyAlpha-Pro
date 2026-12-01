@@ -1422,68 +1422,47 @@ html [data-video-modal="true"] .originos-glass-popover {
 }
 
 /* =====================================================================
-   CUSTOM 120FPS DYNAMIC CURSOR (VAROM UI DESKTOP/MOUSE ONLY)
+   FORCED VAROM UI STAR CURSOR (WHITE BEVEL + GOLDEN FACETED CORE)
+   - Forces exact star cursor across all Varom UI surfaces, buttons, links & modals
+   - Uses 1:1 portal overlay when actively tracking mouse/pen + native CSS cursor fallback
+   - Completely disabled in Old UI
    ===================================================================== */
-@media (any-hover: hover) {
-  html.sapro-custom-cursor-active,
-  html.sapro-custom-cursor-active *:not(input):not(textarea):not(select):not(iframe):not(video):not([contenteditable="true"]) {
-    cursor: none !important;
-  }
+html.varom-ui-active:not(.old-ui-active),
+html.varom-ui-active:not(.old-ui-active) *:not(iframe) {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 64 64' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='w' x1='8%25' y1='8%25' x2='88%25' y2='88%25'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF'/%3E%3Cstop offset='55%25' stop-color='%23FAF7EF'/%3E%3Cstop offset='100%25' stop-color='%23E6E0D0'/%3E%3C/linearGradient%3E%3ClinearGradient id='t' x1='15%25' y1='10%25' x2='85%25' y2='90%25'%3E%3Cstop offset='0%25' stop-color='%23FFF17C'/%3E%3Cstop offset='55%25' stop-color='%23FFDC2E'/%3E%3Cstop offset='100%25' stop-color='%23FFC800'/%3E%3C/linearGradient%3E%3ClinearGradient id='l' x1='10%25' y1='15%25' x2='90%25' y2='85%25'%3E%3Cstop offset='0%25' stop-color='%23FFE552'/%3E%3Cstop offset='100%25' stop-color='%23FFBF00'/%3E%3C/linearGradient%3E%3ClinearGradient id='r' x1='15%25' y1='10%25' x2='85%25' y2='90%25'%3E%3Cstop offset='0%25' stop-color='%23FFD018'/%3E%3Cstop offset='100%25' stop-color='%23F29E00'/%3E%3C/linearGradient%3E%3ClinearGradient id='b' x1='20%25' y1='10%25' x2='80%25' y2='95%25'%3E%3Cstop offset='0%25' stop-color='%23F7B200'/%3E%3Cstop offset='100%25' stop-color='%23E08600'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M4 4Q31 14.5 57 18Q49 32.5 47 47Q32.5 49 18 57Q14.5 31 4 4Z' fill='url(%23w)'/%3E%3Cpath d='M4 4Q14.5 31 18 57L20.5 51.5Q25.5 38 25.5 25.5Z' fill='%23ECE7DA' opacity='0.72'/%3E%3Cpath d='M25.5 25.5Q38 25.5 51.5 20.5L36.5 36.5Z' fill='url(%23t)'/%3E%3Cpath d='M25.5 25.5L36.5 36.5L20.5 51.5Q25.5 38 25.5 25.5Z' fill='url(%23l)'/%3E%3Cpath d='M51.5 20.5Q46.5 33 45 45L36.5 36.5Z' fill='url(%23r)'/%3E%3Cpath d='M36.5 36.5L45 45Q33 46.5 20.5 51.5Z' fill='url(%23b)'/%3E%3Cpath d='M20.5 51.5Q25.5 38 25.5 25.5Q38 25.5 51.5 20.5' fill='none' stroke='%23FFF8BA' stroke-width='1.05' stroke-opacity='0.78' stroke-linejoin='round'/%3E%3Cpath d='M4 4Q31 14.5 57 18Q49 32.5 47 47Q32.5 49 18 57Q14.5 31 4 4Z' fill='none' stroke='%23686257' stroke-opacity='0.68' stroke-width='1.55' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2, auto !important;
 }
 
-html[data-ui-mode="old"] .sapro-cursor-layer,
-.old-ui-active .sapro-cursor-layer {
+html.varom-ui-active.sapro-custom-cursor-active:not(.old-ui-active),
+html.varom-ui-active.sapro-custom-cursor-active:not(.old-ui-active) *:not(iframe) {
+  cursor: none !important;
+}
+
+html[data-ui-mode="old"] [data-sapro-cursor-host="true"],
+.old-ui-active [data-sapro-cursor-host="true"] {
   display: none !important;
 }
 
-.sapro-cursor-dot,
-.sapro-cursor-ring {
+.sapro-genshin-cursor {
   position: fixed;
   top: 0;
   left: 0;
   pointer-events: none;
-  border-radius: 9999px;
   opacity: 0;
+  will-change: transform, opacity;
   backface-visibility: hidden;
-  transform: translate3d(-200px, -200px, 0) translate3d(-50%, -50%, 0);
-  transition: opacity 0.18s ease, background-color 0.2s ease, border-color 0.2s ease;
+  transform: translate3d(-200px, -200px, 0) scale3d(1, 1, 1);
+  transition: opacity 0.12s ease;
 }
 
-.sapro-cursor-dot {
-  width: 7px;
-  height: 7px;
-  background: #0ea5e9;
-  box-shadow: 0 0 10px rgba(14, 165, 233, 0.72);
+.sapro-genshin-cursor-svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.34)) drop-shadow(0 0 1px rgba(15, 23, 42, 0.25));
+  transition: filter 0.16s ease;
 }
 
-.dark .sapro-cursor-dot {
-  background: #38bdf8;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.85);
-}
-
-.sapro-cursor-ring {
-  width: 30px;
-  height: 30px;
-  border: 1.5px solid rgba(14, 165, 233, 0.65);
-  background: rgba(56, 189, 248, 0.08);
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.22);
-}
-
-.sapro-cursor-ring[data-cursor-state="card"] {
-  border-color: rgba(56, 189, 248, 0.95);
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.22) 0%, rgba(168, 85, 247, 0.12) 70%, transparent 100%);
-  box-shadow: 0 0 26px rgba(56, 189, 248, 0.44);
-}
-
-.sapro-cursor-ring[data-cursor-state="button"] {
-  border-color: rgba(14, 165, 233, 0.95);
-  background: rgba(14, 165, 233, 0.14);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sapro-cursor-layer {
-    display: none !important;
-  }
+.sapro-genshin-cursor[data-cursor-state="interactive"] .sapro-genshin-cursor-svg {
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.36)) drop-shadow(0 0 6px rgba(255, 208, 24, 0.42));
 }
 
 /* =====================================================================
