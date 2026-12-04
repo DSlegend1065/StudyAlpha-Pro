@@ -75,8 +75,8 @@ const CATEGORY_TABS = [
 const CARD_SPRING = { type: 'spring' as const, stiffness: 440, damping: 30, mass: 0.64 };
 const GPU_VIEW_EASE = [0.22, 1, 0.36, 1] as const;
 
-const ENROLLED_BATCHES_STORAGE_KEY = 'sapro_enrolled_batches_v1';
-const DEFAULT_ENROLLED_BATCH_IDS = ['aarambh', 'abhay_26', 'udaan_10'];
+const ENROLLED_BATCHES_STORAGE_KEY = 'sapro_enrolled_batches_v2';
+const DEFAULT_ENROLLED_BATCH_IDS: string[] = [];
 const AARAMBH_CORE_SUBJECT_IDS = new Set([
   'math',
   'physics',
@@ -93,6 +93,7 @@ const AARAMBH_CORE_SUBJECT_IDS = new Set([
 
 function loadEnrolledBatchIds(): Set<string> {
   try {
+    localStorage.removeItem('sapro_enrolled_batches_v1');
     const raw = localStorage.getItem(ENROLLED_BATCHES_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);

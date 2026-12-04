@@ -26,20 +26,23 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
 
   if (!isOpen) return null;
 
+  const telegramGroupUrl = 'https://t.me/+7ZRui0Iw2aRiZDZl';
+
   const modalContent = isOldUi ? (
     <div
       data-modal-root="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md font-sans text-zinc-100 select-none overflow-hidden overscroll-none"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 select-none overflow-hidden overscroll-none"
     >
+      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.36, 1] }}
         data-modal-card="true"
-        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.85)] p-6 space-y-4 text-center"
+        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/40 shadow-[0_24px_64px_rgba(0,0,0,0.94)] p-6 space-y-4 text-center"
       >
         <button
           type="button"
@@ -56,17 +59,17 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
 
         <div className="space-y-1">
           <div className="text-[11px] font-black uppercase tracking-widest text-emerald-400">
-            Official Channel
+            Official Study Group
           </div>
-          <h3 className="text-lg font-black text-white">Join on Telegram</h3>
+          <h3 className="text-lg font-black text-white">Join Telegram Group</h3>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            Get daily DPP solutions, notes, and live batch updates on our official channel.
+            Get daily DPP solutions, notes, and live batch updates in our official Telegram group.
           </p>
         </div>
 
         <div className="space-y-2 pt-1">
           <a
-            href="https://t.me/Studyalphapro"
+            href={telegramGroupUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => {
@@ -76,7 +79,7 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
             className="no-liquid flex items-center justify-center gap-2 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors shadow-[0_4px_14px_rgba(16,185,129,0.28)]"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Join Channel</span>
+            <span>Join Group</span>
           </a>
           <button
             type="button"
@@ -94,7 +97,7 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 select-none overflow-hidden overscroll-none"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 select-none overflow-hidden overscroll-none"
     >
       <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
       <motion.div
@@ -118,16 +121,16 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
 
         <div className="space-y-1">
           <h3 className="text-base font-extrabold tracking-tight">
-            Join Official Telegram
+            Join Telegram Group
           </h3>
           <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8]">
-            Get daily DPP solutions, notes, and live batch updates.
+            Get daily DPP solutions, notes, and live batch updates in our official group.
           </p>
         </div>
 
         <div className="space-y-2 pt-1">
           <a
-            href="https://t.me/Studyalphapro"
+            href={telegramGroupUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => {
@@ -137,7 +140,7 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
             className="liquid-btn w-full flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide shadow-md shadow-sky-500/20 cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Join Channel</span>
+            <span>Join Group</span>
           </a>
           <button
             onClick={onClose}

@@ -55,6 +55,7 @@ import {
 } from '../utils/indexedDbCache';
 import { detectUserDeviceName } from '../utils/deviceKeyVerification';
 import { clearAllLocalKeyActivations } from '../utils/twentyThousandKeys';
+import { clearFolderDpIndexedDbCache } from '../utils/imagePreloader';
 import {
   getStoredWorkerBaseUrl,
   subscribeToWorkerBaseUrl,
@@ -176,9 +177,22 @@ const HAPTICS_KEY = 'study_alpha_haptics_enabled';
 const THEME_KEY = 'study_alpha_theme';
 const ADMIN_PIN_KEY = 'study_alpha_admin_pin_unlocked';
 const ADMIN_DEVICE_CLAIMED_KEY = 'study_alpha_admin_device_claimed_v1';
-const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v4';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v8';
 const CUSTOM_FOLDERS_STORAGE_KEY = 'study_alpha_custom_folders_v1';
 const FOLDER_DP_OVERRIDES_STORAGE_KEY = 'study_alpha_folder_dp_overrides_v1';
+
+const DEPRECATED_UDAAN_DP_URLS = new Set([
+  '/udaan-10th-batch.jpg',
+  '/assets/aistudio/images__1__a878896b.jpeg'
+]);
+
+function sanitizeFolderDpOverrides(raw: Record<string, string>): Record<string, string> {
+  const next = { ...raw };
+  if (next.udaan_10 && DEPRECATED_UDAAN_DP_URLS.has(next.udaan_10.trim())) {
+    delete next.udaan_10;
+  }
+  return next;
+}
 
 function getStoredCustomFolders(): CustomFolderRecord[] {
   try {
@@ -196,7 +210,9 @@ function getStoredFolderDpOverrides(): Record<string, string> {
     const raw = localStorage.getItem(FOLDER_DP_OVERRIDES_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed;
+      if (parsed && typeof parsed === 'object') {
+        return sanitizeFolderDpOverrides(parsed as Record<string, string>);
+      }
     }
   } catch {}
   return {};
@@ -1210,9 +1226,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (typeof window === 'undefined') return;
     let active = true;
 
-    // Automatically purge stale pre-Epoch-4 devices & access keys from Firestore once on startup
+    // Automatically purge stale pre-Epoch devices, IndexedDB DP cache & access keys once on startup
     if (!didBootPurgeRef.current) {
       didBootPurgeRef.current = true;
+      if (DID_EPOCH_RESET_ON_BOOT) {
+        void clearFolderDpIndexedDbCache().catch(() => {});
+      }
       void purgeLegacyAndPreEpochDevicesOnBoot();
     }
 
@@ -2417,9 +2436,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {}
         }
         if (data?.dpOverrides && typeof data.dpOverrides === 'object') {
-          setFolderDpOverrides(data.dpOverrides);
+          const sanitized = sanitizeFolderDpOverrides(data.dpOverrides);
+          setFolderDpOverrides(sanitized);
           try {
-            localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(data.dpOverrides));
+            localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(sanitized));
           } catch {}
         }
       },

@@ -7,10 +7,10 @@
       window.__vite_plugin_react_preamble_installed__ = true;
       (function () {
         try {
-          var isEpoch6Done = localStorage.getItem('sapro_epoch_reset_v6_done') === 'true';
-          var mode = isEpoch6Done
-            ? (localStorage.getItem('sapro_active_ui_override_v6') ||
-               localStorage.getItem('sapro_permanent_ui_mode_v6') ||
+          var isEpoch8Done = localStorage.getItem('sapro_epoch_reset_v8_done') === 'true';
+          var mode = isEpoch8Done
+            ? (localStorage.getItem('sapro_active_ui_override_v8') ||
+               localStorage.getItem('sapro_permanent_ui_mode_v8') ||
                'varom')
             : 'varom';
           var root = document.documentElement;

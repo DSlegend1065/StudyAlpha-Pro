@@ -18,7 +18,7 @@ export const Footer: React.FC = () => {
       >
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
           <span className="font-medium text-zinc-400">
-            All rights reserved · Designed and Developed by Dinesh
+            All rights reserved · Designed and Developed by Anonymous and D⚡
           </span>
           <span className="text-emerald-400 font-bold tracking-wide drop-shadow-[0_0_10px_rgba(16,185,129,0.35)]">
             Copyright © 2026 Study Alpha pro
@@ -40,7 +40,7 @@ export const Footer: React.FC = () => {
       >
         <div className="flex flex-col items-center justify-center space-y-1 max-w-2xl mx-auto">
           <p className="text-xs font-medium tracking-wide text-zinc-400">
-            All rights reserved · Designed and Developed by Dinesh
+            All rights reserved · Designed and Developed by Anonymous and D⚡
           </p>
           <p className="text-[11px] font-bold tracking-wider text-amber-400">
             Copyright © 2026 Study Alpha pro
@@ -61,7 +61,7 @@ export const Footer: React.FC = () => {
     >
       <div className="flex flex-col items-center justify-center space-y-1 max-w-2xl mx-auto">
         <p className="text-xs font-medium tracking-wide text-[#5A6275]">
-          All rights reserved · Designed and Developed by Dinesh
+          All rights reserved · Designed and Developed by Anonymous and D⚡
         </p>
         <p className="text-[11px] font-bold tracking-wider text-[#1A73E8]">
           Copyright © 2026 Study Alpha pro

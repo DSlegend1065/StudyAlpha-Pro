@@ -47,11 +47,7 @@ export const ExclusiveMaintenanceModal: React.FC<ExclusiveMaintenanceModalProps>
     >
       <div
         aria-hidden="true"
-        className={
-          isOldUi
-            ? 'fixed inset-0 pointer-events-none bg-black/82 backdrop-blur-md animate-backdropFade'
-            : 'liquid-glass-backdrop animate-backdropFade'
-        }
+        className="liquid-glass-backdrop animate-backdropFade"
       />
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 8 }}

@@ -80,8 +80,8 @@ export interface UserOnboardingResolution {
   mismatchDetails?: DeviceKeyMismatchDetails;
 }
 
-export const CURRENT_SETUP_EPOCH = 6;
-export const EPOCH_4_DEPLOY_MS = Date.UTC(2026, 11, 4, 0, 0, 0);
+export const CURRENT_SETUP_EPOCH = 8;
+export const EPOCH_4_DEPLOY_MS = Date.UTC(2026, 11, 4, 14, 46, 0);
 export const PRIMARY_ADMIN_EMAIL = 'naikkabita40@gmail.com';
 
 export function isPrimaryAdminAuthenticated(): boolean {
@@ -98,47 +98,69 @@ const LEGACY_STORAGE_KEYS = [
   'sapro_epoch_reset_v3_done',
   'sapro_epoch_reset_v4_done',
   'sapro_epoch_reset_v5_done',
+  'sapro_epoch_reset_v6_done',
+  'sapro_epoch_reset_v7_done',
   'sapro_recognized_device_id_v1',
   'sapro_recognized_device_id_v2',
   'sapro_recognized_device_id_v3',
   'sapro_recognized_device_id_v4',
   'sapro_recognized_device_id_v5',
+  'sapro_recognized_device_id_v6',
+  'sapro_recognized_device_id_v7',
   'sapro_permanent_ui_mode_v1',
   'sapro_permanent_ui_mode_v2',
   'sapro_permanent_ui_mode_v3',
   'sapro_permanent_ui_mode_v4',
   'sapro_permanent_ui_mode_v5',
+  'sapro_permanent_ui_mode_v6',
+  'sapro_permanent_ui_mode_v7',
   'sapro_permanent_ui_uid_v1',
   'sapro_permanent_ui_uid_v2',
   'sapro_permanent_ui_uid_v3',
   'sapro_permanent_ui_uid_v4',
   'sapro_permanent_ui_uid_v5',
+  'sapro_permanent_ui_uid_v6',
+  'sapro_permanent_ui_uid_v7',
   'sapro_active_ui_override_v1',
   'sapro_active_ui_override_v5',
+  'sapro_active_ui_override_v6',
+  'sapro_active_ui_override_v7',
   'sapro_signin_deferred_v1',
   'sapro_signin_deferred_v2',
   'sapro_signin_deferred_v3',
   'sapro_signin_deferred_v4',
   'sapro_signin_deferred_v5',
+  'sapro_signin_deferred_v6',
+  'sapro_signin_deferred_v7',
   'sapro_unique_device_key_v1',
+  'sapro_unique_device_key_v2',
+  'sapro_unique_device_key_v3',
   'sapro_device_key_verification_v1',
   'sapro_key_activations_v1',
   'sapro_last_remote_reset_ts_v1',
   'sapro_last_global_restart_ts_v1',
+  'sapro_last_global_restart_ts_v2',
+  'sapro_last_global_restart_ts_v3',
+  'sapro_enrolled_batches_v1',
   'study_alpha_exclusive_unlocked_v2',
-  'study_alpha_telegram_welcomed'
+  'study_alpha_telegram_welcomed',
+  'study_alpha_admin_pin_unlocked',
+  'study_alpha_admin_device_claimed_v1',
+  'study_alpha_theme',
+  'study_alpha_sound_enabled',
+  'study_alpha_haptics_enabled'
 ];
 
-const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v6_done';
-const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v6';
-const UNIQUE_DEVICE_KEY_STORAGE_KEY = 'sapro_unique_device_key_v2';
-const UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_v2_';
+const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v8_done';
+const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v8';
+const UNIQUE_DEVICE_KEY_STORAGE_KEY = 'sapro_unique_device_key_v4';
+const UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_v4_';
 const LEGACY_UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_';
-const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v6';
-const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v6';
-const ACTIVE_UI_OVERRIDE_KEY = 'sapro_active_ui_override_v6';
-const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v6';
-const GLOBAL_RESTART_ACK_KEY = 'sapro_last_global_restart_ts_v2';
+const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v8';
+const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v8';
+const ACTIVE_UI_OVERRIDE_KEY = 'sapro_active_ui_override_v8';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v8';
+const GLOBAL_RESTART_ACK_KEY = 'sapro_last_global_restart_ts_v4';
 
 let pendingLegacyDeviceIdsToRemove: string[] = [];
 
@@ -164,10 +186,10 @@ function removeAllPerUidDeviceKeysFromLocalStorage(): void {
 }
 
 /**
- * Clears ALL pre-Epoch-6 local user device IDs, unique device keys, access key verifications,
- * UI locks, deferred sign-in flags, and exclusive unlock states once per browser so every
- * user restarts freshly from the beginning for Epoch 6 — WITHOUT deleting any study materials,
- * folders, videos, PDFs, or app content.
+ * Clears ALL pre-Epoch-8 local user device IDs, unique device keys, access key verifications,
+ * UI locks, deferred sign-in flags, enrolled caches, and exclusive unlock states once per browser
+ * so every user restarts freshly from the beginning for Epoch 8 — WITHOUT deleting any study
+ * materials, folders, videos, PDFs, or app content.
  * Returns true on the first run of this reset epoch.
  */
 export function runFreshEpochResetIfNeeded(): boolean {
@@ -178,6 +200,8 @@ export function runFreshEpochResetIfNeeded(): boolean {
 
     const oldIds: string[] = [];
     for (const oldKey of [
+      'sapro_recognized_device_id_v7',
+      'sapro_recognized_device_id_v6',
       'sapro_recognized_device_id_v5',
       'sapro_recognized_device_id_v4',
       'sapro_recognized_device_id_v3',
@@ -203,10 +227,24 @@ export function runFreshEpochResetIfNeeded(): boolean {
     localStorage.removeItem(DEFERRED_SIGNIN_KEY);
     clearAllLocalKeyActivations();
 
+    // Clear any stale cached Udaan batch DP override so the updated official DP displays immediately
+    try {
+      const rawDpOverrides = localStorage.getItem('study_alpha_folder_dp_overrides_v1');
+      if (rawDpOverrides) {
+        const parsed = JSON.parse(rawDpOverrides) as Record<string, string>;
+        if (parsed && typeof parsed === 'object' && 'udaan_10' in parsed) {
+          delete parsed.udaan_10;
+          localStorage.setItem('study_alpha_folder_dp_overrides_v1', JSON.stringify(parsed));
+        }
+      }
+    } catch {}
+
     try {
       sessionStorage.removeItem('sapro_meta_cache_v1');
       sessionStorage.removeItem('sapro_detected_device_name_v1');
       sessionStorage.removeItem('sapro_nav_tree_state_v1');
+      sessionStorage.removeItem('sapro_nav_scroll_positions_v1');
+      sessionStorage.removeItem('sapro_dir_tree_v1');
     } catch {}
 
     localStorage.setItem(EPOCH_RESET_DONE_KEY, 'true');
@@ -672,15 +710,18 @@ export async function resolveDeviceAndUserUiDecision(
         deviceId?: string;
         deviceName?: string;
       };
+      const recordEpoch = typeof uData.setupEpoch === 'number' ? uData.setupEpoch : 1;
       storedUniqueDeviceKey =
-        typeof uData.uniqueDeviceKey === 'string' && uData.uniqueDeviceKey.trim().length > 0
+        recordEpoch >= CURRENT_SETUP_EPOCH &&
+        typeof uData.uniqueDeviceKey === 'string' &&
+        uData.uniqueDeviceKey.trim().length > 0
           ? uData.uniqueDeviceKey.trim()
           : null;
       storedDeviceName = uData.deviceName || null;
 
-      // UNIQUE DEVICE KEY VERIFICATION GUARD:
-      // Block concurrent login if the user's document in Firestore already has an authorized
-      // uniqueDeviceKey that does not match this incoming device's key.
+      // UNIQUE DEVICE KEY VERIFICATION GUARD (Epoch-aware):
+      // Block concurrent login only if the user's document in Firestore already has an authorized
+      // uniqueDeviceKey for the current setup epoch that does not match this incoming device's key.
       if (storedUniqueDeviceKey && storedUniqueDeviceKey !== uniqueDeviceKey) {
         return {
           status: 'device_key_mismatch',
@@ -700,7 +741,6 @@ export async function resolveDeviceAndUserUiDecision(
         };
       }
 
-      const recordEpoch = typeof uData.setupEpoch === 'number' ? uData.setupEpoch : 1;
       const normalizedUserChoice = normalizeStoredUiMode(uData.uiChoice);
       if (
         recordEpoch >= CURRENT_SETUP_EPOCH &&
@@ -875,9 +915,15 @@ export async function lockPermanentUiDecision(
           lastLoginAt: serverTimestamp()
         });
       } else {
-        const uData = existingUser.data() as { uniqueDeviceKey?: string | null };
+        const uData = existingUser.data() as {
+          uniqueDeviceKey?: string | null;
+          setupEpoch?: number;
+        };
+        const existingEpoch = typeof uData?.setupEpoch === 'number' ? uData.setupEpoch : 1;
         const existingKey =
-          typeof uData?.uniqueDeviceKey === 'string' && uData.uniqueDeviceKey.trim().length > 0
+          existingEpoch >= CURRENT_SETUP_EPOCH &&
+          typeof uData?.uniqueDeviceKey === 'string' &&
+          uData.uniqueDeviceKey.trim().length > 0
             ? uData.uniqueDeviceKey.trim()
             : null;
         await setDoc(
@@ -941,9 +987,13 @@ export function subscribeToUserDeviceKeyGuard(
       if (!snap.exists()) return;
       const data = snap.data() as {
         uniqueDeviceKey?: string | null;
+        setupEpoch?: number;
         deviceName?: string;
         email?: string;
       };
+      const recordEpoch = typeof data?.setupEpoch === 'number' ? data.setupEpoch : 1;
+      if (recordEpoch < CURRENT_SETUP_EPOCH) return;
+
       const authorizedKey =
         typeof data?.uniqueDeviceKey === 'string' && data.uniqueDeviceKey.trim().length > 0
           ? data.uniqueDeviceKey.trim()

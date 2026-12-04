@@ -2,7 +2,6 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import {
   Mail,
-  Phone,
   Send,
   ShieldCheck,
   Headphones,
@@ -78,7 +77,7 @@ export const SupportPage: React.FC = () => {
             </a>
           </motion.div>
 
-          {/* WhatsApp Business */}
+          {/* Admin (@Anonymous6691) */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -88,29 +87,29 @@ export const SupportPage: React.FC = () => {
           >
             <div className="space-y-3">
               <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
-                <Phone className="w-5 h-5" />
+                <Send className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors">
-                  WhatsApp Business
+                  Admin
                 </h3>
                 <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                  Request Exclusive Content codes and fast direct help.
+                  Admin of the app · Reach out on Telegram for quick help &amp; access codes.
                 </p>
               </div>
             </div>
             <a
-              href="https://wa.me/918249953796?text=Hello%20Study%20Alpha%20Pro"
+              href="https://t.me/Anonymous6691"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center justify-between gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-2.5 text-xs font-bold text-black transition-colors shadow-[0_4px_12px_rgba(16,185,129,0.2)]"
             >
-              <span>WhatsApp · 8249953796</span>
+              <span>@Anonymous6691</span>
               <ArrowUpRight className="w-4 h-4 shrink-0 stroke-[2.5]" />
             </a>
           </motion.div>
 
-          {/* Telegram Direct */}
+          {/* Admin (@ItsDSlegend1065) */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -124,7 +123,7 @@ export const SupportPage: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors">
-                  Telegram Direct
+                  Admin
                 </h3>
                 <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
                   Connect on Telegram for fast announcements &amp; guidance.
@@ -227,7 +226,7 @@ export const SupportPage: React.FC = () => {
             </a>
           </motion.div>
 
-          {/* WhatsApp Business Direct */}
+          {/* Admin (@Anonymous6691) */}
           <motion.div
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -236,35 +235,35 @@ export const SupportPage: React.FC = () => {
           >
             <div className="space-y-3 relative z-10">
               <div className="flex items-center justify-between">
-                <div className="w-11 h-11 rounded-[16px] bg-gradient-to-br from-emerald-400 to-emerald-600 text-[#09090B] flex items-center justify-center shadow-md shadow-emerald-500/20">
-                  <Phone className="w-5 h-5" />
+                <div className="w-11 h-11 rounded-[16px] bg-gradient-to-br from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-md shadow-sky-500/20">
+                  <Send className="w-5 h-5" />
                 </div>
-                <span className="text-[11px] font-bold text-emerald-300">
-                  WhatsApp
+                <span className="text-[11px] font-bold text-sky-300">
+                  Telegram
                 </span>
               </div>
               <div>
                 <h2 className="text-base font-bold text-white">
-                  WhatsApp Business
+                  Admin
                 </h2>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Request SA-PRO access codes and quick help.
+                  Admin of the app · Reach out for SA-PRO access codes and quick help.
                 </p>
               </div>
             </div>
 
             <a
-              href="https://wa.me/918249953796?text=Hello%20Study%20Alpha%20Pro"
+              href="https://t.me/Anonymous6691"
               target="_blank"
               rel="noreferrer"
               className="relative z-10 flex items-center justify-between gap-2 text-xs text-[#09090B] font-mono font-extrabold bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:brightness-105 px-4 py-2.5 rounded-xl transition shadow-[0_6px_16px_-4px_rgba(245,158,11,0.35)]"
             >
-              <span>WhatsApp: 8249953796</span>
+              <span>@Anonymous6691</span>
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
             </a>
           </motion.div>
 
-          {/* Telegram Direct */}
+          {/* Admin (@ItsDSlegend1065) */}
           <motion.div
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -282,7 +281,7 @@ export const SupportPage: React.FC = () => {
               </div>
               <div>
                 <h2 className="text-base font-bold text-white">
-                  Telegram Direct
+                  Admin
                 </h2>
                 <p className="text-xs text-zinc-400 mt-1">
                   Connect on Telegram for fast announcements &amp; guidance.
@@ -399,30 +398,30 @@ export const SupportPage: React.FC = () => {
         >
           <div className="space-y-3 relative z-10">
             <div className="flex items-center justify-between">
-              <div className="w-11 h-11 rounded-[16px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20">
-                <Phone className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-[16px] bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shadow-md shadow-sky-500/20">
+                <Send className="w-5 h-5" />
               </div>
-              <span className="text-[11px] font-bold text-emerald-600">
-                WhatsApp
+              <span className="text-[11px] font-bold text-sky-600">
+                Telegram
               </span>
             </div>
             <div>
               <h2 className="text-base font-bold text-[#14171F]">
-                WhatsApp Business
+                Admin
               </h2>
               <p className="text-xs text-[#5A6275] mt-1">
-                Request SA-PRO access codes and quick help.
+                Admin of the app · Reach out for SA-PRO access codes and quick help.
               </p>
             </div>
           </div>
 
           <a
-            href="https://wa.me/918249953796?text=Hello%20Study%20Alpha%20Pro"
+            href="https://t.me/Anonymous6691"
             target="_blank"
             rel="noreferrer"
-            className="relative z-10 flex items-center justify-between gap-2 text-xs text-white font-mono font-bold bg-gradient-to-r from-emerald-500 to-teal-600 hover:brightness-105 px-4 py-2.5 rounded-xl transition shadow-[0_6px_16px_-4px_rgba(16,185,129,0.32)]"
+            className="relative z-10 flex items-center justify-between gap-2 text-xs text-white font-mono font-bold bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-105 px-4 py-2.5 rounded-xl transition shadow-[0_6px_16px_-4px_rgba(26,115,232,0.32)]"
           >
-            <span>WhatsApp: 8249953796</span>
+            <span>@Anonymous6691</span>
             <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
           </a>
         </motion.div>
@@ -444,7 +443,7 @@ export const SupportPage: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-bold text-[#14171F]">
-                Telegram Direct
+                Admin
               </h2>
               <p className="text-xs text-[#5A6275] mt-1">
                 Connect on Telegram for fast announcements &amp; guidance.

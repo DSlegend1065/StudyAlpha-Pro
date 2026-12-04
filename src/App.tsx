@@ -242,6 +242,21 @@ const MainAppContent: React.FC = () => {
 
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState<boolean>(false);
 
+  useEffect(() => {
+    if (isLoading || !authReady || onboardingRequired || deviceDecisionLoading || deviceKeyMismatch) {
+      return;
+    }
+    try {
+      if (localStorage.getItem('study_alpha_telegram_welcomed') === 'true') {
+        return;
+      }
+    } catch {}
+    const timer = window.setTimeout(() => {
+      setIsTelegramModalOpen(true);
+    }, 850);
+    return () => window.clearTimeout(timer);
+  }, [isLoading, authReady, onboardingRequired, deviceDecisionLoading, deviceKeyMismatch]);
+
   const handleTelegramClose = () => {
     setIsTelegramModalOpen(false);
     try {

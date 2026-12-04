@@ -137,7 +137,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
       <div
         aria-hidden="true"
         data-accent="sapro"
-        className="fixed inset-0 pointer-events-none bg-black/80 backdrop-blur-md animate-backdropFade"
+        className="premium-keycode-backdrop animate-backdropFade"
       />
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 12 }}
@@ -145,7 +145,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
         transition={{ duration: 0.22, ease: [0.16, 1, 0.36, 1] }}
         data-accent="sapro"
         data-modal-card="true"
-        className="relative z-10 my-auto w-full max-w-[376px] max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/35 shadow-[0_24px_64px_rgba(0,0,0,0.88)] p-5 sm:p-6 space-y-4 select-text"
+        className="relative z-10 my-auto w-full max-w-[376px] max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/40 shadow-[0_24px_64px_rgba(0,0,0,0.94)] p-5 sm:p-6 space-y-4 select-text"
       >
         <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-3.5">
           <div className="flex items-center gap-3 min-w-0">

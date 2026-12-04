@@ -177,6 +177,8 @@ service cloud.firestore {
             (
               !('uniqueDeviceKey' in existing()) ||
               existing().uniqueDeviceKey == null ||
+              (!('setupEpoch' in existing()) && 'setupEpoch' in incoming() && incoming().setupEpoch >= 2) ||
+              ('setupEpoch' in existing() && 'setupEpoch' in incoming() && incoming().setupEpoch > existing().setupEpoch) ||
               ('uniqueDeviceKey' in incoming() && incoming().uniqueDeviceKey == existing().uniqueDeviceKey)
             ) &&
             (
