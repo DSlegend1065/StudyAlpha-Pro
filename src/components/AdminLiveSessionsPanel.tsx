@@ -8,6 +8,7 @@ import {
   Smartphone,
   ShieldAlert,
   Sparkles,
+  Crown,
   Moon,
   KeyRound,
   Trash2
@@ -67,7 +68,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
     Boolean(s.isActive && now - s.lastSeenAt < 90000);
 
   const liveCount = sessions.filter(isLiveSession).length;
-  const varomCount = sessions.filter((s) => s.uiMode === 'varom').length;
+  const varomCount = sessions.filter((s) => s.uiMode === 'varom' || s.uiMode === 'sudharshan').length;
   const oldUiCount = sessions.filter((s) => s.uiMode === 'old').length;
 
   const adminLabel = authUser?.displayName || authUser?.email || 'Admin';
@@ -151,7 +152,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1">
-                Live Firestore feed of active users, parsed device hardware &amp; OS/browser, selected UI Mode (Varom UI vs. Old UI), and remote Reset to Start controls.
+                Live Firestore feed of active users, parsed device hardware &amp; OS/browser, selected UI Group (Clean UI or Griffin OS), and remote Reset to Start controls.
               </p>
             </div>
           </div>
@@ -217,7 +218,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
           <div className="rounded-2xl liquid-acrylic-tile p-3.5">
             <span className="text-[11px] font-semibold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-              <span>Varom UI</span>
+              <span>Clean UI</span>
             </span>
             <p className="text-xl sm:text-2xl font-extrabold font-mono text-sky-600 dark:text-sky-400 mt-1">
               {varomCount}
@@ -226,10 +227,10 @@ export const AdminLiveSessionsPanel: React.FC = () => {
 
           <div className="rounded-2xl liquid-acrylic-tile p-3.5">
             <span className="text-[11px] font-semibold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
-              <Moon className="w-3.5 h-3.5 text-amber-500" />
-              <span>Old UI</span>
+              <Moon className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Griffin OS</span>
             </span>
-            <p className="text-xl sm:text-2xl font-extrabold font-mono text-amber-600 dark:text-amber-400 mt-1">
+            <p className="text-xl sm:text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
               {oldUiCount}
             </p>
           </div>
@@ -300,17 +301,21 @@ export const AdminLiveSessionsPanel: React.FC = () => {
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                             sess.uiMode === 'old'
-                              ? 'bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                              ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                              : sess.uiMode === 'sudharshan'
+                              ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
                               : sess.uiMode === 'pending'
                               ? 'bg-slate-500/15 border-slate-500/30 text-slate-600 dark:text-slate-300'
                               : 'bg-sky-500/12 border-sky-500/30 text-sky-700 dark:text-sky-300'
                           }`}
                         >
                           {sess.uiMode === 'old'
-                            ? 'Old UI'
+                            ? 'Griffin OS'
+                            : sess.uiMode === 'sudharshan'
+                            ? 'Varom UI'
                             : sess.uiMode === 'pending'
                             ? 'Reset / Pending'
-                            : 'Varom UI'}
+                            : 'Clean UI'}
                         </span>
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${

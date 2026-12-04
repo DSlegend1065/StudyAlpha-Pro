@@ -79,3 +79,19 @@ export interface LiveNotificationPayload {
   meetUrl?: string;
   timestamp: number;
 }
+
+export type CustomFolderKind = 'batch' | 'sub_batch' | 'subject' | 'sub_folder';
+
+export interface CustomFolderRecord {
+  id: string;
+  title: string;
+  kind: CustomFolderKind;
+  parentId?: string; // For sub_batch -> root batch id; for subject -> batch id ('aarambh', 'next_toppers', etc.); for sub_folder -> subject id or 'all'
+  avatarUrl?: string;
+  code?: string;
+  description?: string;
+  orderIndex?: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+

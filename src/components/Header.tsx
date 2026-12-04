@@ -5,7 +5,6 @@ import {
   Volume2,
   VolumeX,
   Shield,
-  Send,
   ArrowLeft,
   GraduationCap,
   Headphones,
@@ -26,29 +25,33 @@ const NAV_ITEMS: Array<{
   id: 'explore' | 'live' | 'support';
   label: string;
   varomGrad: string;
-  oldGrad: string;
-  iconColor: string;
+  sudharshanGrad: string;
+  varomIconColor: string;
+  sudharshanIconColor: string;
 }> = [
   {
     id: 'explore',
     label: 'Class 10th',
-    varomGrad: 'from-sky-500 to-cyan-500 shadow-[0_6px_18px_rgba(14,165,233,0.32)]',
-    oldGrad: 'from-amber-500 to-orange-500 shadow-[0_6px_18px_rgba(245,158,11,0.36)]',
-    iconColor: 'text-sky-600 dark:text-sky-400'
+    varomGrad: 'from-sky-500 to-blue-600 shadow-[0_6px_16px_rgba(26,115,232,0.32)]',
+    sudharshanGrad: 'from-amber-400 via-amber-500 to-yellow-500 shadow-[0_6px_18px_rgba(245,158,11,0.34)]',
+    varomIconColor: 'text-sky-600',
+    sudharshanIconColor: 'text-amber-400'
   },
   {
     id: 'live',
     label: 'Live',
-    varomGrad: 'from-emerald-500 to-teal-500 shadow-[0_6px_18px_rgba(16,185,129,0.32)]',
-    oldGrad: 'from-emerald-500 to-teal-500 shadow-[0_6px_18px_rgba(16,185,129,0.32)]',
-    iconColor: 'text-emerald-600 dark:text-emerald-400'
+    varomGrad: 'from-emerald-500 to-teal-500 shadow-[0_6px_16px_rgba(16,185,129,0.30)]',
+    sudharshanGrad: 'from-amber-400 via-amber-500 to-yellow-500 shadow-[0_6px_18px_rgba(245,158,11,0.34)]',
+    varomIconColor: 'text-emerald-600',
+    sudharshanIconColor: 'text-amber-400'
   },
   {
     id: 'support',
     label: 'Support',
-    varomGrad: 'from-amber-500 to-orange-500 shadow-[0_6px_18px_rgba(245,158,11,0.32)]',
-    oldGrad: 'from-sky-500 to-cyan-500 shadow-[0_6px_18px_rgba(14,165,233,0.32)]',
-    iconColor: 'text-amber-600 dark:text-amber-400'
+    varomGrad: 'from-blue-500 to-indigo-600 shadow-[0_6px_16px_rgba(59,130,246,0.30)]',
+    sudharshanGrad: 'from-amber-400 via-amber-500 to-yellow-500 shadow-[0_6px_18px_rgba(245,158,11,0.34)]',
+    varomIconColor: 'text-indigo-600',
+    sudharshanIconColor: 'text-amber-400'
   }
 ];
 
@@ -70,6 +73,7 @@ export const Header: React.FC<HeaderProps> = ({
   } = useStudy();
 
   const isOldUi = uiMode === 'old';
+  const isSudharshanUi = uiMode === 'sudharshan';
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -86,9 +90,13 @@ export const Header: React.FC<HeaderProps> = ({
     triggerHaptic('light', hapticsEnabled);
   };
 
-  const renderIcon = (id: 'explore' | 'live' | 'support', isActive: boolean, defaultColor: string) => {
+  const renderIcon = (
+    id: 'explore' | 'live' | 'support',
+    isActive: boolean,
+    defaultColor: string
+  ) => {
     const cls = `w-3.5 h-3.5 shrink-0 transition-colors ${
-      isActive ? (isOldUi && id === 'explore' ? 'text-slate-950' : 'text-white') : defaultColor
+      isActive ? (isSudharshanUi ? 'text-[#09090B]' : 'text-white') : defaultColor
     }`;
     if (id === 'explore') return <GraduationCap className={cls} />;
     if (id === 'live') return <Radio className={cls} />;
@@ -98,14 +106,15 @@ export const Header: React.FC<HeaderProps> = ({
   const NavDropletPill = ({ layoutGroup, compact = false }: { layoutGroup: string; compact?: boolean }) => (
     <nav
       className={`liquid-acrylic-bar relative grid grid-cols-3 p-1 rounded-full select-none ${
-        isOldUi
-          ? 'bg-[#0b1222] border border-amber-500/35'
-          : 'bg-white/75 border border-white/85 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.95),0_4px_14px_-4px_rgba(14,165,233,0.18)]'
+        isSudharshanUi
+          ? 'bg-[#141720] border border-amber-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_4px_16px_-4px_rgba(0,0,0,0.55)]'
+          : 'bg-slate-100/85 border border-slate-200/80 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)]'
       } ${compact ? 'w-full max-w-[380px] mx-auto' : 'w-[285px] lg:w-[320px]'}`}
     >
       {NAV_ITEMS.map((item) => {
         const isActive = activeNavTab === item.id;
-        const grad = isOldUi ? item.oldGrad : item.varomGrad;
+        const grad = isSudharshanUi ? item.sudharshanGrad : item.varomGrad;
+        const iconColor = isSudharshanUi ? item.sudharshanIconColor : item.varomIconColor;
         return (
           <button
             key={item.id}
@@ -119,12 +128,12 @@ export const Header: React.FC<HeaderProps> = ({
             }}
             className={`nav-segment-btn relative z-10 flex items-center justify-center gap-1 xs:gap-1.5 py-1.5 px-1.5 xs:px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               isActive
-                ? isOldUi && item.id === 'explore'
-                  ? 'text-slate-950 font-bold'
-                  : 'text-white font-semibold'
-                : isOldUi
-                ? 'text-slate-300 hover:text-white font-medium'
-                : 'text-[#5F6368] hover:text-[#1F1F1F] font-semibold'
+                ? isSudharshanUi
+                  ? 'text-[#09090B] font-extrabold'
+                  : 'text-white font-bold'
+                : isSudharshanUi
+                ? 'text-zinc-400 hover:text-amber-200 font-semibold'
+                : 'text-[#5A6275] hover:text-[#14171F] font-semibold'
             }`}
           >
             {isActive && (
@@ -134,7 +143,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className={`absolute inset-0 rounded-full bg-gradient-to-r ${grad} -z-10`}
               />
             )}
-            {renderIcon(item.id, isActive, item.iconColor)}
+            {renderIcon(item.id, isActive, iconColor)}
             <span className="text-[11px] sm:text-xs">{item.label}</span>
           </button>
         );
@@ -182,7 +191,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
-            {/* Desktop Center Nav — StudyPanda Animated Pill Tabs */}
+            {/* Desktop Center Nav */}
             <nav className="hidden md:grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[300px] lg:w-[316px] shadow-inner">
               {NAV_ITEMS.map((item) => {
                 const isActive = activeNavTab === item.id;
@@ -224,7 +233,7 @@ export const Header: React.FC<HeaderProps> = ({
               })}
             </nav>
 
-            {/* Quick Actions — StudyPanda Emerald-Accent Pill Buttons */}
+            {/* Quick Actions (UI switcher removed so OS selection is strictly one-time) */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <button
                 type="button"
@@ -257,17 +266,6 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="hidden lg:inline">{notifGranted ? 'Alerts On' : 'Alerts'}</span>
               </button>
 
-              <a
-                href="https://t.me/Studyalphapro"
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Telegram"
-                className="no-liquid flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-full bg-zinc-900 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all duration-200 shadow-[0_0_15px_rgba(16,185,129,0.12)]"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">Telegram</span>
-              </a>
-
               <button
                 type="button"
                 onClick={onOpenAdminPinModal}
@@ -283,7 +281,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Mobile Nav Tabs — StudyPanda Sliding Pill Bar */}
+          {/* Mobile Nav Tabs */}
           <nav className="grid md:hidden grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
             {NAV_ITEMS.map((item) => {
               const isActive = activeNavTab === item.id;
@@ -332,8 +330,13 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-50 w-full pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none pointer-events-none">
       <div className="mx-auto max-w-7xl pointer-events-auto">
-        {/* Navigation Shell: Google Material 3 Liquid Glass Bar (Varom UI) */}
-        <div className="liquid-acrylic-dock rounded-[26px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-200">
+        <div
+          className={`liquid-acrylic-dock rounded-[24px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-200 ${
+            isSudharshanUi
+              ? 'bg-[#0E1015]/92 border border-amber-500/25 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.85)]'
+              : ''
+          }`}
+        >
           {/* Desktop Single-Row */}
           <div className="hidden md:flex items-center justify-between gap-4">
             {/* Zone 1: Brand / Back Navigation */}
@@ -342,14 +345,14 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={handleBackToBatches}
-                  className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
-                    isOldUi
-                      ? 'bg-slate-900 border-white/15 text-slate-100'
-                      : 'bg-[#F8FAFC] border-black/10 text-[#1F1F1F]'
-                  }`}
+                  className={
+                    isSudharshanUi
+                      ? 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border bg-[#141720] border-amber-500/35 text-amber-400 hover:bg-amber-500/15 cursor-pointer'
+                      : 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border bg-white/90 border-slate-200/90 text-[#1A73E8] hover:border-sky-400 cursor-pointer'
+                  }
                   title="All Subjects"
                 >
-                  <ArrowLeft className="w-4 h-4 text-[#1A73E8]" />
+                  <ArrowLeft className={`w-4 h-4 ${isSudharshanUi ? 'text-amber-400' : 'text-[#1A73E8]'}`} />
                 </button>
               )}
 
@@ -360,11 +363,17 @@ export const Header: React.FC<HeaderProps> = ({
                   setActiveNavTab('explore');
                 }}
                 className={`nav-segment-btn text-base lg:text-lg font-extrabold tracking-tight whitespace-nowrap shrink-0 cursor-pointer ${
-                  isOldUi ? 'text-white' : 'text-[#1F1F1F]'
+                  isSudharshanUi ? 'text-white' : 'text-[#1F1F1F]'
                 }`}
               >
-                <span className={isOldUi ? 'text-sky-400' : ''}>Study Alpha</span>{' '}
-                <span className={isOldUi ? 'text-amber-400' : 'text-[#1A73E8]'}>
+                <span>Study Alpha</span>{' '}
+                <span
+                  className={
+                    isSudharshanUi
+                      ? 'bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 bg-clip-text text-transparent'
+                      : 'text-[#1A73E8]'
+                  }
+                >
                   pro
                 </span>
               </button>
@@ -373,22 +382,22 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Zone 2: Nav Tabs */}
             <NavDropletPill layoutGroup="desktop-island-droplet" />
 
-            {/* Zone 3: Quick Actions */}
+            {/* Zone 3: Quick Actions (UI switcher removed so OS selection is strictly one-time) */}
             <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={toggleSound}
-                className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
-                  isOldUi
-                    ? 'bg-slate-900 border-white/15 text-slate-200'
-                    : 'bg-white/55 border-white/80 text-[#0F172A]'
-                }`}
-                title={soundEnabled ? 'Mute Water Drop Sounds' : 'Enable Water Drop Sounds'}
+                className={
+                  isSudharshanUi
+                    ? 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border bg-[#141720] border-amber-500/25 text-zinc-200 hover:border-amber-400/50 cursor-pointer'
+                    : 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border bg-white/85 border-slate-200/90 text-[#14171F] hover:border-sky-400/60 cursor-pointer'
+                }
+                title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
               >
                 {soundEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5 text-sky-600" />
+                  <Volume2 className={`w-3.5 h-3.5 ${isSudharshanUi ? 'text-amber-400' : 'text-sky-600'}`} />
                 ) : (
-                  <VolumeX className="w-3.5 h-3.5 text-[#5F6368]" />
+                  <VolumeX className="w-3.5 h-3.5 text-slate-400" />
                 )}
               </button>
 
@@ -399,13 +408,13 @@ export const Header: React.FC<HeaderProps> = ({
                   window.dispatchEvent(new CustomEvent('open-notification-prompt'));
                 }}
                 className={`liquid-btn flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                  notifGranted
-                    ? isOldUi
+                  isSudharshanUi
+                    ? notifGranted
                       ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                      : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800'
-                    : isOldUi
-                    ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
-                    : 'border-sky-400/40 bg-sky-500/12 text-sky-700'
+                      : 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:border-amber-400/60'
+                    : notifGranted
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : 'border-sky-200 bg-sky-50/90 text-sky-700 hover:bg-sky-100/80'
                 }`}
                 title="Live Class Alerts"
               >
@@ -417,21 +426,6 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="hidden lg:inline">{notifGranted ? 'Alerts On' : 'Alerts'}</span>
               </button>
 
-              <a
-                href="https://t.me/Studyalphapro"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`liquid-btn flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 ${
-                  isOldUi
-                    ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
-                    : 'border-sky-400/40 bg-sky-500/12 text-sky-700'
-                }`}
-                title="Telegram"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">Telegram</span>
-              </a>
-
               <button
                 type="button"
                 onClick={() => {
@@ -439,16 +433,26 @@ export const Header: React.FC<HeaderProps> = ({
                   onOpenAdminPinModal();
                 }}
                 className={`liquid-btn flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                  isAdmin
-                    ? isOldUi
-                      ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
-                      : 'border-amber-500/45 bg-amber-500/15 text-amber-800'
-                    : isOldUi
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                    : 'border-white/80 bg-white/55 text-[#0F172A]'
+                  isSudharshanUi
+                    ? isAdmin
+                      ? 'border-amber-400 bg-gradient-to-r from-amber-400 to-yellow-500 text-[#09090B]'
+                      : 'border-amber-500/35 bg-[#141720] text-amber-300 hover:border-amber-400/60'
+                    : isAdmin
+                    ? 'border-transparent bg-gradient-to-r from-sky-500 to-blue-600 text-white'
+                    : 'border-slate-200/90 bg-white/85 hover:bg-white text-[#14171F] hover:border-sky-400/60'
                 }`}
               >
-                <Shield className="w-3.5 h-3.5 text-amber-600" />
+                <Shield
+                  className={`w-3.5 h-3.5 ${
+                    isSudharshanUi
+                      ? isAdmin
+                        ? 'text-[#09090B]'
+                        : 'text-amber-400'
+                      : isAdmin
+                      ? 'text-white'
+                      : 'text-[#1A73E8]'
+                  }`}
+                />
                 <span>Admin</span>
               </button>
             </div>
@@ -463,14 +467,14 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={handleBackToBatches}
                     aria-label="Back to All Subjects"
-                    className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border shrink-0 cursor-pointer ${
-                      isOldUi
-                        ? 'bg-slate-900 border-white/15'
-                        : 'bg-[#F8FAFC] border-black/10'
-                    }`}
+                    className={
+                      isSudharshanUi
+                        ? 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-amber-500/35 bg-[#141720] shrink-0 cursor-pointer'
+                        : 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-slate-200/90 bg-white/90 shrink-0 cursor-pointer'
+                    }
                     title="All Subjects"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5 text-[#1A73E8]" />
+                    <ArrowLeft className={`w-3.5 h-3.5 ${isSudharshanUi ? 'text-amber-400' : 'text-[#1A73E8]'}`} />
                   </button>
                 )}
                 <button
@@ -480,11 +484,17 @@ export const Header: React.FC<HeaderProps> = ({
                     setActiveNavTab('explore');
                   }}
                   className={`nav-segment-btn text-[13px] xs:text-sm font-extrabold tracking-tight truncate cursor-pointer text-left ${
-                    isOldUi ? 'text-white' : 'text-[#1F1F1F]'
+                    isSudharshanUi ? 'text-white' : 'text-[#1F1F1F]'
                   }`}
                 >
-                  <span className={isOldUi ? 'text-sky-400' : ''}>Study Alpha</span>{' '}
-                  <span className={isOldUi ? 'text-amber-400' : 'text-[#1A73E8]'}>
+                  <span>Study Alpha</span>{' '}
+                  <span
+                    className={
+                      isSudharshanUi
+                        ? 'bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 bg-clip-text text-transparent'
+                        : 'text-[#1A73E8]'
+                    }
+                  >
                     pro
                   </span>
                 </button>
@@ -495,34 +505,19 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={toggleSound}
                   aria-label={soundEnabled ? 'Mute Sound Effects' : 'Enable Sound Effects'}
-                  className={`liquid-btn hidden min-[370px]:flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
-                    isOldUi
-                      ? 'bg-slate-900 border-white/15 text-slate-200'
-                      : 'bg-white/70 border-black/10 text-[#0F172A]'
-                  }`}
-                  title={soundEnabled ? 'Mute Water Drop Sounds' : 'Enable Water Drop Sounds'}
+                  className={
+                    isSudharshanUi
+                      ? 'liquid-btn hidden min-[370px]:flex items-center justify-center h-8 w-8 rounded-full border border-amber-500/25 bg-[#141720] text-zinc-200 cursor-pointer'
+                      : 'liquid-btn hidden min-[370px]:flex items-center justify-center h-8 w-8 rounded-full border border-slate-200/90 bg-white/85 text-[#14171F] cursor-pointer'
+                  }
+                  title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
                 >
                   {soundEnabled ? (
-                    <Volume2 className="w-3.5 h-3.5 text-sky-600" />
+                    <Volume2 className={`w-3.5 h-3.5 ${isSudharshanUi ? 'text-amber-400' : 'text-sky-600'}`} />
                   ) : (
-                    <VolumeX className="w-3.5 h-3.5 text-[#5F6368]" />
+                    <VolumeX className="w-3.5 h-3.5 text-slate-400" />
                   )}
                 </button>
-
-                <a
-                  href="https://t.me/Studyalphapro"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Telegram"
-                  className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border ${
-                    isOldUi
-                      ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
-                      : 'border-[#1A73E8]/25 bg-[#E8F0FE] text-[#1A73E8]'
-                  }`}
-                  title="Telegram"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </a>
 
                 <button
                   type="button"
@@ -532,13 +527,13 @@ export const Header: React.FC<HeaderProps> = ({
                   }}
                   aria-label="Live Class Alerts"
                   className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
-                    notifGranted
-                      ? isOldUi
+                    isSudharshanUi
+                      ? notifGranted
                         ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : 'border-emerald-500/30 bg-emerald-50 text-emerald-700'
-                      : isOldUi
-                      ? 'border-sky-400/35 bg-sky-500/15 text-sky-300'
-                      : 'border-[#1A73E8]/25 bg-[#E8F0FE] text-[#1A73E8]'
+                        : 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                      : notifGranted
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : 'border-sky-200 bg-sky-50/90 text-sky-700'
                   }`}
                   title="Live Class Alerts"
                 >
@@ -553,12 +548,26 @@ export const Header: React.FC<HeaderProps> = ({
                   }}
                   aria-label="Admin Portal"
                   className={`liquid-btn flex items-center justify-center gap-1 h-8 px-2 xs:px-2.5 rounded-full border text-xs font-bold whitespace-nowrap cursor-pointer ${
-                    isOldUi
-                      ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                      : 'border-black/10 bg-[#F8FAFC] text-[#1F1F1F]'
+                    isSudharshanUi
+                      ? isAdmin
+                        ? 'border-amber-400 bg-gradient-to-r from-amber-400 to-yellow-500 text-[#09090B]'
+                        : 'border-amber-500/35 bg-[#141720] text-amber-300'
+                      : isAdmin
+                      ? 'border-transparent bg-gradient-to-r from-sky-500 to-blue-600 text-white'
+                      : 'border-slate-200/90 bg-white/85 text-[#14171F]'
                   }`}
                 >
-                  <Shield className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <Shield
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isSudharshanUi
+                        ? isAdmin
+                          ? 'text-[#09090B]'
+                          : 'text-amber-400'
+                        : isAdmin
+                        ? 'text-white'
+                        : 'text-[#1A73E8]'
+                    }`}
+                  />
                   <span className="hidden min-[340px]:inline">Admin</span>
                 </button>
               </div>

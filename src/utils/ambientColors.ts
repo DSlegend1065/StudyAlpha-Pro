@@ -64,6 +64,22 @@ export const AMBIENT_PALETTES: Record<string, AmbientPalette> = {
     accent: 'rgba(251, 191, 36, 0.25)',    // Yellow Gold
     hex: '#f59e0b'
   },
+  hindi_b: {
+    id: 'hindi_b',
+    name: 'Emerald Chalkboard',
+    primary: 'rgba(20, 184, 166, 0.40)',   // Teal
+    secondary: 'rgba(245, 158, 11, 0.30)',  // Amber Gold
+    accent: 'rgba(16, 185, 129, 0.25)',    // Emerald
+    hex: '#14b8a6'
+  },
+  sanskrit: {
+    id: 'sanskrit',
+    name: 'Saffron Heritage',
+    primary: 'rgba(249, 115, 22, 0.40)',   // Saffron Orange
+    secondary: 'rgba(245, 158, 11, 0.35)',  // Warm Amber
+    accent: 'rgba(239, 68, 68, 0.25)',     // Crimson
+    hex: '#f97316'
+  },
   english: {
     id: 'english',
     name: 'Rose Quartz',
@@ -95,11 +111,38 @@ export const AMBIENT_PALETTES: Record<string, AmbientPalette> = {
     secondary: 'rgba(217, 70, 239, 0.35)',  // Magenta
     accent: 'rgba(99, 102, 241, 0.25)',    // Indigo
     hex: '#f43f5e'
+  },
+  next_toppers: {
+    id: 'next_toppers',
+    name: 'Emerald Mint',
+    primary: 'rgba(16, 185, 129, 0.38)',
+    secondary: 'rgba(20, 184, 166, 0.32)',
+    accent: 'rgba(6, 182, 212, 0.24)',
+    hex: '#10b981'
+  },
+  pw: {
+    id: 'pw',
+    name: 'Obsidian Silver',
+    primary: 'rgba(100, 116, 139, 0.34)',
+    secondary: 'rgba(56, 189, 248, 0.26)',
+    accent: 'rgba(148, 163, 184, 0.22)',
+    hex: '#64748b'
+  },
+  science_and_fun: {
+    id: 'science_and_fun',
+    name: 'Electric Canary',
+    primary: 'rgba(234, 179, 8, 0.40)',
+    secondary: 'rgba(56, 189, 248, 0.30)',
+    accent: 'rgba(245, 158, 11, 0.24)',
+    hex: '#eab308'
   }
 };
 
 export function getAmbientPalette(subjectId?: string | null): AmbientPalette {
   if (!subjectId) return AMBIENT_PALETTES.default;
-  const normalized = subjectId.toLowerCase().trim();
+  const normalized = subjectId
+    .toLowerCase()
+    .trim()
+    .replace(/^(udaan|p45|abhay)_/, '');
   return AMBIENT_PALETTES[normalized] || AMBIENT_PALETTES.default;
 }

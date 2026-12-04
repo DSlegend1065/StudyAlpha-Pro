@@ -1,5 +1,17 @@
 import { Subject, SubFolder, StudyMaterial } from '../types';
 import { EXCLUSIVE_VAULT_DPS } from '../assets/mpsGlassAssets';
+import nextToppersDp from '../assets/images/next_toppers_dp_1796120736901.jpg';
+import pwBatchDp from '../assets/images/pw_batch_dp_1796120736602.jpg';
+import scienceAndFunDp from '../assets/images/science_and_fun_dp_1796120737096.jpg';
+
+export const EXTRA_BATCH_DPS = {
+  next_toppers: nextToppersDp,
+  pw: pwBatchDp,
+  science_and_fun: scienceAndFunDp,
+  abhay_26: '/abhay-26-batch.png',
+  udaan_10: '/udaan-10th-batch.jpg',
+  project_45: '/project-45-batch.png'
+} as const;
 
 export const MASTER_DRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr';
 
@@ -81,17 +93,47 @@ export const INITIAL_SUBJECTS: Subject[] = [
   },
   {
     id: 'hindi',
-    title: 'Hindi',
-    code: 'HIN-201',
-    description: 'व्याकरण, पाठ्य पुस्तक सारांश, गद्यांश तथा महत्वपूर्ण प्रश्नोत्तर।',
+    title: 'Hindi A',
+    code: 'HIN-A-201',
+    description: 'क्षितिज, कृतिका, व्याकरण, गद्यांश तथा महत्वपूर्ण प्रश्नोत्तर।',
     gradient: 'from-rose-600 via-red-600 to-orange-500',
     accentHex: '#f43f5e',
     badgeBg: 'bg-rose-500/15 border-rose-500/30',
     badgeText: 'text-rose-400',
     iconName: 'Feather',
     dpGradient: 'from-rose-600 via-pink-700 to-red-800',
-    symbol: 'HIN',
+    symbol: 'HIN-A',
     avatarUrl: '/IMG_20261013_231204.jpg',
+    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
+  },
+  {
+    id: 'hindi_b',
+    title: 'Hindi B',
+    code: 'HIN-B-202',
+    description: 'स्पर्श, संचयन, व्याकरण, पाठ्य पुस्तक सारांश तथा महत्वपूर्ण प्रश्नोत्तर।',
+    gradient: 'from-teal-600 via-rose-600 to-amber-500',
+    accentHex: '#14b8a6',
+    badgeBg: 'bg-teal-500/15 border-teal-500/30',
+    badgeText: 'text-teal-400',
+    iconName: 'Feather',
+    dpGradient: 'from-teal-600 via-emerald-700 to-rose-800',
+    symbol: 'HIN-B',
+    avatarUrl: '/hindi-b-cover.svg',
+    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
+  },
+  {
+    id: 'sanskrit',
+    title: 'Sanskrit',
+    code: 'SKT-203',
+    description: 'शेमुषी, अभ्यासवान् भव, व्याकरण, सन्धि, समास तथा संस्कृत प्रश्नोत्तर।',
+    gradient: 'from-amber-600 via-orange-600 to-red-600',
+    accentHex: '#f97316',
+    badgeBg: 'bg-orange-500/15 border-orange-500/30',
+    badgeText: 'text-orange-400',
+    iconName: 'BookOpen',
+    dpGradient: 'from-amber-600 via-orange-700 to-red-800',
+    symbol: 'SKT',
+    avatarUrl: '/sanskrit-cover.svg',
     allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
   },
   {
@@ -168,8 +210,219 @@ export const INITIAL_SUBJECTS: Subject[] = [
     symbol: 'EXCL',
     avatarUrl: '/exclusive-content-dp.jpg',
     allowedSubFolders: ['corn', 'leaks', 'lecture', 'photos']
+  },
+  {
+    id: 'next_toppers',
+    title: 'Next Toppers',
+    code: 'NT-PRO',
+    description: 'Next Toppers batch lectures, handwritten notes, DPPs, and chapter tests.',
+    gradient: 'from-emerald-600 via-teal-600 to-cyan-600',
+    accentHex: '#10b981',
+    badgeBg: 'bg-emerald-500/15 border-emerald-500/30',
+    badgeText: 'text-emerald-400',
+    iconName: 'Award',
+    dpGradient: 'from-emerald-700 via-teal-800 to-zinc-950',
+    symbol: 'NT',
+    avatarUrl: nextToppersDp,
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+  },
+  {
+    id: 'pw',
+    title: 'PW',
+    code: 'PW-PRO',
+    description: 'Physics Wallah lectures, structured notes, daily practice sheets, and tests.',
+    gradient: 'from-slate-700 via-zinc-800 to-neutral-900',
+    accentHex: '#64748b',
+    badgeBg: 'bg-slate-500/15 border-slate-500/30',
+    badgeText: 'text-slate-300',
+    iconName: 'BookOpen',
+    dpGradient: 'from-zinc-800 via-neutral-900 to-black',
+    symbol: 'PW',
+    avatarUrl: pwBatchDp,
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+  },
+  {
+    id: 'science_and_fun',
+    title: 'Science and Fun',
+    code: 'SNF-PRO',
+    description: 'Science and Fun practical lectures, concept notes, DPPs, and test series.',
+    gradient: 'from-amber-500 via-yellow-500 to-orange-500',
+    accentHex: '#eab308',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-500',
+    iconName: 'FlaskConical',
+    dpGradient: 'from-yellow-500 via-amber-500 to-orange-600',
+    symbol: 'S&F',
+    avatarUrl: scienceAndFunDp,
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
   }
 ];
+
+interface BatchSubjectTemplate {
+  baseId: string;
+  title: string;
+  codePrefix: string;
+  description: string;
+  iconName: string;
+  symbol: string;
+}
+
+const CORE_BATCH_SUBJECT_TEMPLATES: BatchSubjectTemplate[] = [
+  {
+    baseId: 'math',
+    title: 'Mathematics',
+    codePrefix: 'MATH',
+    description: 'Algebra, Trigonometry, Coordinate Geometry, Real Numbers & Mensuration.',
+    iconName: 'Calculator',
+    symbol: 'MATH'
+  },
+  {
+    baseId: 'physics',
+    title: 'Physics',
+    codePrefix: 'PHY',
+    description: 'Light, Human Eye, Electricity, Magnetic Effects & Numericals.',
+    iconName: 'Atom',
+    symbol: 'PHY'
+  },
+  {
+    baseId: 'chemistry',
+    title: 'Chemistry',
+    codePrefix: 'CHM',
+    description: 'Chemical Reactions, Acids Bases & Salts, Metals & Carbon Compounds.',
+    iconName: 'FlaskConical',
+    symbol: 'CHM'
+  },
+  {
+    baseId: 'biology',
+    title: 'Biology',
+    codePrefix: 'BIO',
+    description: 'Life Processes, Control & Coordination, Reproduction & Heredity.',
+    iconName: 'Dna',
+    symbol: 'BIO'
+  },
+  {
+    baseId: 'english',
+    title: 'English',
+    codePrefix: 'ENG',
+    description: 'Grammar Rules, Reading Comprehension, Writing Skills & Literature.',
+    iconName: 'BookOpen',
+    symbol: 'ENG'
+  },
+  {
+    baseId: 'hindi',
+    title: 'Hindi A',
+    codePrefix: 'HIN-A',
+    description: 'क्षितिज, कृतिका, व्याकरण, गद्यांश तथा महत्वपूर्ण प्रश्नोत्तर।',
+    iconName: 'Feather',
+    symbol: 'HIN-A'
+  },
+  {
+    baseId: 'hindi_b',
+    title: 'Hindi B',
+    codePrefix: 'HIN-B',
+    description: 'स्पर्श, संचयन, व्याकरण, पाठ्य पुस्तक सारांश तथा महत्वपूर्ण प्रश्नोत्तर।',
+    iconName: 'Feather',
+    symbol: 'HIN-B'
+  },
+  {
+    baseId: 'sanskrit',
+    title: 'Sanskrit',
+    codePrefix: 'SKT',
+    description: 'शेमुषी, अभ्यासवान् भव, व्याकरण, सन्धि, समास तथा संस्कृत प्रश्नोत्तर।',
+    iconName: 'BookOpen',
+    symbol: 'SKT'
+  },
+  {
+    baseId: 'sst',
+    title: 'SST (Social Studies)',
+    codePrefix: 'SST',
+    description: 'History, Geography, Political Science & Economics Complete Chapters.',
+    iconName: 'Globe',
+    symbol: 'SST'
+  },
+  {
+    baseId: 'it',
+    title: 'IT (Information Tech)',
+    codePrefix: 'IT',
+    description: 'Digital Documentation, Electronic Spreadsheet, DBMS & Web Security.',
+    iconName: 'Terminal',
+    symbol: 'IT'
+  },
+  {
+    baseId: 'marathon',
+    title: 'Marathon',
+    codePrefix: 'MAR',
+    description: 'High-yield Marathon revision lectures, notes, and Q&A practice.',
+    iconName: 'Flame',
+    symbol: 'MAR'
+  }
+];
+
+function createBatchSubjects(options: {
+  idPrefix: string;
+  batchCode: string;
+  coverFolder: string;
+  gradient: string;
+  accentHex: string;
+  badgeBg: string;
+  badgeText: string;
+  dpGradient: string;
+}): Subject[] {
+  return CORE_BATCH_SUBJECT_TEMPLATES.map((tpl) => ({
+    id: `${options.idPrefix}_${tpl.baseId}`,
+    title: tpl.title,
+    code: `${options.batchCode}-${tpl.codePrefix}`,
+    description: tpl.description,
+    gradient: options.gradient,
+    accentHex: options.accentHex,
+    badgeBg: options.badgeBg,
+    badgeText: options.badgeText,
+    iconName: tpl.iconName,
+    dpGradient: options.dpGradient,
+    symbol: tpl.symbol,
+    avatarUrl: `/covers/${options.coverFolder}/${tpl.baseId}.svg`,
+    allowedSubFolders: ['lecture', 'notes', 'qna']
+  }));
+}
+
+export const UDAAN_BATCH_SUBJECTS: Subject[] = createBatchSubjects({
+  idPrefix: 'udaan',
+  batchCode: 'UDAAN',
+  coverFolder: 'udaan',
+  gradient: 'from-sky-600 via-blue-700 to-indigo-800',
+  accentHex: '#38bdf8',
+  badgeBg: 'bg-sky-500/15 border-sky-500/30',
+  badgeText: 'text-sky-400',
+  dpGradient: 'from-blue-700 via-indigo-800 to-slate-950'
+});
+
+export const PROJECT_45_BATCH_SUBJECTS: Subject[] = createBatchSubjects({
+  idPrefix: 'p45',
+  batchCode: 'P45',
+  coverFolder: 'p45',
+  gradient: 'from-rose-600 via-red-700 to-orange-600',
+  accentHex: '#fb923c',
+  badgeBg: 'bg-orange-500/15 border-orange-500/30',
+  badgeText: 'text-orange-400',
+  dpGradient: 'from-rose-700 via-red-800 to-zinc-950'
+});
+
+export const ABHAY_BATCH_SUBJECTS: Subject[] = createBatchSubjects({
+  idPrefix: 'abhay',
+  batchCode: 'ABHAY',
+  coverFolder: 'abhay',
+  gradient: 'from-violet-600 via-purple-700 to-emerald-600',
+  accentHex: '#4ade80',
+  badgeBg: 'bg-emerald-500/15 border-emerald-500/30',
+  badgeText: 'text-emerald-400',
+  dpGradient: 'from-purple-800 via-violet-900 to-slate-950'
+});
+
+INITIAL_SUBJECTS.push(
+  ...UDAAN_BATCH_SUBJECTS,
+  ...PROJECT_45_BATCH_SUBJECTS,
+  ...ABHAY_BATCH_SUBJECTS
+);
 
 export const SUB_FOLDERS: SubFolder[] = [
   {
@@ -286,7 +539,7 @@ export const SUB_FOLDERS: SubFolder[] = [
   },
   {
     id: 'qna',
-    title: 'Q and A',
+    title: 'Q&A',
     code: 'QNA-SEC',
     description: 'Important Questions and Answers, Doubt Solving & Detailed Solutions',
     gradient: 'from-amber-600 via-orange-600 to-rose-600',
@@ -295,7 +548,8 @@ export const SUB_FOLDERS: SubFolder[] = [
     badgeText: 'text-amber-400',
     iconName: 'HelpCircle',
     dpGradient: 'from-amber-600 via-orange-700 to-rose-800',
-    symbol: 'QNA'
+    symbol: 'QNA',
+    avatarUrl: '/qna-dp.svg'
   },
   {
     id: 'sample_papers',

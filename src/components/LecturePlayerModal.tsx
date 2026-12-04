@@ -510,6 +510,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [externalIframeFallback, setExternalIframeFallback] = useState<boolean>(false);
   const [videoError, setVideoError] = useState<boolean>(false);
   const [streamReloadNonce, setStreamReloadNonce] = useState<number>(0);
+  const [pdfIframeLoaded, setPdfIframeLoaded] = useState<boolean>(false);
+  const [pdfIframeSlow, setPdfIframeSlow] = useState<boolean>(false);
   const lastResolvedDirectSrcRef = useRef<string>('');
 
   // Native HTML5 <video> controls & floating HUD state
@@ -1203,8 +1205,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           : `${streamUrl}${streamUrl.includes('?') ? '&' : '?'}lowNet=1`;
       };
 
+      const activeDriveTicket = driveAccessToken
+        ? pdfStreamTicket || getCachedBackendDriveStreamTicketSync()
+        : '';
       const canOptimisticSameOrigin = Boolean(
-        !driveAccessToken && isSameOriginDriveBackendLikelyAvailable()
+        isSameOriginDriveBackendLikelyAvailable() && (!driveAccessToken || activeDriveTicket)
       );
       const stillResolvingBackend = isResolvingBackend || !backendResolveSettled;
 
@@ -1292,7 +1297,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         // Use same-origin /api/drive/stream both optimistically AND if /api/drive/resolve timed out transiently,
         // avoiding unnecessary fallback to drive.usercontent.google.com or Google Drive iframe!
         const optimisticProxy = withLowNet(
-          buildDriveProxyStreamUrl(extractedDriveFileId, media.resourceKey)
+          buildDriveProxyStreamUrl(
+            extractedDriveFileId,
+            media.resourceKey,
+            activeDriveTicket || undefined
+          )
         );
         nextSrc =
           streamReloadNonce > 0
@@ -1698,9 +1707,28 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         hasAttemptedInitialAutoPlayRef.current = true;
         const playPromise = player.play();
         if (playPromise && typeof (playPromise as Promise<void>).catch === 'function') {
-          (playPromise as Promise<void>).catch(() => {
-            setIsBuffering(false);
-            setBufferPhase('paused-ready');
+          (playPromise as Promise<void>).catch((err: unknown) => {
+            const errName = (err as { name?: string })?.name || '';
+            if (errName === 'NotAllowedError' && vid) {
+              vid.muted = true;
+              setIsMuted(true);
+              const mutedPromise = player.play();
+              if (mutedPromise && typeof (mutedPromise as Promise<void>).catch === 'function') {
+                (mutedPromise as Promise<void>).catch(() => {
+                  setIsPlaying(false);
+                  setIsBuffering(false);
+                  setBufferPhase('paused-ready');
+                  setControlsVisible(true);
+                });
+              }
+              return;
+            }
+            if (errName !== 'AbortError') {
+              setIsPlaying(false);
+              setIsBuffering(false);
+              setBufferPhase('paused-ready');
+              setControlsVisible(true);
+            }
           });
         }
       } else {
@@ -3800,6 +3828,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     ? resolvedCloudObjectUrl
     : toEmbeddableDriveUrl(rawMaterialUrl, true);
 
+  const isGoogleDrivePdfDocument =
+    isDocumentMaterial && !isCloudUrl && media.type === 'gdrive' && Boolean(embeddableDocumentUrl);
+
   const canvasPdfSourceUrl = !isDocumentMaterial
     ? ''
     : isCloudUrl
@@ -3816,7 +3847,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   useEffect(() => {
     setPdfAutoFallbackToDrive(false);
+    setPdfIframeLoaded(false);
+    setPdfIframeSlow(false);
   }, [material.id, rawMaterialUrl]);
+
+  useEffect(() => {
+    if (!isDocumentMaterial || !embeddableDocumentUrl || pdfIframeLoaded) {
+      setPdfIframeSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPdfIframeSlow(true);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [embeddableDocumentUrl, isDocumentMaterial, pdfAutoFallbackToDrive, pdfIframeLoaded]);
 
   const handlePdfCanvasFailure = useCallback(() => {
     if (embeddableDocumentUrl) {
@@ -4172,11 +4216,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       <button
                         type="button"
                         onClick={handleStreamInVlc}
-                        aria-label="Open in VLC"
-                        title="Open in VLC"
-                        className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
+                        aria-label="Stream in VLC"
+                        title="Stream in VLC"
+                        className="no-liquid inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-orange-200 hover:text-white text-[11px] font-bold flex items-center justify-center cursor-pointer active:scale-90 transition"
                       >
-                        <Tv className="w-4 h-4" />
+                        <Tv className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                        <span>Stream in VLC</span>
                       </button>
                     )}
                     <button
@@ -4198,7 +4243,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }`}
                   />
 
-                  {/* Freely Floating Top Header: Lecture Title + Close Icon (Zero Boxes) */}
+                  {/* Freely Floating Top Header: Lecture Title + Stream in VLC + Close Icon */}
                   <div
                     data-hud-control="true"
                     onPointerDown={(e) => e.stopPropagation()}
@@ -4218,14 +4263,28 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleClose}
-                      aria-label="Close"
-                      className="no-liquid p-1.5 bg-transparent border-none shadow-none text-white hover:text-rose-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                    >
-                      <X className="w-6 h-6" />
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {extractedDriveFileId && (
+                        <button
+                          type="button"
+                          onClick={handleStreamInVlc}
+                          aria-label="Stream in VLC"
+                          title="Stream in VLC"
+                          className="no-liquid inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-orange-200 hover:text-white text-[11px] font-bold drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] cursor-pointer active:scale-90 transition"
+                        >
+                          <Tv className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                          <span>Stream in VLC</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        aria-label="Close"
+                        className="no-liquid p-1.5 bg-transparent border-none shadow-none text-white hover:text-rose-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
+                      >
+                        <X className="w-6 h-6" />
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -4577,10 +4636,25 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         pendingPlayAfterSeekRef.current = false;
                         setBufferPhase('initializing');
                         setIsBuffering(true);
-                        void vid.play().catch(() => {
-                          setIsPlaying(false);
-                          setIsBuffering(false);
-                          setBufferPhase('paused-ready');
+                        void vid.play().catch((err: unknown) => {
+                          const errName = (err as { name?: string })?.name || '';
+                          if (errName === 'NotAllowedError') {
+                            vid.muted = true;
+                            setIsMuted(true);
+                            vid.play().catch(() => {
+                              setIsPlaying(false);
+                              setIsBuffering(false);
+                              setBufferPhase('paused-ready');
+                              setControlsVisible(true);
+                            });
+                          } else if (errName === 'AbortError') {
+                            pendingPlayAfterSeekRef.current = true;
+                          } else {
+                            setIsPlaying(false);
+                            setIsBuffering(false);
+                            setBufferPhase('paused-ready');
+                            setControlsVisible(true);
+                          }
                         });
                       } else if (useMpegTsMseMode && vid.readyState < 3) {
                         setBufferPhase('initializing');
@@ -4638,10 +4712,25 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           hasAttemptedInitialAutoPlayRef.current = true;
                           pendingPlayAfterSeekRef.current = false;
                           wasPlayingBeforeSwitchRef.current = false;
-                          void vid.play().catch(() => {
-                            setIsPlaying(false);
-                            setIsBuffering(false);
-                            setBufferPhase('paused-ready');
+                          void vid.play().catch((err: unknown) => {
+                            const errName = (err as { name?: string })?.name || '';
+                            if (errName === 'NotAllowedError') {
+                              vid.muted = true;
+                              setIsMuted(true);
+                              vid.play().catch(() => {
+                                setIsPlaying(false);
+                                setIsBuffering(false);
+                                setBufferPhase('paused-ready');
+                                setControlsVisible(true);
+                              });
+                            } else if (errName === 'AbortError') {
+                              pendingPlayAfterSeekRef.current = true;
+                            } else {
+                              setIsPlaying(false);
+                              setIsBuffering(false);
+                              setBufferPhase('paused-ready');
+                              setControlsVisible(true);
+                            }
                           });
                         }
                       }
@@ -4667,10 +4756,25 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         hasAttemptedInitialAutoPlayRef.current = true;
                         pendingPlayAfterSeekRef.current = false;
                         wasPlayingBeforeSwitchRef.current = false;
-                        void vid.play().catch(() => {
-                          setIsPlaying(false);
-                          setIsBuffering(false);
-                          setBufferPhase('paused-ready');
+                        void vid.play().catch((err: unknown) => {
+                          const errName = (err as { name?: string })?.name || '';
+                          if (errName === 'NotAllowedError') {
+                            vid.muted = true;
+                            setIsMuted(true);
+                            vid.play().catch(() => {
+                              setIsPlaying(false);
+                              setIsBuffering(false);
+                              setBufferPhase('paused-ready');
+                              setControlsVisible(true);
+                            });
+                          } else if (errName === 'AbortError') {
+                            pendingPlayAfterSeekRef.current = true;
+                          } else {
+                            setIsPlaying(false);
+                            setIsBuffering(false);
+                            setBufferPhase('paused-ready');
+                            setControlsVisible(true);
+                          }
                         });
                       } else if (!pendingPlayAfterSeekRef.current) {
                         wasPlayingBeforeSwitchRef.current = false;
@@ -5207,7 +5311,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       filter: `brightness(${videoBrightness})`,
                       transform: 'translate3d(0,0,0)',
                       willChange: 'transform',
-                      contain: 'strict',
+                      contain: 'layout style',
                       backgroundColor: '#000000'
                     }}
                   />
@@ -6541,6 +6645,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {isGoogleDrivePdfDocument && pdfAutoFallbackToDrive && (
+                    <button
+                      type="button"
+                      onClick={() => setPdfAutoFallbackToDrive(false)}
+                      title="Switch to Canvas HD Zoom Reader"
+                      className="no-liquid h-8 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500 border border-sky-500/35 text-sky-300 hover:text-white font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors text-[11px]"
+                    >
+                      <span>HD Reader</span>
+                    </button>
+                  )}
+
                   {!isPhotoMaterial && (
                     <button
                       type="button"
@@ -6602,7 +6717,46 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               data-pdf-wrapper="true"
             >
               {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
-                <div className="h-full w-full bg-[#111623]" />
+                <div className="h-full w-full flex flex-col items-center justify-center bg-[#0D121E] px-6 text-center select-none">
+                  <div className="w-full max-w-xs flex flex-col items-center gap-4">
+                    <div className="relative flex items-center justify-center w-20 h-20">
+                      <div
+                        className={`absolute inset-0 rounded-2xl border-2 border-t-transparent animate-spin ${
+                          isOldUi ? 'border-emerald-400/70' : 'border-sky-400/70'
+                        }`}
+                      />
+                      <div
+                        className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg animate-pulse ${
+                          isOldUi
+                            ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-300'
+                            : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                        }`}
+                      >
+                        <FileText className="w-7 h-7" />
+                      </div>
+                    </div>
+                    <div className="space-y-1 w-full">
+                      <p className="text-sm font-bold text-white truncate">{material.title}</p>
+                      <p className="text-xs font-medium text-slate-300">
+                        {cloudLoadProgressPct > 0
+                          ? `Loading PDF... ${cloudLoadProgressPct}%`
+                          : 'Preparing PDF document...'}
+                      </p>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          isOldUi
+                            ? 'bg-gradient-to-r from-emerald-500 to-teal-300'
+                            : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-400'
+                        }`}
+                        style={{
+                          width: `${Math.max(12, Math.min(100, cloudLoadProgressPct || 18))}%`
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
               ) : cloudLoadError ? (
                 <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
                   <AlertCircle className="w-9 h-9 text-rose-400" />
@@ -6638,15 +6792,79 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   onClose={handleClose}
                 />
               ) : embeddableDocumentUrl ? (
-                <iframe
-                  key={embeddableDocumentUrl}
-                  ref={pdfIframeRef}
-                  src={embeddableDocumentUrl}
-                  title={material.title}
-                  className="w-full h-full border-none block bg-[#141926]"
-                  allow="fullscreen"
-                  referrerPolicy="no-referrer-when-downgrade"
-                />
+                <div className="relative w-full h-full bg-[#141926] overflow-hidden">
+                  <iframe
+                    key={embeddableDocumentUrl}
+                    ref={pdfIframeRef}
+                    src={embeddableDocumentUrl}
+                    title={material.title}
+                    onLoad={() => {
+                      setPdfIframeLoaded(true);
+                      setPdfIframeSlow(false);
+                    }}
+                    className="w-full h-full border-none block bg-[#141926]"
+                    allow="fullscreen"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                  {!pdfIframeLoaded && (
+                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#0D121E] px-6 text-center select-none">
+                      <div className="w-full max-w-xs flex flex-col items-center gap-4">
+                        <div className="relative flex items-center justify-center w-20 h-20">
+                          <div
+                            className={`absolute inset-0 rounded-2xl border-2 border-t-transparent animate-spin ${
+                              isOldUi ? 'border-emerald-400/75' : 'border-sky-400/75'
+                            }`}
+                          />
+                          <div
+                            className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg animate-pulse ${
+                              isOldUi
+                                ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-300'
+                                : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                            }`}
+                          >
+                            <FileText className="w-7 h-7" />
+                          </div>
+                        </div>
+                        <div className="space-y-1 w-full">
+                          <p className="text-sm font-bold text-white truncate">{material.title}</p>
+                          <p className="text-xs font-medium text-slate-300">
+                            {pdfIframeSlow ? 'Still connecting to preview...' : 'Opening PDF preview...'}
+                          </p>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            className={`h-full w-2/3 rounded-full animate-pulse ${
+                              isOldUi
+                                ? 'bg-gradient-to-r from-emerald-500 to-teal-300'
+                                : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-400'
+                            }`}
+                          />
+                        </div>
+                        {pdfIframeSlow && (
+                          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                            {isGoogleDrivePdfDocument && (
+                              <button
+                                type="button"
+                                onClick={() => setPdfAutoFallbackToDrive(false)}
+                                className="no-liquid px-3.5 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer transition"
+                              >
+                                Try HD Reader
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleDirectDownloadInViewer}
+                              className="no-liquid px-3.5 py-1.5 rounded-full bg-white/12 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer transition inline-flex items-center gap-1.5"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Direct Download</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               ) : (
                 <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
                   <AlertCircle className="w-9 h-9 text-rose-400" />

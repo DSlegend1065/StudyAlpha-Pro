@@ -10,13 +10,31 @@ interface AppLoadingScreenProps {
   isReady?: boolean;
 }
 
-const ORBIT_MINI_CIRCLES = [
-  { color: '#38BDF8', glow: 'rgba(56, 189, 248, 0.55)', angleDeg: 0, delay: '0s' },
-  { color: '#34D399', glow: 'rgba(52, 211, 153, 0.55)', angleDeg: 60, delay: '0.25s' },
-  { color: '#FBBF24', glow: 'rgba(251, 191, 36, 0.55)', angleDeg: 120, delay: '0.5s' },
-  { color: '#FB7185', glow: 'rgba(251, 113, 133, 0.55)', angleDeg: 180, delay: '0.75s' },
-  { color: '#A78BFA', glow: 'rgba(167, 139, 250, 0.55)', angleDeg: 240, delay: '1s' },
-  { color: '#22D3EE', glow: 'rgba(34, 211, 238, 0.55)', angleDeg: 300, delay: '1.25s' }
+const ORBIT_MINI_CIRCLES_VAROM = [
+  { color: '#FBBF24', glow: 'rgba(251, 191, 36, 0.75)', angleDeg: 0, delay: '0s' },
+  { color: '#F59E0B', glow: 'rgba(245, 158, 11, 0.70)', angleDeg: 60, delay: '0.25s' },
+  { color: '#FDE68A', glow: 'rgba(253, 230, 138, 0.65)', angleDeg: 120, delay: '0.5s' },
+  { color: '#D97706', glow: 'rgba(217, 119, 6, 0.70)', angleDeg: 180, delay: '0.75s' },
+  { color: '#FBBF24', glow: 'rgba(251, 191, 36, 0.75)', angleDeg: 240, delay: '1s' },
+  { color: '#F59E0B', glow: 'rgba(245, 158, 11, 0.70)', angleDeg: 300, delay: '1.25s' }
+];
+
+const ORBIT_MINI_CIRCLES_CLEAN = [
+  { color: '#0EA5E9', glow: 'rgba(14, 165, 233, 0.65)', angleDeg: 0, delay: '0s' },
+  { color: '#2563EB', glow: 'rgba(37, 99, 235, 0.60)', angleDeg: 60, delay: '0.25s' },
+  { color: '#38BDF8', glow: 'rgba(56, 189, 248, 0.60)', angleDeg: 120, delay: '0.5s' },
+  { color: '#6366F1', glow: 'rgba(99, 102, 241, 0.60)', angleDeg: 180, delay: '0.75s' },
+  { color: '#0EA5E9', glow: 'rgba(14, 165, 233, 0.65)', angleDeg: 240, delay: '1s' },
+  { color: '#2563EB', glow: 'rgba(37, 99, 235, 0.60)', angleDeg: 300, delay: '1.25s' }
+];
+
+const ORBIT_MINI_CIRCLES_GRIFFIN = [
+  { color: '#10B981', glow: 'rgba(16, 185, 129, 0.75)', angleDeg: 0, delay: '0s' },
+  { color: '#34D399', glow: 'rgba(52, 211, 153, 0.70)', angleDeg: 60, delay: '0.25s' },
+  { color: '#059669', glow: 'rgba(5, 150, 105, 0.65)', angleDeg: 120, delay: '0.5s' },
+  { color: '#6EE7B7', glow: 'rgba(110, 231, 183, 0.70)', angleDeg: 180, delay: '0.75s' },
+  { color: '#10B981', glow: 'rgba(16, 185, 129, 0.75)', angleDeg: 240, delay: '1s' },
+  { color: '#34D399', glow: 'rgba(52, 211, 153, 0.70)', angleDeg: 300, delay: '1.25s' }
 ];
 
 export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
@@ -24,8 +42,11 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
   onSkip,
   isReady = true
 }) => {
-  const { theme, uiMode } = useStudy();
+  const { uiMode } = useStudy();
+  const isVaromUi = uiMode === 'sudharshan';
+  const isGriffinOs = uiMode === 'old';
   const [isVisible, setIsVisible] = useState(false);
+  const [progress, setProgress] = useState(18);
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
   const completedRef = useRef(false);
@@ -37,11 +58,15 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    const enterTimer = window.setTimeout(() => setIsVisible(true), 10);
-    const minTimer = window.setTimeout(() => setMinDelayDone(true), 90);
+    const enterTimer = window.setTimeout(() => setIsVisible(true), 20);
+    const p1 = window.setTimeout(() => setProgress(68), 350);
+    const p2 = window.setTimeout(() => setProgress(100), 820);
+    const minTimer = window.setTimeout(() => setMinDelayDone(true), 1150);
 
     return () => {
       window.clearTimeout(enterTimer);
+      window.clearTimeout(p1);
+      window.clearTimeout(p2);
       window.clearTimeout(minTimer);
     };
   }, []);
@@ -54,7 +79,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       completedRef.current = true;
       onCompleteRef.current();
       onSkipRef.current();
-    }, 120);
+    }, 260);
 
     return () => window.clearTimeout(doneTimer);
   }, [minDelayDone, isReady]);
@@ -70,27 +95,14 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       completedRef.current = true;
       onCompleteRef.current();
       onSkipRef.current();
-    }, 80);
+    }, 120);
   };
 
-  if (uiMode === 'old') {
-    const oldSplash = (
-      <div
-        onClick={handleInstantEnter}
-        className="fixed inset-0 z-[2147483647] flex items-center justify-center p-6 bg-black text-slate-100 font-sans select-none cursor-pointer"
-      >
-        <div className="rounded-2xl border border-blue-900/60 bg-[#080D15] px-7 py-6 text-center space-y-2 max-w-sm w-full">
-          <div className="text-lg font-extrabold tracking-tight text-white">
-            Study Alpha <span className="text-emerald-400">pro</span>
-          </div>
-          <div className="text-xs font-medium text-blue-400">Opening workspace...</div>
-        </div>
-      </div>
-    );
-    return typeof document !== 'undefined' ? createPortal(oldSplash, document.body) : oldSplash;
-  }
-
-  const isDark = theme === 'dark' || theme === 'amoled';
+  const orbitDots = isGriffinOs
+    ? ORBIT_MINI_CIRCLES_GRIFFIN
+    : isVaromUi
+    ? ORBIT_MINI_CIRCLES_VAROM
+    : ORBIT_MINI_CIRCLES_CLEAN;
 
   const outerContainerStyle: React.CSSProperties = {
     position: 'fixed',
@@ -106,16 +118,16 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     padding: '24px',
     boxSizing: 'border-box',
     overflow: 'hidden',
-    backgroundColor: isDark ? '#0D1017' : '#F6F7FA',
-    color: isDark ? '#F2F4F8' : '#14171F',
+    backgroundColor: isGriffinOs ? '#020504' : isVaromUi ? '#050507' : '#ECF4FC',
+    color: isGriffinOs || isVaromUi ? '#FAFAFA' : '#14171F',
     opacity: isDismissing ? 0 : isVisible ? 1 : 0,
-    transition: 'opacity 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
+    transition: 'opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1)',
     pointerEvents: isDismissing ? 'none' : 'auto'
   };
 
   const innerAnimStyle: React.CSSProperties = {
-    transform: isDismissing ? 'scale(1.02)' : isVisible ? 'scale(1)' : 'scale(0.98)',
-    transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)'
+    transform: isDismissing ? 'scale(1.04)' : isVisible ? 'scale(1)' : 'scale(0.92)',
+    transition: 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)'
   };
 
   const splashContent = (
@@ -126,12 +138,12 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     >
       <div
         style={innerAnimStyle}
-        className="flex flex-col items-center justify-center text-center space-y-6"
+        className="flex flex-col items-center justify-center text-center space-y-6 max-w-xs w-full"
       >
-        {/* Unique & Simple Multi-Colored Rotating Mini Circles Orbit */}
-        <div className="relative flex items-center justify-center w-28 h-28">
+        {/* Multi-Colored Rotating Mini Circles Orbit + Glowing Logo */}
+        <div className="relative flex items-center justify-center w-36 h-36">
           <div className="absolute inset-0 animate-varom-orbit">
-            {ORBIT_MINI_CIRCLES.map((dot) => (
+            {orbitDots.map((dot) => (
               <div
                 key={dot.angleDeg}
                 style={{
@@ -141,10 +153,10 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
                 }}
               >
                 <span
-                  className="block mx-auto w-2.5 h-2.5 rounded-full animate-varom-dot"
+                  className="block mx-auto w-3 h-3 rounded-full animate-varom-dot"
                   style={{
                     backgroundColor: dot.color,
-                    boxShadow: `0 0 12px ${dot.glow}`,
+                    boxShadow: `0 0 14px ${dot.glow}`,
                     animationDelay: dot.delay
                   }}
                 />
@@ -152,26 +164,76 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
             ))}
           </div>
 
-          <div className="relative z-10 w-14 h-14 rounded-2xl overflow-hidden liquid-acrylic-card p-1 shadow-lg">
+          <div
+            className={`relative z-10 w-20 h-20 rounded-[22px] overflow-hidden p-1.5 ${
+              isGriffinOs
+                ? 'bg-[#090F0D] border border-emerald-500/50 shadow-[0_0_28px_rgba(16,185,129,0.28)]'
+                : isVaromUi
+                ? 'bg-[#0E1015] border border-amber-500/45 shadow-[0_0_28px_rgba(245,158,11,0.28)]'
+                : 'bg-white border border-sky-500/25 shadow-[0_14px_32px_rgba(26,115,232,0.18)]'
+            }`}
+          >
             <ProgressiveFolderImage
               src="/a_polished_high_contrast_futuristic_neon_gaming.png"
               alt="Study Alpha pro"
               priority="high"
-              wrapperClassName="w-full h-full rounded-xl overflow-hidden"
-              className="w-full h-full object-cover rounded-xl"
+              wrapperClassName="w-full h-full rounded-2xl overflow-hidden"
+              className="w-full h-full object-cover rounded-2xl"
             />
           </div>
         </div>
 
-        <h1
-          className={`text-lg font-bold tracking-tight ${
-            isDark ? 'text-[#F2F4F8]' : 'text-[#14171F]'
-          }`}
-        >
-          Study{' '}
-          <span className={isDark ? 'text-sky-400' : 'text-sky-600'}>Alpha</span>{' '}
-          <span className={isDark ? 'text-amber-400' : 'text-amber-600'}>pro</span>
-        </h1>
+        <div className="space-y-2 w-full">
+          <h1
+            className={`text-2xl font-extrabold tracking-tight ${
+              isGriffinOs || isVaromUi ? 'text-white' : 'text-[#14171F]'
+            }`}
+          >
+            Study Alpha{' '}
+            <span
+              className={
+                isGriffinOs
+                  ? 'bg-gradient-to-r from-emerald-300 to-emerald-500 bg-clip-text text-transparent'
+                  : isVaromUi
+                  ? 'bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 bg-clip-text text-transparent'
+                  : 'bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-transparent'
+              }
+            >
+              pro
+            </span>
+          </h1>
+          <p
+            className={`text-xs font-semibold ${
+              isGriffinOs
+                ? 'text-emerald-400/90'
+                : isVaromUi
+                ? 'text-amber-400/90'
+                : 'text-[#1A73E8]'
+            }`}
+          >
+            Study is the Key to success.
+          </p>
+
+          <div
+            className={`w-48 mx-auto h-1.5 rounded-full overflow-hidden mt-3 ${
+              isGriffinOs || isVaromUi ? 'bg-white/10' : 'bg-slate-200'
+            }`}
+          >
+            <div
+              style={{
+                width: `${progress}%`,
+                transition: 'width 0.4s cubic-bezier(0.22, 1, 0.36, 1)'
+              }}
+              className={`h-full rounded-full ${
+                isGriffinOs
+                  ? 'bg-gradient-to-r from-emerald-400 to-teal-500'
+                  : isVaromUi
+                  ? 'bg-gradient-to-r from-amber-400 to-yellow-500'
+                  : 'bg-gradient-to-r from-sky-500 to-blue-600'
+              }`}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -6,18 +6,18 @@ interface AmbientSmokeBackgroundProps {
 }
 
 /**
- * Immersive "Gemini-Style Color Dust" Shifting Background Layer (Clean — Zero Dots)
- * - Varom UI: Fluid GPU-composited sapphire blue, galactic purple, electric indigo, magenta & cyan
- *   color dust mesh gradients (opacity 0.15 - 0.23) with zero background dots/particles.
- * - Automatically pauses all GPU drift animations whenever a video player modal is open or playing.
- * - Old UI: Classic calm deep obsidian backdrop (#050811) with zero color-dust overhead.
+ * Adaptive Ambient Background Layer:
+ * - Varom UI (Clean Light Liquid Glass): Airy #ECF4FC canvas with subtle pastel Gemini color-dust
+ *   radial washes matching studyalphapro.netlify.app.
+ * - Sudharshan UI (Obsidian & Gold): Deep #050507 canvas with warm amber/gold top & bottom aura.
+ * - Old UI: Classic calm deep obsidian & emerald backdrop (#020504).
  */
 export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () => {
-  const { uiMode, theme, activePreviewMaterial } = useStudy();
+  const { uiMode, activePreviewMaterial } = useStudy();
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const isOldUi = uiMode === 'old';
+  const isSudharshanUi = uiMode === 'sudharshan';
   const isMediaActive = Boolean(activePreviewMaterial) || isVideoPlaying;
-  const isDarkVarom = !isOldUi && (theme === 'dark' || theme === 'amoled');
   const parallaxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -70,16 +70,56 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
     );
   }
 
+  if (isSudharshanUi) {
+    return (
+      <div
+        aria-hidden="true"
+        data-animations-paused={isMediaActive ? 'true' : 'false'}
+        className={`fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-[#050507] ${
+          isMediaActive ? 'gemini-dust-paused' : ''
+        }`}
+        style={{ contain: 'strict' }}
+      >
+        {/* Subtle top warm gold atmosphere (Sudharshan UI Group) */}
+        <div
+          ref={parallaxRef}
+          className="absolute -inset-12"
+          style={{
+            transform: 'translate3d(0, 0, 0)',
+            willChange: isMediaActive ? 'auto' : 'transform'
+          }}
+        >
+          <div
+            className="absolute -top-24 left-1/2 -translate-x-1/2 w-[92vw] max-w-[980px] h-[460px] rounded-full"
+            style={{
+              opacity: 0.85,
+              background:
+                'radial-gradient(ellipse at 50% 25%, rgba(234, 179, 8, 0.16) 0%, rgba(245, 158, 11, 0.06) 44%, transparent 72%)'
+            }}
+          />
+          <div
+            className="absolute -bottom-36 left-[12%] w-[68vw] max-w-[760px] h-[420px] rounded-full"
+            style={{
+              opacity: 0.45,
+              background:
+                'radial-gradient(circle at 50% 50%, rgba(217, 119, 6, 0.10) 0%, transparent 72%)'
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // Clean Light Liquid Glass (Varom UI — matching studyalphapro.netlify.app)
   return (
     <div
       aria-hidden="true"
       data-animations-paused={isMediaActive ? 'true' : 'false'}
-      className={`fixed inset-0 pointer-events-none z-0 overflow-hidden select-none ${
-        isDarkVarom ? 'bg-[#090D18]' : 'bg-[#ECF4FC]'
-      } ${isMediaActive ? 'gemini-dust-paused' : ''}`}
+      className={`fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-[#ECF4FC] ${
+        isMediaActive ? 'gemini-dust-paused' : ''
+      }`}
       style={{ contain: 'strict' }}
     >
-      {/* Subtle scroll-reactive GPU layer (paused automatically during video playback) */}
       <div
         ref={parallaxRef}
         className="absolute -inset-12"
@@ -88,33 +128,31 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
           willChange: isMediaActive ? 'auto' : 'transform'
         }}
       >
-        {/* Sapphire Blue & Cyan Cloud */}
+        {/* Top-left Sapphire & Cyan Color Dust */}
         <div
-          className="gemini-dust-a absolute -top-24 -left-24 w-[62vw] max-w-[780px] h-[62vw] max-h-[780px] rounded-full"
+          className="gemini-dust-a absolute -top-28 -left-24 w-[72vw] max-w-[820px] h-[62vh] max-h-[640px] rounded-full blur-3xl"
           style={{
-            opacity: isDarkVarom ? 0.22 : 0.18,
+            opacity: 0.18,
             background:
-              'radial-gradient(circle at 38% 38%, rgba(29, 78, 216, 0.85) 0%, rgba(6, 182, 212, 0.55) 45%, transparent 72%)'
+              'radial-gradient(circle at 38% 40%, rgba(29, 78, 216, 0.82) 0%, rgba(6, 182, 212, 0.52) 48%, transparent 75%)'
           }}
         />
-
-        {/* Galactic Purple & Electric Indigo Cloud */}
+        {/* Mid-right Violet & Indigo Color Dust */}
         <div
-          className="gemini-dust-b absolute top-[18%] -right-28 w-[64vw] max-w-[820px] h-[64vw] max-h-[820px] rounded-full"
+          className="gemini-dust-b absolute top-[18%] -right-24 w-[66vw] max-w-[760px] h-[58vh] max-h-[600px] rounded-full blur-3xl"
           style={{
-            opacity: isDarkVarom ? 0.23 : 0.17,
+            opacity: 0.15,
             background:
-              'radial-gradient(circle at 55% 45%, rgba(124, 58, 237, 0.82) 0%, rgba(79, 70, 229, 0.54) 44%, transparent 72%)'
+              'radial-gradient(circle at 55% 45%, rgba(99, 102, 241, 0.72) 0%, rgba(168, 85, 247, 0.45) 50%, transparent 76%)'
           }}
         />
-
-        {/* Magenta & Cyan Nebula Wash */}
+        {/* Lower Soft Cyan & Sky Wash */}
         <div
-          className="gemini-dust-c absolute -bottom-32 left-[16%] w-[68vw] max-w-[880px] h-[54vw] max-h-[680px] rounded-full"
+          className="gemini-dust-c absolute -bottom-32 left-[22%] w-[64vw] max-w-[740px] h-[52vh] max-h-[540px] rounded-full blur-3xl"
           style={{
-            opacity: isDarkVarom ? 0.20 : 0.15,
+            opacity: 0.14,
             background:
-              'radial-gradient(circle at 48% 52%, rgba(217, 70, 239, 0.72) 0%, rgba(6, 182, 212, 0.50) 48%, transparent 74%)'
+              'radial-gradient(circle at 50% 50%, rgba(14, 165, 233, 0.68) 0%, rgba(56, 189, 248, 0.35) 52%, transparent 76%)'
           }}
         />
       </div>

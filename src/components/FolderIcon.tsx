@@ -54,7 +54,8 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
   }, [avatarUrl]);
 
   const getIconComponent = () => {
-    switch (id) {
+    const baseId = id.toLowerCase().replace(/^(udaan|p45|abhay)_/, '');
+    switch (baseId) {
       // Subjects
       case 'math':
         return Calculator;
@@ -67,7 +68,10 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
       case 'english':
         return BookOpen;
       case 'hindi':
+      case 'hindi_b':
         return Languages;
+      case 'sanskrit':
+        return BookOpen;
       case 'sst':
         return Globe2;
       case 'it':
@@ -298,6 +302,7 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
       test: '/test-dp.jpg',
       module: '/module-dp.jpg',
       notes: '/notes-dp.jpg',
+      qna: '/qna-dp.svg',
       acp: '/acp-dp.jpg',
       dpp: '/dpp-dp.jpg'
     };

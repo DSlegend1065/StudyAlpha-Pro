@@ -34,6 +34,10 @@ import studyMeme1Jpg from './memes/study_meme_1.jpg';
 import studyMeme1Webp from './memes/study_meme_1.webp';
 import studyMeme1Avif from './memes/study_meme_1.avif';
 
+import batchDpLectureJpg from './images/batch_dp_lecture_1796392705722.jpg';
+import batchDpNotesJpg from './images/batch_dp_notes_1796392680665.jpg';
+import batchDpQnaJpg from './images/batch_dp_qna_1796392697647.jpg';
+
 export interface OptimizedImageSource {
   avif?: string;
   webp?: string;
@@ -49,6 +53,12 @@ export const UI_PROFILE_DPS = {
   varom: varomUiProfileJpg,
   old: oldUiProfileJpg
 } as const;
+
+export const MODERN_BATCH_SUBFOLDER_DPS: Record<string, string> = {
+  lecture: batchDpLectureJpg,
+  notes: batchDpNotesJpg,
+  qna: batchDpQnaJpg
+};
 
 export const MPS_GLASS_SOURCES: Record<string, OptimizedImageSource> = {
   notes: {
@@ -83,6 +93,9 @@ const BUNDLED_MAP = new Map<string, OptimizedImageSource>([
   [varomUiProfileJpg, { avif: varomUiProfileAvif, webp: varomUiProfileWebp, fallback: varomUiProfileJpg }],
   [oldUiProfileJpg, { avif: oldUiProfileAvif, webp: oldUiProfileWebp, fallback: oldUiProfileJpg }],
   [studyMeme1Jpg, { avif: studyMeme1Avif, webp: studyMeme1Webp, fallback: studyMeme1Jpg }],
+  [batchDpLectureJpg, { fallback: batchDpLectureJpg }],
+  [batchDpNotesJpg, { fallback: batchDpNotesJpg }],
+  [batchDpQnaJpg, { fallback: batchDpQnaJpg }],
   [
     '/assets/aistudio/image_379a9d7d_92b7634e.jpg',
     {
@@ -96,7 +109,9 @@ const BUNDLED_MAP = new Map<string, OptimizedImageSource>([
 const SKIP_PUBLIC_OPTIMIZATION = new Set([
   '/favicon.png',
   '/pwa-192x192.png',
-  '/pwa-512x512.png'
+  '/pwa-512x512.png',
+  '/abhay-26-batch.png',
+  '/project-45-batch.png'
 ]);
 
 export function resolveOptimizedImageSources(src: string): OptimizedImageSource {
@@ -109,6 +124,7 @@ export function resolveOptimizedImageSources(src: string): OptimizedImageSource 
   if (
     src.startsWith('/') &&
     !src.startsWith('/assets/') &&
+    !src.startsWith('/src/') &&
     !SKIP_PUBLIC_OPTIMIZATION.has(src)
   ) {
     const clean = src.split('?')[0];

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+  <defs>
+    <linearGradient id="qnaBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b3b3c" />
+      <stop offset="50%" stop-color="#0f5252" />
+      <stop offset="100%" stop-color="#072829" />
+    </linearGradient>
+    <radialGradient id="qnaGlow" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="qnaVignette" cx="50%" cy="50%" r="70%">
+      <stop offset="55%" stop-color="#000000" stop-opacity="0" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.6" />
+    </radialGradient>
+    <linearGradient id="qnaText" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="55%" stop-color="#facc15" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <filter id="qnaShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#000000" flood-opacity="0.72" />
+    </filter>
+  </defs>
+  <rect width="800" height="450" fill="url(#qnaBg)" />
+  <rect width="800" height="450" fill="url(#qnaGlow)" />
+  <rect width="800" height="450" fill="url(#qnaVignette)" />
+  <text x="95" y="125" fill="#99f6e4" fill-opacity="0.14" font-family="system-ui, sans-serif" font-size="68" font-weight="900">?</text>
+  <text x="680" y="130" fill="#fde047" fill-opacity="0.14" font-family="system-ui, sans-serif" font-size="60" font-weight="900">!</text>
+  <text x="120" y="370" fill="#99f6e4" fill-opacity="0.11" font-family="system-ui, sans-serif" font-size="48" font-weight="800">Q &amp; A</text>
+  <text x="640" y="375" fill="#99f6e4" fill-opacity="0.12" font-family="system-ui, sans-serif" font-size="56" font-weight="900">?</text>
+  <text x="400" y="258" text-anchor="middle" fill="url(#qnaText)" stroke="#042f2e" stroke-width="2" paint-order="stroke" font-family="system-ui, -apple-system, sans-serif" font-size="112" font-weight="900" font-style="italic" letter-spacing="3" filter="url(#qnaShadow)">Q &amp; A</text>
+</svg>

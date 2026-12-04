@@ -370,6 +370,7 @@ export const FloatingNotepad: React.FC = () => {
   };
 
   const isOldUi = uiMode === 'old';
+  const isSudharshanUi = uiMode === 'sudharshan';
 
   if (typeof document === 'undefined') return null;
 
@@ -392,6 +393,32 @@ export const FloatingNotepad: React.FC = () => {
           >
             <NotebookPen className="w-4 h-4 shrink-0" />
             <span>Notes{nonEmptyCount > 0 ? ` (${nonEmptyCount})` : ''}</span>
+          </button>
+        ) : isSudharshanUi ? (
+          <button
+            type="button"
+            onClick={handleOpen}
+            aria-label="Open Notepad"
+            style={{
+              position: 'fixed',
+              right: '1.25rem',
+              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)',
+              zIndex: 2147483640,
+              transform: 'translate3d(0, 0, 0)'
+            }}
+            className="liquid-btn fixed right-4 sm:right-6 flex items-center gap-2.5 px-4 sm:px-5 py-2.5 sm:py-3 rounded-full cursor-pointer min-h-[48px] bg-[#0E1015]/95 border border-amber-500/45 text-white shadow-[0_12px_32px_rgba(0,0,0,0.85),0_0_20px_rgba(245,158,11,0.22)]"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-yellow-500 text-[#09090B] shadow-[0_4px_10px_rgba(245,158,11,0.35)]">
+              <NotebookPen className="w-4 h-4 stroke-[2.4]" />
+            </span>
+            <span className="text-xs sm:text-sm font-extrabold tracking-tight text-amber-100">
+              Notes
+            </span>
+            {nonEmptyCount > 0 && (
+              <span className="rounded-full px-2 py-0.5 text-[10px] font-mono font-bold tabular-nums bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                {nonEmptyCount}
+              </span>
+            )}
           </button>
         ) : (
           <button

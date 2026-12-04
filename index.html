@@ -7,35 +7,28 @@
       window.__vite_plugin_react_preamble_installed__ = true;
       (function () {
         try {
-          var mode =
-            localStorage.getItem('sapro_active_ui_override_v1') ||
-            localStorage.getItem('sapro_permanent_ui_mode_v4') ||
-            localStorage.getItem('sapro_permanent_ui_mode_v3') ||
-            localStorage.getItem('sapro_permanent_ui_mode_v2');
-          var theme = localStorage.getItem('study_alpha_theme') || 'light';
-          var studyosTone = 'light';
-          try {
-            var sosRaw = localStorage.getItem('studyos_customization_v1');
-            if (sosRaw) {
-              var sosCfg = JSON.parse(sosRaw);
-              if (sosCfg && sosCfg.glassTone === 'dark') studyosTone = 'dark';
-            }
-          } catch (e2) {}
+          var isEpoch6Done = localStorage.getItem('sapro_epoch_reset_v6_done') === 'true';
+          var mode = isEpoch6Done
+            ? (localStorage.getItem('sapro_active_ui_override_v6') ||
+               localStorage.getItem('sapro_permanent_ui_mode_v6') ||
+               'varom')
+            : 'varom';
           var root = document.documentElement;
-          if (mode === 'old' || mode === 'varom' || mode === 'studyos') {
-            root.setAttribute('data-ui-mode', mode);
-            root.classList.toggle('old-ui-active', mode === 'old');
-            root.classList.toggle('varom-ui-active', mode === 'varom');
-            root.classList.toggle('studyos-ui-active', mode === 'studyos');
+          if (mode !== 'old' && mode !== 'varom' && mode !== 'sudharshan') {
+            mode = 'varom';
           }
-          var effective = mode === 'old' ? 'dark' : mode === 'varom' ? 'light' : mode === 'studyos' ? studyosTone : theme;
-          if (effective === 'dark' || effective === 'amoled') {
-            root.classList.add('dark');
-            if (effective === 'amoled') root.classList.add('amoled');
-            root.style.colorScheme = 'dark';
-          } else {
-            root.classList.remove('dark', 'amoled');
+          root.setAttribute('data-ui-mode', mode);
+          root.classList.toggle('old-ui-active', mode === 'old');
+          root.classList.toggle('varom-ui-active', mode === 'varom');
+          root.classList.toggle('sudharshan-ui-active', mode === 'sudharshan');
+          root.classList.remove('studyos-ui-active');
+          root.classList.remove('amoled');
+          if (mode === 'varom') {
+            root.classList.remove('dark');
             root.style.colorScheme = 'light';
+          } else {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
           }
           var cores = navigator.hardwareConcurrency || 4;
           var mem = navigator.deviceMemory || 4;
@@ -60,8 +53,8 @@
     <meta name="apple-mobile-web-app-title" content="Study Alpha pro" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="theme-color" content="#F6F7FA" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#ECF4FC" />
     <meta name="color-scheme" content="light dark" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" href="/a_polished_high_contrast_futuristic_neon_gaming.png" />
@@ -93,7 +86,7 @@
     <link rel="preconnect" href="https://drive.google.com" crossorigin />
     <link rel="dns-prefetch" href="https://docs.google.com" />
     <link rel="dns-prefetch" href="https://drive.usercontent.google.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
     <meta property="og:title" content="Study Alpha pro" />
     <meta property="og:description" content="Real-time study notes, Q&A, sample papers, and live classes on Study Alpha pro." />
     <meta property="og:site_name" content="Study Alpha pro" />
@@ -102,7 +95,7 @@
     <meta name="twitter:title" content="Study Alpha pro" />
     <meta name="twitter:description" content="Real-time study notes, Q&A, sample papers, and live classes on Study Alpha pro." />
   </head>
-  <body class="bg-[#F6F7FA] dark:bg-[#0D1017] text-[#14171F] dark:text-[#F2F4F8] selection:bg-sky-500 selection:text-white antialiased">
+  <body class="bg-[#ECF4FC] dark:bg-[#050507] text-[#14171F] dark:text-[#FAFAFA] selection:bg-sky-500 selection:text-white antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

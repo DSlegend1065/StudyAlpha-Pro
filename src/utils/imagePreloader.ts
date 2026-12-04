@@ -1,9 +1,11 @@
 import {
   EXCLUSIVE_VAULT_DPS,
+  MODERN_BATCH_SUBFOLDER_DPS,
   MPS_GLASS_SOURCES,
   UI_PROFILE_DPS,
   resolveOptimizedImageSources
 } from '../assets/mpsGlassAssets';
+import { EXTRA_BATCH_DPS } from '../data/initialData';
 import { isSlowConnection } from './networkAdaptation';
 
 const FOLDER_DP_IDB_NAME = 'sapro_folder_dp_cache_v1';
@@ -29,7 +31,11 @@ const ROOT_MAIN_FOLDER_DPS = [
   '/aarambh-batch.jpeg',
   '/mps-poster.jpg',
   '/exclusive-content-dp.jpg',
-  '/assets/aistudio/image_379a9d7d_92b7634e.jpg'
+  EXTRA_BATCH_DPS.next_toppers,
+  EXTRA_BATCH_DPS.pw,
+  EXTRA_BATCH_DPS.science_and_fun,
+  EXTRA_BATCH_DPS.abhay_26,
+  EXTRA_BATCH_DPS.project_45
 ];
 
 // Tier 1: High-traffic subject DPs, video/lectures folder DPs, MPS & Exclusive vault DPs
@@ -45,6 +51,9 @@ const TOP_SUBFOLDER_AND_VIDEO_DPS = [
   MPS_GLASS_SOURCES.lecture.fallback,
   MPS_GLASS_SOURCES.qna.fallback,
   MPS_GLASS_SOURCES.sample_papers.fallback,
+  MODERN_BATCH_SUBFOLDER_DPS.lecture,
+  MODERN_BATCH_SUBFOLDER_DPS.notes,
+  MODERN_BATCH_SUBFOLDER_DPS.qna,
   EXCLUSIVE_VAULT_DPS.corn,
   EXCLUSIVE_VAULT_DPS.leaks,
   UI_PROFILE_DPS.varom,

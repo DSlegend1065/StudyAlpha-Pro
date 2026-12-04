@@ -36,6 +36,14 @@ export default defineConfig({
     }
   ],
   assetsInclude: ['**/*.zip', '**/*.php', '**/*.webp', '**/*.avif', '**/*.mp3'],
+  optimizeDeps: {
+    include: [
+      'firebase/app',
+      'firebase/auth',
+      'firebase/firestore',
+      'firebase/database'
+    ]
+  },
   build: {
     outDir: 'dist',
     assetsInlineLimit: 16384,

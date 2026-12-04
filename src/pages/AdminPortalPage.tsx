@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
-import { StudyMaterial } from '../types';
+import { CustomFolderKind, StudyMaterial } from '../types';
+import { EXTRA_BATCH_DPS } from '../data/initialData';
 import {
   UploadCloud,
   Download,
@@ -11,6 +12,8 @@ import {
   ArrowLeft,
   ChevronUp,
   ChevronDown,
+  ChevronsUp,
+  ChevronsDown,
   FileText,
   Save,
   GripVertical,
@@ -24,6 +27,7 @@ import {
   LogOut,
   Upload,
   FolderOpen,
+  FolderPlus,
   SlidersHorizontal,
   MonitorSmartphone,
   Sparkles,
@@ -44,6 +48,7 @@ import {
   AdminAvatarVariant
 } from '../components/AdminCustomAvatar';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { extractDriveFileId } from '../utils/driveUtils';
 import {
   fetchTodayAuthAndUiRecords,
   deleteTodayAuthAndUiRecords,
@@ -56,6 +61,66 @@ interface AdminPortalPageProps {
 
 const AVATAR_STORAGE_KEY = 'study_alpha_admin_dp_variant';
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.85 };
+
+function extractAutoLectureDpFromUrl(rawUrl: string): string {
+  const url = (rawUrl || '').trim();
+  if (!url) return '';
+  if (/\.(jpg|jpeg|png|webp|gif|avif)(?:$|[?#])/i.test(url)) {
+    return url;
+  }
+  const ytMatch = url.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+  );
+  if (ytMatch && ytMatch[1]) {
+    return `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+  }
+  const driveId = extractDriveFileId(url);
+  if (driveId) {
+    return `https://drive.google.com/thumbnail?id=${driveId}&sz=w800`;
+  }
+  return '';
+}
+
+function compressImageFileToBase64(file: File, maxDim = 640): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file'));
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      if (!result) {
+        reject(new Error('Empty image data'));
+        return;
+      }
+      const img = new window.Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(result);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLiveMode }) => {
   const {
@@ -82,7 +147,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     authLoading,
     signInWithGoogle,
     saProKeyCodeRequired,
-    setSaProKeyCodeRequired
+    setSaProKeyCodeRequired,
+    customFolders,
+    folderDpOverrides,
+    createCustomFolderLive,
+    updateFolderDpLive,
+    deleteCustomFolderLive
   } = useStudy();
 
   const isPrimaryAdminGoogleSignedIn = Boolean(
@@ -92,7 +162,15 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   );
 
   const [activeAdminTab, setActiveAdminTab] = useState<
-    'materials' | 'live_classes' | 'live_sessions' | 'streaming' | 'ai_manager' | 'reorder' | 'keys' | 'backup'
+    | 'materials'
+    | 'folders'
+    | 'reorder'
+    | 'live_classes'
+    | 'live_sessions'
+    | 'streaming'
+    | 'ai_manager'
+    | 'keys'
+    | 'backup'
   >('materials');
 
   const [avatarVariant, setAvatarVariant] = useState<AdminAvatarVariant>(() => {
@@ -306,11 +384,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     }
   };
 
+  // Add Material Form State (including Live Lecture DP)
   const [newTitle, setNewTitle] = useState('');
   const [newSubjectId, setNewSubjectId] = useState('physics');
   const [newSubFolderId, setNewSubFolderId] = useState('lecture');
   const [newCategoryFolderId, setNewCategoryFolderId] = useState<'corn' | 'leaks'>('corn');
   const [newUrl, setNewUrl] = useState('');
+  const [newLectureDpUrl, setNewLectureDpUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [materialsSearch, setMaterialsSearch] = useState('');
   const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
@@ -319,13 +399,94 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editDpInputRef = useRef<HTMLInputElement>(null);
-  const [editingMaterialForDp, setEditingMaterialForDp] = useState<StudyMaterial | null>(null);
+  const newMaterialDpInputRef = useRef<HTMLInputElement>(null);
+  const newFolderDpInputRef = useRef<HTMLInputElement>(null);
+  const overrideFolderDpInputRef = useRef<HTMLInputElement>(null);
 
+  const [editingMaterialForDp, setEditingMaterialForDp] = useState<StudyMaterial | null>(null);
+  const [editingFolderIdForDp, setEditingFolderIdForDp] = useState<string | null>(null);
+
+  // Admin Folder Creator State
+  const [folderKind, setFolderKind] = useState<CustomFolderKind>('batch');
+  const [folderTitle, setFolderTitle] = useState('');
+  const [folderParentId, setFolderParentId] = useState('root');
+  const [folderDpUrl, setFolderDpUrl] = useState('');
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+
+  // Reorder State
   const [filterSubject, setFilterSubject] = useState<string>('physics');
   const [filterSubFolder, setFilterSubFolder] = useState<string>('lecture');
   const [reorderList, setReorderList] = useState<StudyMaterial[]>([]);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [hasReorderChanges, setHasReorderChanges] = useState(false);
+  const [reorderSearchQuery, setReorderSearchQuery] = useState('');
+
+  // Auto-detect actual Lecture DP preview from the entered link if admin hasn't uploaded a custom photo yet
+  const autoDetectedLectureDp = useMemo(() => extractAutoLectureDpFromUrl(newUrl), [newUrl]);
+  const effectiveNewLectureDp = newLectureDpUrl.trim() || autoDetectedLectureDp;
+
+  // All selectable target subjects/batches for adding materials (includes custom batch & subject folders)
+  const allMaterialTargetFolders = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: Array<{
+      id: string;
+      title: string;
+      code: string;
+      description: string;
+      avatarUrl?: string;
+    }> = [];
+
+    for (const s of subjects) {
+      const key = s.id.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        const batchSuffix = key.startsWith('udaan_')
+          ? ' (Udaan)'
+          : key.startsWith('p45_')
+          ? ' (Project 45)'
+          : key.startsWith('abhay_')
+          ? ' (Abhay)'
+          : [
+              'math',
+              'physics',
+              'chemistry',
+              'biology',
+              'english',
+              'hindi',
+              'hindi_b',
+              'sanskrit',
+              'sst',
+              'it',
+              'marathon'
+            ].includes(key)
+          ? ' (Aarambh)'
+          : '';
+        combined.push({
+          ...s,
+          title: `${s.title}${batchSuffix}`
+        });
+      }
+    }
+
+    for (const f of customFolders) {
+      const key = f.id.toLowerCase();
+      if (
+        (f.kind === 'batch' || f.kind === 'sub_batch' || f.kind === 'subject') &&
+        !seen.has(key)
+      ) {
+        seen.add(key);
+        combined.push({
+          id: f.id,
+          title: `${f.title} (${f.kind === 'batch' ? 'Batch' : f.kind === 'sub_batch' ? 'Sub-Batch' : 'Subject'})`,
+          code: f.code || 'CUSTOM',
+          description: f.description || '',
+          avatarUrl: folderDpOverrides[f.id] || f.avatarUrl
+        });
+      }
+    }
+
+    return combined;
+  }, [subjects, customFolders, folderDpOverrides]);
 
   const getAvailableSubFolders = (subjectId: string) => {
     const sid = (subjectId || '').toLowerCase();
@@ -334,13 +495,18 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     }
     const targetSubject = subjects.find((s) => s.id.toLowerCase() === sid);
     if (targetSubject && Array.isArray(targetSubject.allowedSubFolders)) {
-      return subFolders.filter((sf) => targetSubject.allowedSubFolders.includes(sf.id));
+      const customSubFolderIds = new Set(
+        customFolders.filter((f) => f.kind === 'sub_folder').map((f) => f.id)
+      );
+      return subFolders.filter(
+        (sf) => targetSubject.allowedSubFolders!.includes(sf.id) || customSubFolderIds.has(sf.id)
+      );
     }
 
     return subFolders.filter((sf) => {
       if (['math', 'maths'].includes(sid) && sf.id === 'acp') return false;
       if (['physics', 'chemistry', 'biology'].includes(sid) && sf.id === 'module') return false;
-      if (['english', 'sst', 'social', 'hindi', 'it'].includes(sid) && ['acp', 'module'].includes(sf.id)) {
+      if (['english', 'sst', 'social', 'hindi', 'hindi_b', 'sanskrit', 'it'].includes(sid) && ['acp', 'module'].includes(sf.id)) {
         return false;
       }
       return true;
@@ -349,12 +515,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const availableSubFolders = useMemo(
     () => getAvailableSubFolders(newSubjectId),
-    [newSubjectId, subjects, subFolders]
+    [newSubjectId, subjects, subFolders, customFolders]
   );
 
   const reorderAvailableSubFolders = useMemo(
     () => getAvailableSubFolders(filterSubject),
-    [filterSubject, subjects, subFolders]
+    [filterSubject, subjects, subFolders, customFolders]
   );
 
   useEffect(() => {
@@ -394,52 +560,112 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       .slice(0, 40);
   }, [studyMaterials, materialsSearch]);
 
-  const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-
     if (!file.type.startsWith('image/')) {
       showToast('Please choose an image file (.jpg or .png)', 'error');
       return;
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        const img = new window.Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const maxDim = 480;
-          let width = img.width;
-          let height = img.height;
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx && editingMaterialForDp) {
-            ctx.drawImage(img, 0, 0, width, height);
-            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.75);
-            updateStudyMaterial(editingMaterialForDp.id, { thumbnailUrl: compressedBase64 });
-            showToast(`Updated photo for "${editingMaterialForDp.title}".`, 'success');
-            setEditingMaterialForDp(null);
-            playSound('pop', soundEnabled);
-            triggerHaptic('medium', hapticsEnabled);
-          }
-        };
-        img.src = result;
+    try {
+      const compressedBase64 = await compressImageFileToBase64(file, 540);
+      if (editingMaterialForDp) {
+        await updateStudyMaterial(editingMaterialForDp.id, { thumbnailUrl: compressedBase64 });
+        showToast(`Updated Lecture DP for "${editingMaterialForDp.title}" live!`, 'success');
+        setEditingMaterialForDp(null);
+        playSound('pop', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      showToast('Failed to process image file', 'error');
+    }
+  };
+
+  const handleNewMaterialDpFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please choose an image file (.jpg or .png)', 'error');
+      return;
+    }
+    try {
+      const compressed = await compressImageFileToBase64(file, 640);
+      setNewLectureDpUrl(compressed);
+      playSound('pop', soundEnabled);
+      showToast('Lecture DP photo loaded and ready to broadcast live!', 'success');
+    } catch {
+      showToast('Failed to load Lecture DP photo', 'error');
+    }
+  };
+
+  const handleNewFolderDpFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please choose an image file (.jpg or .png)', 'error');
+      return;
+    }
+    try {
+      const compressed = await compressImageFileToBase64(file, 640);
+      setFolderDpUrl(compressed);
+      playSound('pop', soundEnabled);
+      showToast('Folder DP photo loaded!', 'success');
+    } catch {
+      showToast('Failed to load Folder DP photo', 'error');
+    }
+  };
+
+  const handleOverrideFolderDpFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !editingFolderIdForDp) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please choose an image file (.jpg or .png)', 'error');
+      return;
+    }
+    try {
+      const compressed = await compressImageFileToBase64(file, 640);
+      await updateFolderDpLive(editingFolderIdForDp, compressed);
+      setEditingFolderIdForDp(null);
+      playSound('success', soundEnabled);
+      triggerHaptic('medium', hapticsEnabled);
+    } catch {
+      showToast('Failed to update folder DP', 'error');
+    }
+  };
+
+  const handleCreateCustomFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!folderTitle.trim()) {
+      showToast('Please enter a folder name', 'error');
+      return;
+    }
+    setIsCreatingFolder(true);
+    playSound('click', soundEnabled);
+    try {
+      const effectiveParent =
+        folderKind === 'batch' || folderKind === 'sub_folder'
+          ? 'root'
+          : folderParentId || 'aarambh';
+      await createCustomFolderLive({
+        title: folderTitle.trim(),
+        kind: folderKind,
+        parentId: effectiveParent,
+        avatarUrl: folderDpUrl.trim() || '/aarambh-batch.jpeg',
+        description: `${folderTitle.trim()} Folder`
+      });
+      setFolderTitle('');
+      setFolderDpUrl('');
+      playSound('success', soundEnabled);
+      triggerHaptic('success', hapticsEnabled);
+    } catch {
+      showToast('Could not create folder', 'error');
+    } finally {
+      setIsCreatingFolder(false);
+    }
   };
 
   const handleAddMaterial = async (e: React.FormEvent) => {
@@ -478,6 +704,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         subFolderId: newSubFolderId,
         categoryFolderId: newSubjectId === 'exclusive_content' ? newCategoryFolderId : undefined,
         driveUrl: effectiveUrl,
+        thumbnailUrl: effectiveNewLectureDp || undefined,
         type: inferredType,
         chapter: 'General',
         size: isPhoto ? 'Photo' : inferredType === 'video' ? 'HD Video' : 'PDF'
@@ -485,9 +712,10 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
       setNewTitle('');
       setNewUrl('');
+      setNewLectureDpUrl('');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
-      showToast('Lesson saved & broadcasted live to all devices.', 'success');
+      showToast('Lesson & Lecture DP saved and broadcasted live to all devices.', 'success');
     } catch {
       showToast('Could not save lesson', 'error');
     } finally {
@@ -495,26 +723,35 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     }
   };
 
-  const handleMoveUp = (index: number) => {
-    if (index <= 0) return;
+  const handleMoveToPosition = (fromIndex: number, toIndex: number) => {
+    const clampedTo = Math.max(0, Math.min(reorderList.length - 1, toIndex));
+    if (fromIndex === clampedTo) return;
     const updated = [...reorderList];
-    const temp = updated[index];
-    updated[index] = updated[index - 1];
-    updated[index - 1] = temp;
+    const [moved] = updated.splice(fromIndex, 1);
+    updated.splice(clampedTo, 0, moved);
     setReorderList(updated);
     setHasReorderChanges(true);
     playSound('pop', soundEnabled);
   };
 
+  const handleMoveUp = (index: number) => {
+    if (index <= 0) return;
+    handleMoveToPosition(index, index - 1);
+  };
+
   const handleMoveDown = (index: number) => {
     if (index >= reorderList.length - 1) return;
-    const updated = [...reorderList];
-    const temp = updated[index];
-    updated[index] = updated[index + 1];
-    updated[index + 1] = temp;
-    setReorderList(updated);
-    setHasReorderChanges(true);
-    playSound('pop', soundEnabled);
+    handleMoveToPosition(index, index + 1);
+  };
+
+  const handleMoveToTop = (index: number) => {
+    if (index <= 0) return;
+    handleMoveToPosition(index, 0);
+  };
+
+  const handleMoveToBottom = (index: number) => {
+    if (index >= reorderList.length - 1) return;
+    handleMoveToPosition(index, reorderList.length - 1);
   };
 
   const handleDragStart = (e: React.DragEvent, index: number) => {
@@ -549,7 +786,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setHasReorderChanges(false);
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
-      showToast('New order saved.', 'success');
+      showToast('New file arrangement saved & broadcasted live!', 'success');
     } catch {
       showToast('Could not save order', 'error');
     } finally {
@@ -620,30 +857,100 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     e.target.value = '';
   };
 
-  const currentSubjectObj = subjects.find((s) => s.id === filterSubject);
+  const currentSubjectObj = allMaterialTargetFolders.find((s) => s.id === filterSubject);
   const currentSubFolderObj = subFolders.find((sf) => sf.id === filterSubFolder);
 
-  const folderAvailabilityHint = useMemo(() => {
-    const sid = newSubjectId.toLowerCase();
-    if (sid === 'math' || sid === 'maths') return 'ACP folder is hidden for Mathematics';
-    if (['physics', 'chemistry', 'biology'].includes(sid)) return 'Module folder is hidden for Science';
-    if (['english', 'sst', 'social', 'hindi', 'it'].includes(sid)) {
-      return 'ACP and Module folders are hidden here';
+  // Directory of all built-in + custom folders for live DP editing
+  const allFoldersForDpManager = useMemo(() => {
+    const builtInBatches = [
+      { id: 'next_toppers', title: 'Next Toppers', kindLabel: 'Root Batch', defaultDp: EXTRA_BATCH_DPS.next_toppers, isCustom: false },
+      { id: 'pw', title: 'Physics Wallah', kindLabel: 'Root Batch', defaultDp: EXTRA_BATCH_DPS.pw, isCustom: false },
+      { id: 'science_and_fun', title: 'Science and Fun', kindLabel: 'Root Batch', defaultDp: EXTRA_BATCH_DPS.science_and_fun, isCustom: false },
+      { id: 'exclusive', title: 'Exclusive Content', kindLabel: 'Root Batch', defaultDp: '/exclusive-content-dp.jpg', isCustom: false },
+      { id: 'mps', title: 'MPS Works', kindLabel: 'Root Batch', defaultDp: '/mps-poster.jpg', isCustom: false },
+      { id: 'aarambh', title: '10th Aarambh Batch 2.0', kindLabel: 'Sub-Batch', defaultDp: '/aarambh-batch.jpeg', isCustom: false },
+      { id: 'abhay_26', title: '10th Abhay Batch 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.abhay_26, isCustom: false },
+      { id: 'udaan_10', title: '10th Udaan Batch 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.udaan_10, isCustom: false },
+      { id: 'project_45', title: 'Project 45 Class 10th', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.project_45, isCustom: false }
+    ];
+
+    const customList = customFolders.map((f) => ({
+      id: f.id,
+      title: f.title,
+      kindLabel:
+        f.kind === 'batch'
+          ? 'Custom Batch'
+          : f.kind === 'sub_batch'
+          ? 'Custom Sub-Batch'
+          : f.kind === 'subject'
+          ? 'Custom Subject'
+          : 'Custom Sub-Folder',
+      defaultDp: f.avatarUrl || '/aarambh-batch.jpeg',
+      isCustom: true
+    }));
+
+    const seenIds = new Set<string>();
+    const result: Array<{
+      id: string;
+      title: string;
+      kindLabel: string;
+      defaultDp: string;
+      isCustom: boolean;
+    }> = [];
+
+    for (const item of [...customList, ...builtInBatches]) {
+      const key = item.id.toLowerCase();
+      if (!seenIds.has(key)) {
+        seenIds.add(key);
+        result.push(item);
+      }
     }
-    return 'Pick the folder where this item belongs';
-  }, [newSubjectId]);
+
+    for (const s of subjects) {
+      const key = s.id.toLowerCase();
+      if (!seenIds.has(key)) {
+        seenIds.add(key);
+        const kindLabel = key.startsWith('udaan_')
+          ? 'Udaan Subject'
+          : key.startsWith('p45_')
+          ? 'Project 45 Subject'
+          : key.startsWith('abhay_')
+          ? 'Abhay Subject'
+          : 'Subject Folder';
+        result.push({
+          id: s.id,
+          title: s.title,
+          kindLabel,
+          defaultDp: s.avatarUrl || '/aarambh-batch.jpeg',
+          isCustom: false
+        });
+      }
+    }
+
+    return result;
+  }, [subjects, customFolders]);
 
   const adminTabs: {
-    id: 'materials' | 'live_classes' | 'live_sessions' | 'streaming' | 'ai_manager' | 'reorder' | 'keys' | 'backup';
+    id:
+      | 'materials'
+      | 'folders'
+      | 'reorder'
+      | 'live_classes'
+      | 'live_sessions'
+      | 'streaming'
+      | 'ai_manager'
+      | 'keys'
+      | 'backup';
     label: string;
     icon: React.ReactNode;
   }[] = [
-    { id: 'materials', label: 'Add Material', icon: <Plus className="w-4 h-4" /> },
-    { id: 'streaming', label: 'Streaming Engine', icon: <CloudLightning className="w-4 h-4" /> },
+    { id: 'materials', label: 'Add Material & DP', icon: <Plus className="w-4 h-4" /> },
+    { id: 'folders', label: 'Folders & DP Studio', icon: <FolderPlus className="w-4 h-4" /> },
+    { id: 'reorder', label: 'Arrange & Sort Files', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'live_sessions', label: 'Live Devices', icon: <MonitorSmartphone className="w-4 h-4" /> },
+    { id: 'streaming', label: 'Streaming Engine', icon: <CloudLightning className="w-4 h-4" /> },
     { id: 'live_classes', label: 'Live Classes', icon: <Radio className="w-4 h-4" /> },
     { id: 'ai_manager', label: 'AI Manager', icon: <Sparkles className="w-4 h-4" /> },
-    { id: 'reorder', label: 'Manage & Sort', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'keys', label: 'Access Codes', icon: <Key className="w-4 h-4" /> },
     { id: 'backup', label: 'Backup & Sync', icon: <Database className="w-4 h-4" /> }
   ];
@@ -670,19 +977,19 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 size="lg"
                 className="group-hover:border-sky-400 transition"
               />
-              <span className="mt-1 block text-[10px] font-bold text-sky-600 dark:text-sky-400 text-center">
+              <span className="mt-1 block text-[10px] font-bold text-amber-400 text-center">
                 Edit DP
               </span>
             </button>
 
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#14171F] dark:text-[#F2F4F8] tracking-tight">
+              <h1 className="font-display-serif text-lg sm:text-xl font-bold text-white tracking-tight">
                 Admin Panel
               </h1>
-              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                {studyMaterials.length} lessons saved
+              <p className="text-xs text-zinc-400 font-medium mt-0.5">
+                {studyMaterials.length} lessons · {customFolders.length} custom folders
                 <span className="mx-1.5" aria-hidden="true">·</span>
-                <span>{isFirebaseConnected ? 'Cloud connected' : 'Saving locally'}</span>
+                <span>{isFirebaseConnected ? 'Cloud Live Sync Active' : 'Saving locally'}</span>
               </p>
             </div>
 
@@ -724,31 +1031,31 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center shrink-0">
-            {/* Admin UI Mode Power Switcher (Varom UI vs Old UI) */}
-            <div className="inline-flex items-center gap-1 p-1 rounded-full liquid-acrylic-bar border border-black/10 dark:border-white/15">
+            {/* Admin Preview Switcher (Clean UI vs Griffin OS) */}
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full liquid-acrylic-tile">
               <button
                 type="button"
                 onClick={() => completeOnboardingChoice('varom')}
                 className={`inline-flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
                   uiMode === 'varom'
-                    ? 'bg-[#1A73E8] text-white shadow-sm'
-                    : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-sm'
+                    : 'text-[#5A6275] dark:text-zinc-400 hover:text-[#14171F] dark:hover:text-white'
                 }`}
               >
                 {uiProfileImgFailed.varom ? (
-                  <span className="w-5 h-5 rounded-full bg-sky-600 text-white text-[10px] font-black flex items-center justify-center border border-white/50">
-                    V
+                  <span className="w-5 h-5 rounded-full bg-sky-500 text-white text-[10px] font-black flex items-center justify-center border border-sky-300/60">
+                    C
                   </span>
                 ) : (
                   <img
                     src={varomUiProfileImg}
-                    alt="Varom UI"
+                    alt="Clean UI"
                     draggable={false}
                     onError={() => setUiProfileImgFailed((p) => ({ ...p, varom: true }))}
-                    className="w-5 h-5 rounded-full object-cover border border-white/50 pointer-events-none select-none"
+                    className="w-5 h-5 rounded-full object-cover border border-sky-400/50 pointer-events-none select-none"
                   />
                 )}
-                <span>Varom UI</span>
+                <span>Clean UI</span>
               </button>
               <button
                 type="button"
@@ -756,32 +1063,32 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 className={`inline-flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
                   uiMode === 'old'
                     ? 'bg-emerald-500 text-black shadow-[0_0_14px_rgba(16,185,129,0.4)]'
-                    : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white'
+                    : 'text-[#5A6275] dark:text-zinc-400 hover:text-[#14171F] dark:hover:text-white'
                 }`}
               >
                 {uiProfileImgFailed.old ? (
                   <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center border border-emerald-400/50">
-                    O
+                    G
                   </span>
                 ) : (
                   <img
                     src={oldUiProfileImg}
-                    alt="Old UI"
+                    alt="Griffin OS"
                     draggable={false}
                     onError={() => setUiProfileImgFailed((p) => ({ ...p, old: true }))}
                     className="w-5 h-5 rounded-full object-cover border border-emerald-400/50 pointer-events-none select-none"
                   />
                 )}
-                <span>Old UI</span>
+                <span>Griffin OS</span>
               </button>
             </div>
 
             <button
               type="button"
               onClick={onSwitchToLiveMode}
-              className="liquid-btn flex items-center gap-1.5 px-4 py-2.5 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer whitespace-nowrap min-h-[42px]"
+              className="liquid-btn flex items-center gap-1.5 px-4 py-2.5 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#14171F] dark:text-white cursor-pointer whitespace-nowrap min-h-[42px]"
             >
-              <ArrowLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              <ArrowLeft className="w-4 h-4 text-[#1A73E8] dark:text-amber-400" />
               <span>Back to App</span>
             </button>
 
@@ -799,7 +1106,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           </div>
         </div>
 
-        {/* Live SA-PRO Keycode Quick Control Strip (SA-PRO Only) */}
+        {/* Live SA-PRO Keycode Quick Control Strip */}
         <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
@@ -827,7 +1134,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </span>
               </div>
               <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-medium truncate">
-                Controls SA-PRO access key prompt live across all devices (Exclusive codes stay locked).
+                Controls SA-PRO access key prompt live across all devices.
               </p>
             </div>
           </div>
@@ -877,10 +1184,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       setActiveAdminTab(tab.id);
                       playSound('pop', soundEnabled);
                     }}
-                    className={`nav-segment-btn relative z-10 px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 min-h-[40px] ${
+                    className={`nav-segment-btn relative z-10 px-4 py-2 rounded-full text-xs transition cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 min-h-[40px] ${
                       isActive
-                        ? 'text-white'
-                        : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white'
+                        ? tab.id === 'live_classes'
+                          ? 'text-white font-bold'
+                          : 'text-[#09090B] font-extrabold'
+                        : 'text-zinc-400 hover:text-amber-200 font-semibold'
                     }`}
                   >
                     {isActive && (
@@ -890,7 +1199,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         className={`absolute inset-0 rounded-full -z-10 ${
                           tab.id === 'live_classes'
                             ? 'bg-gradient-to-r from-rose-500 to-pink-500 shadow-sm'
-                            : 'bg-gradient-to-r from-sky-500 to-cyan-500 shadow-sm'
+                            : 'bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 shadow-sm'
                         }`}
                       />
                     )}
@@ -904,27 +1213,37 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         </div>
       </motion.div>
 
-      {/* TAB 1: ADD MATERIAL */}
+      {/* TAB 1: ADD MATERIAL + ACTUAL LIVE LECTURE DP */}
       {activeAdminTab === 'materials' && (
         <div className="space-y-6">
           <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-7 space-y-6">
-            <div className="border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
-              <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
-                Add New Lesson or File
-              </h2>
-              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                Pick a subject and folder, enter the material name and link, and click Save Lesson.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                  Add New Lesson or File (Live to All Devices)
+                </h2>
+                <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+                  Pick a folder, enter the material link, and attach or auto-extract the actual Lecture DP.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveAdminTab('folders')}
+                className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-amber-500/15 border border-amber-500/40 text-xs font-extrabold text-amber-600 dark:text-amber-300 cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>Create Custom Folder / Edit Folder DP</span>
+              </button>
             </div>
 
             <form onSubmit={handleAddMaterial} className="space-y-5">
               <div className="space-y-2">
                 <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
                   <FolderOpen className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                  <span>Subject *</span>
+                  <span>Target Subject / Batch Folder *</span>
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                  {subjects.map((sub) => {
+                  {allMaterialTargetFolders.map((sub) => {
                     const isSelected = newSubjectId === sub.id;
                     return (
                       <button
@@ -950,14 +1269,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               </div>
 
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
-                    Folder *
-                  </label>
-                  <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
-                    {folderAvailabilityHint}
-                  </span>
-                </div>
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                  Sub-Folder *
+                </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                   {availableSubFolders.map((sf) => {
                     const isSelected = newSubFolderId === sf.id;
@@ -983,7 +1297,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             <FileText className="w-4 h-4 text-rose-500 shrink-0" />
                           )}
                           <span className="text-xs font-bold truncate">
-                            {newSubjectId === 'exclusive_content' && sf.id === 'lecture' ? 'Resources' : sf.title}
+                            {newSubjectId === 'exclusive_content' && sf.id === 'lecture'
+                              ? 'Resources'
+                              : sf.title}
                           </span>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
@@ -1026,32 +1342,113 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                  Material Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Enter material name"
-                  className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-sm text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
-                />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                    Material Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    placeholder="Enter lecture or PDF title"
+                    className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-sm text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                    Lecture / File Link <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newUrl}
+                    onChange={(e) => setNewUrl(e.target.value)}
+                    placeholder="Paste Google Drive, YouTube, or direct link"
+                    className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                  Link <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newUrl}
-                  onChange={(e) => setNewUrl(e.target.value)}
-                  placeholder="Paste material link"
-                  className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
-                />
+              {/* ACTUAL LIVE LECTURE DP SECTION */}
+              <div className="rounded-[20px] liquid-acrylic-tile p-4 space-y-3 border border-amber-500/30">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
+                      <ImageIcon className="w-4 h-4 text-amber-500" />
+                      <span>Actual Lecture DP (Cover Thumbnail Live Across Devices)</span>
+                    </label>
+                    <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] mt-0.5">
+                      Auto-detects the actual lecture thumbnail from your link, or upload/paste the exact Lecture DP below.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={newMaterialDpInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleNewMaterialDpFileSelect}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => newMaterialDpInputRef.current?.click()}
+                      className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-amber-500 text-[#09090B] text-xs font-extrabold cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload Lecture DP</span>
+                    </button>
+                    {newLectureDpUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewLectureDpUrl('')}
+                        className="liquid-btn px-3 py-2 rounded-full liquid-acrylic-card text-xs font-bold text-rose-500 cursor-pointer"
+                      >
+                        Clear Custom DP
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="w-28 aspect-video rounded-[12px] overflow-hidden bg-black/40 border border-white/15 flex items-center justify-center shrink-0">
+                    {effectiveNewLectureDp ? (
+                      <img
+                        src={effectiveNewLectureDp}
+                        alt="Lecture DP Preview"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-[10px] font-bold text-zinc-400 text-center px-2">
+                        Auto Frame / Preview
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-1">
+                    <input
+                      type="text"
+                      value={newLectureDpUrl}
+                      onChange={(e) => setNewLectureDpUrl(e.target.value)}
+                      placeholder={
+                        autoDetectedLectureDp
+                          ? `Auto-detected Lecture DP: ${autoDetectedLectureDp}`
+                          : 'Optional: Paste direct Lecture DP image URL or upload photo'
+                      }
+                      className="w-full rounded-full liquid-acrylic-input px-4 py-2.5 text-xs font-mono text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none"
+                    />
+                    <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      {newLectureDpUrl
+                        ? 'Custom Lecture DP attached — will appear live on all devices.'
+                        : autoDetectedLectureDp
+                        ? 'Actual Lecture DP automatically extracted from lecture link.'
+                        : 'Video frame & Drive thumbnail will render automatically.'}
+                    </p>
+                  </div>
+                </div>
               </div>
 
               <button
@@ -1060,7 +1457,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 className="liquid-btn w-full flex items-center justify-center gap-2 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-sm font-bold shadow-lg shadow-sky-500/20 cursor-pointer disabled:opacity-50 min-h-[48px]"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span>{isSubmitting ? 'Saving Lesson...' : 'Save Lesson'}</span>
+                <span>{isSubmitting ? 'Saving & Broadcasting...' : 'Save & Broadcast Lesson Live'}</span>
               </button>
             </form>
           </div>
@@ -1104,14 +1501,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 <p className="text-sm text-[#14171F] dark:text-[#F2F4F8] font-semibold">
                   No lessons saved yet.
                 </p>
-                <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1">
-                  Add your first lesson using the form above.
-                </p>
               </div>
             ) : (
-              <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08] max-h-[420px] overflow-y-auto pr-1">
+              <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08] max-h-[440px] overflow-y-auto pr-1">
                 {filteredExistingMaterials.map((mat) => {
                   const isEditingStream = editingStreamMatId === mat.id;
+                  const previewThumb =
+                    mat.thumbnailUrl || extractAutoLectureDpFromUrl(mat.driveUrl || mat.pdfUrl || '');
                   return (
                     <div
                       key={mat.id}
@@ -1119,14 +1515,15 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0 flex items-center gap-3">
-                          {mat.thumbnailUrl ? (
+                          {previewThumb ? (
                             <img
-                              src={mat.thumbnailUrl}
+                              src={previewThumb}
                               alt={mat.title}
-                              className="w-10 h-10 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
+                              referrerPolicy="no-referrer"
+                              className="w-14 aspect-video rounded-[10px] object-cover border border-black/10 dark:border-white/15 shrink-0 bg-black"
                             />
                           ) : (
-                            <div className="w-10 h-10 rounded-[12px] bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0 text-rose-600 dark:text-rose-400">
+                            <div className="w-14 aspect-video rounded-[10px] bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0 text-rose-600 dark:text-rose-400">
                               <FileText className="w-4 h-4" />
                             </div>
                           )}
@@ -1134,15 +1531,26 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             <p className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
                               {mat.title}
                             </p>
-                            <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] truncate flex flex-wrap items-center gap-1.5">
-                              <span>
-                                {mat.subjectId} / {mat.subFolderId || 'notes'}
-                              </span>
+                            <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                              {mat.subjectId} / {mat.subFolderId || 'notes'}
                             </p>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMaterialForDp(mat);
+                              editDpInputRef.current?.click();
+                            }}
+                            className="liquid-btn px-3 py-1.5 rounded-full liquid-acrylic-tile text-amber-600 dark:text-amber-300 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 min-h-[36px]"
+                            title="Upload or change Lecture DP"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Change DP</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => {
@@ -1161,18 +1569,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             title="Edit resource link"
                           >
                             <SlidersHorizontal className="w-4 h-4" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingMaterialForDp(mat);
-                              editDpInputRef.current?.click();
-                            }}
-                            className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-amber-600 dark:text-amber-300 cursor-pointer min-h-[36px]"
-                            title="Change cover photo"
-                          >
-                            <ImageIcon className="w-4 h-4" />
                           </button>
 
                           {confirmDeleteMaterialId === mat.id ? (
@@ -1252,6 +1648,305 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         </div>
       )}
 
+      {/* TAB 1B: FOLDERS & DP STUDIO (ADMIN CUSTOM FOLDER CREATOR + LIVE DP SYNC) */}
+      {activeAdminTab === 'folders' && (
+        <div className="space-y-6">
+          {/* Create Any Type of Folder with Custom DP */}
+          <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-7 space-y-6">
+            <div className="border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
+              <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-2">
+                <FolderPlus className="w-5 h-5 text-amber-400" />
+                <span>Create Custom Folder &amp; Custom DP (Live Across All Devices)</span>
+              </h2>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+                Admins can create new Root Batch folders, Sub-Batch folders, Subject folders, or Material Tab Sub-Folders with custom DPs that sync live to every user device.
+              </p>
+            </div>
+
+            <form onSubmit={handleCreateCustomFolder} className="space-y-5">
+              {/* Folder Kind Selector */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                  1. Choose Folder Type *
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'batch',
+                        title: 'Root Batch Folder',
+                        desc: 'Square Batch Folder on Main Home Page (like Next Toppers, PW)'
+                      },
+                      {
+                        id: 'sub_batch',
+                        title: 'Sub-Batch Folder',
+                        desc: 'Square Sub-Batch inside a Parent Batch (like Aarambh 2.0)'
+                      },
+                      {
+                        id: 'subject',
+                        title: 'Subject Folder',
+                        desc: 'Subject card inside a Batch (like Physics, Mathematics)'
+                      },
+                      {
+                        id: 'sub_folder',
+                        title: 'Material Tab Folder',
+                        desc: 'Tab inside Subjects (like Lecture, Notes, DPP)'
+                      }
+                    ] as const
+                  ).map((item) => {
+                    const isSelected = folderKind === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setFolderKind(item.id);
+                          if (item.id === 'sub_batch') setFolderParentId('next_toppers');
+                          if (item.id === 'subject') setFolderParentId('aarambh');
+                          if (item.id === 'batch' || item.id === 'sub_folder') setFolderParentId('root');
+                          playSound('pop', soundEnabled);
+                        }}
+                        className={`p-3.5 rounded-[18px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                          isSelected
+                            ? 'bg-amber-500/15 border-amber-500/60 text-amber-400'
+                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold">{item.title}</span>
+                          {isSelected && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
+                        </div>
+                        <span className="text-[11px] text-[#5A6275] dark:text-zinc-400 leading-snug">
+                          {item.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Parent Batch Selector for sub_batch or subject */}
+              {(folderKind === 'sub_batch' || folderKind === 'subject') && (
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                    2. Select Parent Batch Where This Folder Will Appear *
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                    {[
+                      { id: 'aarambh', title: '10th Aarambh Batch 2.0' },
+                      { id: 'abhay_26', title: '10th Abhay Batch 2027' },
+                      { id: 'udaan_10', title: '10th Udaan Batch 2027' },
+                      { id: 'project_45', title: 'Project 45 Class 10th' },
+                      { id: 'next_toppers', title: 'Next Toppers' },
+                      { id: 'pw', title: 'Physics Wallah' },
+                      { id: 'science_and_fun', title: 'Science and Fun' },
+                      ...customFolders
+                        .filter(
+                          (f) =>
+                            (f.kind === 'batch' || f.kind === 'sub_batch') &&
+                            ![
+                              'aarambh',
+                              'abhay_26',
+                              'udaan_10',
+                              'project_45',
+                              'next_toppers',
+                              'pw',
+                              'science_and_fun'
+                            ].includes(f.id.toLowerCase())
+                        )
+                        .map((f) => ({ id: f.id, title: f.title }))
+                    ].map((parent) => {
+                      const isSelected = folderParentId === parent.id;
+                      return (
+                        <button
+                          key={parent.id}
+                          type="button"
+                          onClick={() => {
+                            setFolderParentId(parent.id);
+                            playSound('pop', soundEnabled);
+                          }}
+                          className={`flex items-center justify-between gap-2 px-4 py-2.5 rounded-full border text-left transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-sky-500/15 border-sky-500/50 text-sky-400'
+                              : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
+                          }`}
+                        >
+                          <span className="text-xs font-bold truncate">{parent.title}</span>
+                          {isSelected && <Check className="w-4 h-4 text-sky-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Folder Title Input */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                  Folder Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={folderTitle}
+                  onChange={(e) => setFolderTitle(e.target.value)}
+                  placeholder="e.g., Udaan 2027 Batch, Test Series, Chemistry Revision..."
+                  className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-sm text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none min-h-[44px]"
+                />
+              </div>
+
+              {/* Folder Custom DP Input */}
+              <div className="rounded-[20px] liquid-acrylic-tile p-4 space-y-3 border border-amber-500/30">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
+                      <ImageIcon className="w-4 h-4 text-amber-400" />
+                      <span>Custom Folder DP (Square / Cover Photo)</span>
+                    </label>
+                    <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] mt-0.5">
+                      Upload a photo from your device or paste an image link for this folder&apos;s DP.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={newFolderDpInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleNewFolderDpFileSelect}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => newFolderDpInputRef.current?.click()}
+                      className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-amber-500 text-[#09090B] text-xs font-extrabold cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload Folder DP</span>
+                    </button>
+                    {folderDpUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setFolderDpUrl('')}
+                        className="liquid-btn px-3 py-2 rounded-full liquid-acrylic-card text-xs font-bold text-rose-500 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3.5">
+                  <div className="w-16 h-16 aspect-square rounded-[16px] overflow-hidden bg-black/40 border border-amber-500/35 shrink-0 flex items-center justify-center">
+                    <img
+                      src={folderDpUrl || '/aarambh-batch.jpeg'}
+                      alt="Folder DP Preview"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={folderDpUrl}
+                    onChange={(e) => setFolderDpUrl(e.target.value)}
+                    placeholder="Or paste direct image URL for Folder DP..."
+                    className="flex-1 rounded-full liquid-acrylic-input px-4 py-2.5 text-xs font-mono text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isCreatingFolder}
+                className="liquid-btn w-full flex items-center justify-center gap-2 py-3.5 rounded-full bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#09090B] text-sm font-extrabold shadow-lg cursor-pointer disabled:opacity-50 min-h-[48px]"
+              >
+                <FolderPlus className="w-4 h-4 stroke-[2.5]" />
+                <span>
+                  {isCreatingFolder
+                    ? 'Creating & Broadcasting Folder...'
+                    : 'Create Folder & Broadcast Live to All Devices'}
+                </span>
+              </button>
+            </form>
+          </div>
+
+          {/* Live Folder DP Manager & Custom Folders Directory */}
+          <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                All Batch &amp; Subject Folders — Live DP Studio ({allFoldersForDpManager.length})
+              </h3>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-0.5">
+                Tap &ldquo;Change DP&rdquo; on any batch or subject folder to upload a new photo live across all user devices.
+              </p>
+            </div>
+
+            <input
+              ref={overrideFolderDpInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleOverrideFolderDpFileSelect}
+              className="hidden"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {allFoldersForDpManager.map((folder) => {
+                const activeDp = folderDpOverrides[folder.id] || folder.defaultDp;
+                return (
+                  <div
+                    key={folder.id}
+                    className="p-3.5 rounded-[20px] liquid-acrylic-tile flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 h-14 aspect-square rounded-[16px] overflow-hidden bg-black border border-white/15 shrink-0">
+                        <img
+                          src={activeDp}
+                          alt={folder.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
+                          {folder.kindLabel}
+                        </span>
+                        <h4 className="text-sm font-bold text-[#14171F] dark:text-white truncate">
+                          {folder.title}
+                        </h4>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFolderIdForDp(folder.id);
+                          overrideFolderDpInputRef.current?.click();
+                        }}
+                        className="liquid-btn px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-400 text-xs font-extrabold cursor-pointer inline-flex items-center gap-1"
+                        title="Change Folder DP Live"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>DP</span>
+                      </button>
+
+                      {folder.isCustom && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteCustomFolderLive(folder.id)}
+                          className="liquid-btn p-2 rounded-full bg-rose-500/15 border border-rose-500/35 text-rose-400 hover:bg-rose-500 hover:text-white cursor-pointer"
+                          title="Delete Custom Folder Live"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAB 2: LIVE CLASSES */}
       {activeAdminTab === 'live_classes' && (
         <AdminLiveClassesManager
@@ -1265,28 +1960,42 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       {/* TAB 2B: LIVE USER SESSIONS & DEVICES MONITOR */}
       {activeAdminTab === 'live_sessions' && <AdminLiveSessionsPanel />}
 
-      {/* TAB 2C: STREAMING ENGINE (CLOUDFLARE WORKER URL & SETUP GUIDE) */}
+      {/* TAB 2C: STREAMING ENGINE */}
       {activeAdminTab === 'streaming' && <AdminStreamingSettingsPanel />}
 
-      {/* TAB 3: MANAGE & SORT */}
+      {/* TAB 3: ARRANGE & SORT FILES (HIGH-CONTRAST READABLE ORGANIZER) */}
       {activeAdminTab === 'reorder' && (
         <div className="space-y-5">
           <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-5">
-            <div>
-              <h2 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
-                Change Order or Remove Lessons
-              </h2>
-              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                Pick a subject and folder below, then move items up or down.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-4">
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                  Arrange &amp; Re-Order Study Files
+                </h2>
+                <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+                  Select a subject and folder, then type a position number, use Top / Up / Down / Bottom buttons, or drag rows to rearrange.
+                </p>
+              </div>
+
+              {hasReorderChanges && (
+                <button
+                  type="button"
+                  onClick={handleSaveReorder}
+                  disabled={isPublishingOrder}
+                  className="liquid-btn flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-emerald-500/25 cursor-pointer min-h-[44px]"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{isPublishingOrder ? 'Broadcasting Order...' : 'Save & Broadcast New Order Live'}</span>
+                </button>
+              )}
             </div>
 
             <div className="space-y-2">
               <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                1. Pick Subject
+                1. Pick Subject / Batch Folder
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {subjects.map((sub) => {
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                {allMaterialTargetFolders.map((sub) => {
                   const isSelected = filterSubject === sub.id;
                   return (
                     <button
@@ -1298,7 +2007,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       }}
                       className={`px-4 py-2.5 rounded-full border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
                         isSelected
-                          ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
+                          ? 'bg-sky-500/18 border-sky-500/60 text-sky-400'
                           : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                       }`}
                     >
@@ -1311,7 +2020,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
             <div className="space-y-2">
               <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                2. Pick Folder
+                2. Pick Sub-Folder
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {reorderAvailableSubFolders.map((sf) => {
@@ -1326,7 +2035,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       }}
                       className={`px-4 py-2.5 rounded-full border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
                         isSelected
-                          ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
+                          ? 'bg-amber-500/20 border-amber-500/60 text-amber-400'
                           : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                       }`}
                     >
@@ -1338,119 +2047,201 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-            <span className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
-              {currentSubjectObj?.title}
-              <span className="mx-1.5 text-[#5A6275] dark:text-[#9AA3B8]" aria-hidden="true">/</span>
-              {currentSubFolderObj?.title} ({reorderList.length} items)
-            </span>
+          {/* Sticky Status & Filter Header */}
+          <div className="rounded-[22px] liquid-acrylic-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-xs font-extrabold text-amber-400">
+                {reorderList.length} Files
+              </span>
+              <span className="text-sm font-extrabold text-[#14171F] dark:text-white">
+                {currentSubjectObj?.title}
+                <span className="mx-1.5 text-zinc-500">/</span>
+                <span className="text-sky-400">{currentSubFolderObj?.title}</span>
+              </span>
+            </div>
 
-            {hasReorderChanges && (
-              <button
-                type="button"
-                onClick={handleSaveReorder}
-                disabled={isPublishingOrder}
-                className="liquid-btn flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold cursor-pointer min-h-[42px]"
-              >
-                <Save className="w-4 h-4" />
-                <span>{isPublishingOrder ? 'Saving...' : 'Save New Order'}</span>
-              </button>
-            )}
+            <div className="flex items-center gap-2.5">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={reorderSearchQuery}
+                  onChange={(e) => setReorderSearchQuery(e.target.value)}
+                  placeholder="Highlight file by name..."
+                  className="w-full rounded-full liquid-acrylic-input pl-9 pr-4 py-1.5 text-xs text-[#14171F] dark:text-white placeholder-zinc-400 focus:outline-none"
+                />
+              </div>
+              {hasReorderChanges && (
+                <button
+                  type="button"
+                  onClick={handleSaveReorder}
+                  disabled={isPublishingOrder}
+                  className="liquid-btn flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-500 text-black text-xs font-extrabold cursor-pointer shrink-0"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isPublishingOrder ? 'Saving...' : 'Save Order'}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="rounded-[26px] liquid-acrylic-card p-4 sm:p-5">
             {reorderList.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[#5A6275] dark:text-[#9AA3B8]">
-                Nothing in this folder yet.
+              <div className="py-12 text-center text-sm font-semibold text-[#5A6275] dark:text-[#9AA3B8]">
+                No files in this folder yet.
               </div>
             ) : (
-              <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
-                {reorderList.map((mat, index) => (
-                  <div
-                    key={mat.id}
-                    draggable
-                    onDragStart={(e) => handleDragStart(e, index)}
-                    onDragOver={(e) => handleDragOver(e, index)}
-                    onDragEnd={handleDragEnd}
-                    className={`py-3 px-2 flex items-center justify-between gap-3 cursor-move rounded-[14px] transition ${
-                      draggingIndex === index
-                        ? 'opacity-50 bg-sky-500/12'
-                        : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-xs font-mono tabular-nums text-[#5A6275] dark:text-[#9AA3B8] w-6 text-center">
-                        {index + 1}
-                      </span>
-                      <GripVertical className="w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8] shrink-0" />
-
-                      {mat.thumbnailUrl ? (
-                        <img
-                          src={mat.thumbnailUrl}
-                          alt={mat.title}
-                          className="w-10 h-10 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-[12px] bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0 text-rose-600 dark:text-rose-400">
-                          <FileText className="w-4 h-4" />
+              <div className="space-y-2.5">
+                {reorderList.map((mat, index) => {
+                  const isHighlighted =
+                    reorderSearchQuery.trim().length > 0 &&
+                    mat.title.toLowerCase().includes(reorderSearchQuery.trim().toLowerCase());
+                  const thumbUrl =
+                    mat.thumbnailUrl || extractAutoLectureDpFromUrl(mat.driveUrl || mat.pdfUrl || '');
+                  return (
+                    <div
+                      key={mat.id}
+                      draggable
+                      onDragStart={(e) => handleDragStart(e, index)}
+                      onDragOver={(e) => handleDragOver(e, index)}
+                      onDragEnd={handleDragEnd}
+                      className={`p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[18px] border transition ${
+                        draggingIndex === index
+                          ? 'opacity-50 bg-sky-500/15 border-sky-400'
+                          : isHighlighted
+                          ? 'bg-amber-500/15 border-amber-400/70'
+                          : 'bg-black/[0.03] dark:bg-white/[0.04] border-black/10 dark:border-white/10 hover:border-sky-500/45'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        {/* High-Contrast Rank Number Badge */}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <GripVertical className="w-4 h-4 text-zinc-400 cursor-grab shrink-0" />
+                          <span className="inline-flex items-center justify-center min-w-[36px] h-9 px-2 rounded-xl bg-amber-500/20 border border-amber-500/45 text-amber-300 font-mono text-xs sm:text-sm font-black tabular-nums">
+                            #{index + 1}
+                          </span>
                         </div>
-                      )}
 
-                      <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-[#F2F4F8] truncate">
-                          {mat.title}
-                        </p>
-                        <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] truncate">
-                          {mat.chapter}
-                        </p>
+                        {/* Thumbnail Preview */}
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt={mat.title}
+                            referrerPolicy="no-referrer"
+                            className="w-16 aspect-video rounded-[10px] object-cover border border-white/15 shrink-0 bg-black"
+                          />
+                        ) : (
+                          <div className="w-16 aspect-video rounded-[10px] bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0 text-sky-400">
+                            <FileText className="w-4 h-4" />
+                          </div>
+                        )}
+
+                        {/* Full Readable Title & Type Badge */}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-sm sm:text-base font-extrabold text-[#14171F] dark:text-white leading-snug break-words">
+                            {mat.title}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 uppercase">
+                              {mat.type}
+                            </span>
+                            <span className="text-zinc-400">
+                              {currentSubjectObj?.title} · {currentSubFolderObj?.title}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Clear Rearrangement Controls: Position Input + Top / Up / Down / Bottom + Delete */}
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/10">
+                        <div className="flex items-center gap-1 mr-1">
+                          <span className="text-[10px] font-bold uppercase text-zinc-400">Pos:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={reorderList.length}
+                            value={index + 1}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value, 10);
+                              if (!Number.isNaN(val)) {
+                                handleMoveToPosition(index, val - 1);
+                              }
+                            }}
+                            className="w-14 rounded-lg bg-black/30 border border-white/15 px-2 py-1 text-center text-xs font-mono font-bold text-white focus:border-amber-400 focus:outline-none"
+                            title="Jump to exact position number"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleMoveToTop(index)}
+                          disabled={index === 0}
+                          className="liquid-btn px-2.5 py-2 rounded-xl liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-white disabled:opacity-30 cursor-pointer inline-flex items-center gap-1"
+                          title="Move to Top (#1)"
+                        >
+                          <ChevronsUp className="w-3.5 h-3.5 text-amber-400" />
+                          <span className="hidden md:inline">Top</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleMoveUp(index)}
+                          disabled={index === 0}
+                          className="liquid-btn px-2.5 py-2 rounded-xl liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-white disabled:opacity-30 cursor-pointer inline-flex items-center gap-1"
+                          title="Move Up 1 Spot"
+                        >
+                          <ChevronUp className="w-4 h-4 text-sky-400" />
+                          <span>Up</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleMoveDown(index)}
+                          disabled={index === reorderList.length - 1}
+                          className="liquid-btn px-2.5 py-2 rounded-xl liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-white disabled:opacity-30 cursor-pointer inline-flex items-center gap-1"
+                          title="Move Down 1 Spot"
+                        >
+                          <ChevronDown className="w-4 h-4 text-sky-400" />
+                          <span>Down</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleMoveToBottom(index)}
+                          disabled={index === reorderList.length - 1}
+                          className="liquid-btn px-2.5 py-2 rounded-xl liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-white disabled:opacity-30 cursor-pointer inline-flex items-center gap-1"
+                          title="Move to Bottom"
+                        >
+                          <ChevronsDown className="w-3.5 h-3.5 text-amber-400" />
+                          <span className="hidden md:inline">Bottom</span>
+                        </button>
+
+                        {confirmDeleteMaterialId === mat.id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deleteStudyMaterial(mat.id);
+                              setConfirmDeleteMaterialId(null);
+                              showToast('Removed item.', 'info');
+                            }}
+                            className="liquid-btn px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                          >
+                            Confirm
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteMaterialId(mat.id)}
+                            className="liquid-btn p-2 rounded-xl liquid-acrylic-tile text-zinc-400 hover:text-rose-400 cursor-pointer"
+                            title="Delete file"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleMoveUp(index)}
-                        disabled={index === 0}
-                        className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8] disabled:opacity-30 cursor-pointer"
-                        title="Move up"
-                      >
-                        <ChevronUp className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveDown(index)}
-                        disabled={index === reorderList.length - 1}
-                        className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8] disabled:opacity-30 cursor-pointer"
-                        title="Move down"
-                      >
-                        <ChevronDown className="w-4 h-4" />
-                      </button>
-
-                      {confirmDeleteMaterialId === mat.id ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            deleteStudyMaterial(mat.id);
-                            setConfirmDeleteMaterialId(null);
-                            showToast('Removed item.', 'info');
-                          }}
-                          className="liquid-btn px-3 py-1.5 rounded-full bg-rose-600 text-white text-xs font-bold cursor-pointer"
-                        >
-                          Confirm
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteMaterialId(mat.id)}
-                          className="liquid-btn p-2 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-rose-600 dark:hover:text-rose-300 cursor-pointer"
-                          title="Remove item"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1493,7 +2284,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               </div>
             </div>
 
-            {/* Model A & Model B Live Status Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-4 rounded-[20px] liquid-acrylic-tile space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -1534,7 +2324,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               </div>
             </div>
 
-            {/* AI Runtime & Catalog Telemetry */}
             <div className="p-4 rounded-[20px] liquid-acrylic-tile space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
@@ -1580,7 +2369,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               </div>
             </div>
 
-            {/* Real Upstream / Config Error Propagation */}
             {(aiAuditError || aiStatusData?.lastError) && (
               <div className="p-4 rounded-[18px] border border-amber-500/35 bg-amber-500/10 text-xs space-y-1">
                 <p className="font-extrabold text-amber-700 dark:text-amber-300">
@@ -1592,7 +2380,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               </div>
             )}
 
-            {/* Live Dual-Gemini Audit Output */}
             {aiAuditResult && (
               <div className="p-4 rounded-[20px] border border-sky-500/30 bg-sky-500/8 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1780,13 +2567,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   </div>
                 )}
               </div>
+
               <div className="p-4 rounded-[20px] liquid-acrylic-tile flex flex-col justify-between gap-4 md:col-span-2">
                 <div>
                   <h3 className="text-sm font-bold text-[#14171F] dark:text-[#F2F4F8]">
                     Firebase Management · Delete Today&apos;s UI &amp; Sign-In Data
                   </h3>
                   <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] mt-1 leading-relaxed">
-                    Removes only today&apos;s signed-in user accounts and UI selection records (Old UI / Varom UI) from Firebase so the web app starts completely new for everyone. Study files remain untouched.
+                    Removes only today&apos;s signed-in user accounts and UI selection records (Clean UI / Varom UI / Griffin OS) from Firebase so the web app starts fresh for everyone. Study files remain untouched.
                   </p>
                   {!isPrimaryAdminGoogleSignedIn && (
                     <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-2">

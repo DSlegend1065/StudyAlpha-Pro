@@ -9,7 +9,7 @@ import React, {
   useRef
 } from 'react';
 import { User } from 'firebase/auth';
-import { StudyMaterial, Subject, SubFolder } from '../types';
+import { StudyMaterial, Subject, SubFolder, CustomFolderRecord } from '../types';
 import { INITIAL_SUBJECTS, SUB_FOLDERS, MASTER_DRIVE_FOLDER_URL, INITIAL_MATERIALS } from '../data/initialData';
 import { db } from '../firebase/config';
 import {
@@ -153,6 +153,11 @@ interface StudyContextType {
   isDriveSigningIn: boolean;
   connectGoogleDriveAccount: (preferredEmail?: string) => Promise<boolean>;
   disconnectGoogleDriveAccount: () => Promise<void>;
+  customFolders: CustomFolderRecord[];
+  folderDpOverrides: Record<string, string>;
+  createCustomFolderLive: (folder: Omit<CustomFolderRecord, 'id' | 'createdAt'>) => Promise<void>;
+  updateFolderDpLive: (folderId: string, avatarUrl: string) => Promise<void>;
+  deleteCustomFolderLive: (folderId: string) => Promise<void>;
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
@@ -172,6 +177,30 @@ const THEME_KEY = 'study_alpha_theme';
 const ADMIN_PIN_KEY = 'study_alpha_admin_pin_unlocked';
 const ADMIN_DEVICE_CLAIMED_KEY = 'study_alpha_admin_device_claimed_v1';
 const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v4';
+const CUSTOM_FOLDERS_STORAGE_KEY = 'study_alpha_custom_folders_v1';
+const FOLDER_DP_OVERRIDES_STORAGE_KEY = 'study_alpha_folder_dp_overrides_v1';
+
+function getStoredCustomFolders(): CustomFolderRecord[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_FOLDERS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+function getStoredFolderDpOverrides(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(FOLDER_DP_OVERRIDES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return {};
+}
 
 function clearLegacyAdminDeviceClaim(): void {
   try {
@@ -438,7 +467,10 @@ const SUBJECT_ALLOWED_SUBFOLDERS_MAP = new Map<string, Set<string>>(
 );
 
 function normalizeContextSubjectId(rawId: string | undefined | null): string {
-  const clean = (rawId || '').trim().toLowerCase().replace(/^aarambh[_-]/, '');
+  const clean = (rawId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^(aarambh|ar27|snf)[_-]/, '');
   if (clean === 'maths' || clean === 'mathematics') return 'math';
   if (clean === 'social' || clean === 'social_science' || clean === 'social_studies') return 'sst';
   if (clean === 'mps') return 'mps_works';
@@ -603,8 +635,58 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
 }
 
 export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [subjects] = useState<Subject[]>(INITIAL_SUBJECTS);
-  const [subFolders] = useState<SubFolder[]>(SUB_FOLDERS);
+  const [customFolders, setCustomFolders] = useState<CustomFolderRecord[]>(() => getStoredCustomFolders());
+  const [folderDpOverrides, setFolderDpOverrides] = useState<Record<string, string>>(() => getStoredFolderDpOverrides());
+
+  const subjects = useMemo<Subject[]>(() => {
+    const base = INITIAL_SUBJECTS.map((s) =>
+      folderDpOverrides[s.id] ? { ...s, avatarUrl: folderDpOverrides[s.id] } : s
+    );
+    const existingIds = new Set(base.map((s) => s.id.toLowerCase()));
+    const customSubjects: Subject[] = customFolders
+      .filter((cf) => cf.kind === 'subject' && !existingIds.has(cf.id.toLowerCase()))
+      .map((cf) => ({
+        id: cf.id,
+        title: cf.title,
+        code: cf.code || 'CUSTOM-101',
+        description: cf.description || `${cf.title} Lectures, Notes & Study Materials.`,
+        gradient: 'from-sky-500 via-blue-600 to-indigo-600',
+        accentHex: '#0ea5e9',
+        badgeBg: 'bg-sky-500/15 border-sky-500/30',
+        badgeText: 'text-sky-400',
+        iconName: 'BookOpen',
+        dpGradient: 'from-sky-600 via-blue-700 to-indigo-800',
+        symbol: (cf.title || 'SUB').slice(0, 3).toUpperCase(),
+        avatarUrl: folderDpOverrides[cf.id] || cf.avatarUrl || '/IMG_20261013_231032.jpg',
+        allowedSubFolders: ['lecture', 'notes', 'dpp', 'test', 'acp', 'module', 'photos']
+      }));
+    return [...base, ...customSubjects];
+  }, [customFolders, folderDpOverrides]);
+
+  const subFolders = useMemo<SubFolder[]>(() => {
+    const base = SUB_FOLDERS.map((sf) =>
+      folderDpOverrides[sf.id] ? { ...sf, avatarUrl: folderDpOverrides[sf.id] } : sf
+    );
+    const existingIds = new Set(base.map((sf) => sf.id.toLowerCase()));
+    const customSubFolders: SubFolder[] = customFolders
+      .filter((cf) => cf.kind === 'sub_folder' && !existingIds.has(cf.id.toLowerCase()))
+      .map((cf) => ({
+        id: cf.id,
+        title: cf.title,
+        code: cf.code || 'DIR',
+        description: cf.description || `${cf.title} Folder`,
+        gradient: 'from-amber-500 to-orange-600',
+        accentHex: '#f59e0b',
+        badgeBg: 'bg-amber-500/15 border-amber-500/30',
+        badgeText: 'text-amber-400',
+        iconName: 'Folder',
+        dpGradient: 'from-amber-600 to-orange-700',
+        symbol: (cf.title || 'DIR').slice(0, 3).toUpperCase(),
+        avatarUrl: folderDpOverrides[cf.id] || cf.avatarUrl || '/notes-dp.jpg'
+      }));
+    return [...base, ...customSubFolders];
+  }, [customFolders, folderDpOverrides]);
+
   const [materials, setMaterials] = useState<StudyMaterial[]>(() => mergeMaterials([]));
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedSubFolderId, setSelectedSubFolderId] = useState<string | null>(null);
@@ -680,7 +762,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isSignInDeferred, setIsSignInDeferred] = useState<boolean>(true);
   const [deviceDecisionLoading, setDeviceDecisionLoading] = useState<boolean>(false);
   const hasCompletedSessionIntroRef = useRef<boolean>(false);
-  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(() => !getCachedLockedUiMode());
+  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(
+    () => !getCachedLockedUiMode()
+  );
   const [recognizedDeviceName, setRecognizedDeviceName] = useState<string>('Recognizing Device...');
   const [uniqueDeviceKey, setUniqueDeviceKey] = useState<string>(() => getOrCreateUniqueDeviceKey());
   const [deviceKeyMismatch, setDeviceKeyMismatch] = useState<DeviceKeyMismatchDetails | null>(null);
@@ -688,11 +772,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [modeSwitchTransition, setModeSwitchTransition] = useState<UiExperienceMode | null>(null);
   const modeSwitchTimerRef = useRef<number | null>(null);
 
-  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>(() => {
-    const locked = getCachedLockedUiMode();
-    if (locked === 'old') return 'dark';
-    return 'light';
-  });
+  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>('dark');
 
   const pendingEpochSignOutRef = useRef<boolean>(DID_EPOCH_RESET_ON_BOOT);
   const authSeqRef = useRef<number>(0);
@@ -740,46 +820,43 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const root = document.documentElement;
       root.setAttribute('data-ui-mode', mode);
       root.classList.toggle('varom-ui-active', mode === 'varom');
+      root.classList.toggle('sudharshan-ui-active', mode === 'sudharshan');
       root.classList.toggle('old-ui-active', mode === 'old');
       // Clean up any legacy attributes/classes from previously removed themes
       root.classList.remove('studyos-ui-active');
       root.removeAttribute('data-studyos-tone');
       root.removeAttribute('data-sos-wobble');
       root.removeAttribute('data-sos-jiggle');
-      const effectiveTheme = mode === 'old' ? 'dark' : 'light';
       const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (effectiveTheme === 'light') {
-        root.classList.remove('dark', 'amoled');
+      const isLightCleanMode = mode === 'varom';
+      if (isLightCleanMode) {
+        root.classList.remove('dark');
+        root.classList.remove('amoled');
         root.style.colorScheme = 'light';
-        if (metaTheme) metaTheme.setAttribute('content', '#F6F7FA');
+        if (metaTheme) metaTheme.setAttribute('content', '#ECF4FC');
       } else {
         root.classList.add('dark');
         root.classList.remove('amoled');
         root.style.colorScheme = 'dark';
-        if (metaTheme) metaTheme.setAttribute('content', '#000000');
+        if (metaTheme) metaTheme.setAttribute('content', mode === 'old' ? '#020504' : '#050507');
       }
     } catch {}
   }, [uiMode]);
 
-  const setTheme = useCallback((_nextTheme: 'amoled' | 'dark' | 'light') => {
-    if (uiMode === 'old') {
-      setThemeState('dark');
-      applyThemeToDom('dark', 'old');
-      return;
-    }
-    // Varom UI permanently runs in Light Mode
-    setThemeState('light');
+  const setTheme = useCallback((nextTheme: 'amoled' | 'dark' | 'light') => {
+    const resolvedTheme = uiMode === 'varom' ? 'light' : nextTheme === 'light' ? 'dark' : nextTheme;
+    setThemeState(resolvedTheme);
     try {
-      localStorage.setItem(THEME_KEY, 'light');
+      localStorage.setItem(THEME_KEY, resolvedTheme);
     } catch {}
-    applyThemeToDom('light', 'varom');
+    applyThemeToDom(resolvedTheme, uiMode);
   }, [applyThemeToDom, uiMode]);
 
   useLayoutEffect(() => {
     applyThemeToDom(theme, uiMode);
   }, [theme, uiMode, applyThemeToDom]);
 
-  // Real Firebase Auth Listener + Atomic Initial Boot & Device Resolution (Always shows Introductory Welcome on session start)
+  // Real Firebase Auth Listener + Atomic Initial Boot & Device Resolution
   useEffect(() => {
     let active = true;
     let initialAuthSettled = false;
@@ -794,13 +871,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       hasCompletedSessionIntroRef.current = true;
       setUiModeState(mode);
       setOnboardingRequired(false);
-      if (mode === 'old') {
-        setThemeState('dark');
-        applyThemeToDom('dark', 'old');
-      } else {
-        setThemeState('light');
-        applyThemeToDom('light', 'varom');
-      }
+      const modeTheme = mode === 'varom' ? 'light' : 'dark';
+      setThemeState(modeTheme);
+      applyThemeToDom(modeTheme, mode);
     };
 
     const resolveFallbackWithoutUser = () => {
@@ -999,20 +1072,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsSignInDeferred(true);
     setAuthError(null);
 
-    const cached = getCachedLockedUiMode();
-    if (cached) {
-      setUiModeState(cached);
-      setOnboardingRequired(false);
-      if (cached === 'old') {
-        setThemeState('dark');
-        applyThemeToDom('dark', 'old');
-      } else {
-        setThemeState('light');
-        applyThemeToDom('light', 'varom');
-      }
-    } else {
-      setOnboardingRequired(true);
-    }
+    const cached = getCachedLockedUiMode() || 'varom';
+    const nextTheme = cached === 'varom' ? 'light' : 'dark';
+    setUiModeState(cached);
+    setOnboardingRequired(false);
+    setThemeState(nextTheme);
+    applyThemeToDom(nextTheme, cached);
 
     playSound('pop', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
@@ -1060,17 +1125,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         window.clearTimeout(modeSwitchTimerRef.current);
         modeSwitchTimerRef.current = null;
       }
-      if (res.uiMode === 'old') {
-        setThemeState('dark');
-        applyThemeToDom('dark', 'old');
-      } else {
-        setThemeState('light');
-        applyThemeToDom('light', 'varom');
-      }
+      const nextTheme = res.uiMode === 'varom' ? 'light' : 'dark';
+      setThemeState(nextTheme);
+      applyThemeToDom(nextTheme, res.uiMode);
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
       showToast(
-        res.uiMode === 'old' ? 'Switched to Old UI' : 'Switched to Varom UI',
+        res.uiMode === 'old'
+          ? 'Locked & Entered Griffin OS'
+          : res.uiMode === 'sudharshan'
+          ? 'Locked & Entered Varom UI'
+          : 'Locked & Entered Clean UI',
         'success'
       );
     },
@@ -1082,17 +1147,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       saveActiveUiOverride(mode, authUser?.uid);
       setUiModeState(mode);
       setOnboardingRequired(false);
-      if (mode === 'old') {
-        setThemeState('dark');
-        applyThemeToDom('dark', 'old');
-      } else {
-        setThemeState('light');
-        applyThemeToDom('light', 'varom');
-      }
+      const nextTheme = mode === 'varom' ? 'light' : 'dark';
+      setThemeState(nextTheme);
+      applyThemeToDom(nextTheme, mode);
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
       showToast(
-        mode === 'old' ? 'Switched to Old UI' : 'Switched to Varom UI',
+        mode === 'old'
+          ? 'Switched to Griffin OS'
+          : mode === 'sudharshan'
+          ? 'Switched to Varom UI'
+          : 'Switched to Clean UI',
         'success'
       );
     },
@@ -1181,8 +1246,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSelectedSubFolderId(null);
       setSearchQuery('');
       setUiModeState('varom');
-      setThemeState('light');
-      applyThemeToDomRef.current('light', 'varom');
+      setThemeState('dark');
+      applyThemeToDomRef.current('dark', 'varom');
       setIsSignInDeferred(false);
       setOnboardingRequired(true);
 
@@ -2334,6 +2399,151 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [showToast]);
 
+  // Real-time Firestore listener & live mutations for Custom Folders & Folder DP Overrides across all devices
+  useEffect(() => {
+    const ref = doc(db, 'liveMaterialsConfig', 'customFolders');
+    const unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data() as {
+          folders?: CustomFolderRecord[];
+          dpOverrides?: Record<string, string>;
+        } | undefined;
+        if (Array.isArray(data?.folders)) {
+          setCustomFolders(data.folders);
+          try {
+            localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(data.folders));
+          } catch {}
+        }
+        if (data?.dpOverrides && typeof data.dpOverrides === 'object') {
+          setFolderDpOverrides(data.dpOverrides);
+          try {
+            localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(data.dpOverrides));
+          } catch {}
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
+  const createCustomFolderLive = useCallback(
+    async (folderInput: Omit<CustomFolderRecord, 'id' | 'createdAt'>) => {
+      const slug = folderInput.title
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+      const id = `${folderInput.kind}_${slug || 'folder'}_${Date.now().toString(36).slice(-4)}`;
+      const newRecord: CustomFolderRecord = cleanObject({
+        ...folderInput,
+        id,
+        title: folderInput.title.trim(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+
+      const nextFolders = [...customFolders, newRecord];
+      setCustomFolders(nextFolders);
+      try {
+        localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
+      } catch {}
+
+      try {
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'customFolders'),
+          cleanObject({
+            folders: nextFolders,
+            dpOverrides: folderDpOverrides,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        );
+        showToast(`Folder "${newRecord.title}" created & live across all devices!`, 'success');
+        playSound('success', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+      } catch {
+        showToast(`Folder "${newRecord.title}" saved locally.`, 'info');
+      }
+    },
+    [customFolders, folderDpOverrides, showToast, soundEnabled, hapticsEnabled]
+  );
+
+  const updateFolderDpLive = useCallback(
+    async (folderId: string, avatarUrl: string) => {
+      const cleanId = folderId.trim();
+      const cleanAvatar = avatarUrl.trim();
+      if (!cleanId || !cleanAvatar) return;
+
+      const nextOverrides = {
+        ...folderDpOverrides,
+        [cleanId]: cleanAvatar
+      };
+      const nextFolders = customFolders.map((cf) =>
+        cf.id === cleanId ? { ...cf, avatarUrl: cleanAvatar, updatedAt: new Date().toISOString() } : cf
+      );
+
+      setFolderDpOverrides(nextOverrides);
+      setCustomFolders(nextFolders);
+      try {
+        localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(nextOverrides));
+        localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
+      } catch {}
+
+      try {
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'customFolders'),
+          cleanObject({
+            folders: nextFolders,
+            dpOverrides: nextOverrides,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        );
+        showToast('Folder DP updated & synced live across all devices!', 'success');
+        playSound('success', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+      } catch {
+        showToast('Folder DP saved locally.', 'info');
+      }
+    },
+    [customFolders, folderDpOverrides, showToast, soundEnabled, hapticsEnabled]
+  );
+
+  const deleteCustomFolderLive = useCallback(
+    async (folderId: string) => {
+      const nextFolders = customFolders.filter((cf) => cf.id !== folderId);
+      const nextOverrides = { ...folderDpOverrides };
+      delete nextOverrides[folderId];
+
+      setCustomFolders(nextFolders);
+      setFolderDpOverrides(nextOverrides);
+      try {
+        localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
+        localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(nextOverrides));
+      } catch {}
+
+      try {
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'customFolders'),
+          cleanObject({
+            folders: nextFolders,
+            dpOverrides: nextOverrides,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        );
+        showToast('Custom folder removed across all devices.', 'info');
+        playSound('delete', soundEnabled);
+      } catch {
+        showToast('Custom folder removed locally.', 'info');
+      }
+    },
+    [customFolders, folderDpOverrides, showToast, soundEnabled]
+  );
+
   const value = useMemo(
     () => ({
       subjects,
@@ -2407,7 +2617,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       driveConnectedEmail,
       isDriveSigningIn,
       connectGoogleDriveAccount,
-      disconnectGoogleDriveAccount
+      disconnectGoogleDriveAccount,
+      customFolders,
+      folderDpOverrides,
+      createCustomFolderLive,
+      updateFolderDpLive,
+      deleteCustomFolderLive
     }),
     [
       subjects,
@@ -2473,7 +2688,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       driveConnectedEmail,
       isDriveSigningIn,
       connectGoogleDriveAccount,
-      disconnectGoogleDriveAccount
+      disconnectGoogleDriveAccount,
+      customFolders,
+      folderDpOverrides,
+      createCustomFolderLive,
+      updateFolderDpLive,
+      deleteCustomFolderLive
     ]
   );
 

@@ -182,12 +182,15 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
 
   const candidates = useMemo(() => {
     const list: string[] = [];
-    // Extracted 50% middle frame is ALWAYS the primary DP for Exclusive Content and non-YouTube videos
+    // If an actual custom/uploaded Lecture DP is present on the lecture, prioritize it first
+    if (hasAuthenticNonDriveCustomThumb && thumbnailUrl) {
+      list.push(thumbnailUrl.trim());
+    }
     if (extractedFrame) {
       list.push(extractedFrame);
     }
-    if (hasCustomThumb) {
-      list.push(thumbnailUrl!.trim());
+    if (hasCustomThumb && thumbnailUrl) {
+      list.push(thumbnailUrl.trim());
     }
     if (ytId) {
       list.push(`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`);
@@ -207,7 +210,7 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
       if (!slowNet && primaryDriveThumb) list.push(primaryDriveThumb);
     }
     return Array.from(new Set(list));
-  }, [url, thumbnailUrl, hasCustomThumb, ytId, extractedFrame]);
+  }, [url, thumbnailUrl, hasCustomThumb, hasAuthenticNonDriveCustomThumb, ytId, extractedFrame]);
 
   const [inViewport, setInViewport] = useState<boolean>(
     () =>

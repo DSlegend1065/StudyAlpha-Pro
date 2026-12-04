@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MotionConfig, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { StudyProvider, useStudy } from './context/StudyContext';
 import { MotionBlurProvider, useMotionBlur } from './context/MotionBlurContext';
 import {
@@ -11,8 +11,7 @@ import {
   schedulePredictiveVideoPreload
 } from './services/predictiveVideoPreloader';
 import { Header } from './components/Header';
-import { HomePage } from './pages/HomePage';
-import { SubjectMaterialsPage } from './pages/SubjectMaterialsPage';
+import { HomePage, BatchViewId } from './pages/HomePage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
 import { SupportPage } from './pages/SupportPage';
 import { LiveClassroomHub } from './components/LiveClassroomHub';
@@ -42,12 +41,60 @@ import { resetModalSavedScrollPosition } from './utils/useModalScrollLock';
 import { CheckCircle2, AlertCircle, Info, Palette } from 'lucide-react';
 
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 560, damping: 34, mass: 0.6 };
+const NAV_TREE_STORAGE_KEY = 'sapro_nav_tree_state_v1';
+const NAV_SCROLL_STORAGE_KEY = 'sapro_nav_scroll_positions_v1';
+
+interface CachedNavTreeState {
+  activeNavTab?: 'explore' | 'live' | 'support';
+  homeView?: BatchViewId;
+  selectedSubjectId?: string | null;
+  selectedSubFolderId?: string | null;
+}
+
+function readCachedNavTree(): CachedNavTreeState {
+  try {
+    const raw = sessionStorage.getItem(NAV_TREE_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as CachedNavTreeState;
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedNavTree(state: CachedNavTreeState): void {
+  try {
+    sessionStorage.setItem(NAV_TREE_STORAGE_KEY, JSON.stringify(state));
+  } catch {}
+}
+
+export function saveNavLevelScrollPosition(levelKey: string): void {
+  try {
+    const raw = sessionStorage.getItem(NAV_SCROLL_STORAGE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    map[levelKey] = window.scrollY || 0;
+    sessionStorage.setItem(NAV_SCROLL_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+export function restoreNavLevelScrollPosition(levelKey: string, fallbackTop = 0): void {
+  try {
+    const raw = sessionStorage.getItem(NAV_SCROLL_STORAGE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    const savedY = typeof map[levelKey] === 'number' ? map[levelKey] : fallbackTop;
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: savedY, left: 0, behavior: 'instant' });
+    });
+  } catch {
+    window.scrollTo({ top: fallbackTop, left: 0, behavior: 'instant' });
+  }
+}
 
 const MainAppContent: React.FC = () => {
   const {
     studyMaterials,
     selectedSubjectId,
     setSelectedSubjectId,
+    selectedSubFolderId,
     setSelectedSubFolderId,
     activePreviewMaterial,
     setActivePreviewMaterial,
@@ -65,11 +112,39 @@ const MainAppContent: React.FC = () => {
   } = useStudy();
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [activeNavTab, setActiveNavTab] = useState<'explore' | 'live' | 'support'>('explore');
-  const [homeView, setHomeView] = useState<'root' | 'aarambh' | 'mps' | 'exclusive'>('root');
+  const { isLowEndDevice } = useMotionBlur();
+  const [activeNavTab, setActiveNavTab] = useState<'explore' | 'live' | 'support'>(() => {
+    const cached = readCachedNavTree();
+    return cached.activeNavTab || 'explore';
+  });
+  const [homeView, setHomeView] = useState<BatchViewId>(() => {
+    const cached = readCachedNavTree();
+    return cached.homeView || 'root';
+  });
   const [isAdminPortalOpen, setIsAdminPortalOpen] = useState<boolean>(false);
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState<boolean>(false);
   const [preservePlayerFullscreen, setPreservePlayerFullscreen] = useState<boolean>(false);
+
+  // Restore cached selectedSubjectId and selectedSubFolderId on initial mount
+  useEffect(() => {
+    const cached = readCachedNavTree();
+    if (cached.selectedSubjectId) {
+      setSelectedSubjectId(cached.selectedSubjectId);
+    }
+    if (cached.selectedSubFolderId) {
+      setSelectedSubFolderId(cached.selectedSubFolderId);
+    }
+  }, []);
+
+  // Persist navigation tree state in sessionStorage for instant 0ms restoration
+  useEffect(() => {
+    writeCachedNavTree({
+      activeNavTab,
+      homeView,
+      selectedSubjectId,
+      selectedSubFolderId
+    });
+  }, [activeNavTab, homeView, selectedSubjectId, selectedSubFolderId]);
 
   useEffect(() => {
     detectAndApplyDeviceOptimizations();
@@ -131,6 +206,8 @@ const MainAppContent: React.FC = () => {
     const handleRemoteReset = () => {
       setActiveNavTab('explore');
       setHomeView('root');
+      setSelectedSubjectId(null);
+      setSelectedSubFolderId(null);
       setIsAdminPortalOpen(false);
       setIsAdminPinModalOpen(false);
       setIsTelegramModalOpen(false);
@@ -150,8 +227,10 @@ const MainAppContent: React.FC = () => {
 
   useEffect(() => {
     resetModalSavedScrollPosition();
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  }, [selectedSubjectId, isAdminPortalOpen, activeNavTab]);
+    if (isAdminPortalOpen || activeNavTab !== 'explore') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, [isAdminPortalOpen, activeNavTab]);
 
   const handleNavTabChange = (tab: 'explore' | 'live' | 'support') => {
     setActiveNavTab(tab);
@@ -161,14 +240,7 @@ const MainAppContent: React.FC = () => {
     setSelectedSubFolderId(null);
   };
 
-  const [isTelegramModalOpen, setIsTelegramModalOpen] = useState<boolean>(() => {
-    try {
-      const welcomed = localStorage.getItem('study_alpha_telegram_welcomed');
-      return !welcomed;
-    } catch {
-      return false;
-    }
-  });
+  const [isTelegramModalOpen, setIsTelegramModalOpen] = useState<boolean>(false);
 
   const handleTelegramClose = () => {
     setIsTelegramModalOpen(false);
@@ -191,11 +263,13 @@ const MainAppContent: React.FC = () => {
   const viewKey =
     isAdminPortalOpen && isAdmin
       ? 'admin-portal'
-      : selectedSubjectId
-      ? `subject-${selectedSubjectId}`
       : activeNavTab;
 
   const initialBootPending = !authReady;
+
+  if (onboardingRequired && !deviceDecisionLoading && !deviceKeyMismatch) {
+    return <WelcomeBootOnboarding />;
+  }
 
   if (isLoading || initialBootPending) {
     return (
@@ -216,6 +290,7 @@ const MainAppContent: React.FC = () => {
   }
 
   const isOldUi = uiMode === 'old';
+  const isSudharshanUi = uiMode === 'sudharshan';
 
   return (
     <div
@@ -223,6 +298,8 @@ const MainAppContent: React.FC = () => {
       className={`min-h-screen w-full antialiased flex flex-col relative ${
         isOldUi
           ? 'old-ui-active font-sans bg-[#020504] text-white selection:bg-emerald-500/30 selection:text-emerald-200'
+          : isSudharshanUi
+          ? 'sudharshan-ui-active font-sans bg-[#050507] text-[#FAFAFA] selection:bg-amber-500/30 selection:text-amber-200 transition-colors duration-300'
           : 'varom-ui-active font-sans bg-[#ECF4FC] text-[#14171F] selection:bg-sky-500 selection:text-white transition-colors duration-300'
       }`}
     >
@@ -259,12 +336,17 @@ const MainAppContent: React.FC = () => {
           }}
           className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0"
         >
-          {isOldUi ? (
+          <AnimatePresence mode="wait" initial={false}>
             <motion.div
-              key={viewKey}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.26, ease: [0.16, 1, 0.36, 1] }}
+              key={`${uiMode}-${viewKey}`}
+              initial={{ opacity: 0, y: 14, scale: 0.986 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.992 }}
+              transition={{
+                duration: 0.24,
+                ease: [0.22, 1, 0.36, 1]
+              }}
+              style={{ willChange: 'transform, opacity' }}
               className="w-full"
             >
               {isAdminPortalOpen && isAdmin ? (
@@ -272,14 +354,6 @@ const MainAppContent: React.FC = () => {
                   onSwitchToLiveMode={() => {
                     setIsAdminPortalOpen(false);
                   }}
-                />
-              ) : selectedSubjectId ? (
-                <SubjectMaterialsPage
-                  onBack={() => {
-                    setSelectedSubjectId(null);
-                    setSelectedSubFolderId(null);
-                  }}
-                  onOpenAdmin={handleOpenAdmin}
                 />
               ) : activeNavTab === 'live' ? (
                 <LiveClassroomHub />
@@ -298,46 +372,7 @@ const MainAppContent: React.FC = () => {
                 />
               )}
             </motion.div>
-          ) : (
-            <motion.div
-              key={viewKey}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.14, ease: [0.2, 0, 0, 1] }}
-              className="w-full"
-            >
-              {isAdminPortalOpen && isAdmin ? (
-                <AdminPortalPage
-                  onSwitchToLiveMode={() => {
-                    setIsAdminPortalOpen(false);
-                  }}
-                />
-              ) : selectedSubjectId ? (
-                <SubjectMaterialsPage
-                  onBack={() => {
-                    setSelectedSubjectId(null);
-                    setSelectedSubFolderId(null);
-                  }}
-                  onOpenAdmin={handleOpenAdmin}
-                />
-              ) : activeNavTab === 'live' ? (
-                <LiveClassroomHub />
-              ) : activeNavTab === 'support' ? (
-                <SupportPage />
-              ) : (
-                <HomePage
-                  currentView={homeView}
-                  onViewChange={setHomeView}
-                  onSelectSubject={(subId) => {
-                    setSelectedSubjectId(subId);
-                    setSelectedSubFolderId(null);
-                    setIsAdminPortalOpen(false);
-                  }}
-                  onOpenAdmin={handleOpenAdmin}
-                />
-              )}
-            </motion.div>
-          )}
+          </AnimatePresence>
         </main>
 
         <Footer />
@@ -387,45 +422,61 @@ const MainAppContent: React.FC = () => {
 
       {/* Toast Stack */}
       <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:bottom-24 left-3 right-3 sm:left-auto sm:right-5 z-50 flex flex-col items-center sm:items-end gap-2 sm:max-w-sm pointer-events-none">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            onClick={() => removeToast(t.id)}
-            className={
-              isOldUi
-                ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#111111] border border-emerald-500/45 text-xs font-bold text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.85)] cursor-pointer'
-                : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 shadow-2xl text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] animate-fadeIn transition cursor-pointer'
-            }
-          >
-            {isOldUi ? (
-              <>
-                {t.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                ) : t.type === 'error' ? (
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                ) : (
-                  <Info className="w-4 h-4 text-emerald-400 shrink-0" />
-                )}
-              </>
-            ) : (
-              <>
-                {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
-                {t.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />}
-                {t.type === 'theme' && <Palette className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />}
-                {t.type === 'info' && <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
-              </>
-            )}
-            <span>{t.message}</span>
-          </div>
-        ))}
+        <AnimatePresence mode="popLayout">
+          {toasts.map((t) => (
+            <motion.div
+              key={t.id}
+              layout
+              initial={{ opacity: 0, y: 18, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.94 }}
+              transition={FLUID_SPRING}
+              whileTap={{ scale: 0.97 }}
+              onClick={() => removeToast(t.id)}
+              className={
+                isOldUi
+                  ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#111111] border border-emerald-500/45 text-xs font-bold text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.85)] cursor-pointer'
+                  : isSudharshanUi
+                  ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#0E1015] border border-amber-500/35 shadow-2xl text-xs font-semibold text-[#FAFAFA] cursor-pointer'
+                  : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full liquid-acrylic-strong text-xs font-semibold text-[#14171F] shadow-lg cursor-pointer'
+              }
+            >
+              {isOldUi ? (
+                <>
+                  {t.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : t.type === 'error' ? (
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  ) : (
+                    <Info className="w-4 h-4 text-emerald-400 shrink-0" />
+                  )}
+                </>
+              ) : (
+                <>
+                  {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                  {t.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />}
+                  {t.type === 'theme' && <Palette className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />}
+                  {t.type === 'info' && <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
+                </>
+              )}
+              <span>{t.message}</span>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
     </div>
   );
 };
 
 const AdaptiveMotionWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isLowEndDevice } = useMotionBlur();
-  return <MotionConfig reducedMotion={isLowEndDevice ? 'always' : 'user'}>{children}</MotionConfig>;
+  return (
+    <MotionConfig
+      reducedMotion="user"
+      transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.68 }}
+    >
+      {children}
+    </MotionConfig>
+  );
 };
 
 export default function App() {

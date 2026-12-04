@@ -91,7 +91,7 @@ export function getStoredWorkerBaseUrl(): string {
     const raw = localStorage.getItem(STREAM_WORKER_STORAGE_KEY) || '';
     if (!raw) return '';
     const check = normalizeAndValidateWorkerUrl(raw);
-    if (!check.valid) {
+    if (!check.valid || !check.normalized) {
       localStorage.removeItem(STREAM_WORKER_STORAGE_KEY);
       return '';
     }

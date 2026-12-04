@@ -33,9 +33,10 @@ const RENDER_WINDOW_RADIUS_NORMAL = 3; // Keep up to 7 active page bitmaps on st
 const RENDER_WINDOW_RADIUS_HEAVY = 2; // Keep up to 5 active page bitmaps on heavy 25MB+ / 80+ page PDFs to prevent mobile OOM
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 3.2;
-const RANGE_CHUNK_BYTES_DEFAULT = 524288; // 512 KB chunks for medium/large PDFs
-const RANGE_CHUNK_BYTES_HEAVY = 1048576; // 1 MB chunks for 60MB+ heavy PDFs (halves XRef round-trips)
+const RANGE_CHUNK_BYTES_DEFAULT = 1048576; // 1 MB chunks for medium/large PDFs
+const RANGE_CHUNK_BYTES_HEAVY = 2097152; // 2 MB chunks for 60MB+ heavy PDFs (halves XRef round-trips)
 const HEAVY_PDF_THRESHOLD_BYTES = 2 * 1024 * 1024; // Activate pure zero-download byte-range mode above 2 MB
+const INITIAL_HEADER_PROBE_END_BYTE = 65535; // 64 KB initial header chunk for instant PDF.js fullReader bootstrap
 const MAX_PDF_IMAGE_PIXELS = 64 * 1024 * 1024; // Allow high-DPI 600 DPI scanned SQP pages without rendering blank
 const MAX_CANVAS_PIXELS = 10_000_000; // Guard against GPU texture upload stalls on ultra-high-DPR mobile screens
 const MAX_PAGE_RETRY_ATTEMPTS = 2;
@@ -50,8 +51,9 @@ function formatPdfSizeMb(bytes: number): string {
 
 /**
  * Zero-download byte-range transport for heavy PDFs (2 MB - 500 MB+).
- * Skips full-file GET completely, fetches only the exact XRef + visible page slices via HTTP 206,
- * retries transient chunk glitches automatically, and feeds live activity back to the watchdog.
+ * Bootstraps PDF.js fullReader immediately with the pre-probed 64 KB `%PDF-1.x` header chunk
+ * and `progressiveDone = true`, so PDF.js skips full-file GET completely and switches straight
+ * to HTTP 206 byte-range requests for the XRef trailer + visible page objects.
  */
 class HeavyPdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
   private readonly url: string;
@@ -62,11 +64,12 @@ class HeavyPdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
 
   constructor(
     length: number,
+    initialData: Uint8Array,
     url: string,
     onActivity: (bytesReceived: number) => void,
     onFatalError: (status: number) => void
   ) {
-    super(length, null, false);
+    super(length, initialData, true);
     this.url = url;
     this.onActivity = onActivity;
     this.onFatalError = onFatalError;
@@ -416,9 +419,11 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
   );
 
   // Heavy-PDF-aware progressive HTTP 206 byte-range document loader:
-  // 1) Pre-probes /api/pdf/stream with HEAD to get exact file size & range support (runs Drive virus-scan confirm ONCE).
-  // 2) For heavy PDFs (> 2 MB) with range support, passes `length` + `disableStream: true` + `disableRange: false` so PDF.js
-  //    NEVER downloads the whole 150MB file — it fetches only the XRef trailer + Page 1 (~1-2 MB) and paints Page 1 in seconds.
+  // 1) Pre-probes /api/pdf/stream with GET Range: bytes=0-65535 (64 KB) to get the `%PDF-1.x` header bytes,
+  //    exact total file size, and HTTP 206 range support in a single fast round-trip.
+  // 2) For heavy PDFs (> 2 MB) with range support, passes the 64 KB header chunk into HeavyPdfRangeTransport
+  //    with `progressiveDone: true`, so PDF.js immediately finishes its initial fullReader bootstrap and switches
+  //    straight to byte-range requests for the XRef trailer + Page 1 without downloading the whole file.
   // 3) Supplies PDF.js v6 WASM (OpenJPEG/JBIG2/QCMS), CMaps & standard fonts for scanned/math heavy PDFs.
   // 4) Automatically falls back to the in-app Drive Preview engine if Drive download quota (429) or stream failure occurs.
   useEffect(() => {
@@ -455,15 +460,19 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     const startDocumentLoad = async () => {
       let probedLength = 0;
       let probedSupportsRanges = false;
+      let probedInitialChunk: Uint8Array | null = null;
 
       if (src.startsWith('/api/pdf/stream')) {
         try {
-          const probeTimeout = window.setTimeout(() => probeController.abort(), 24000);
+          const probeTimeout = window.setTimeout(() => probeController.abort(), 9000);
           let probeResp: Response;
           try {
             probeResp = await fetch(src, {
-              method: 'HEAD',
+              method: 'GET',
               credentials: 'same-origin',
+              headers: {
+                Range: `bytes=0-${INITIAL_HEADER_PROBE_END_BYTE}`
+              },
               signal: probeController.signal
             });
           } finally {
@@ -505,9 +514,13 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
 
           if (probeResp.ok) {
             markBackendPdfProxyAvailable();
+            const contentRange = probeResp.headers.get('content-range') || '';
+            const contentRangeMatch = contentRange.match(/\/(\d+)\s*$/);
+            const totalFromRange = contentRangeMatch ? Number(contentRangeMatch[1]) : 0;
             const hdrTotal = Number(
               probeResp.headers.get('x-pdf-total-bytes') ||
-                probeResp.headers.get('content-length') ||
+                totalFromRange ||
+                (probeResp.status === 200 ? probeResp.headers.get('content-length') : 0) ||
                 0
             );
             const supportsHeader = probeResp.headers.get('x-pdf-supports-ranges');
@@ -515,29 +528,54 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             if (Number.isFinite(hdrTotal) && hdrTotal > 0) {
               probedLength = hdrTotal;
               setFileSizeBytes(hdrTotal);
-              if (hdrTotal >= 15 * 1024 * 1024) {
+              if (hdrTotal >= 10 * 1024 * 1024) {
                 setLoadProgressText(`Opening heavy PDF (${formatPdfSizeMb(hdrTotal)})...`);
               }
             }
             probedSupportsRanges =
+              probeResp.status === 206 ||
               supportsHeader === '1' ||
               (supportsHeader !== '0' && acceptRanges.includes('bytes'));
+
+            // Only read the body buffer if it's a partial 206 chunk or a small full response (< 5 MB)
+            if (probeResp.status === 206 || (probedLength > 0 && probedLength <= 5 * 1024 * 1024)) {
+              const buf = await probeResp.arrayBuffer();
+              if (!active) return;
+              if (buf.byteLength > 0) {
+                const rawBytes = new Uint8Array(buf);
+                probedInitialChunk =
+                  rawBytes.byteLength > INITIAL_HEADER_PROBE_END_BYTE + 1
+                    ? rawBytes.subarray(0, INITIAL_HEADER_PROBE_END_BYTE + 1)
+                    : rawBytes;
+              }
+            } else {
+              try {
+                await probeResp.body?.cancel();
+              } catch {}
+            }
           }
         } catch {
           if (!active) return;
-          // Continue directly to PDF.js loader if HEAD timed out or was interrupted
+          // Fall through cleanly to standard PDF.js getDocument(src) on transient probe timeout
         }
       }
 
       if (!active || settled) return;
 
       const isHeavyRangeMode =
-        probedLength >= HEAVY_PDF_THRESHOLD_BYTES && probedSupportsRanges;
+        probedLength >= HEAVY_PDF_THRESHOLD_BYTES &&
+        probedSupportsRanges &&
+        probedInitialChunk !== null &&
+        probedInitialChunk.byteLength > 0;
       const adaptiveChunkSize =
         probedLength >= 60 * 1024 * 1024
           ? RANGE_CHUNK_BYTES_HEAVY
           : RANGE_CHUNK_BYTES_DEFAULT;
-      const watchdogMs = probedLength >= 25 * 1024 * 1024 ? 65000 : 35000;
+      const watchdogMs = onAutoFallbackRef.current
+        ? 22000
+        : probedLength >= 25 * 1024 * 1024
+        ? 45000
+        : 28000;
 
       const resetStallWatchdog = () => {
         if (stallTimerId !== null) window.clearTimeout(stallTimerId);
@@ -554,11 +592,12 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       };
 
       let rangeTransport: HeavyPdfRangeTransport | null = null;
-      let rangeBytesFetched = 0;
+      let rangeBytesFetched = probedInitialChunk?.byteLength || 0;
 
-      if (isHeavyRangeMode && probedLength > 0) {
+      if (isHeavyRangeMode && probedLength > 0 && probedInitialChunk) {
         rangeTransport = new HeavyPdfRangeTransport(
           probedLength,
+          probedInitialChunk,
           src,
           (chunkBytes) => {
             if (!active || settled) return;
@@ -591,10 +630,12 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       }
 
       loadingTask = pdfjsLib.getDocument({
-        ...(rangeTransport ? { range: rangeTransport } : { url: src }),
+        ...(rangeTransport
+          ? { range: rangeTransport, length: probedLength }
+          : { url: src, ...(probedLength > 0 ? { length: probedLength } : {}) }),
         withCredentials: false,
         disableRange: !probedSupportsRanges && probedLength > 0 ? true : false,
-        disableStream: isHeavyRangeMode,
+        disableStream: isHeavyRangeMode || (probedLength >= HEAVY_PDF_THRESHOLD_BYTES && probedSupportsRanges),
         disableAutoFetch: true,
         rangeChunkSize: adaptiveChunkSize,
         maxImageSize: MAX_PDF_IMAGE_PIXELS,
@@ -1455,32 +1496,68 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       )}
 
       {/* Progressive Scrollable & Pinch-Zoomable Document Viewport */}
-      <div
-        ref={scrollRef}
-        className={`flex-1 min-h-0 w-full overflow-auto ${
-          isOldUi ? 'px-3 sm:px-6 py-4 sm:py-6' : 'px-2.5 py-3'
-        }`}
-        style={{
-          WebkitOverflowScrolling: 'touch',
-          touchAction: 'pan-x pan-y'
-        }}
-      >
-        {/* Clean page placeholder sheet before first xref range resolves */}
-        {!pdfDoc && !error && !passwordRequired && (
-          <div
-            style={{
-              width: `${slotWidth}px`,
-              height: `${Math.floor(slotWidth * defaultPageRatio)}px`
-            }}
-            className={
-              isOldUi
-                ? 'mx-auto rounded-lg bg-[#141c2c] border border-white/10 shadow-xl flex flex-col items-center justify-center gap-2 text-xs font-medium text-slate-300 px-4 text-center'
-                : 'mx-auto rounded-md bg-[#1B2233] animate-pulse shadow-[0_6px_22px_rgba(0,0,0,0.4)] flex flex-col items-center justify-center gap-2 text-xs font-medium text-slate-300 px-4 text-center'
-            }
-          >
-            <span>{loadProgressText || 'Opening document...'}</span>
-          </div>
-        )}
+      <div className="relative flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+        {/* Animated PDF Loading Screen while document resolves and first page renders */}
+        {(!pdfDoc || (numPages > 0 && !renderedPages[activePage] && !renderedPages[1])) &&
+          !error &&
+          !passwordRequired && (
+            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center px-6 text-center select-none bg-[#0D121E]/95 backdrop-blur-sm">
+              <div className="w-full max-w-xs flex flex-col items-center gap-4">
+                <div className="relative flex items-center justify-center w-20 h-20">
+                  <div
+                    className={`absolute inset-0 rounded-2xl border-2 border-t-transparent animate-spin ${
+                      isOldUi ? 'border-emerald-400/80' : 'border-sky-400/80'
+                    }`}
+                  />
+                  <div
+                    className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg animate-pulse ${
+                      isOldUi
+                        ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-300'
+                        : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                    }`}
+                  >
+                    <FileText className="w-7 h-7" />
+                  </div>
+                </div>
+
+                <div className="space-y-1 w-full">
+                  <p className="text-sm font-bold text-white truncate">{title}</p>
+                  <p className="text-xs font-medium text-slate-300">
+                    {loadProgressText ||
+                      (pdfDoc ? 'Rendering first page...' : 'Loading PDF document...')}
+                  </p>
+                </div>
+
+                <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full animate-pulse ${
+                      isOldUi
+                        ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300'
+                        : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-400'
+                    }`}
+                    style={{ width: pdfDoc ? '85%' : '55%' }}
+                  />
+                </div>
+
+                {fileSizeBytes > 0 && (
+                  <span className="text-[11px] font-mono font-semibold text-slate-400">
+                    {formatPdfSizeMb(fileSizeBytes)}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+        <div
+          ref={scrollRef}
+          className={`flex-1 min-h-0 w-full overflow-auto ${
+            isOldUi ? 'px-3 sm:px-6 py-4 sm:py-6' : 'px-2.5 py-3'
+          }`}
+          style={{
+            WebkitOverflowScrolling: 'touch',
+            touchAction: 'pan-x pan-y'
+          }}
+        >
 
         {/* Encrypted / Password-Protected PDF Unlock Prompt */}
         {passwordRequired && !error && (
@@ -1663,6 +1740,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             ))}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

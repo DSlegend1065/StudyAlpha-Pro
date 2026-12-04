@@ -4,6 +4,7 @@ import { useStudy } from '../context/StudyContext';
 export const Footer: React.FC = () => {
   const { uiMode } = useStudy();
   const isOldUi = uiMode === 'old';
+  const isSudharshanUi = uiMode === 'sudharshan';
 
   if (isOldUi) {
     return (
@@ -27,6 +28,28 @@ export const Footer: React.FC = () => {
     );
   }
 
+  if (isSudharshanUi) {
+    return (
+      <footer
+        style={{
+          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2.5rem)',
+          paddingLeft: 'max(1rem, env(safe-area-inset-left, 0px))',
+          paddingRight: 'max(1rem, env(safe-area-inset-right, 0px))'
+        }}
+        className="relative z-10 w-full mt-auto pt-6 px-4 text-center border-t border-amber-500/15 bg-[#050507]/85 select-none pointer-events-auto"
+      >
+        <div className="flex flex-col items-center justify-center space-y-1 max-w-2xl mx-auto">
+          <p className="text-xs font-medium tracking-wide text-zinc-400">
+            All rights reserved · Designed and Developed by Dinesh
+          </p>
+          <p className="text-[11px] font-bold tracking-wider text-amber-400">
+            Copyright © 2026 Study Alpha pro
+          </p>
+        </div>
+      </footer>
+    );
+  }
+
   return (
     <footer
       style={{
@@ -34,13 +57,13 @@ export const Footer: React.FC = () => {
         paddingLeft: 'max(1rem, env(safe-area-inset-left, 0px))',
         paddingRight: 'max(1rem, env(safe-area-inset-right, 0px))'
       }}
-      className="relative z-10 w-full pt-6 px-4 text-center mt-auto select-none pointer-events-auto"
+      className="relative z-10 w-full mt-auto pt-6 px-4 text-center border-t border-slate-200/80 bg-white/45 backdrop-blur-sm select-none pointer-events-auto"
     >
       <div className="flex flex-col items-center justify-center space-y-1 max-w-2xl mx-auto">
-        <p className="text-xs font-medium tracking-wide text-[#5A6275] dark:text-[#9AA3B8]">
+        <p className="text-xs font-medium tracking-wide text-[#5A6275]">
           All rights reserved · Designed and Developed by Dinesh
         </p>
-        <p className="text-[11px] font-medium tracking-wider text-[#5A6275]/80 dark:text-[#9AA3B8]/80">
+        <p className="text-[11px] font-bold tracking-wider text-[#1A73E8]">
           Copyright © 2026 Study Alpha pro
         </p>
       </div>

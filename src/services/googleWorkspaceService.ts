@@ -5,7 +5,7 @@ import {
   User,
   signOut
 } from 'firebase/auth';
-import { auth } from '../firebase/config';
+import { auth, defaultAuthDomain, sameOriginAuthProxyVerified } from '../firebase/config';
 import { getStoredWorkerBaseUrl } from './streamingConfigService';
 
 export const DEFAULT_DRIVE_GMAIL = 'naikkabita40@gmail.com';
@@ -34,8 +34,19 @@ WORKSPACE_SCOPES.forEach((scope) => {
   provider.addScope(scope);
 });
 provider.setCustomParameters({
-  prompt: 'consent'
+  prompt: 'select_account'
 });
+
+function isPopupDismissedError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code || '';
+  const msg = (err as { message?: string })?.message || '';
+  return (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request' ||
+    msg.includes('auth/popup-closed-by-user') ||
+    msg.includes('auth/cancelled-popup-request')
+  );
+}
 
 // Dedicated Google Drive read-only provider for fast Drive video access sign-in
 function createDriveAuthProvider(loginHint?: string): GoogleAuthProvider {
@@ -121,16 +132,44 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('Failed to obtain Google OAuth access token');
+      return null;
     }
 
     cachedAccessToken = credential.accessToken;
     cachedUser = result.user;
     notifyDriveTokenListeners();
     return { user: result.user, accessToken: cachedAccessToken };
-  } catch (error) {
-    console.error('Google Sign-in error:', error);
-    throw error;
+  } catch (error: any) {
+    if (isPopupDismissedError(error)) {
+      return null;
+    }
+    if (error?.code === 'auth/network-request-failed') {
+      const authCfg = auth.config as { authDomain?: string };
+      const currentDomain = authCfg.authDomain;
+      const hostDomain = typeof window !== 'undefined' ? window.location.host : defaultAuthDomain;
+      const alternateDomain =
+        currentDomain === defaultAuthDomain && sameOriginAuthProxyVerified
+          ? hostDomain
+          : defaultAuthDomain;
+      if (alternateDomain && alternateDomain !== currentDomain) {
+        authCfg.authDomain = alternateDomain;
+        try {
+          const retryRes = await signInWithPopup(auth, provider);
+          const cred = GoogleAuthProvider.credentialFromResult(retryRes);
+          if (cred?.accessToken) {
+            cachedAccessToken = cred.accessToken;
+            cachedUser = retryRes.user;
+            notifyDriveTokenListeners();
+            return { user: retryRes.user, accessToken: cachedAccessToken };
+          }
+        } catch (retryErr) {
+          if (isPopupDismissedError(retryErr)) {
+            return null;
+          }
+        }
+      }
+    }
+    return null;
   } finally {
     isSigningIn = false;
   }
@@ -156,6 +195,11 @@ export const signInForGoogleDrive = async (
     cachedUser = result.user;
     notifyDriveTokenListeners();
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err) {
+    if (isPopupDismissedError(err)) {
+      throw new Error('Google Sign-In popup was closed before finishing.');
+    }
+    throw err;
   } finally {
     isSigningIn = false;
   }
@@ -1193,3 +1237,4 @@ export async function ensureBackendDriveStreamTicket(): Promise<string | null> {
 
   return inflightTicketPromise;
 }
+

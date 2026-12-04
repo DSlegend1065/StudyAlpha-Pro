@@ -39,8 +39,8 @@ function sanitizeInputUrl(input: string): string {
 }
 
 /**
- * Builds the zero-limit Cloudflare Worker streaming URL for a Google Drive file ID.
- * Uses the configured runtime Worker base URL (synced via Firebase/localStorage) — zero .env variables.
+ * Builds the Cloudflare Worker streaming URL for a Google Drive file ID when a valid workerBaseUrl is configured.
+ * Returns empty string if no workerBaseUrl is configured so streams cleanly route via `/api/drive/stream`.
  */
 export function buildWorkerStreamUrl(
   workerBaseUrl: string | undefined | null,
@@ -48,8 +48,9 @@ export function buildWorkerStreamUrl(
   resourceKey?: string
 ): string {
   const cleanId = (fileId || '').trim();
-  if (!cleanId) return '';
-  const check = normalizeAndValidateWorkerUrl(workerBaseUrl || '');
+  const targetBase = (workerBaseUrl || '').trim();
+  if (!cleanId || !targetBase) return '';
+  const check = normalizeAndValidateWorkerUrl(targetBase);
   if (!check.valid || !check.normalized) return '';
   const rkParam = resourceKey ? `&rk=${encodeURIComponent(resourceKey.trim())}` : '';
   return `${check.normalized}/?id=${encodeURIComponent(cleanId)}${rkParam}`;

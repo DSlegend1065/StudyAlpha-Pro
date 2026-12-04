@@ -33,14 +33,15 @@ import {
 import { clearAllLocalKeyActivations } from '../utils/twentyThousandKeys';
 import { setInMemoryAccessToken } from './googleWorkspaceService';
 
-export type UiExperienceMode = 'old' | 'varom';
+export type UiExperienceMode = 'old' | 'varom' | 'sudharshan';
 
 export function isValidUiMode(val: unknown): val is UiExperienceMode {
-  return val === 'old' || val === 'varom';
+  return val === 'old' || val === 'varom' || val === 'sudharshan';
 }
 
 function normalizeStoredUiMode(val: unknown): UiExperienceMode | null {
   if (val === 'old' || val === 'varom') return val;
+  if (val === 'sudharshan') return 'varom';
   if (typeof val === 'string' && val.trim().toLowerCase() === 'studyos') {
     return 'varom';
   }
@@ -79,8 +80,8 @@ export interface UserOnboardingResolution {
   mismatchDetails?: DeviceKeyMismatchDetails;
 }
 
-export const CURRENT_SETUP_EPOCH = 4;
-export const EPOCH_4_DEPLOY_MS = Date.UTC(2026, 10, 27, 21, 55, 0);
+export const CURRENT_SETUP_EPOCH = 6;
+export const EPOCH_4_DEPLOY_MS = Date.UTC(2026, 11, 4, 0, 0, 0);
 export const PRIMARY_ADMIN_EMAIL = 'naikkabita40@gmail.com';
 
 export function isPrimaryAdminAuthenticated(): boolean {
@@ -95,18 +96,30 @@ export function isPrimaryAdminAuthenticated(): boolean {
 const LEGACY_STORAGE_KEYS = [
   'sapro_epoch_reset_v2_done',
   'sapro_epoch_reset_v3_done',
+  'sapro_epoch_reset_v4_done',
+  'sapro_epoch_reset_v5_done',
   'sapro_recognized_device_id_v1',
   'sapro_recognized_device_id_v2',
   'sapro_recognized_device_id_v3',
+  'sapro_recognized_device_id_v4',
+  'sapro_recognized_device_id_v5',
   'sapro_permanent_ui_mode_v1',
   'sapro_permanent_ui_mode_v2',
   'sapro_permanent_ui_mode_v3',
+  'sapro_permanent_ui_mode_v4',
+  'sapro_permanent_ui_mode_v5',
   'sapro_permanent_ui_uid_v1',
   'sapro_permanent_ui_uid_v2',
   'sapro_permanent_ui_uid_v3',
+  'sapro_permanent_ui_uid_v4',
+  'sapro_permanent_ui_uid_v5',
+  'sapro_active_ui_override_v1',
+  'sapro_active_ui_override_v5',
   'sapro_signin_deferred_v1',
   'sapro_signin_deferred_v2',
   'sapro_signin_deferred_v3',
+  'sapro_signin_deferred_v4',
+  'sapro_signin_deferred_v5',
   'sapro_unique_device_key_v1',
   'sapro_device_key_verification_v1',
   'sapro_key_activations_v1',
@@ -116,15 +129,15 @@ const LEGACY_STORAGE_KEYS = [
   'study_alpha_telegram_welcomed'
 ];
 
-const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v4_done';
-const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v4';
+const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v6_done';
+const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v6';
 const UNIQUE_DEVICE_KEY_STORAGE_KEY = 'sapro_unique_device_key_v2';
 const UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_v2_';
 const LEGACY_UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_';
-const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v4';
-const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v4';
-const ACTIVE_UI_OVERRIDE_KEY = 'sapro_active_ui_override_v1';
-const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v4';
+const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v6';
+const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v6';
+const ACTIVE_UI_OVERRIDE_KEY = 'sapro_active_ui_override_v6';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v6';
 const GLOBAL_RESTART_ACK_KEY = 'sapro_last_global_restart_ts_v2';
 
 let pendingLegacyDeviceIdsToRemove: string[] = [];
@@ -151,9 +164,9 @@ function removeAllPerUidDeviceKeysFromLocalStorage(): void {
 }
 
 /**
- * Clears ALL pre-Epoch-4 local user device IDs, unique device keys, access key verifications,
+ * Clears ALL pre-Epoch-6 local user device IDs, unique device keys, access key verifications,
  * UI locks, deferred sign-in flags, and exclusive unlock states once per browser so every
- * user restarts freshly from the beginning for Epoch 4 — WITHOUT deleting any study materials,
+ * user restarts freshly from the beginning for Epoch 6 — WITHOUT deleting any study materials,
  * folders, videos, PDFs, or app content.
  * Returns true on the first run of this reset epoch.
  */
@@ -165,6 +178,8 @@ export function runFreshEpochResetIfNeeded(): boolean {
 
     const oldIds: string[] = [];
     for (const oldKey of [
+      'sapro_recognized_device_id_v5',
+      'sapro_recognized_device_id_v4',
       'sapro_recognized_device_id_v3',
       'sapro_recognized_device_id_v2',
       'sapro_recognized_device_id_v1'
@@ -183,6 +198,7 @@ export function runFreshEpochResetIfNeeded(): boolean {
     localStorage.removeItem(UNIQUE_DEVICE_KEY_STORAGE_KEY);
     localStorage.removeItem(LOCKED_UI_STORAGE_KEY);
     localStorage.removeItem(LOCKED_UID_STORAGE_KEY);
+    localStorage.removeItem(ACTIVE_UI_OVERRIDE_KEY);
     localStorage.removeItem(DEVICE_ID_STORAGE_KEY);
     localStorage.removeItem(DEFERRED_SIGNIN_KEY);
     clearAllLocalKeyActivations();
@@ -190,6 +206,7 @@ export function runFreshEpochResetIfNeeded(): boolean {
     try {
       sessionStorage.removeItem('sapro_meta_cache_v1');
       sessionStorage.removeItem('sapro_detected_device_name_v1');
+      sessionStorage.removeItem('sapro_nav_tree_state_v1');
     } catch {}
 
     localStorage.setItem(EPOCH_RESET_DONE_KEY, 'true');
@@ -284,14 +301,19 @@ export function buildHardwareSignature(): string {
   const nav = window.navigator;
   const scr = window.screen;
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const uaCore = (nav.userAgent || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
   const traits = [
     nav.platform || 'web',
-    `${scr?.width || 0}x${scr?.height || 0}x${scr?.colorDepth || 24}`,
+    `${Math.min(scr?.width || 0, scr?.height || 0)}x${Math.max(scr?.width || 0, scr?.height || 0)}x${scr?.colorDepth || 24}`,
     `c${nav.hardwareConcurrency || 4}`,
     `t${nav.maxTouchPoints || 0}`,
-    tz
+    tz,
+    uaCore
   ].join('|');
-  return traits.slice(0, 190);
+  return traits.slice(0, 240);
 }
 
 function hashStringToId(input: string): string {
@@ -309,28 +331,23 @@ function hashStringToId(input: string): string {
 }
 
 /**
- * Stable Device ID backed by localStorage + hardware fingerprint so backend recognizes
- * returning devices automatically and never repeats one-time onboarding.
+ * Deterministic Device ID backed by hardware + browser signature so a single physical device
+ * always maps to ONE canonical deviceId (even if localStorage is cleared or refreshed).
  */
 export function getOrCreateRecognizedDeviceId(): string {
+  const hw = buildHardwareSignature();
+  const canonicalId = sanitizeFirestoreId(`sapro_dev_${hashStringToId(hw)}`);
+
   try {
     const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
-    if (existing && /^[a-zA-Z0-9_-]{8,120}$/.test(existing)) {
-      return existing;
+    if (existing && existing !== canonicalId && /^[a-zA-Z0-9_-]{8,120}$/.test(existing)) {
+      if (!pendingLegacyDeviceIdsToRemove.includes(existing)) {
+        pendingLegacyDeviceIdsToRemove.push(existing);
+      }
     }
+    localStorage.setItem(DEVICE_ID_STORAGE_KEY, canonicalId);
   } catch {}
-
-  const hw = buildHardwareSignature();
-  const entropy =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 10)
-      : Math.random().toString(36).slice(2, 12);
-  const generated = sanitizeFirestoreId(`sapro_${hashStringToId(hw)}_${entropy}`);
-
-  try {
-    localStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
-  } catch {}
-  return generated;
+  return canonicalId;
 }
 
 /**
@@ -1117,7 +1134,7 @@ export interface LiveClientSessionRecord {
   identityLabel: string;
   email: string | null;
   deviceName: string;
-  uiMode: 'varom' | 'old' | 'pending';
+  uiMode: 'varom' | 'sudharshan' | 'old' | 'pending';
   isActive: boolean;
   lastSeenAt: number;
   resetRequestedAt?: number;
@@ -1305,7 +1322,7 @@ export async function upsertLiveSessionHeartbeat(params: {
   email?: string | null;
   displayName?: string | null;
   deviceName: string;
-  uiMode: 'varom' | 'old' | 'pending';
+  uiMode: 'varom' | 'sudharshan' | 'old' | 'pending';
   isActive: boolean;
 }): Promise<void> {
   const cleanDeviceName = (params.deviceName || '').trim();
@@ -1392,7 +1409,7 @@ export function subscribeToAllLiveSessions(
   return onSnapshot(
     sessionsQuery,
     (snap) => {
-      const list: LiveClientSessionRecord[] = [];
+      const rawList: LiveClientSessionRecord[] = [];
       snap.forEach((docSnap) => {
         const d = docSnap.data() as Partial<LiveClientSessionRecord>;
         if (!d || !d.deviceName) return;
@@ -1405,16 +1422,16 @@ export function subscribeToAllLiveSessions(
           return;
         }
 
-        list.push({
-          sessionId: d.sessionId || docSnap.id,
+        rawList.push({
+          sessionId: docSnap.id,
           deviceId: d.deviceId || docSnap.id,
           uniqueDeviceKey: d.uniqueDeviceKey ?? null,
           uid: d.uid ?? null,
-          identityLabel: d.identityLabel || d.email || 'Active Student',
-          email: d.email ?? null,
-          deviceName: d.deviceName || 'Smart Device',
+          identityLabel: (d.identityLabel || d.email || 'Active Student').trim(),
+          email: d.email ? d.email.trim().toLowerCase() : null,
+          deviceName: d.deviceName.trim() || 'Smart Device',
           uiMode:
-            d.uiMode === 'old' || d.uiMode === 'pending'
+            d.uiMode === 'old' || d.uiMode === 'sudharshan' || d.uiMode === 'pending'
               ? d.uiMode
               : 'varom',
           isActive: Boolean(d.isActive),
@@ -1425,15 +1442,72 @@ export function subscribeToAllLiveSessions(
         });
       });
 
+      // Sort newest heartbeat first so the first entry encountered for any device/user is the authoritative freshest session
+      rawList.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+
+      const seenUids = new Set<string>();
+      const seenEmails = new Set<string>();
+      const seenDeviceKeys = new Set<string>();
+      const seenDeviceAndNamePairs = new Set<string>();
+      const seenHardwarePrefixes = new Set<string>();
+
+      const deduplicatedList: LiveClientSessionRecord[] = [];
+      const duplicateIdsToDelete: string[] = [];
+
+      for (const sess of rawList) {
+        const normUid = (sess.uid || '').trim();
+        const normEmail = (sess.email || '').trim().toLowerCase();
+        const normKey = (sess.uniqueDeviceKey || '').trim();
+        const normDevName = sess.deviceName.toLowerCase().replace(/\s+/g, ' ').trim();
+        const normIdentity = sess.identityLabel.toLowerCase().replace(/\s+/g, ' ').trim();
+        const namePairKey = `${normDevName}__${normIdentity}`;
+
+        // Extract hardware hash prefix from legacy sapro_<HW_HASH>_<RANDOM> or canonical sapro_dev_<HW_HASH>
+        let hwHashPrefix = '';
+        const idParts = (sess.deviceId || sess.sessionId).split('_');
+        if (idParts[0] === 'sapro' && idParts[1] === 'dev' && idParts[2]) {
+          hwHashPrefix = `${normDevName}__${idParts[2]}`;
+        } else if (idParts[0] === 'sapro' && idParts[1] && idParts.length >= 3) {
+          hwHashPrefix = `${normDevName}__${idParts[1]}`;
+        }
+
+        const isDuplicate =
+          (normUid && seenUids.has(normUid)) ||
+          (normEmail && seenEmails.has(normEmail)) ||
+          (normKey && seenDeviceKeys.has(normKey)) ||
+          seenDeviceAndNamePairs.has(namePairKey) ||
+          (hwHashPrefix && seenHardwarePrefixes.has(hwHashPrefix));
+
+        if (isDuplicate) {
+          duplicateIdsToDelete.push(sess.sessionId);
+          continue;
+        }
+
+        if (normUid) seenUids.add(normUid);
+        if (normEmail) seenEmails.add(normEmail);
+        if (normKey) seenDeviceKeys.add(normKey);
+        seenDeviceAndNamePairs.add(namePairKey);
+        if (hwHashPrefix) seenHardwarePrefixes.add(hwHashPrefix);
+
+        deduplicatedList.push(sess);
+      }
+
+      // Automatically delete any duplicate session documents from Firestore so 1 device = strictly 1 record
+      if (duplicateIdsToDelete.length > 0) {
+        for (const dupId of duplicateIdsToDelete) {
+          deleteDoc(doc(db, 'liveSessions', dupId)).catch(() => {});
+        }
+      }
+
       const now = Date.now();
-      list.sort((a, b) => {
+      deduplicatedList.sort((a, b) => {
         const aOnline = a.isActive && now - a.lastSeenAt < 120000;
         const bOnline = b.isActive && now - b.lastSeenAt < 120000;
         if (aOnline !== bOnline) return aOnline ? -1 : 1;
         return b.lastSeenAt - a.lastSeenAt;
       });
 
-      onUpdate(list);
+      onUpdate(deduplicatedList);
     },
     (err) => {
       if (onError) onError(err);

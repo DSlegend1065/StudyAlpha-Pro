@@ -34,7 +34,7 @@ const FLUID_SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mas
 /**
  * Isolated 1-second clock component so ticking never re-renders the Live Classroom video or lists.
  */
-const LiveClock: React.FC = React.memo(() => {
+const LiveClock: React.FC<{ isSudharshanUi?: boolean }> = React.memo(({ isSudharshanUi = false }) => {
   const [timeStr, setTimeStr] = useState<string>(() =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
@@ -49,9 +49,19 @@ const LiveClock: React.FC = React.memo(() => {
   }, []);
 
   return (
-    <div className="px-3.5 py-2 rounded-full liquid-acrylic-tile flex items-center gap-2 min-h-[40px]">
-      <Clock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-      <span className="text-xs font-mono font-bold text-[#14171F] dark:text-[#F2F4F8] tabular-nums whitespace-nowrap">
+    <div
+      className={
+        isSudharshanUi
+          ? 'px-3.5 py-2 rounded-full bg-[#141720] border border-amber-500/25 flex items-center gap-2 min-h-[40px]'
+          : 'px-3.5 py-2 rounded-full liquid-glass-pill flex items-center gap-2 min-h-[40px]'
+      }
+    >
+      <Clock className={`w-4 h-4 shrink-0 ${isSudharshanUi ? 'text-amber-400' : 'text-sky-600'}`} />
+      <span
+        className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${
+          isSudharshanUi ? 'text-white' : 'text-[#14171F]'
+        }`}
+      >
         {timeStr}
       </span>
     </div>
@@ -63,6 +73,7 @@ LiveClock.displayName = 'LiveClock';
 export const LiveClassroomHub: React.FC = () => {
   const { soundEnabled, hapticsEnabled, showToast, uiMode } = useStudy();
   const isOldUi = uiMode === 'old';
+  const isSudharshanUi = uiMode === 'sudharshan';
 
   const [liveClasses, setLiveClasses] = useState<LiveClass[]>([]);
   const [liveViewersCount, setLiveViewersCount] = useState<number>(1);
@@ -400,18 +411,37 @@ export const LiveClassroomHub: React.FC = () => {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={FLUID_SPRING}
-        className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6"
+        className={
+          isSudharshanUi
+            ? 'rounded-[24px] bg-[#0E1015] border border-amber-500/30 p-5 sm:p-6 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.8)]'
+            : 'rounded-[24px] liquid-acrylic-card p-5 sm:p-6'
+        }
       >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-sky-500/12 border border-sky-500/25 px-3 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 mb-2">
+            <div
+              className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-bold mb-2 ${
+                isSudharshanUi
+                  ? 'bg-amber-500/12 border border-amber-500/30 text-amber-400'
+                  : 'bg-sky-500/12 border border-sky-500/25 text-sky-600'
+              }`}
+            >
               <Radio className="w-3.5 h-3.5" />
               <span>Classroom Broadcast</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#14171F] dark:text-[#F2F4F8] tracking-tight">
-              Live Classes
+            <h1 className="font-display-serif text-2xl sm:text-3xl font-bold text-[#14171F] dark:text-white tracking-tight">
+              Live{' '}
+              <span
+                className={
+                  isSudharshanUi
+                    ? 'bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 bg-clip-text text-transparent'
+                    : 'bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-transparent'
+                }
+              >
+                Classes
+              </span>
             </h1>
-            <p className="text-xs sm:text-sm text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-1">
+            <p className="text-xs sm:text-sm text-[#5A6275] dark:text-zinc-400 font-medium mt-1">
               Join active classroom sessions or check upcoming class times
             </p>
           </div>
@@ -419,24 +449,34 @@ export const LiveClassroomHub: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
             {/* Active Viewers */}
             <div
-              className="px-3.5 py-2 rounded-full liquid-acrylic-tile text-xs font-bold flex items-center gap-2 min-h-[40px]"
+              className={
+                isSudharshanUi
+                  ? 'px-3.5 py-2 rounded-full bg-[#141720] border border-amber-500/25 text-xs font-bold flex items-center gap-2 min-h-[40px]'
+                  : 'px-3.5 py-2 rounded-full liquid-glass-pill text-xs font-bold flex items-center gap-2 min-h-[40px]'
+              }
               title="Students currently watching"
             >
-              <Users className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-              <span className="font-mono text-[#14171F] dark:text-[#F2F4F8] tabular-nums">
+              <Users
+                className={`w-4 h-4 shrink-0 ${
+                  isSudharshanUi ? 'text-amber-400' : 'text-sky-600'
+                }`}
+              />
+              <span className="font-mono text-[#14171F] dark:text-white tabular-nums">
                 {liveViewersCount}
               </span>
-              <span className="text-[#5A6275] dark:text-[#9AA3B8] font-medium">watching</span>
+              <span className="text-[#5A6275] dark:text-zinc-400 font-medium">watching</span>
             </div>
 
             {/* Alerts Toggle */}
             <button
               type="button"
               onClick={handleRequestNotifications}
-              className={`liquid-btn px-4 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer min-h-[40px] whitespace-nowrap shrink-0 ${
+              className={`liquid-btn px-4 py-2 rounded-full border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer min-h-[40px] whitespace-nowrap shrink-0 ${
                 notificationPermission === 'granted'
                   ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-gradient-to-r from-sky-500 to-cyan-500 border-transparent text-white shadow-sm'
+                  : isSudharshanUi
+                  ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 border-transparent text-[#09090B] shadow-[0_6px_16px_-4px_rgba(245,158,11,0.38)]'
+                  : 'bg-gradient-to-r from-sky-500 to-blue-600 border-transparent text-white shadow-[0_6px_16px_-4px_rgba(26,115,232,0.34)]'
               }`}
             >
               {notificationPermission === 'granted' ? (
@@ -452,7 +492,7 @@ export const LiveClassroomHub: React.FC = () => {
               )}
             </button>
 
-            <LiveClock />
+            <LiveClock isSudharshanUi={isSudharshanUi} />
           </div>
         </div>
       </motion.div>
@@ -465,17 +505,19 @@ export const LiveClassroomHub: React.FC = () => {
               className={`w-4 h-4 ${
                 activeLiveSessions.length > 0
                   ? 'text-rose-500'
-                  : 'text-[#5A6275] dark:text-[#9AA3B8]'
+                  : isSudharshanUi
+                  ? 'text-amber-400'
+                  : 'text-sky-600'
               }`}
             />
             <h2
               id="live-now-heading"
-              className="text-base sm:text-lg font-bold text-[#14171F] dark:text-[#F2F4F8]"
+              className="text-base sm:text-lg font-bold text-[#14171F] dark:text-white"
             >
               Happening Now
             </h2>
           </div>
-          <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium tabular-nums">
+          <span className="text-xs text-[#5A6275] dark:text-zinc-400 font-medium tabular-nums">
             {activeLiveSessions.length > 0
               ? `${activeLiveSessions.length} active`
               : 'Waiting for teacher'}
@@ -494,40 +536,54 @@ export const LiveClassroomHub: React.FC = () => {
                   initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={FLUID_SPRING}
-                  className="rounded-[26px] liquid-acrylic-card overflow-hidden"
+                  className={
+                    isSudharshanUi
+                      ? 'rounded-[24px] bg-[#0E1015] border border-amber-500/30 overflow-hidden'
+                      : 'rounded-[24px] liquid-acrylic-card overflow-hidden'
+                  }
                 >
-                  <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-sky-500 to-amber-500" />
+                  <div
+                    className={`h-1 w-full ${
+                      isSudharshanUi
+                        ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500'
+                        : 'bg-gradient-to-r from-sky-500 to-blue-600'
+                    }`}
+                  />
 
                   <div className="p-5 sm:p-7 space-y-5">
                     {/* Metadata */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
-                        <span className="font-bold text-sky-600 dark:text-sky-400">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#5A6275] dark:text-zinc-400 font-medium">
+                        <span
+                          className={`font-bold ${
+                            isSudharshanUi ? 'text-amber-400' : 'text-sky-600'
+                          }`}
+                        >
                           {session.subjectName}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>Teacher: {session.teacherName}</span>
                       </div>
 
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/12 border border-rose-500/25 px-3 py-1 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 border border-rose-500/30 px-3 py-1 text-xs font-semibold text-rose-600 dark:text-rose-400">
                         <Radio className="w-3.5 h-3.5" />
                         <span>Live Now</span>
                       </span>
                     </div>
 
                     <div>
-                      <h3 className="text-xl sm:text-2xl font-extrabold text-[#14171F] dark:text-[#F2F4F8] leading-snug">
+                      <h3 className="text-xl sm:text-2xl font-extrabold text-[#14171F] dark:text-white leading-snug">
                         {session.title}
                       </h3>
                       {session.description && (
-                        <p className="text-xs sm:text-sm text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-1.5 leading-relaxed max-w-3xl">
+                        <p className="text-xs sm:text-sm text-[#5A6275] dark:text-zinc-400 font-medium mt-1.5 leading-relaxed max-w-3xl">
                           {session.description}
                         </p>
                       )}
                     </div>
 
                     {/* Google Classroom Session Card */}
-                    <div className="relative rounded-[20px] overflow-hidden border border-black/10 dark:border-white/15 bg-slate-950">
+                    <div className="relative rounded-[20px] overflow-hidden border border-black/10 dark:border-white/10 bg-black">
                       <div className="relative w-full aspect-video max-h-[460px] overflow-hidden">
                         <img
                           src={session.customImageUrl || '/marathon-cover.jpg'}
@@ -541,15 +597,23 @@ export const LiveClassroomHub: React.FC = () => {
                         <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-transparent flex flex-col justify-end p-5 sm:p-7 gap-4">
                           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                             <div>
-                              <p className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                              <p
+                                className={`text-xs font-bold flex items-center gap-1.5 ${
+                                  isSudharshanUi ? 'text-amber-300' : 'text-sky-300'
+                                }`}
+                              >
                                 <GraduationCap className="w-4 h-4 shrink-0" />
                                 <span>Google Classroom Session</span>
                               </p>
                               <h4 className="text-lg sm:text-xl font-black text-white mt-0.5">
                                 {session.title}
                               </h4>
-                              <p className="text-xs text-slate-300 font-medium mt-1 flex items-center gap-1.5">
-                                <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              <p className="text-xs text-zinc-300 font-medium mt-1 flex items-center gap-1.5">
+                                <Lock
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isSudharshanUi ? 'text-amber-400' : 'text-sky-400'
+                                  }`}
+                                />
                                 <span>Students join below. Teacher entry is inside Admin Panel.</span>
                               </p>
                             </div>
@@ -558,7 +622,11 @@ export const LiveClassroomHub: React.FC = () => {
                               href={liveUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="liquid-btn px-6 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 cursor-pointer flex items-center justify-center gap-2 shrink-0 min-h-[48px] whitespace-nowrap"
+                              className={
+                                isSudharshanUi
+                                  ? 'liquid-btn px-6 py-3.5 rounded-full bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#09090B] font-extrabold text-sm shadow-lg shadow-amber-500/25 cursor-pointer flex items-center justify-center gap-2 shrink-0 min-h-[48px] whitespace-nowrap'
+                                  : 'liquid-btn px-6 py-3.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 text-white font-extrabold text-sm shadow-lg shadow-sky-500/25 cursor-pointer flex items-center justify-center gap-2 shrink-0 min-h-[48px] whitespace-nowrap'
+                              }
                             >
                               <GraduationCap className="w-5 h-5 shrink-0" />
                               <span>Join Live Class</span>
@@ -570,25 +638,37 @@ export const LiveClassroomHub: React.FC = () => {
                     </div>
 
                     {/* Toggleable Student Doubts Panel */}
-                    <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+                    <div
+                      className={`pt-2 border-t ${
+                        isSudharshanUi ? 'border-white/[0.08]' : 'border-black/[0.08]'
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => setShowDoubtsDrawer((prev) => !prev)}
-                        className="liquid-btn w-full flex items-center justify-between px-5 py-3 rounded-full liquid-acrylic-tile text-xs font-semibold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer min-h-[44px]"
+                        className={
+                          isSudharshanUi
+                            ? 'liquid-btn w-full flex items-center justify-between px-5 py-3 rounded-full bg-[#141720] border border-amber-500/25 text-xs font-semibold text-white cursor-pointer min-h-[44px]'
+                            : 'liquid-btn w-full flex items-center justify-between px-5 py-3 rounded-full liquid-glass-pill text-xs font-semibold text-[#14171F] cursor-pointer min-h-[44px]'
+                        }
                       >
                         <span className="flex items-center gap-2">
-                          <MessageSquare className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                          <MessageSquare
+                            className={`w-4 h-4 shrink-0 ${
+                              isSudharshanUi ? 'text-amber-400' : 'text-sky-600'
+                            }`}
+                          />
                           <span>Ask a Class Doubt</span>
                           {liveQuestions.length > 0 && (
-                            <span className="text-[#5A6275] dark:text-[#9AA3B8] font-mono tabular-nums">
+                            <span className="text-[#5A6275] dark:text-zinc-400 font-mono tabular-nums">
                               ({liveQuestions.length})
                             </span>
                           )}
                         </span>
                         {showDoubtsDrawer ? (
-                          <ChevronUp className="w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8]" />
+                          <ChevronUp className="w-4 h-4 text-[#5A6275] dark:text-zinc-400" />
                         ) : (
-                          <ChevronDown className="w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8]" />
+                          <ChevronDown className="w-4 h-4 text-[#5A6275] dark:text-zinc-400" />
                         )}
                       </button>
 
@@ -606,24 +686,32 @@ export const LiveClassroomHub: React.FC = () => {
                                 {liveQuestions.map((q) => (
                                   <div
                                     key={q.id}
-                                    className="p-3 rounded-[16px] liquid-acrylic-tile flex items-start justify-between gap-2"
+                                    className={
+                                      isSudharshanUi
+                                        ? 'p-3 rounded-[16px] bg-[#141720] border border-amber-500/20 flex items-start justify-between gap-2'
+                                        : 'p-3 rounded-[16px] bg-white/80 border border-black/10 flex items-start justify-between gap-2'
+                                    }
                                   >
                                     <div>
-                                      <span className="font-bold text-sky-600 dark:text-sky-400">
+                                      <span
+                                        className={`font-bold ${
+                                          isSudharshanUi ? 'text-amber-400' : 'text-sky-600'
+                                        }`}
+                                      >
                                         {q.author}:{' '}
                                       </span>
-                                      <span className="text-[#14171F] dark:text-[#F2F4F8] font-medium">
+                                      <span className="text-[#14171F] dark:text-zinc-100 font-medium">
                                         {q.text}
                                       </span>
                                     </div>
-                                    <span className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-mono tabular-nums shrink-0">
+                                    <span className="text-[11px] text-[#5A6275] dark:text-zinc-400 font-mono tabular-nums shrink-0">
                                       {q.time}
                                     </span>
                                   </div>
                                 ))}
                               </div>
                             ) : (
-                              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium px-1">
+                              <p className="text-xs text-[#5A6275] dark:text-zinc-400 font-medium px-1">
                                 No questions sent yet. Type your doubt below.
                               </p>
                             )}
@@ -634,7 +722,11 @@ export const LiveClassroomHub: React.FC = () => {
                                 placeholder="Your name (optional)"
                                 value={studentName}
                                 onChange={(e) => setStudentName(e.target.value)}
-                                className="sm:w-44 px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
+                                className={
+                                  isSudharshanUi
+                                    ? 'sm:w-44 px-4 py-2.5 rounded-full bg-[#141720] border border-amber-500/25 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/35 min-h-[44px]'
+                                    : 'sm:w-44 px-4 py-2.5 rounded-full bg-white/90 border border-black/10 text-xs text-[#14171F] placeholder-[#5A6275] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]'
+                                }
                               />
                               <input
                                 type="text"
@@ -642,11 +734,19 @@ export const LiveClassroomHub: React.FC = () => {
                                 placeholder="Type your question..."
                                 value={newQuestionText}
                                 onChange={(e) => setNewQuestionText(e.target.value)}
-                                className="flex-1 px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]"
+                                className={
+                                  isSudharshanUi
+                                    ? 'flex-1 px-4 py-2.5 rounded-full bg-[#141720] border border-amber-500/25 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/35 min-h-[44px]'
+                                    : 'flex-1 px-4 py-2.5 rounded-full bg-white/90 border border-black/10 text-xs text-[#14171F] placeholder-[#5A6275] focus:outline-none focus:ring-2 focus:ring-sky-500/35 min-h-[44px]'
+                                }
                               />
                               <button
                                 type="submit"
-                                className="liquid-btn px-5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-semibold text-xs cursor-pointer flex items-center justify-center gap-1.5 shrink-0 min-h-[44px] whitespace-nowrap"
+                                className={
+                                  isSudharshanUi
+                                    ? 'liquid-btn px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#09090B] font-extrabold text-xs cursor-pointer flex items-center justify-center gap-1.5 shrink-0 min-h-[44px] whitespace-nowrap'
+                                    : 'liquid-btn px-5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 text-white font-extrabold text-xs cursor-pointer flex items-center justify-center gap-1.5 shrink-0 min-h-[44px] whitespace-nowrap'
+                                }
                               >
                                 <Send className="w-3.5 h-3.5" />
                                 <span>Send</span>
@@ -662,21 +762,37 @@ export const LiveClassroomHub: React.FC = () => {
             })}
           </div>
         ) : (
-          <div className="rounded-[26px] liquid-acrylic-card p-8 sm:p-12 text-center flex flex-col items-center justify-center space-y-3">
-            <div className="w-16 h-16 rounded-[20px] liquid-acrylic-tile flex items-center justify-center text-sky-600 dark:text-sky-400">
+          <div
+            className={
+              isSudharshanUi
+                ? 'rounded-[24px] bg-[#0E1015] border border-amber-500/25 p-8 sm:p-12 text-center flex flex-col items-center justify-center space-y-3'
+                : 'rounded-[24px] liquid-acrylic-card p-8 sm:p-12 text-center flex flex-col items-center justify-center space-y-3'
+            }
+          >
+            <div
+              className={
+                isSudharshanUi
+                  ? 'w-16 h-16 rounded-[20px] bg-[#141720] border border-amber-500/30 flex items-center justify-center text-amber-400'
+                  : 'w-16 h-16 rounded-[20px] bg-sky-500/12 border border-sky-500/25 flex items-center justify-center text-sky-600'
+              }
+            >
               <Radio className="w-8 h-8" />
             </div>
-            <h3 className="text-lg sm:text-xl font-bold text-[#14171F] dark:text-[#F2F4F8]">
+            <h3 className="text-lg sm:text-xl font-bold text-[#14171F] dark:text-white">
               No live class right now
             </h3>
-            <p className="text-xs sm:text-sm text-[#5A6275] dark:text-[#9AA3B8] font-medium max-w-md leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#5A6275] dark:text-zinc-400 font-medium max-w-md leading-relaxed">
               When a teacher starts a live session, it will appear right here automatically.
             </p>
             {notificationPermission !== 'granted' && (
               <button
                 type="button"
                 onClick={handleRequestNotifications}
-                className="liquid-btn mt-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer min-h-[44px]"
+                className={
+                  isSudharshanUi
+                    ? 'liquid-btn mt-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#09090B] text-xs font-extrabold flex items-center gap-2 cursor-pointer min-h-[44px] shadow-[0_6px_16px_-4px_rgba(245,158,11,0.38)]'
+                    : 'liquid-btn mt-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 text-white text-xs font-extrabold flex items-center gap-2 cursor-pointer min-h-[44px] shadow-[0_6px_16px_-4px_rgba(26,115,232,0.35)]'
+                }
               >
                 <Bell className="w-4 h-4" />
                 <span>Notify Me When Live</span>
@@ -690,15 +806,17 @@ export const LiveClassroomHub: React.FC = () => {
       <section aria-labelledby="upcoming-classes-heading" className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+            <Calendar
+              className={`w-4 h-4 ${isSudharshanUi ? 'text-amber-400' : 'text-sky-600'}`}
+            />
             <h2
               id="upcoming-classes-heading"
-              className="text-base sm:text-lg font-bold text-[#14171F] dark:text-[#F2F4F8]"
+              className="text-base sm:text-lg font-bold text-[#14171F] dark:text-white"
             >
               Upcoming Classes
             </h2>
           </div>
-          <span className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium tabular-nums">
+          <span className="text-xs text-[#5A6275] dark:text-zinc-400 font-medium tabular-nums">
             {upcomingSessions.length} scheduled
           </span>
         </div>
@@ -712,10 +830,14 @@ export const LiveClassroomHub: React.FC = () => {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ ...FLUID_SPRING, delay: Math.min(idx * 0.04, 0.24) }}
                 onClick={() => handleOpenClassDetails(session)}
-                className="coloros-folder-card liquid-acrylic-card cv-auto rounded-[26px] p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-visible"
+                className={
+                  isSudharshanUi
+                    ? 'coloros-folder-card cv-auto rounded-[22px] bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75 p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-visible'
+                    : 'coloros-folder-card cv-auto rounded-[22px] liquid-acrylic-card p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-visible'
+                }
               >
                 <div className="space-y-3 relative z-10">
-                  <div className="relative aspect-video w-full rounded-[16px] overflow-hidden bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
+                  <div className="relative aspect-video w-full rounded-[14px] overflow-hidden bg-slate-200 dark:bg-[#141720] border border-black/10 dark:border-white/10">
                     <img
                       src={session.customImageUrl || '/aarambh-batch.jpeg'}
                       alt={session.title}
@@ -725,20 +847,26 @@ export const LiveClassroomHub: React.FC = () => {
                         (e.target as HTMLImageElement).src = '/aarambh-batch.jpeg';
                       }}
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
                     <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 text-xs font-bold text-white">
-                      <span className="text-sky-300 truncate">{session.subjectName}</span>
-                      <span className="font-mono tabular-nums text-slate-200 shrink-0">
+                      <span
+                        className={`truncate ${
+                          isSudharshanUi ? 'text-amber-300' : 'text-sky-300'
+                        }`}
+                      >
+                        {session.subjectName}
+                      </span>
+                      <span className="font-mono tabular-nums text-zinc-200 shrink-0">
                         {session.scheduledTime || 'Soon'}
                       </span>
                     </div>
                   </div>
 
                   <div>
-                    <h3 className="text-sm sm:text-base font-bold text-[#14171F] dark:text-[#F2F4F8] line-clamp-1">
+                    <h3 className="text-sm sm:text-base font-bold text-[#14171F] dark:text-white line-clamp-1">
                       {session.title}
                     </h3>
-                    <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-1 flex items-center gap-1.5">
+                    <p className="text-xs text-[#5A6275] dark:text-zinc-400 font-medium mt-1 flex items-center gap-1.5">
                       <User className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{session.teacherName}</span>
                     </p>
@@ -751,7 +879,11 @@ export const LiveClassroomHub: React.FC = () => {
                     e.stopPropagation();
                     handleOpenClassDetails(session);
                   }}
-                  className="liquid-btn relative z-10 w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[42px] shadow-sm"
+                  className={
+                    isSudharshanUi
+                      ? 'liquid-btn relative z-10 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#09090B] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer min-h-[42px] shadow-[0_6px_16px_-4px_rgba(245,158,11,0.35)]'
+                      : 'liquid-btn relative z-10 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer min-h-[42px] shadow-[0_6px_16px_-4px_rgba(26,115,232,0.32)]'
+                  }
                 >
                   <ExternalLink className="w-4 h-4 shrink-0" />
                   <span>Open Class Details</span>
@@ -760,8 +892,14 @@ export const LiveClassroomHub: React.FC = () => {
             ))}
           </div>
         ) : (
-          <div className="rounded-[24px] liquid-acrylic-card p-6 text-center">
-            <p className="text-xs sm:text-sm text-[#5A6275] dark:text-[#9AA3B8] font-medium">
+          <div
+            className={
+              isSudharshanUi
+                ? 'rounded-[22px] bg-[#0E1015] border border-amber-500/25 p-6 text-center'
+                : 'rounded-[22px] liquid-acrylic-card p-6 text-center'
+            }
+          >
+            <p className="text-xs sm:text-sm text-[#5A6275] dark:text-zinc-400 font-medium">
               No upcoming classes scheduled yet.
             </p>
           </div>
@@ -783,28 +921,36 @@ export const LiveClassroomHub: React.FC = () => {
             <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
             <div
               data-modal-card="true"
-              className="relative z-10 my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] liquid-glass-modal p-5 sm:p-6 space-y-5"
+              className="relative z-10 my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[26px] liquid-glass-modal p-5 sm:p-6 space-y-5 text-[#14171F] dark:text-white"
             >
               <button
                 type="button"
                 onClick={() => setActivePlayerClass(null)}
                 aria-label="Close"
-                className="liquid-btn absolute top-4 right-4 w-10 h-10 rounded-full liquid-acrylic-tile text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white flex items-center justify-center cursor-pointer"
+                className={
+                  isSudharshanUi
+                    ? 'liquid-btn absolute top-4 right-4 w-10 h-10 rounded-full bg-[#141720] border border-amber-500/25 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer'
+                    : 'liquid-btn absolute top-4 right-4 w-10 h-10 rounded-full liquid-glass-pill text-[#5A6275] hover:text-[#14171F] flex items-center justify-center cursor-pointer'
+                }
               >
                 <X className="w-5 h-5" />
               </button>
 
               <div className="pr-10">
-                <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">
+                <p
+                  className={`text-xs font-bold ${
+                    isSudharshanUi ? 'text-amber-400' : 'text-sky-600'
+                  }`}
+                >
                   {activePlayerClass.subjectName}
                 </p>
-                <h3 className="text-lg sm:text-xl font-extrabold text-[#14171F] dark:text-[#F2F4F8] mt-0.5">
+                <h3 className="text-lg sm:text-xl font-extrabold text-[#14171F] dark:text-white mt-0.5">
                   {activePlayerClass.title}
                 </h3>
               </div>
 
               {activePlayerClass.customImageUrl && (
-                <div className="w-full aspect-video rounded-[16px] overflow-hidden border border-black/[0.08] dark:border-white/[0.1]">
+                <div className="w-full aspect-video rounded-[16px] overflow-hidden border border-black/10 dark:border-white/10">
                   <img
                     src={activePlayerClass.customImageUrl}
                     alt={activePlayerClass.title}
@@ -814,16 +960,26 @@ export const LiveClassroomHub: React.FC = () => {
                 </div>
               )}
 
-              <div className="rounded-[18px] liquid-acrylic-tile p-4 space-y-2 text-xs">
+              <div
+                className={
+                  isSudharshanUi
+                    ? 'rounded-[18px] bg-[#141720] border border-amber-500/20 p-4 space-y-2 text-xs'
+                    : 'rounded-[18px] bg-white/80 border border-black/10 p-4 space-y-2 text-xs'
+                }
+              >
                 <div className="flex items-center justify-between">
-                  <span className="text-[#5A6275] dark:text-[#9AA3B8] font-medium">Teacher</span>
-                  <span className="font-bold text-[#14171F] dark:text-[#F2F4F8]">
+                  <span className="text-[#5A6275] dark:text-zinc-400 font-medium">Teacher</span>
+                  <span className="font-bold text-[#14171F] dark:text-white">
                     {activePlayerClass.teacherName}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#5A6275] dark:text-[#9AA3B8] font-medium">Time</span>
-                  <span className="font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+                  <span className="text-[#5A6275] dark:text-zinc-400 font-medium">Time</span>
+                  <span
+                    className={`font-mono font-bold tabular-nums ${
+                      isSudharshanUi ? 'text-amber-400' : 'text-sky-600'
+                    }`}
+                  >
                     {activePlayerClass.scheduledTime || 'Live Now'}
                   </span>
                 </div>
@@ -840,13 +996,17 @@ export const LiveClassroomHub: React.FC = () => {
                       href={modalJoinUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="liquid-btn w-full py-3.5 px-4 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-sm shadow-lg shadow-sky-500/20 cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
+                      className={
+                        isSudharshanUi
+                          ? 'liquid-btn w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#09090B] font-extrabold text-sm shadow-lg shadow-amber-500/25 cursor-pointer flex items-center justify-center gap-2 min-h-[48px]'
+                          : 'liquid-btn w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-extrabold text-sm shadow-lg shadow-sky-500/25 cursor-pointer flex items-center justify-center gap-2 min-h-[48px]'
+                      }
                     >
                       <GraduationCap className="w-5 h-5 shrink-0" />
                       <span>Join Class (Student View)</span>
                       <ExternalLink className="w-4 h-4 shrink-0" />
                     </a>
-                    <p className="text-[11px] text-center text-[#5A6275] dark:text-[#9AA3B8] font-medium">
+                    <p className="text-[11px] text-center text-[#5A6275] dark:text-zinc-400 font-medium">
                       Teacher hosting controls are available inside Admin Panel.
                     </p>
                   </div>

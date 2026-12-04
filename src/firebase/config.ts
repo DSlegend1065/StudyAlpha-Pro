@@ -47,6 +47,10 @@ export const firebaseConfig = {
 export const app: FirebaseApp =
   getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
+export const FIRESTORE_DATABASE_ID: string =
+  (firebaseAppletConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  'ai-studio-studypulseapp-6f0470ef-a3bd-4e16-9b4a-cfa848aefb6a';
+
 // Enterprise Firestore using provisioned firestoreDatabaseId.
 // Uses experimentalAutoDetectLongPolling + memoryLocalCache() so embedded iframes and strict proxies
 // automatically fall back cleanly without forced 15s long-polling resets that desync WatchChangeAggregator.
@@ -58,10 +62,10 @@ try {
       experimentalAutoDetectLongPolling: true,
       localCache: memoryLocalCache()
     },
-    firebaseAppletConfig.firestoreDatabaseId
+    FIRESTORE_DATABASE_ID
   );
 } catch {
-  dbInstance = getFirestore(app, firebaseAppletConfig.firestoreDatabaseId);
+  dbInstance = getFirestore(app, FIRESTORE_DATABASE_ID);
 }
 
 export const db: Firestore = dbInstance;
@@ -169,13 +173,13 @@ export function handleFirestoreError(
 // Direct Firestore REST probe to distinguish a real Firebase configuration error
 // from a transient WebChannel/iframe network settle delay
 async function verifyFirestoreConfigReachable(): Promise<boolean> {
-  if (!firebaseAppletConfig.projectId || !firebaseAppletConfig.firestoreDatabaseId || !firebaseAppletConfig.apiKey) {
+  if (!firebaseAppletConfig.projectId || !FIRESTORE_DATABASE_ID || !firebaseAppletConfig.apiKey) {
     return false;
   }
   try {
     const restUrl =
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseAppletConfig.projectId)}` +
-      `/databases/${encodeURIComponent(firebaseAppletConfig.firestoreDatabaseId)}` +
+      `/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}` +
       `/documents/test/connection?key=${encodeURIComponent(firebaseAppletConfig.apiKey)}`;
     const res = await fetch(restUrl, { method: 'GET', cache: 'no-store' });
     // 200 (doc exists) or 404 (doc absent, rules allowed get) confirms projectId, apiKey, databaseId, and rules are valid

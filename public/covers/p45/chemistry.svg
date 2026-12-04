@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#330816" />
+      <stop offset="50%" stop-color="#571025" />
+      <stop offset="100%" stop-color="#17030a" />
+    </linearGradient>
+    <radialGradient id="centerGlow" cx="50%" cy="52%" r="55%">
+      <stop offset="0%" stop-color="#fb923c" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="edgeVignette" cx="50%" cy="50%" r="68%">
+      <stop offset="55%" stop-color="#000000" stop-opacity="0" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.62" />
+    </radialGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="55%" stop-color="#fb923c" />
+      <stop offset="100%" stop-color="#f43f5e" />
+    </linearGradient>
+    <filter id="paperNoise" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.025" numOctaves="4" seed="7" result="noise" />
+      <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.14 0" in="noise" result="softNoise" />
+      <feBlend mode="overlay" in="SourceGraphic" in2="softNoise" />
+    </filter>
+    <filter id="titleShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#000000" flood-opacity="0.72" />
+    </filter>
+  </defs>
+
+  <g filter="url(#paperNoise)">
+    <rect width="800" height="450" fill="url(#bg)" />
+  </g>
+  <rect width="800" height="450" fill="url(#centerGlow)" />
+  <rect width="800" height="450" fill="url(#edgeVignette)" />
+
+  <!-- Subtle diagonal crease lines matching chalkboard paper texture -->
+  <path d="M-40 140 L260 -20 M540 470 L840 280 M120 470 L390 210" stroke="#ffffff" stroke-opacity="0.04" stroke-width="2" />
+  <rect x="18" y="18" width="764" height="414" rx="16" fill="none" stroke="#fb923c" stroke-opacity="0.18" stroke-width="1.5" />
+
+  
+      <g transform="translate(300, 22)">
+        <rect x="0" y="0" width="200" height="36" rx="18" fill="#280611" fill-opacity="0.9" stroke="#fb923c" stroke-opacity="0.6" stroke-width="1.5" />
+        <polygon points="22,6 32,12 32,24 22,30 12,24 12,12" fill="#e11d48" stroke="#fde047" stroke-width="1.3" />
+        <text x="22" y="21.5" text-anchor="middle" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="9" font-weight="900">PW</text>
+        <text x="114" y="23" text-anchor="middle" fill="#ffedd5" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="800" letter-spacing="1.8">PROJECT 45</text>
+      </g>
+    
+
+  <text
+    x="400"
+    y="258"
+    text-anchor="middle"
+    fill="url(#titleGrad)"
+    stroke="#4c0519"
+    stroke-width="2"
+    paint-order="stroke"
+    font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"
+    font-size="84"
+    font-weight="900"
+    font-style="italic"
+    letter-spacing="2"
+    filter="url(#titleShadow)"
+  >CHEMISTRY</text>
+</svg>
