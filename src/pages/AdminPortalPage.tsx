@@ -48,7 +48,12 @@ import {
   AdminAvatarVariant
 } from '../components/AdminCustomAvatar';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
-import { extractDriveFileId } from '../utils/driveUtils';
+import {
+  extractDriveFileId,
+  extractYouTubeId,
+  getYouTubeThumbnail,
+  sanitizeInputUrl
+} from '../utils/driveUtils';
 import {
   fetchTodayAuthAndUiRecords,
   deleteTodayAuthAndUiRecords,
@@ -63,16 +68,14 @@ const AVATAR_STORAGE_KEY = 'study_alpha_admin_dp_variant';
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.85 };
 
 function extractAutoLectureDpFromUrl(rawUrl: string): string {
-  const url = (rawUrl || '').trim();
+  const url = sanitizeInputUrl(rawUrl);
   if (!url) return '';
   if (/\.(jpg|jpeg|png|webp|gif|avif)(?:$|[?#])/i.test(url)) {
     return url;
   }
-  const ytMatch = url.match(
-    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
-  );
-  if (ytMatch && ytMatch[1]) {
-    return `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+  const ytThumb = getYouTubeThumbnail(url, 'hq');
+  if (ytThumb) {
+    return ytThumb;
   }
   const driveId = extractDriveFileId(url);
   if (driveId) {
@@ -670,7 +673,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const handleAddMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveUrl = newUrl.trim();
+    const effectiveUrl = sanitizeInputUrl(newUrl);
     if (!newTitle.trim() || !effectiveUrl) {
       showToast('Please enter the material name and link', 'error');
       return;
@@ -682,6 +685,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
     try {
       const isPhoto = newSubFolderId === 'photos';
+      const isYouTubeUrl = Boolean(!isPhoto && extractYouTubeId(effectiveUrl));
       const isExplicitPdfUrl = /\.pdf(?:$|[?#&%])/i.test(effectiveUrl);
       const isLectureFolder =
         newSubFolderId === 'lecture' ||
@@ -690,6 +694,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         newSubjectId === 'marathon';
       const inferredType: StudyMaterial['type'] = isPhoto
         ? 'photo'
+        : isYouTubeUrl
+        ? 'video'
         : isExplicitPdfUrl
         ? 'pdf'
         : isLectureFolder
@@ -707,7 +713,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         thumbnailUrl: effectiveNewLectureDp || undefined,
         type: inferredType,
         chapter: 'General',
-        size: isPhoto ? 'Photo' : inferredType === 'video' ? 'HD Video' : 'PDF'
+        size: isPhoto
+          ? 'Photo'
+          : isYouTubeUrl
+          ? 'YouTube Video'
+          : inferredType === 'video'
+          ? 'HD Video'
+          : 'PDF'
       });
 
       setNewTitle('');
@@ -1621,13 +1633,22 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             <button
                               type="button"
                               onClick={async () => {
-                                const trimmedPrimary = editPrimaryUrl.trim();
+                                const trimmedPrimary = sanitizeInputUrl(editPrimaryUrl);
                                 if (!trimmedPrimary) {
                                   showToast('Resource URL cannot be empty.', 'error');
                                   return;
                                 }
+                                const isYt = Boolean(extractYouTubeId(trimmedPrimary));
                                 await updateStudyMaterial(mat.id, {
-                                  driveUrl: trimmedPrimary
+                                  driveUrl: trimmedPrimary,
+                                  ...(isYt
+                                    ? {
+                                        type: 'video',
+                                        size: 'YouTube Video',
+                                        thumbnailUrl:
+                                          getYouTubeThumbnail(trimmedPrimary, 'hq') || mat.thumbnailUrl
+                                      }
+                                    : {})
                                 });
                                 setEditingStreamMatId(null);
                               }}

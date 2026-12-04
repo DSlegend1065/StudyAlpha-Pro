@@ -7,7 +7,7 @@ import { CustomGoogleEmoji } from '../components/CustomGoogleEmoji';
 import { LectureThumbnail } from '../components/LectureThumbnail';
 import { LecturePreviewRow } from '../components/LecturePreviewRow';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
-import { isDirectVideoFileUrl } from '../utils/driveUtils';
+import { isDirectVideoFileUrl, extractYouTubeId } from '../utils/driveUtils';
 import { isCloudFileUrl, prefetchCloudFile } from '../utils/cloudFileStorage';
 import {
   prefetchPdfStream,
@@ -516,7 +516,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const isYouTubeMaterial = (mat: StudyMaterial): boolean => {
     const rawUrl = mat.driveUrl || mat.pdfUrl || '';
     if (!rawUrl) return false;
-    return /(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(rawUrl);
+    return Boolean(extractYouTubeId(rawUrl));
   };
 
   const handleOpenMaterial = (mat: StudyMaterial) => {
@@ -2339,6 +2339,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   const matRawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
                   const isVideoOrMp4Doc =
                     mat.type === 'video' ||
+                    isYouTubeMaterial(mat) ||
                     isDirectVideoFileUrl(matRawUrl) ||
                     /\.(mp4|webm|mov|mkv|ts)(\?|#|$)/i.test(matRawUrl);
                   const showPdfEmojiDp = !isVideoOrMp4Doc && mat.type !== 'photo';

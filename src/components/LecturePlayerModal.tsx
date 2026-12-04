@@ -6,6 +6,10 @@ import {
   toEmbeddableDriveUrl,
   isDirectVideoFileUrl,
   extractDriveFileId,
+  extractYouTubeId,
+  extractYouTubeStartSeconds,
+  buildYouTubeEmbedUrl,
+  sanitizeInputUrl,
   buildWorkerStreamUrl,
   buildDriveProxyStreamUrl,
   buildDirectDriveDownloadUrl,
@@ -384,7 +388,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       ? 'mps-controller-hover drop-shadow-[0_4px_20px_rgba(168,85,247,0.55)]'
       : 'text-purple-50 hover:text-purple-300 drop-shadow-[0_4px_24px_rgba(168,85,247,0.8)]';
 
-  const rawMaterialUrl = (material.driveUrl || material.pdfUrl || '').trim();
+  const rawMaterialUrl = sanitizeInputUrl(material.driveUrl || material.pdfUrl || '');
   const initialSyncCloudHit = isCloudFileUrl(rawMaterialUrl)
     ? getCloudFileObjectUrlSync(rawMaterialUrl)
     : null;
@@ -508,6 +512,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [directDriveHtml5Failed, setDirectDriveHtml5Failed] = useState<boolean>(false);
   const [driveIframeFallback, setDriveIframeFallback] = useState<boolean>(false);
   const [externalIframeFallback, setExternalIframeFallback] = useState<boolean>(false);
+  const [youtubeUseNoCookie, setYoutubeUseNoCookie] = useState<boolean>(false);
   const [videoError, setVideoError] = useState<boolean>(false);
   const [streamReloadNonce, setStreamReloadNonce] = useState<number>(0);
   const [pdfIframeLoaded, setPdfIframeLoaded] = useState<boolean>(false);
@@ -527,9 +532,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   useEffect(() => {
     const effectiveDur =
       isMpegTsDetected && tsTotalDurationSec > 0 ? tsTotalDurationSec : duration;
-    const rawMaterialUrl = (material.driveUrl || material.pdfUrl || '').trim();
-    if (rawMaterialUrl && Number.isFinite(effectiveDur) && effectiveDur > 0.5) {
-      reportDetectedVideoDuration(rawMaterialUrl, effectiveDur);
+    const rawDurationUrl = sanitizeInputUrl(material.driveUrl || material.pdfUrl || '');
+    if (rawDurationUrl && Number.isFinite(effectiveDur) && effectiveDur > 0.5) {
+      reportDetectedVideoDuration(rawDurationUrl, effectiveDur);
     }
   }, [material.driveUrl, material.pdfUrl, duration, tsTotalDurationSec, isMpegTsDetected]);
   const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
@@ -654,8 +659,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     rawMaterialUrl.startsWith('data:image/') ||
     /[?&]type=photo/i.test(rawMaterialUrl);
 
+  const ytVideoId = !isPhotoMaterial ? extractYouTubeId(rawMaterialUrl) : null;
+  const isYouTubeMedia = media.type === 'youtube' || Boolean(ytVideoId);
+
   const isDeclaredDocument =
     !isPhotoMaterial &&
+    !isYouTubeMedia &&
     (['pdf', 'notes', 'questions', 'dpp', 'module', 'acp', 'test', 'document'].includes(
       String(material.type || '').toLowerCase()
     ) ||
@@ -693,7 +702,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       resolvedCloudFileType === 'video' ||
       resolvedCloudMimeType.startsWith('video/') ||
       media.type === 'video' ||
-      media.type === 'youtube' ||
+      isYouTubeMedia ||
       isDirectVideoFileUrl(rawMaterialUrl) ||
       media.type === 'gdrive');
 
@@ -706,7 +715,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       media.type === 'gdrive' ||
       media.type === 'document');
 
-  const youtubeEmbedUrl = media.type === 'youtube' ? media.viewerUrl || '' : '';
+  const youtubeStartSec = ytVideoId ? extractYouTubeStartSeconds(rawMaterialUrl) : 0;
+  const youtubeEmbedUrl = ytVideoId
+    ? buildYouTubeEmbedUrl(ytVideoId, {
+        nocookie: youtubeUseNoCookie,
+        startSec: youtubeStartSec,
+        autoplay: true
+      })
+    : '';
+  const youtubeWatchUrl = ytVideoId
+    ? youtubeStartSec > 0
+      ? `https://www.youtube.com/watch?v=${ytVideoId}&t=${youtubeStartSec}s`
+      : `https://www.youtube.com/watch?v=${ytVideoId}`
+    : '';
 
   // Track viewport dimensions cleanly for rotated mobile landscape fullscreen + live network status
   useEffect(() => {
@@ -851,7 +872,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   }, [driveAccessToken, isCloudUrl, isDocumentMaterial, pdfCacheKey]);
 
   const extractedDriveFileId =
-    backendResolved?.fileId || extractDriveFileId(rawMaterialUrl) || media.fileId || '';
+    media.type === 'gdrive'
+      ? backendResolved?.fileId || extractDriveFileId(rawMaterialUrl) || media.fileId || ''
+      : '';
   const isDriveVideo =
     isVideoLecture && !isCloudUrl && media.type === 'gdrive' && Boolean(extractedDriveFileId);
   const hasBackendStream = Boolean(backendResolved?.streamUrl);
@@ -935,6 +958,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setDirectDriveHtml5Failed(false);
     setDriveIframeFallback(false);
     setExternalIframeFallback(false);
+    setYoutubeUseNoCookie(false);
     setDriveAuthNeeded(false);
     lastResolvedDirectSrcRef.current = '';
     setIsMpegTsDetected(syncCached?.containerFormat === 'mpegts');
@@ -4119,6 +4143,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         data-modal-card="true"
         data-old-ui={isOldUi ? 'true' : 'false'}
         data-mode={isVideoLecture ? 'video' : 'pdf'}
+        data-yt={youtubeEmbedUrl ? 'true' : 'false'}
         data-fullscreen={isFullscreen ? 'true' : 'false'}
         data-rotated-landscape={isRotatedLandscape ? 'true' : 'false'}
         style={rotatedBoxStyle}
@@ -4163,6 +4188,71 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 : 'relative flex-1 min-h-0 w-full h-full flex flex-col bg-black text-white'
             }
           >
+            {youtubeEmbedUrl && (
+              <div
+                data-hud-control="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                className="shrink-0 h-11 px-3 sm:px-4 bg-[#090d16] border-b border-white/10 flex items-center justify-between gap-2 z-40"
+              >
+                <div className="min-w-0 flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/35 text-[10px] font-bold uppercase tracking-wider text-rose-300 shrink-0">
+                    YouTube
+                  </span>
+                  <h2 className="text-xs sm:text-sm font-bold text-white truncate">
+                    {material.title}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setYoutubeUseNoCookie((prev) => !prev)}
+                    title={
+                      youtubeUseNoCookie
+                        ? 'Switch back to standard YouTube player'
+                        : 'Switch to privacy-enhanced YouTube embed'
+                    }
+                    className="no-liquid inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white/90 cursor-pointer transition"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span className="hidden sm:inline">
+                      {youtubeUseNoCookie ? 'Standard Player' : 'Alt Embed'}
+                    </span>
+                  </button>
+                  {youtubeWatchUrl && (
+                    <a
+                      href={youtubeWatchUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open video directly on YouTube"
+                      className="no-liquid inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/35 text-[11px] font-bold text-rose-200 hover:text-white transition"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span>Watch on YT</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    aria-label="Fullscreen"
+                    className="no-liquid w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                  >
+                    {isFullscreen || isRotatedLandscape ? (
+                      <Minimize className="w-3.5 h-3.5" />
+                    ) : (
+                      <Maximize className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    aria-label="Close"
+                    className="no-liquid w-7 h-7 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
             <div
               ref={videoWrapperRef}
               data-video-wrapper="true"
@@ -4183,94 +4273,43 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   : {
                       width: '100%',
                       aspectRatio: '16 / 9',
-                      maxHeight: '94dvh',
+                      maxHeight: youtubeEmbedUrl ? 'calc(94dvh - 46px)' : '94dvh',
                       backgroundColor: '#000000',
                       touchAction: directVideoSrc ? 'none' : 'auto'
                     }
               }
             >
-              {isOldUi ? (
-                /* OLD UI: Frosted Glass Top Header (Clean — No YouTube Logo) */
-                <div
-                  data-hud-control="true"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className={`old-ui-yt-glass-top absolute top-0 inset-x-0 z-40 px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-3 transition-all duration-200 ${
-                    controlsVisible || !directVideoSrc || !isPlaying || videoError
-                      ? 'opacity-100 translate-y-0 pointer-events-auto'
-                      : 'opacity-0 -translate-y-2 pointer-events-none'
-                  }`}
-                >
-                  <div className="min-w-0 flex items-center gap-2.5">
-                    <h2 className="text-xs sm:text-sm font-bold text-white truncate">
-                      {material.title}
-                    </h2>
-                    {videoQuality !== 'auto' && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-mono font-bold text-emerald-300 shrink-0">
-                        {VIDEO_QUALITY_LABELS[videoQuality]}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {extractedDriveFileId && (
-                      <button
-                        type="button"
-                        onClick={handleStreamInVlc}
-                        aria-label="Stream in VLC"
-                        title="Stream in VLC"
-                        className="no-liquid inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-orange-200 hover:text-white text-[11px] font-bold flex items-center justify-center cursor-pointer active:scale-90 transition"
-                      >
-                        <Tv className="w-3.5 h-3.5 text-orange-300 shrink-0" />
-                        <span>Stream in VLC</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleClose}
-                      aria-label="Close"
-                      className="no-liquid w-8 h-8 rounded-full bg-white/12 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* Black-Accent Feathered Blur Top Scrim (Improves readability without purple tint) */}
-                  <div
-                    className={`video-player-scrim-top pointer-events-none absolute inset-x-0 top-0 h-24 z-20 transition-opacity duration-300 ${
-                      controlsVisible || !directVideoSrc || !isPlaying || videoError ? 'opacity-100' : 'opacity-0'
-                    }`}
-                  />
-
-                  {/* Freely Floating Top Header: Lecture Title + Stream in VLC + Close Icon */}
+              {!youtubeEmbedUrl &&
+                (isOldUi ? (
+                  /* OLD UI: Frosted Glass Top Header (Clean — No YouTube Logo) */
                   <div
                     data-hud-control="true"
                     onPointerDown={(e) => e.stopPropagation()}
-                    className={`absolute top-3 inset-x-3.5 sm:inset-x-5 z-40 flex items-center justify-between gap-3 transition-all duration-300 ${
+                    className={`old-ui-yt-glass-top absolute top-0 inset-x-0 z-40 px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-3 transition-all duration-200 ${
                       controlsVisible || !directVideoSrc || !isPlaying || videoError
                         ? 'opacity-100 translate-y-0 pointer-events-auto'
                         : 'opacity-0 -translate-y-2 pointer-events-none'
                     }`}
                   >
-                    <div className="min-w-0 flex items-center gap-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-                      <h2 className="text-xs sm:text-sm font-bold text-white/95 truncate">
+                    <div className="min-w-0 flex items-center gap-2.5">
+                      <h2 className="text-xs sm:text-sm font-bold text-white truncate">
                         {material.title}
                       </h2>
                       {videoQuality !== 'auto' && (
-                        <span className={`text-[11px] font-mono font-bold shrink-0 ${ctrlAccentTextClass}`}>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-mono font-bold text-emerald-300 shrink-0">
                           {VIDEO_QUALITY_LABELS[videoQuality]}
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {extractedDriveFileId && (
                         <button
                           type="button"
                           onClick={handleStreamInVlc}
                           aria-label="Stream in VLC"
                           title="Stream in VLC"
-                          className="no-liquid inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-orange-200 hover:text-white text-[11px] font-bold drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] cursor-pointer active:scale-90 transition"
+                          className="no-liquid inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-orange-200 hover:text-white text-[11px] font-bold flex items-center justify-center cursor-pointer active:scale-90 transition"
                         >
                           <Tv className="w-3.5 h-3.5 text-orange-300 shrink-0" />
                           <span>Stream in VLC</span>
@@ -4280,14 +4319,66 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         type="button"
                         onClick={handleClose}
                         aria-label="Close"
-                        className="no-liquid p-1.5 bg-transparent border-none shadow-none text-white hover:text-rose-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
+                        className="no-liquid w-8 h-8 rounded-full bg-white/12 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
                       >
-                        <X className="w-6 h-6" />
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
-                </>
-              )}
+                ) : (
+                  <>
+                    {/* Black-Accent Feathered Blur Top Scrim (Improves readability without purple tint) */}
+                    <div
+                      className={`video-player-scrim-top pointer-events-none absolute inset-x-0 top-0 h-24 z-20 transition-opacity duration-300 ${
+                        controlsVisible || !directVideoSrc || !isPlaying || videoError ? 'opacity-100' : 'opacity-0'
+                      }`}
+                    />
+
+                    {/* Freely Floating Top Header: Lecture Title + Stream in VLC + Close Icon */}
+                    <div
+                      data-hud-control="true"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={`absolute top-3 inset-x-3.5 sm:inset-x-5 z-40 flex items-center justify-between gap-3 transition-all duration-300 ${
+                        controlsVisible || !directVideoSrc || !isPlaying || videoError
+                          ? 'opacity-100 translate-y-0 pointer-events-auto'
+                          : 'opacity-0 -translate-y-2 pointer-events-none'
+                      }`}
+                    >
+                      <div className="min-w-0 flex items-center gap-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+                        <h2 className="text-xs sm:text-sm font-bold text-white/95 truncate">
+                          {material.title}
+                        </h2>
+                        {videoQuality !== 'auto' && (
+                          <span className={`text-[11px] font-mono font-bold shrink-0 ${ctrlAccentTextClass}`}>
+                            {VIDEO_QUALITY_LABELS[videoQuality]}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {extractedDriveFileId && (
+                          <button
+                            type="button"
+                            onClick={handleStreamInVlc}
+                            aria-label="Stream in VLC"
+                            title="Stream in VLC"
+                            className="no-liquid inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-orange-200 hover:text-white text-[11px] font-bold drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] cursor-pointer active:scale-90 transition"
+                          >
+                            <Tv className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                            <span>Stream in VLC</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleClose}
+                          aria-label="Close"
+                          className="no-liquid p-1.5 bg-transparent border-none shadow-none text-white hover:text-rose-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
+                        >
+                          <X className="w-6 h-6" />
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ))}
 
               {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
                 <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-black gap-2.5">
@@ -6557,9 +6648,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     key={youtubeEmbedUrl}
                     src={youtubeEmbedUrl}
                     title={material.title}
-                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                     allowFullScreen
-                    referrerPolicy="no-referrer"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    loading="eager"
                     className="w-full h-full border-none block bg-black"
                   />
                 </div>

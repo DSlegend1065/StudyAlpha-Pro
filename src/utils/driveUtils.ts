@@ -24,18 +24,34 @@ export interface ResolvedUrlInfo {
   isFolder?: boolean;
 }
 
-function sanitizeInputUrl(input: string): string {
-  const cleaned = input
+export function sanitizeInputUrl(input: string): string {
+  let cleaned = (input || '')
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .trim()
     .replace(/^["'<(\s]+|["'>)\s]+$/g, '');
   if (!/^(https?:\/\/|cloudfile:\/\/|blob:|data:|\/|\.\/)/i.test(cleaned)) {
     const embeddedUrlMatch = cleaned.match(/https?:\/\/[^\s"'<>]+/i);
     if (embeddedUrlMatch?.[0]) {
-      return embeddedUrlMatch[0].replace(/[),.;]+$/, '');
+      cleaned = embeddedUrlMatch[0].replace(/[),.;]+$/, '');
+    } else {
+      const bareHostMatch = cleaned.match(
+        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|drive\.google\.com|docs\.google\.com)\/[^\s"'<>]+/i
+      );
+      if (bareHostMatch?.[0]) {
+        return `https://${bareHostMatch[0].replace(/[),.;]+$/, '')}`;
+      }
     }
   }
   return cleaned;
+}
+
+export function normalizeYouTubeUrl(url: string | undefined | null): string | null {
+  const ytId = extractYouTubeId(url);
+  if (!ytId) return null;
+  const startSec = extractYouTubeStartSeconds(url);
+  return startSec > 0
+    ? `https://www.youtube.com/watch?v=${ytId}&t=${startSec}s`
+    : `https://www.youtube.com/watch?v=${ytId}`;
 }
 
 /**
@@ -257,7 +273,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Google Drive & Docs File
+  // Explicit Google Drive / Docs file links
   let driveId: string | null = null;
   let googleDocKind: 'file' | 'document' | 'spreadsheets' | 'presentation' = 'file';
   const driveFileMatch = raw.match(
@@ -288,7 +304,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
           driveQueryMatch[1] &&
           (raw.toLowerCase().includes('google.com') ||
             raw.toLowerCase().includes('googleusercontent.com') ||
-            raw.toLowerCase().includes('drive'))
+            raw.toLowerCase().includes('drive.google'))
         ) {
           driveId = driveQueryMatch[1];
         }
@@ -323,14 +339,18 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // YouTube video matcher
+  // YouTube video matcher (supports watch, live, shorts, youtu.be, youtube-nocookie, attribution_link, music, mobile)
   const ytId = extractYouTubeId(raw);
   if (ytId) {
+    const startSec = extractYouTubeStartSeconds(raw);
     return {
       type: 'youtube',
       fileId: ytId,
-      viewerUrl: `https://www.youtube-nocookie.com/embed/${ytId}?rel=0&modestbranding=1&playsinline=1`,
-      openInNativeUrl: `https://www.youtube.com/watch?v=${ytId}`,
+      viewerUrl: buildYouTubeEmbedUrl(ytId, { startSec, autoplay: true }),
+      openInNativeUrl:
+        startSec > 0
+          ? `https://www.youtube.com/watch?v=${ytId}&t=${startSec}s`
+          : `https://www.youtube.com/watch?v=${ytId}`,
       originalUrl: raw,
       providerLabel: 'YouTube',
       canEmbed: true
@@ -411,13 +431,90 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   };
 }
 
+function matchYouTubeVideoIdString(candidate: string): string | null {
+  if (!candidate) return null;
+  const patterns = [
+    /(?:^|[/:.])youtu\.be\/([a-zA-Z0-9_-]{11})(?:$|[?&#/])/i,
+    /(?:youtube\.com|youtube-nocookie\.com)\/(?:embed|v|e|vi|shorts|live)\/([a-zA-Z0-9_-]{11})(?:$|[?&#/])/i,
+    /(?:youtube\.com|youtube-nocookie\.com)\/watch(?:\.php)?\?(?:[^#]*&)?v=([a-zA-Z0-9_-]{11})(?:$|[&#/])/i,
+    /(?:youtube\.com|youtube-nocookie\.com)\/(?:[^?#]+\/)?\?(?:[^#]*&)?(?:v|vi)=([a-zA-Z0-9_-]{11})(?:$|[&#/])/i,
+    /img\.youtube\.com\/vi\/([a-zA-Z0-9_-]{11})\//i,
+    /i\.ytimg\.com\/vi\/([a-zA-Z0-9_-]{11})\//i
+  ];
+  for (const re of patterns) {
+    const m = candidate.match(re);
+    if (m?.[1] && /^[a-zA-Z0-9_-]{11}$/.test(m[1])) {
+      return m[1];
+    }
+  }
+  return null;
+}
+
 export function extractYouTubeId(url: string | undefined | null): string | null {
   if (!url) return null;
   const raw = sanitizeInputUrl(url);
-  const ytMatch = raw.match(
-    /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/|live\/))([\w-]{11})/i
-  );
-  return ytMatch && ytMatch[1] ? ytMatch[1] : null;
+  const direct = matchYouTubeVideoIdString(raw);
+  if (direct) return direct;
+
+  // Handle URL-encoded wrappers such as youtube.com/attribution_link?u=%2Fwatch%3Fv%3D... or redirect ?q=
+  if (raw.includes('%')) {
+    try {
+      const decodedOnce = decodeURIComponent(raw);
+      const fromDecoded = matchYouTubeVideoIdString(decodedOnce);
+      if (fromDecoded) return fromDecoded;
+      if (decodedOnce.includes('%')) {
+        const decodedTwice = decodeURIComponent(decodedOnce);
+        const fromDoubleDecoded = matchYouTubeVideoIdString(decodedTwice);
+        if (fromDoubleDecoded) return fromDoubleDecoded;
+      }
+    } catch {}
+  }
+
+  return null;
+}
+
+export function extractYouTubeStartSeconds(url: string | undefined | null): number {
+  if (!url) return 0;
+  const raw = sanitizeInputUrl(url);
+  const timeMatch = raw.match(/[?&#](?:t|start|time_continue)=([0-9hms]+)/i);
+  if (!timeMatch?.[1]) return 0;
+  const token = timeMatch[1].toLowerCase();
+  if (/^\d+$/.test(token)) {
+    const num = parseInt(token, 10);
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  }
+  const hms = token.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i);
+  if (!hms) return 0;
+  const h = parseInt(hms[1] || '0', 10);
+  const m = parseInt(hms[2] || '0', 10);
+  const s = parseInt(hms[3] || '0', 10);
+  const total = h * 3600 + m * 60 + s;
+  return Number.isFinite(total) && total > 0 ? total : 0;
+}
+
+export function buildYouTubeEmbedUrl(
+  ytId: string,
+  options?: { nocookie?: boolean; startSec?: number; autoplay?: boolean }
+): string {
+  const cleanId = (ytId || '').trim();
+  if (!cleanId) return '';
+  const host = options?.nocookie ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
+  const params = new URLSearchParams({
+    rel: '0',
+    modestbranding: '1',
+    playsinline: '1',
+    enablejsapi: '1'
+  });
+  if (options?.autoplay) {
+    params.set('autoplay', '1');
+  }
+  if (options?.startSec && options.startSec > 0) {
+    params.set('start', String(Math.floor(options.startSec)));
+  }
+  if (typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.origin)) {
+    params.set('origin', window.location.origin);
+  }
+  return `${host}/embed/${encodeURIComponent(cleanId)}?${params.toString()}`;
 }
 
 /**

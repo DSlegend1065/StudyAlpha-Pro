@@ -1334,6 +1334,16 @@ body.modal-open #root {
   overflow: hidden !important;
 }
 
+.study-modal-box[data-yt="true"]:not([data-fullscreen="true"]):not([data-rotated-landscape="true"]) .study-video-wrapper {
+  max-height: calc(88dvh - 46px) !important;
+}
+
+@media (min-width: 1024px) {
+  .study-modal-box[data-yt="true"]:not([data-fullscreen="true"]):not([data-rotated-landscape="true"]) .study-video-wrapper {
+    max-height: calc(94dvh - 46px) !important;
+  }
+}
+
 .study-modal-box:not([data-fullscreen="true"]) .study-pdf-wrapper,
 .study-modal-box[data-fullscreen="false"] .study-pdf-wrapper {
   position: relative !important;
