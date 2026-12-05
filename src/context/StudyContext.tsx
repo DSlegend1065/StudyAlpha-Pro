@@ -73,6 +73,12 @@ import {
   saveSaProKeyCodeRequirement
 } from '../services/saProKeyCodeConfigService';
 import {
+  LightsOutConfig,
+  getCachedLightsOutConfig,
+  subscribeToLightsOutConfig,
+  saveLightsOutState
+} from '../services/lightsOutConfigService';
+import {
   DEFAULT_DRIVE_GMAIL,
   getAccessTokenSync,
   subscribeToDriveTokenState,
@@ -154,6 +160,9 @@ interface StudyContextType {
   saProKeyCodeRequired: boolean;
   saProKeyCodeConfig: SaProKeyCodeConfig;
   setSaProKeyCodeRequired: (required: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
+  lightsOutEnabled: boolean;
+  lightsOutConfig: LightsOutConfig;
+  setLightsOutEnabled: (enabled: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
   driveAccessToken: string | null;
   driveConnectedEmail: string | null;
   isDriveSigningIn: boolean;
@@ -728,6 +737,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [saProKeyCodeConfig, setSaProKeyCodeConfig] = useState<SaProKeyCodeConfig>(() =>
     getCachedSaProKeyCodeConfig()
   );
+  const [lightsOutConfig, setLightsOutConfig] = useState<LightsOutConfig>(() =>
+    getCachedLightsOutConfig()
+  );
   const [driveAccessToken, setDriveAccessToken] = useState<string | null>(() => getAccessTokenSync());
   const [driveConnectedEmail, setDriveConnectedEmail] = useState<string | null>(null);
   const [isDriveSigningIn, setIsDriveSigningIn] = useState<boolean>(false);
@@ -742,6 +754,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     const unsub = subscribeToSaProKeyCodeConfig((nextConfig) => {
       setSaProKeyCodeConfig(nextConfig);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeToLightsOutConfig((nextConfig) => {
+      setLightsOutConfig(nextConfig);
     });
     return () => unsub();
   }, []);
@@ -1076,7 +1095,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       await signInWithGoogleAccount();
       try {
         localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+        localStorage.removeItem('study_alpha_telegram_welcomed');
       } catch {}
+      window.dispatchEvent(new CustomEvent('study-alpha-user-logged-in'));
       setIsSignInDeferred(false);
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
@@ -1130,6 +1151,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       try {
         localStorage.removeItem(DEFERRED_SIGNIN_KEY);
+        localStorage.removeItem('study_alpha_telegram_welcomed');
       } catch {}
       setIsSignInDeferred(false);
       setDeviceKeyMismatch(null);
@@ -2413,6 +2435,31 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [isAdmin, authUser?.displayName, authUser?.email]
   );
 
+  const setLightsOutEnabled = useCallback(
+    async (
+      enabled: boolean
+    ): Promise<{ ok: boolean; syncedCloud: boolean; error?: string }> => {
+      if (!isAdmin) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          error: 'Only verified admins can toggle Lights Out mode.'
+        };
+      }
+      const updater = authUser?.displayName || authUser?.email || 'Admin';
+      const result = await saveLightsOutState(enabled, updater);
+      if (result.ok) {
+        setLightsOutConfig(result.config);
+      }
+      return {
+        ok: result.ok,
+        syncedCloud: result.syncedCloud,
+        error: result.error
+      };
+    },
+    [isAdmin, authUser?.displayName, authUser?.email]
+  );
+
   const connectGoogleDriveAccount = useCallback(
     async (preferredEmail: string = DEFAULT_DRIVE_GMAIL): Promise<boolean> => {
       setIsDriveSigningIn(true);
@@ -2670,6 +2717,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       saProKeyCodeRequired: saProKeyCodeConfig.requireSaProKeyCode,
       saProKeyCodeConfig,
       setSaProKeyCodeRequired,
+      lightsOutEnabled: lightsOutConfig.enabled,
+      lightsOutConfig,
+      setLightsOutEnabled,
       driveAccessToken,
       driveConnectedEmail,
       isDriveSigningIn,
@@ -2741,6 +2791,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateStreamWorkerBaseUrl,
       saProKeyCodeConfig,
       setSaProKeyCodeRequired,
+      lightsOutConfig,
+      setLightsOutEnabled,
       driveAccessToken,
       driveConnectedEmail,
       isDriveSigningIn,

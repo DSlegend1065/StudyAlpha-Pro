@@ -28,6 +28,7 @@ import {
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { useStudy } from '../context/StudyContext';
 import { useModalScrollLock } from '../utils/useModalScrollLock';
+import { sanitizeInputUrl } from '../utils/driveUtils';
 
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.85 };
 
@@ -212,7 +213,8 @@ export const LiveClassroomHub: React.FC = () => {
             <div className="divide-y divide-zinc-800/80">
               {activeLiveSessions.map((session) => {
                 const liveUrl =
-                  session.classroomUrl || session.meetUrl || 'https://classroom.google.com';
+                  sanitizeInputUrl(session.classroomUrl || session.meetUrl || '') ||
+                  'https://classroom.google.com';
                 return (
                   <div key={session.id} className="p-5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -386,9 +388,9 @@ export const LiveClassroomHub: React.FC = () => {
 
                 <a
                   href={
-                    activePlayerClass.classroomUrl ||
-                    activePlayerClass.meetUrl ||
-                    'https://classroom.google.com'
+                    sanitizeInputUrl(
+                      activePlayerClass.classroomUrl || activePlayerClass.meetUrl || ''
+                    ) || 'https://classroom.google.com'
                   }
                   target="_blank"
                   rel="noopener noreferrer"
@@ -528,7 +530,8 @@ export const LiveClassroomHub: React.FC = () => {
           <div className="space-y-5">
             {activeLiveSessions.map((session) => {
               const liveUrl =
-                session.classroomUrl || session.meetUrl || 'https://classroom.google.com';
+                sanitizeInputUrl(session.classroomUrl || session.meetUrl || '') ||
+                'https://classroom.google.com';
 
               return (
                 <motion.div
@@ -987,9 +990,9 @@ export const LiveClassroomHub: React.FC = () => {
 
               {(() => {
                 const modalJoinUrl =
-                  activePlayerClass.classroomUrl ||
-                  activePlayerClass.meetUrl ||
-                  'https://classroom.google.com';
+                  sanitizeInputUrl(
+                    activePlayerClass.classroomUrl || activePlayerClass.meetUrl || ''
+                  ) || 'https://classroom.google.com';
                 return (
                   <div className="space-y-2.5">
                     <a

@@ -6,6 +6,127 @@ interface CustomGoogleEmojiProps {
   className?: string;
 }
 
+interface FileEmojiTheme {
+  sheetBg: string;
+  sheetBorder: string;
+  foldColor: string;
+  badgeBg: string;
+  badgeText: string;
+  ext: string;
+  lineColor: string;
+}
+
+const FILE_EMOJI_THEMES: Record<string, FileEmojiTheme> = {
+  lecture: {
+    sheetBg: '#F8FAFC',
+    sheetBorder: '#CBD5E1',
+    foldColor: '#E2E8F0',
+    badgeBg: '#3B82F6',
+    badgeText: '#FFFFFF',
+    ext: 'MP4',
+    lineColor: '#94A3B8'
+  },
+  notes: {
+    sheetBg: '#F8FAFC',
+    sheetBorder: '#CBD5E1',
+    foldColor: '#D1FAE5',
+    badgeBg: '#10B981',
+    badgeText: '#FFFFFF',
+    ext: 'DOC',
+    lineColor: '#94A3B8'
+  },
+  qna: {
+    sheetBg: '#FFFDF7',
+    sheetBorder: '#E2D9C5',
+    foldColor: '#FEF3C7',
+    badgeBg: '#D97706',
+    badgeText: '#FFFFFF',
+    ext: 'Q&A',
+    lineColor: '#CBD5E1'
+  },
+  dpp: {
+    sheetBg: '#FFF9FA',
+    sheetBorder: '#E5CED3',
+    foldColor: '#FFE4E6',
+    badgeBg: '#E11D48',
+    badgeText: '#FFFFFF',
+    ext: 'DPP',
+    lineColor: '#CBD5E1'
+  },
+  test: {
+    sheetBg: '#F8FAFF',
+    sheetBorder: '#CBD5E1',
+    foldColor: '#DBEAFE',
+    badgeBg: '#4F46E5',
+    badgeText: '#FFFFFF',
+    ext: 'TST',
+    lineColor: '#94A3B8'
+  },
+  module: {
+    sheetBg: '#FFFDF9',
+    sheetBorder: '#E5D5C3',
+    foldColor: '#FFEDD5',
+    badgeBg: '#EA580C',
+    badgeText: '#FFFFFF',
+    ext: 'MOD',
+    lineColor: '#CBD5E1'
+  },
+  acp: {
+    sheetBg: '#FAF8FF',
+    sheetBorder: '#D5CEE8',
+    foldColor: '#EDE9FE',
+    badgeBg: '#7C3AED',
+    badgeText: '#FFFFFF',
+    ext: 'ACP',
+    lineColor: '#CBD5E1'
+  },
+  sample_papers: {
+    sheetBg: '#F7FCFC',
+    sheetBorder: '#C7DFDF',
+    foldColor: '#CCFBF1',
+    badgeBg: '#0D9488',
+    badgeText: '#FFFFFF',
+    ext: 'SMP',
+    lineColor: '#94A3B8'
+  },
+  photos: {
+    sheetBg: '#FFF9FC',
+    sheetBorder: '#E6CEE0',
+    foldColor: '#FCE7F3',
+    badgeBg: '#DB2777',
+    badgeText: '#FFFFFF',
+    ext: 'IMG',
+    lineColor: '#CBD5E1'
+  },
+  corn: {
+    sheetBg: '#FFFDF7',
+    sheetBorder: '#E6D6B8',
+    foldColor: '#FEF3C7',
+    badgeBg: '#D97706',
+    badgeText: '#FFFFFF',
+    ext: 'VID',
+    lineColor: '#CBD5E1'
+  },
+  leaks: {
+    sheetBg: '#F7FCFE',
+    sheetBorder: '#C3DCE5',
+    foldColor: '#CFFAFE',
+    badgeBg: '#0891B2',
+    badgeText: '#FFFFFF',
+    ext: 'ARC',
+    lineColor: '#94A3B8'
+  },
+  pdf: {
+    sheetBg: '#FFFFFF',
+    sheetBorder: '#CBD5E1',
+    foldColor: '#FEE2E2',
+    badgeBg: '#DC2626',
+    badgeText: '#FFFFFF',
+    ext: 'PDF',
+    lineColor: '#94A3B8'
+  }
+};
+
 export const CustomGoogleEmoji: React.FC<CustomGoogleEmojiProps> = ({
   id,
   size = 'md',
@@ -19,392 +140,294 @@ export const CustomGoogleEmoji: React.FC<CustomGoogleEmojiProps> = ({
   };
 
   const currentSizeClass = sizeMap[size] || sizeMap.md;
+  const theme = FILE_EMOJI_THEMES[id] || FILE_EMOJI_THEMES.notes;
 
-  switch (id) {
-    case 'module':
-      // 📚 Google-style Stacked Textbooks (Blue & Yellow Books with white page edges)
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <defs>
-            <linearGradient id="book1" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#4285F4" />
-              <stop offset="100%" stopColor="#1967D2" />
-            </linearGradient>
-            <linearGradient id="book2" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FBBC04" />
-              <stop offset="100%" stopColor="#F29900" />
-            </linearGradient>
-            <linearGradient id="bookmark" x1="0" y1="0" x2="0" y2="20" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#EA4335" />
-              <stop offset="100%" stopColor="#C5221F" />
-            </linearGradient>
-          </defs>
-          {/* Bottom Book (Yellow) */}
-          <rect x="8" y="34" width="48" height="20" rx="4" fill="url(#book2)" />
-          <rect x="14" y="38" width="40" height="12" rx="2" fill="#FFFFFF" opacity="0.95" />
-          <path d="M16 42H50" stroke="#E8EAED" strokeWidth="2" strokeLinecap="round" />
-          <path d="M16 46H44" stroke="#E8EAED" strokeWidth="2" strokeLinecap="round" />
-          {/* Top Book (Blue) */}
-          <rect x="6" y="12" width="48" height="20" rx="4" fill="url(#book1)" transform="rotate(-6 30 22)" />
-          <rect x="12" y="16" width="40" height="12" rx="2" fill="#FFFFFF" transform="rotate(-6 30 22)" />
-          {/* Red Ribbon Bookmark */}
-          <path d="M22 12V28L27 24L32 28V12H22Z" fill="url(#bookmark)" />
-        </svg>
-      );
-
-    case 'notes':
-      // 📝 Google-style Yellow Lined Notepad & Red Pencil
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <defs>
-            <linearGradient id="padGrad" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FEF08A" />
-              <stop offset="100%" stopColor="#FACC15" />
-            </linearGradient>
-            <linearGradient id="pencilGrad" x1="0" y1="0" x2="30" y2="30" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#EA4335" />
-              <stop offset="100%" stopColor="#B31412" />
-            </linearGradient>
-          </defs>
-          {/* Notepad Body */}
-          <rect x="10" y="8" width="40" height="50" rx="6" fill="url(#padGrad)" stroke="#EAB308" strokeWidth="2" />
-          <rect x="10" y="8" width="40" height="10" rx="4" fill="#334155" />
-          {/* Paper Lines */}
-          <line x1="18" y1="26" x2="42" y2="26" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
-          <line x1="18" y1="34" x2="42" y2="34" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
-          <line x1="18" y1="42" x2="36" y2="42" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
-          {/* Red Pencil */}
-          <path d="M44 14L54 24L30 48L20 50L22 40L44 14Z" fill="url(#pencilGrad)" />
-          <polygon points="20,50 22,40 30,48" fill="#FDE047" />
-          <polygon points="20,50 23,45 25,47" fill="#1E293B" />
-        </svg>
-      );
-
-    case 'dpp':
-      // 🎯 Google-style Target Bullseye & Dart
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          {/* Outer Ring */}
-          <circle cx="32" cy="32" r="28" fill="#EA4335" />
-          {/* Middle Ring */}
-          <circle cx="32" cy="32" r="20" fill="#FFFFFF" />
-          {/* Inner Ring */}
-          <circle cx="32" cy="32" r="13" fill="#4285F4" />
-          {/* Center Target */}
-          <circle cx="32" cy="32" r="6" fill="#FBBC04" />
-          {/* Dart Shaft */}
-          <path d="M46 18L32 32" stroke="#1E293B" strokeWidth="3" strokeLinecap="round" />
-          <polygon points="46,18 54,10 52,20" fill="#34A853" />
-          <polygon points="46,18 54,10 44,12" fill="#34A853" />
-        </svg>
-      );
-
-    case 'test':
-      // 🏆 Google-style Golden Trophy Cup with Star
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <defs>
-            <linearGradient id="gold" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFE066" />
-              <stop offset="50%" stopColor="#F59E0B" />
-              <stop offset="100%" stopColor="#D97706" />
-            </linearGradient>
-          </defs>
-          {/* Trophy Handles */}
-          <path d="M12 18C8 18 6 26 12 32C18 38 22 34 22 34" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" fill="none" />
-          <path d="M52 18C56 18 58 26 52 32C46 38 42 34 42 34" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" fill="none" />
-          {/* Main Cup Body */}
-          <path d="M16 10H48V28C48 38 40 44 32 44C24 44 16 38 16 28V10Z" fill="url(#gold)" />
-          {/* Stem & Base */}
-          <rect x="28" y="44" width="8" height="8" fill="#D97706" />
-          <rect x="20" y="52" width="24" height="6" rx="2" fill="#78350F" />
-          {/* Star Emblem */}
-          <path d="M32 18L34.5 23L40 23.8L36 27.7L37 33L32 30.3L27 33L28 27.7L24 23.8L29.5 23L32 18Z" fill="#FFFFFF" />
-        </svg>
-      );
-
-    case 'lecture':
-      // 🎬 Google-style Cinema Clapboard with Video Play Button
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <defs>
-            <linearGradient id="clap" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#8B5CF6" />
-              <stop offset="100%" stopColor="#6D28D9" />
-            </linearGradient>
-          </defs>
-          {/* Base Clapboard */}
-          <rect x="8" y="22" width="48" height="34" rx="6" fill="url(#clap)" />
-          {/* Top Stripes Bar */}
-          <rect x="8" y="10" width="48" height="10" rx="3" fill="#1E293B" />
-          <path d="M14 10L22 20M26 10L34 20M38 10L46 20" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-          {/* Play Triangle */}
-          <polygon points="28,30 42,39 28,48" fill="#38BDF8" />
-        </svg>
-      );
-
-    case 'photos':
-      // 🖼️ Google-style Sun & Mountain Photo Frame
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <rect x="8" y="10" width="48" height="44" rx="6" fill="#38BDF8" stroke="#0284C7" strokeWidth="2" />
-          <circle cx="22" cy="24" r="6" fill="#FACC15" />
-          <polygon points="8,54 26,30 40,46 48,36 56,54" fill="#16A34A" />
-          <polygon points="22,54 36,36 56,54" fill="#22C55E" opacity="0.8" />
-        </svg>
-      );
-
-    case 'acp':
-      // ⚡ Google-style Glowing Lightning Bolt
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <defs>
-            <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FDE047" />
-              <stop offset="100%" stopColor="#EAB308" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M36 6L14 34H32L28 58L50 30H32L36 6Z"
-            fill="url(#bolt)"
-            stroke="#CA8A04"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-        </svg>
-      );
-
-    case 'qna':
-      // 💡 Google-style Light Bulb
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <path
-            d="M32 8C20.954 8 12 16.954 12 28C12 35.1 15.7 41.3 21.3 44.8L23 50H41L42.7 44.8C48.3 41.3 52 35.1 52 28C52 16.954 43.046 8 32 8Z"
-            fill="#FACC15"
-          />
-          <rect x="23" y="52" width="18" height="4" rx="1" fill="#94A3B8" />
-          <rect x="25" y="58" width="14" height="3" rx="1.5" fill="#64748B" />
-          <path d="M28 28C28 25.8 29.8 24 32 24" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-      );
-
-    case 'sample_papers':
-      // 📜 Google-style Exam Paper with Green A+ Badge
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <rect x="12" y="8" width="40" height="48" rx="5" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="2" />
-          <line x1="20" y1="18" x2="44" y2="18" stroke="#64748B" strokeWidth="2.5" strokeLinecap="round" />
-          <line x1="20" y1="26" x2="44" y2="26" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
-          <line x1="20" y1="34" x2="36" y2="34" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
-          <circle cx="42" cy="42" r="10" fill="#22C55E" />
-          <text x="36" y="46" fill="#FFFFFF" fontSize="11" fontWeight="900" fontFamily="sans-serif">A+</text>
-        </svg>
-      );
-
-    case 'corn':
-      // 🍿 Google-style Popcorn Bucket
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          {/* Popcorn Kernels */}
-          <circle cx="24" cy="18" r="8" fill="#FDE047" />
-          <circle cx="32" cy="14" r="9" fill="#FEF08A" />
-          <circle cx="40" cy="18" r="8" fill="#FDE047" />
-          {/* Bucket Base */}
-          <polygon points="16,24 20,58 44,58 48,24" fill="#EA4335" />
-          <polygon points="22,24 24,58 30,58 28,24" fill="#FFFFFF" />
-          <polygon points="36,24 34,58 40,58 42,24" fill="#FFFFFF" />
-        </svg>
-      );
-
-    case 'leaks':
-      // 🔥 Google-style Burning Flame
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <path
-            d="M32 6C32 6 20 22 20 36C20 45.9 25.4 54 32 58C38.6 54 44 45.9 44 36C44 22 32 6 32 6Z"
-            fill="#EA4335"
-          />
-          <path
-            d="M32 20C32 20 25 30 25 38C25 43.5 28 48 32 50C36 48 39 43.5 39 38C39 30 32 20 32 20Z"
-            fill="#FBBC04"
-          />
-        </svg>
-      );
-
-    case 'pdf':
-      // 📄 Premium Liquid Glass PDF Document Emblem (frosted crystalline sheet + luminous ruby PDF glass pill)
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-label="PDF Document"
-          className={`${currentSizeClass} ${className} select-none`}
-        >
-          <defs>
-            <linearGradient id="pdfGlassBody" x1="10" y1="5" x2="54" y2="59" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-              <stop offset="48%" stopColor="#E6F4FF" stopOpacity="0.82" />
-              <stop offset="100%" stopColor="#BAE6FD" stopOpacity="0.68" />
-            </linearGradient>
-            <linearGradient id="pdfGlassRim" x1="8" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
-              <stop offset="45%" stopColor="#7DD3FC" stopOpacity="0.78" />
-              <stop offset="100%" stopColor="#FDA4AF" stopOpacity="0.72" />
-            </linearGradient>
-            <linearGradient id="pdfGlassSheen" x1="10" y1="6" x2="42" y2="38" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.82" />
-              <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.16" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </linearGradient>
-            <linearGradient id="pdfGlassFold" x1="38" y1="6" x2="53" y2="21" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#7DD3FC" stopOpacity="0.62" />
-            </linearGradient>
-            <linearGradient id="pdfGlassBadge" x1="6" y1="29" x2="56" y2="48" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FB7185" stopOpacity="0.96" />
-              <stop offset="50%" stopColor="#F43F5E" stopOpacity="0.94" />
-              <stop offset="100%" stopColor="#E11D48" stopOpacity="0.98" />
-            </linearGradient>
-            <linearGradient id="pdfBadgeSpecular" x1="8" y1="30" x2="8" y2="38" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.65" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </linearGradient>
-            <radialGradient id="pdfBottomAura" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#F43F5E" stopOpacity="0.34" />
-              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          {/* Soft Refractive Aura Underneath */}
-          <ellipse cx="32" cy="57" rx="20" ry="4.5" fill="url(#pdfBottomAura)" />
-          {/* Frosted Liquid Glass Document Sheet */}
-          <path
-            d="M15 6H38.5L53 20.5V51.5C53 55.0899 50.0899 58 46.5 58H15C11.4101 58 8.5 55.0899 8.5 51.5V12.5C8.5 8.91015 11.4101 6 15 6Z"
-            fill="url(#pdfGlassBody)"
-            stroke="url(#pdfGlassRim)"
-            strokeWidth="2"
-          />
-          {/* Top-Left Diagonal Liquid Specular Reflection */}
-          <path
-            d="M15 7.5H37.2L10 34.7V12.5C10 9.73858 12.2386 7.5 15 7.5Z"
-            fill="url(#pdfGlassSheen)"
-          />
-          {/* Inner Frosted Hairline Rim */}
-          <path
-            d="M15 8.5H37.8L50.5 21.2V51.5C50.5 53.7091 48.7091 55.5 46.5 55.5H15C12.7909 55.5 11 53.7091 11 51.5V12.5C11 10.2909 12.7909 8.5 15 8.5Z"
-            stroke="#FFFFFF"
-            strokeOpacity="0.58"
-            strokeWidth="1"
-          />
-          {/* Translucent Glass Folded Corner */}
-          <path
-            d="M38.5 6V15.5C38.5 18.2614 40.7386 20.5 43.5 20.5H53L38.5 6Z"
-            fill="url(#pdfGlassFold)"
-            stroke="#FFFFFF"
-            strokeOpacity="0.85"
-            strokeWidth="1.1"
-            strokeLinejoin="round"
-          />
-          {/* Crisp Frosted Content Bars */}
-          <rect x="16" y="14.5" width="16" height="2.8" rx="1.4" fill="#38BDF8" fillOpacity="0.55" />
-          <rect x="16" y="21" width="26" height="2.8" rx="1.4" fill="#64748B" fillOpacity="0.34" />
-          <rect x="16" y="50.5" width="28" height="2.5" rx="1.25" fill="#64748B" fillOpacity="0.28" />
-          {/* Luminous Liquid Glass Ruby-Crimson "PDF" Pill */}
-          <rect
-            x="5.5"
-            y="28.5"
-            width="50"
-            height="18"
-            rx="9"
-            fill="url(#pdfGlassBadge)"
-            stroke="#FFFFFF"
-            strokeOpacity="0.72"
-            strokeWidth="1.2"
-          />
-          {/* Glossy Liquid Glass Specular Strip on Pill */}
-          <rect x="8.5" y="30" width="44" height="6.5" rx="3.25" fill="url(#pdfBadgeSpecular)" />
+  const renderInnerGlyph = () => {
+    switch (id) {
+      case 'lecture':
+      case 'corn':
+        return <polygon points="27,16 39,23 27,30" fill={theme.badgeBg} opacity="0.88" />;
+      case 'notes':
+        return (
+          <>
+            <line x1="19" y1="18" x2="34" y2="18" stroke={theme.lineColor} strokeWidth="2.4" strokeLinecap="round" />
+            <line x1="19" y1="24" x2="43" y2="24" stroke={theme.lineColor} strokeWidth="2.4" strokeLinecap="round" />
+            <line x1="19" y1="30" x2="39" y2="30" stroke={theme.lineColor} strokeWidth="2.4" strokeLinecap="round" />
+          </>
+        );
+      case 'qna':
+        return (
           <text
-            x="30.5"
-            y="41.4"
+            x="31"
+            y="28"
             textAnchor="middle"
-            fill="#FFFFFF"
-            fontSize="11.5"
-            fontWeight="900"
-            letterSpacing="1.1"
-            fontFamily="'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif"
+            fill={theme.badgeBg}
+            fontSize="16"
+            fontWeight="800"
+            fontFamily="system-ui, sans-serif"
           >
-            PDF
+            ?
           </text>
-        </svg>
-      );
+        );
+      case 'dpp':
+        return (
+          <>
+            <circle cx="31" cy="23" r="7" stroke={theme.badgeBg} strokeWidth="2.2" fill="none" />
+            <circle cx="31" cy="23" r="2.8" fill={theme.badgeBg} />
+          </>
+        );
+      case 'test':
+        return (
+          <path
+            d="M31 15L33.2 19.6L38.2 20.3L34.6 23.8L35.4 28.8L31 26.4L26.6 28.8L27.4 23.8L23.8 20.3L28.8 19.6L31 15Z"
+            fill={theme.badgeBg}
+            opacity="0.9"
+          />
+        );
+      case 'acp':
+        return (
+          <path
+            d="M33 14L25 24H31L29 32L37 22H31L33 14Z"
+            fill={theme.badgeBg}
+            strokeLinejoin="round"
+          />
+        );
+      case 'photos':
+        return (
+          <>
+            <circle cx="24" cy="20" r="3" fill="#F59E0B" />
+            <polygon points="20,30 27,22 33,27 37,23 43,30" fill={theme.badgeBg} opacity="0.82" />
+          </>
+        );
+      case 'sample_papers':
+      case 'module':
+      case 'pdf':
+      default:
+        return (
+          <>
+            <line x1="19" y1="18" x2="34" y2="18" stroke={theme.lineColor} strokeWidth="2.4" strokeLinecap="round" />
+            <line x1="19" y1="24" x2="43" y2="24" stroke={theme.lineColor} strokeWidth="2.4" strokeLinecap="round" />
+            <line x1="19" y1="30" x2="36" y2="30" stroke={theme.lineColor} strokeWidth="2.4" strokeLinecap="round" />
+          </>
+        );
+    }
+  };
 
-    default:
-      return (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className={`${currentSizeClass} ${className} filter drop-shadow-md select-none`}
-        >
-          <rect x="12" y="10" width="40" height="44" rx="5" fill="#3B82F6" />
-          <line x1="20" y1="20" x2="44" y2="20" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
-          <line x1="20" y1="28" x2="44" y2="28" stroke="#E0E7FF" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      );
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label={`${theme.ext} File`}
+      className={`${currentSizeClass} ${className} select-none`}
+    >
+      {/* Flat Clean Folded-Corner File Sheet */}
+      <path
+        d="M16 7H39L51 19V51C51 54.3137 48.3137 57 45 57H16C12.6863 57 10 54.3137 10 51V13C10 9.68629 12.6863 7 16 7Z"
+        fill={theme.sheetBg}
+        stroke={theme.sheetBorder}
+        strokeWidth="2"
+      />
+      {/* Corner Fold */}
+      <path
+        d="M39 7V15C39 17.2091 40.7909 19 43 19H51L39 7Z"
+        fill={theme.foldColor}
+        stroke={theme.sheetBorder}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Clean Subtle Inner Motif */}
+      {renderInnerGlyph()}
+      {/* Simple Solid File Format Strip */}
+      <rect x="6" y="34" width="44" height="17" rx="5" fill={theme.badgeBg} />
+      <text
+        x="28"
+        y="46.2"
+        textAnchor="middle"
+        fill={theme.badgeText}
+        fontSize="10.5"
+        fontWeight="800"
+        letterSpacing="0.8"
+        fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+      >
+        {theme.ext}
+      </text>
+    </svg>
+  );
+};
+
+interface SubjectFolderEmojiTheme {
+  backColor: string;
+  frontColor: string;
+  paperColor: string;
+  strokeColor: string;
+  glyphColor: string;
+  tag: string;
+}
+
+const SUBJECT_FOLDER_THEMES: Record<string, SubjectFolderEmojiTheme> = {
+  math: {
+    backColor: '#2563EB',
+    frontColor: '#60A5FA',
+    paperColor: '#EFF6FF',
+    strokeColor: '#1D4ED8',
+    glyphColor: '#1E3A8A',
+    tag: 'MTH'
+  },
+  physics: {
+    backColor: '#4F46E5',
+    frontColor: '#818CF8',
+    paperColor: '#EEF2FF',
+    strokeColor: '#4338CA',
+    glyphColor: '#312E81',
+    tag: 'PHY'
+  },
+  chemistry: {
+    backColor: '#0D9488',
+    frontColor: '#5EEAD4',
+    paperColor: '#F0FDFA',
+    strokeColor: '#0F766E',
+    glyphColor: '#134E4A',
+    tag: 'CHM'
+  },
+  biology: {
+    backColor: '#059669',
+    frontColor: '#6EE7B7',
+    paperColor: '#ECFDF5',
+    strokeColor: '#047857',
+    glyphColor: '#064E3B',
+    tag: 'BIO'
+  },
+  science: {
+    backColor: '#0284C7',
+    frontColor: '#7DD3FC',
+    paperColor: '#F0F9FF',
+    strokeColor: '#0369A1',
+    glyphColor: '#0C4A6E',
+    tag: 'SCI'
+  },
+  sst: {
+    backColor: '#D97706',
+    frontColor: '#FCD34D',
+    paperColor: '#FFFBEB',
+    strokeColor: '#B45309',
+    glyphColor: '#78350F',
+    tag: 'SST'
+  },
+  english: {
+    backColor: '#E11D48',
+    frontColor: '#FDA4AF',
+    paperColor: '#FFF1F2',
+    strokeColor: '#BE123C',
+    glyphColor: '#881337',
+    tag: 'ENG'
+  },
+  hindi: {
+    backColor: '#EA580C',
+    frontColor: '#FDBA74',
+    paperColor: '#FFF7ED',
+    strokeColor: '#C2410C',
+    glyphColor: '#7C2D12',
+    tag: 'HIN'
+  },
+  hindi_b: {
+    backColor: '#DC2626',
+    frontColor: '#FCA5A5',
+    paperColor: '#FEF2F2',
+    strokeColor: '#B91C1C',
+    glyphColor: '#7F1D1D',
+    tag: 'H-B'
+  },
+  sanskrit: {
+    backColor: '#B45309',
+    frontColor: '#FDE68A',
+    paperColor: '#FFFBEB',
+    strokeColor: '#92400E',
+    glyphColor: '#78350F',
+    tag: 'SKT'
+  },
+  it: {
+    backColor: '#0891B2',
+    frontColor: '#67E8F9',
+    paperColor: '#ECFEFF',
+    strokeColor: '#0E7490',
+    glyphColor: '#164E63',
+    tag: 'IT'
+  },
+  marathon: {
+    backColor: '#C2410C',
+    frontColor: '#FB923C',
+    paperColor: '#FFF7ED',
+    strokeColor: '#9A3412',
+    glyphColor: '#7C2D12',
+    tag: 'MRN'
+  },
+  default: {
+    backColor: '#475569',
+    frontColor: '#94A3B8',
+    paperColor: '#F8FAFC',
+    strokeColor: '#334155',
+    glyphColor: '#1E293B',
+    tag: 'SUB'
   }
+};
+
+export function normalizeSubjectEmojiKey(subjectId: string, title?: string): string {
+  const cleaned = subjectId.toLowerCase().replace(/^(udaan|p45|abhay|aarambh|ar27|snf)_/, '');
+  if (SUBJECT_FOLDER_THEMES[cleaned]) return cleaned;
+  const t = (title || '').toLowerCase();
+  if (t.includes('math')) return 'math';
+  if (t.includes('physic')) return 'physics';
+  if (t.includes('chem')) return 'chemistry';
+  if (t.includes('bio')) return 'biology';
+  if (t.includes('science') && !t.includes('social')) return 'science';
+  if (t.includes('social') || t.includes('sst') || t.includes('history') || t.includes('geo')) return 'sst';
+  if (t.includes('english')) return 'english';
+  if (t.includes('hindi b') || t.includes('hindi-b')) return 'hindi_b';
+  if (t.includes('hindi')) return 'hindi';
+  if (t.includes('sanskrit')) return 'sanskrit';
+  if (t.includes('it') || t.includes('computer') || t.includes('info')) return 'it';
+  if (t.includes('marathon') || t.includes('one shot')) return 'marathon';
+  return 'default';
+}
+
+export const CustomSubjectFolderEmoji: React.FC<{
+  subjectId: string;
+  title?: string;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  className?: string;
+}> = ({ subjectId, title = '', size = 'xl', className = '' }) => {
+  const sizeMap = {
+    sm: 'w-8 h-8',
+    md: 'w-11 h-11',
+    lg: 'w-14 h-14',
+    xl: 'w-16 h-16 sm:w-20 sm:h-20'
+  };
+  const key = normalizeSubjectEmojiKey(subjectId, title);
+  const theme = SUBJECT_FOLDER_THEMES[key] || SUBJECT_FOLDER_THEMES.default;
+
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label={title ? `${title} Folder` : 'Subject Folder'}
+      className={`${sizeMap[size] || sizeMap.xl} ${className} select-none`}
+    >
+      {/* Back Folder Tab */}
+      <path
+        d="M8 17C8 13.6863 10.6863 11 14 11H24.6C26.3 11 27.9 11.8 28.9 13.2L31.4 16.5H50C53.3137 16.5 56 19.1863 56 22.5V47C56 50.3137 53.3137 53 50 53H14C10.6863 53 8 50.3137 8 47V17Z"
+        fill={theme.backColor}
+      />
+      {/* Subtle Paper Sheet Peeking Inside */}
+      <rect x="13" y="19" width="38" height="10" rx="3" fill={theme.paperColor} opacity="0.92" />
+      {/* Clean Flat Front Folder Pocket (No Engraving / Artwork) */}
+      <path
+        d="M7 26.5C7 23.7386 9.23858 21.5 12 21.5H52C54.7614 21.5 57 23.7386 57 26.5L55.2 48.2C54.96 51.05 52.58 53.2 49.72 53.2H14.28C11.42 53.2 9.04 51.05 8.8 48.2L7 26.5Z"
+        fill={theme.frontColor}
+        stroke={theme.strokeColor}
+        strokeWidth="1.5"
+      />
+    </svg>
+  );
 };

@@ -54,7 +54,54 @@ export function buildPdfCacheKey(rawUrl: string | undefined | null): string {
   return '';
 }
 
+export interface PdfMetaInfo {
+  totalBytes: number;
+  supportsRanges: boolean;
+  tooLargeForPreview: boolean;
+  previewLimitBytes: number;
+}
+
+export const PDF_PREVIEW_LIMIT_BYTES = 24 * 1024 * 1024;
+const PDF_META_CLIENT_CACHE = new Map<string, { meta: PdfMetaInfo; expiresAt: number }>();
+const PDF_META_INFLIGHT = new Map<string, Promise<PdfMetaInfo | null>>();
+
 export function buildPdfStreamProxyUrl(
+  rawUrl: string | undefined | null,
+  options?: {
+    fileId?: string;
+    resourceKey?: string;
+    ticket?: string;
+    download?: boolean;
+    filename?: string;
+  }
+): string {
+  if (backendPdfProxyState === false) return '';
+  const clean = (rawUrl || '').trim();
+  if (!clean || isCloudFileUrl(clean) || /\/folders\//i.test(clean)) return '';
+
+  const driveId = (options?.fileId || extractDriveFileId(clean) || '').trim();
+  if (driveId) {
+    const docType = extractGoogleDocKind(clean);
+    const rk = (options?.resourceKey || extractGoogleDriveResourceKey(clean) || '').trim();
+    const params = new URLSearchParams({ id: driveId, docType });
+    if (rk) params.set('rk', rk);
+    if (options?.ticket?.trim()) params.set('ticket', options.ticket.trim());
+    if (options?.download) params.set('download', '1');
+    if (options?.filename?.trim()) params.set('filename', options.filename.trim());
+    return `/api/pdf/stream?${params.toString()}`;
+  }
+
+  if (/^https?:\/\//i.test(clean)) {
+    const params = new URLSearchParams({ url: clean });
+    if (options?.download) params.set('download', '1');
+    if (options?.filename?.trim()) params.set('filename', options.filename.trim());
+    return `/api/pdf/stream?${params.toString()}`;
+  }
+
+  return '';
+}
+
+export function buildPdfMetaProxyUrl(
   rawUrl: string | undefined | null,
   options?: {
     fileId?: string;
@@ -73,15 +120,102 @@ export function buildPdfStreamProxyUrl(
     const params = new URLSearchParams({ id: driveId, docType });
     if (rk) params.set('rk', rk);
     if (options?.ticket?.trim()) params.set('ticket', options.ticket.trim());
-    return `/api/pdf/stream?${params.toString()}`;
+    return `/api/pdf/meta?${params.toString()}`;
   }
 
   if (/^https?:\/\//i.test(clean)) {
     const params = new URLSearchParams({ url: clean });
-    return `/api/pdf/stream?${params.toString()}`;
+    return `/api/pdf/meta?${params.toString()}`;
   }
 
   return '';
+}
+
+export function getCachedPdfMetaSync(rawUrl: string | undefined | null): PdfMetaInfo | null {
+  const key = buildPdfCacheKey(rawUrl);
+  if (!key) return null;
+  const cached = PDF_META_CLIENT_CACHE.get(key);
+  if (!cached || cached.expiresAt <= Date.now()) {
+    if (cached) PDF_META_CLIENT_CACHE.delete(key);
+    return null;
+  }
+  return cached.meta;
+}
+
+export async function fetchPdfMeta(
+  rawUrl: string | undefined | null,
+  options?: {
+    fileId?: string;
+    resourceKey?: string;
+    ticket?: string;
+  }
+): Promise<PdfMetaInfo | null> {
+  if (backendPdfProxyState === false) return null;
+  const cacheKey = buildPdfCacheKey(rawUrl);
+  if (cacheKey) {
+    const cached = PDF_META_CLIENT_CACHE.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.meta;
+    }
+  }
+
+  const metaUrl = buildPdfMetaProxyUrl(rawUrl, options);
+  if (!metaUrl) return null;
+
+  const inflightKey = cacheKey || metaUrl;
+  const existing = PDF_META_INFLIGHT.get(inflightKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 8_000);
+    try {
+      const resp = await fetch(metaUrl, {
+        method: 'GET',
+        credentials: 'same-origin',
+        signal: ctrl.signal
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!resp.ok || !ct.includes('application/json')) {
+        if (ct.includes('text/html')) {
+          markBackendPdfProxyUnavailable();
+        }
+        return null;
+      }
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        totalBytes?: number;
+        supportsRanges?: boolean;
+        tooLargeForPreview?: boolean;
+        previewLimitBytes?: number;
+      };
+      if (!data?.ok) return null;
+      markBackendPdfProxyAvailable();
+      const totalBytes = Number(data.totalBytes || 0);
+      const previewLimitBytes = Number(data.previewLimitBytes || PDF_PREVIEW_LIMIT_BYTES);
+      const meta: PdfMetaInfo = {
+        totalBytes: Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : 0,
+        supportsRanges: Boolean(data.supportsRanges),
+        tooLargeForPreview: Boolean(data.tooLargeForPreview || totalBytes > previewLimitBytes),
+        previewLimitBytes
+      };
+      if (cacheKey && meta.totalBytes > 0) {
+        PDF_META_CLIENT_CACHE.set(cacheKey, {
+          meta,
+          expiresAt: Date.now() + 10 * 60 * 1000
+        });
+      }
+      return meta;
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+      PDF_META_INFLIGHT.delete(inflightKey);
+    }
+  })();
+
+  PDF_META_INFLIGHT.set(inflightKey, task);
+  return task;
 }
 
 const PDF_PAGE_STORAGE_PREFIX = 'studypulse_pdf_page:';

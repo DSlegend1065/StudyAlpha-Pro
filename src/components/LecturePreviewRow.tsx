@@ -49,7 +49,8 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
   });
 
   const chapterLabel =
-    material.chapter && material.chapter.trim().toLowerCase() !== 'general'
+    material.chapter &&
+    !['general', 'study notes'].includes(material.chapter.trim().toLowerCase())
       ? material.chapter.trim()
       : null;
   const formattedDate = formatLectureDate(material.createdAt);
@@ -59,14 +60,10 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
 
   return (
     <motion.div
-      initial={isLowEndDevice ? { opacity: 1 } : { opacity: 0, y: 8 }}
+      initial={isLowEndDevice ? { opacity: 1 } : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={
-        isLowEndDevice
-          ? { duration: 0.08 }
-          : { duration: 0.18, delay: Math.min(index * 0.015, 0.12), ease: [0.16, 1, 0.36, 1] }
-      }
-      whileTap={{ scale: 0.992 }}
+      transition={{ duration: 0.1, ease: [0.2, 0, 0, 1] }}
+      whileTap={{ scale: 0.985, transition: { duration: 0.06 } }}
       role="button"
       tabIndex={0}
       aria-label={`Play lecture ${material.title}`}
@@ -81,12 +78,12 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
       onMouseEnter={onWarm}
       onFocus={onWarm}
       onTouchStart={onWarm}
-      className={`group relative w-full flex items-center gap-3 sm:gap-4 rounded-[18px] sm:rounded-[20px] p-2.5 sm:p-3.5 cursor-pointer transition-all duration-200 select-none focus-visible:outline-none ${
+      className={`group relative w-full flex items-center gap-3 sm:gap-4 rounded-[18px] sm:rounded-[20px] p-2.5 sm:p-3.5 cursor-pointer transition-[border-color,background-color,box-shadow] duration-100 select-none focus-visible:outline-none ${
         isOld
           ? 'bg-[#111111] border border-zinc-800/90 hover:border-violet-500/55 hover:bg-[#15151a] hover:shadow-[0_8px_24px_rgba(109,91,255,0.14)] focus-visible:ring-2 focus-visible:ring-violet-500/70'
           : isSudharshan
           ? 'bg-[#0E1015] border border-amber-500/20 shadow-[0_8px_24px_rgba(0,0,0,0.45)] hover:border-amber-400/65 hover:bg-[#13161E] focus-visible:ring-2 focus-visible:ring-amber-500/70'
-          : 'liquid-acrylic-card hover:border-sky-400/70 hover:bg-white/95 focus-visible:ring-2 focus-visible:ring-sky-500/70'
+          : 'liquid-acrylic-card hover:border-sky-400/70 hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500/70'
       }`}
     >
       {/* Left Thumbnail Box */}

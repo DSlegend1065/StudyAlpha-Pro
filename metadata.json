@@ -3,5 +3,8 @@
   "description": "Premium real-time study notes, video lectures, and live study materials app with admin portal for instant live reordering.",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "requestFramePermissions": [
+    "microphone"
   ]
 }

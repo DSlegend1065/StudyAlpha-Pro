@@ -31,26 +31,42 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
   const [resolvedCloudUrl, setResolvedCloudUrl] = useState<string>(() =>
     isCloudPhoto ? getCloudFileObjectUrlSync(rawUrl)?.objectUrl || '' : ''
   );
+  const [isResolvingCloud, setIsResolvingCloud] = useState<boolean>(
+    () => isCloudPhoto && !getCloudFileObjectUrlSync(rawUrl)?.objectUrl
+  );
 
   useEffect(() => {
     setIsLoaded(false);
     setHasError(false);
     if (!isCloudPhoto) {
       setResolvedCloudUrl('');
+      setIsResolvingCloud(false);
+      if (!rawUrl.trim()) {
+        setHasError(true);
+      }
       return;
     }
     const cached = getCloudFileObjectUrlSync(rawUrl);
     if (cached?.objectUrl) {
       setResolvedCloudUrl(cached.objectUrl);
+      setIsResolvingCloud(false);
       return;
     }
     let cancelled = false;
+    setIsResolvingCloud(true);
     resolveCloudFileToObjectUrl(rawUrl)
       .then((res) => {
-        if (!cancelled) setResolvedCloudUrl(res?.objectUrl || '');
+        if (cancelled) return;
+        const url = res?.objectUrl || '';
+        setResolvedCloudUrl(url);
+        setIsResolvingCloud(false);
+        if (!url) setHasError(true);
       })
       .catch(() => {
-        if (!cancelled) setHasError(true);
+        if (!cancelled) {
+          setIsResolvingCloud(false);
+          setHasError(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -76,11 +92,16 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
     onClose();
   };
 
-  const resolvedPhotoUrl = isCloudPhoto
-    ? resolvedCloudUrl
-    : rawUrl.includes('drive.google.com')
-    ? rawUrl.replace(/\/view.*$/, '/preview').replace(/\/preview.*$/, '/preview')
-    : rawUrl;
+  const resolveDrivePreviewUrl = (url: string): string => {
+    if (!url.includes('drive.google.com')) return url;
+    const idMatch = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    if (idMatch?.[1]) {
+      return `https://drive.google.com/file/d/${idMatch[1]}/preview`;
+    }
+    return url.replace(/\/view.*$/, '/preview').replace(/\/preview.*$/, '/preview');
+  };
+
+  const resolvedPhotoUrl = isCloudPhoto ? resolvedCloudUrl : resolveDrivePreviewUrl(rawUrl);
   const isDriveEmbed = !isCloudPhoto && resolvedPhotoUrl.includes('drive.google.com');
 
   return createPortal(
@@ -168,6 +189,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
             <img
               src={resolvedPhotoUrl}
               alt={material.title}
+              referrerPolicy="no-referrer"
               onLoad={() => setIsLoaded(true)}
               onError={() => setHasError(true)}
               className={`max-w-full max-h-full object-contain rounded-xl transition-opacity duration-200 ${
@@ -176,7 +198,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
             />
           ) : null}
 
-          {!isLoaded && !hasError && !isDriveEmbed && (
+          {(!isLoaded || isResolvingCloud) && !hasError && !isDriveEmbed && (resolvedPhotoUrl || isResolvingCloud) && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/50 pointer-events-none">
               <div
                 className={`w-8 h-8 border-2 ${

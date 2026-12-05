@@ -74,7 +74,10 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
             rel="noopener noreferrer"
             onClick={(e) => {
               e.stopPropagation();
-              onClose();
+              try {
+                localStorage.setItem('study_alpha_telegram_welcomed', 'true');
+              } catch {}
+              window.setTimeout(onClose, 180);
             }}
             className="no-liquid flex items-center justify-center gap-2 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors shadow-[0_4px_14px_rgba(16,185,129,0.28)]"
           >
@@ -135,7 +138,10 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
             rel="noopener noreferrer"
             onClick={(e) => {
               e.stopPropagation();
-              onClose();
+              try {
+                localStorage.setItem('study_alpha_telegram_welcomed', 'true');
+              } catch {}
+              window.setTimeout(onClose, 180);
             }}
             className="liquid-btn w-full flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide shadow-md shadow-sky-500/20 cursor-pointer"
           >

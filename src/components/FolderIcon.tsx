@@ -20,9 +20,300 @@ import {
   FileCheck,
   Image as ImageIcon
 } from 'lucide-react';
-import { CustomGoogleEmoji } from './CustomGoogleEmoji';
+import {
+  CustomGoogleEmoji,
+  CustomSubjectFolderEmoji,
+  normalizeSubjectEmojiKey
+} from './CustomGoogleEmoji';
 import { ProgressiveFolderImage } from './ProgressiveFolderImage';
 import { MpsDpVideo } from './MpsDpVideo';
+
+interface FadedDpPalette {
+  lightWash: string;
+  darkWash: string;
+  accentTint: string;
+  defaultBlurredBg: string;
+}
+
+const FADED_DP_PALETTES: Record<string, FadedDpPalette> = {
+  lecture: {
+    lightWash: 'rgba(226, 238, 252, 0.80)',
+    darkWash: 'rgba(30, 42, 64, 0.78)',
+    accentTint: '#2563EB',
+    defaultBlurredBg: '/lecture-dp.jpg'
+  },
+  notes: {
+    lightWash: 'rgba(224, 244, 234, 0.80)',
+    darkWash: 'rgba(22, 48, 40, 0.78)',
+    accentTint: '#059669',
+    defaultBlurredBg: '/notes-dp.jpg'
+  },
+  qna: {
+    lightWash: 'rgba(252, 240, 222, 0.80)',
+    darkWash: 'rgba(54, 40, 24, 0.78)',
+    accentTint: '#D97706',
+    defaultBlurredBg: '/notes-dp.jpg'
+  },
+  dpp: {
+    lightWash: 'rgba(252, 230, 235, 0.80)',
+    darkWash: 'rgba(56, 26, 36, 0.78)',
+    accentTint: '#E11D48',
+    defaultBlurredBg: '/dpp-dp.jpg'
+  },
+  test: {
+    lightWash: 'rgba(232, 235, 253, 0.80)',
+    darkWash: 'rgba(30, 34, 62, 0.78)',
+    accentTint: '#4F46E5',
+    defaultBlurredBg: '/test-dp.jpg'
+  },
+  module: {
+    lightWash: 'rgba(253, 236, 222, 0.80)',
+    darkWash: 'rgba(54, 34, 22, 0.78)',
+    accentTint: '#EA580C',
+    defaultBlurredBg: '/module-dp.jpg'
+  },
+  acp: {
+    lightWash: 'rgba(238, 232, 253, 0.80)',
+    darkWash: 'rgba(42, 30, 62, 0.78)',
+    accentTint: '#7C3AED',
+    defaultBlurredBg: '/acp-dp.jpg'
+  },
+  sample_papers: {
+    lightWash: 'rgba(224, 244, 242, 0.80)',
+    darkWash: 'rgba(22, 46, 48, 0.78)',
+    accentTint: '#0D9488',
+    defaultBlurredBg: '/test-dp.jpg'
+  },
+  photos: {
+    lightWash: 'rgba(252, 232, 244, 0.80)',
+    darkWash: 'rgba(52, 26, 44, 0.78)',
+    accentTint: '#DB2777',
+    defaultBlurredBg: '/liquid-glass-photos-dp.jpg'
+  },
+  corn: {
+    lightWash: 'rgba(252, 240, 222, 0.80)',
+    darkWash: 'rgba(52, 38, 22, 0.78)',
+    accentTint: '#D97706',
+    defaultBlurredBg: '/exclusive-content-dp.jpg'
+  },
+  leaks: {
+    lightWash: 'rgba(224, 243, 250, 0.80)',
+    darkWash: 'rgba(22, 46, 56, 0.78)',
+    accentTint: '#0891B2',
+    defaultBlurredBg: '/exclusive-content-dp.jpg'
+  }
+};
+
+export interface SubfolderFormatDpProps {
+  id: string;
+  title?: string;
+  blurredImageUrl?: string;
+  darkSurface?: boolean;
+  className?: string;
+}
+
+/**
+ * Simple, faded-color file-format folder DP:
+ * - Softly blurred background image
+ * - Clean faded muted color wash (zero glassmorphism / neon glow / specular shine)
+ * - Crisp centered custom file-format emoji SVG
+ */
+export const SubfolderFormatDp: React.FC<SubfolderFormatDpProps> = ({
+  id,
+  title = '',
+  blurredImageUrl,
+  darkSurface = false,
+  className = ''
+}) => {
+  const palette = FADED_DP_PALETTES[id] || FADED_DP_PALETTES.notes;
+  const resolvedBlurSrc =
+    blurredImageUrl && !/\.(mp4|webm|m3u8)(\?|#|$)/i.test(blurredImageUrl)
+      ? blurredImageUrl
+      : palette.defaultBlurredBg;
+
+  return (
+    <div
+      className={`relative w-full h-full overflow-hidden flex items-center justify-center select-none ${className}`}
+      style={{
+        backgroundColor: darkSurface ? '#13161E' : '#EFF4FA'
+      }}
+    >
+      {/* Subtle Blurred Image Backdrop */}
+      <img
+        src={resolvedBlurSrc}
+        alt=""
+        aria-hidden="true"
+        loading="eager"
+        decoding="async"
+        className="absolute inset-0 w-full h-full object-cover scale-125 blur-lg opacity-40 pointer-events-none select-none"
+      />
+
+      {/* Simple Faded Color Tint Overlay (No Glassmorphism) */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          backgroundColor: darkSurface ? palette.darkWash : palette.lightWash
+        }}
+      />
+
+      {/* Centered Custom File-Format Emoji */}
+      <div className="relative z-10 flex items-center justify-center p-2">
+        <CustomGoogleEmoji id={id} size="xl" aria-label={title || id} />
+      </div>
+    </div>
+  );
+};
+
+interface FadedSubjectPalette {
+  lightWash: string;
+  darkWash: string;
+  lightBase: string;
+  darkBase: string;
+}
+
+const FADED_SUBJECT_PALETTES: Record<string, FadedSubjectPalette> = {
+  math: {
+    lightWash: 'rgba(225, 237, 253, 0.84)',
+    darkWash: 'rgba(24, 38, 62, 0.82)',
+    lightBase: '#E9F1FC',
+    darkBase: '#121A2A'
+  },
+  physics: {
+    lightWash: 'rgba(232, 234, 253, 0.84)',
+    darkWash: 'rgba(30, 32, 62, 0.82)',
+    lightBase: '#ECEEFC',
+    darkBase: '#15172B'
+  },
+  chemistry: {
+    lightWash: 'rgba(222, 245, 242, 0.84)',
+    darkWash: 'rgba(20, 48, 48, 0.82)',
+    lightBase: '#E5F6F4',
+    darkBase: '#102124'
+  },
+  biology: {
+    lightWash: 'rgba(223, 245, 234, 0.84)',
+    darkWash: 'rgba(20, 48, 38, 0.82)',
+    lightBase: '#E6F6EE',
+    darkBase: '#10221C'
+  },
+  science: {
+    lightWash: 'rgba(224, 242, 254, 0.84)',
+    darkWash: 'rgba(20, 42, 58, 0.82)',
+    lightBase: '#E7F4FC',
+    darkBase: '#111F2B'
+  },
+  sst: {
+    lightWash: 'rgba(253, 242, 222, 0.84)',
+    darkWash: 'rgba(54, 40, 22, 0.82)',
+    lightBase: '#FBF2E2',
+    darkBase: '#221A11'
+  },
+  english: {
+    lightWash: 'rgba(253, 230, 236, 0.84)',
+    darkWash: 'rgba(54, 24, 34, 0.82)',
+    lightBase: '#FCE8EE',
+    darkBase: '#231218'
+  },
+  hindi: {
+    lightWash: 'rgba(254, 237, 224, 0.84)',
+    darkWash: 'rgba(54, 32, 20, 0.82)',
+    lightBase: '#FCF0E6',
+    darkBase: '#231610'
+  },
+  hindi_b: {
+    lightWash: 'rgba(254, 232, 232, 0.84)',
+    darkWash: 'rgba(54, 24, 26, 0.82)',
+    lightBase: '#FCEBEB',
+    darkBase: '#231213'
+  },
+  sanskrit: {
+    lightWash: 'rgba(252, 243, 224, 0.84)',
+    darkWash: 'rgba(52, 39, 22, 0.82)',
+    lightBase: '#FBF3E4',
+    darkBase: '#211A11'
+  },
+  it: {
+    lightWash: 'rgba(224, 244, 250, 0.84)',
+    darkWash: 'rgba(20, 46, 54, 0.82)',
+    lightBase: '#E7F5F9',
+    darkBase: '#102127'
+  },
+  marathon: {
+    lightWash: 'rgba(254, 235, 222, 0.84)',
+    darkWash: 'rgba(56, 30, 18, 0.82)',
+    lightBase: '#FCEEE4',
+    darkBase: '#24150F'
+  },
+  default: {
+    lightWash: 'rgba(234, 239, 246, 0.84)',
+    darkWash: 'rgba(30, 35, 46, 0.82)',
+    lightBase: '#EDF1F7',
+    darkBase: '#151820'
+  }
+};
+
+export interface SubjectFolderFadedDpProps {
+  subjectId: string;
+  title?: string;
+  blurredImageUrl?: string;
+  darkSurface?: boolean;
+  className?: string;
+}
+
+/**
+ * Simple faded-color subject folder DP (used for all batches except Aarambh):
+ * - Softly blurred background image
+ * - Faded muted tint overlay (no glassmorphism)
+ * - Centered custom folder emoji SVG
+ */
+export const SubjectFolderFadedDp: React.FC<SubjectFolderFadedDpProps> = ({
+  subjectId,
+  title = '',
+  blurredImageUrl,
+  darkSurface = false,
+  className = ''
+}) => {
+  const key = normalizeSubjectEmojiKey(subjectId, title);
+  const palette = FADED_SUBJECT_PALETTES[key] || FADED_SUBJECT_PALETTES.default;
+  const resolvedBlurSrc =
+    blurredImageUrl && !/\.(mp4|webm|m3u8)(\?|#|$)/i.test(blurredImageUrl)
+      ? blurredImageUrl
+      : '/notes-dp.jpg';
+
+  return (
+    <div
+      className={`relative w-full h-full overflow-hidden flex items-center justify-center select-none ${className}`}
+      style={{
+        backgroundColor: darkSurface ? palette.darkBase : palette.lightBase
+      }}
+    >
+      {/* Subtle Blurred Image Backdrop */}
+      <img
+        src={resolvedBlurSrc}
+        alt=""
+        aria-hidden="true"
+        loading="eager"
+        decoding="async"
+        className="absolute inset-0 w-full h-full object-cover scale-125 blur-lg opacity-35 pointer-events-none select-none"
+      />
+
+      {/* Simple Faded Color Wash (Zero Glassmorphism) */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          backgroundColor: darkSurface ? palette.darkWash : palette.lightWash
+        }}
+      />
+
+      {/* Centered Custom Subject Folder Emoji */}
+      <div className="relative z-10 flex items-center justify-center p-2">
+        <CustomSubjectFolderEmoji subjectId={subjectId} title={title} size="xl" />
+      </div>
+    </div>
+  );
+};
 
 interface FolderIconProps {
   type?: 'subfolder' | 'subject';
@@ -44,8 +335,7 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
   gradient = 'from-blue-600 to-indigo-700',
   accentHex = '#0284c7',
   avatarUrl,
-  size = 'md',
-  noGlow = false
+  size = 'md'
 }) => {
   const [imgError, setImgError] = useState(false);
 
@@ -56,7 +346,6 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
   const getIconComponent = () => {
     const baseId = id.toLowerCase().replace(/^(udaan|p45|abhay)_/, '');
     switch (baseId) {
-      // Subjects
       case 'math':
         return Calculator;
       case 'physics':
@@ -86,8 +375,6 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
         return BookOpen;
       case 'exclusive_masterpiece':
         return Sparkles;
-
-      // Subfolders
       case 'acp':
         return Zap;
       case 'module':
@@ -111,20 +398,6 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
     }
   };
 
-  const SUBFOLDER_EMOJIS: Record<string, string> = {
-    module: '📚',
-    notes: '📝',
-    dpp: '🎯',
-    test: '🏆',
-    lecture: '🎬',
-    photos: '🖼️',
-    acp: '⚡',
-    qna: '💡',
-    sample_papers: '📜',
-    corn: '🍿',
-    leaks: '🔥'
-  };
-
   const IconComp = getIconComponent();
 
   const sizeClasses = {
@@ -141,222 +414,30 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
     xl: 'w-10 h-10 sm:w-12 sm:h-12'
   };
 
-  // Distinct Liquid UI Themes for Subfolders (DPP, Notes, Lectures, etc.)
-  const SUBFOLDER_LIQUID_THEMES: Record<string, {
-    ambientGlow: string;
-    tabBg: string;
-    tabBorder: string;
-    bodyGradient: string;
-    borderColor: string;
-    borderHover: string;
-    shadowGlow: string;
-    shadowHover: string;
-    iconColor: string;
-    innerBorder: string;
-  }> = {
-    dpp: {
-      ambientGlow: 'bg-rose-500/25 group-hover/dp:bg-rose-400/40',
-      tabBg: 'bg-rose-500/80',
-      tabBorder: 'border-rose-300',
-      bodyGradient: 'from-rose-500/35 via-pink-500/25 to-rose-700/35 dark:from-rose-600/40 dark:via-pink-600/30 dark:to-rose-800/40',
-      borderColor: 'border-rose-400',
-      borderHover: 'group-hover/dp:border-rose-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(244,63,94,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(244,63,94,0.9)]',
-      iconColor: 'text-rose-100 drop-shadow-[0_2px_8px_rgba(244,63,94,0.9)]',
-      innerBorder: 'border-rose-300/40'
-    },
-    notes: {
-      ambientGlow: 'bg-emerald-500/25 group-hover/dp:bg-emerald-400/40',
-      tabBg: 'bg-emerald-500/80',
-      tabBorder: 'border-emerald-300',
-      bodyGradient: 'from-emerald-500/35 via-teal-500/25 to-emerald-700/35 dark:from-emerald-600/40 dark:via-teal-600/30 dark:to-emerald-800/40',
-      borderColor: 'border-emerald-400',
-      borderHover: 'group-hover/dp:border-emerald-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(16,185,129,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(16,185,129,0.9)]',
-      iconColor: 'text-emerald-100 drop-shadow-[0_2px_8px_rgba(16,185,129,0.9)]',
-      innerBorder: 'border-emerald-300/40'
-    },
-    lecture: {
-      ambientGlow: 'bg-cyan-500/25 group-hover/dp:bg-cyan-400/40',
-      tabBg: 'bg-cyan-500/80',
-      tabBorder: 'border-cyan-300',
-      bodyGradient: 'from-cyan-500/35 via-sky-500/25 to-blue-700/35 dark:from-cyan-600/40 dark:via-sky-600/30 dark:to-blue-800/40',
-      borderColor: 'border-cyan-400',
-      borderHover: 'group-hover/dp:border-cyan-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(6,182,212,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(6,182,212,0.9)]',
-      iconColor: 'text-cyan-100 drop-shadow-[0_2px_8px_rgba(6,182,212,0.9)]',
-      innerBorder: 'border-cyan-300/40'
-    },
-    module: {
-      ambientGlow: 'bg-amber-500/25 group-hover/dp:bg-amber-400/40',
-      tabBg: 'bg-amber-500/80',
-      tabBorder: 'border-amber-300',
-      bodyGradient: 'from-amber-500/35 via-yellow-500/25 to-orange-700/35 dark:from-amber-600/40 dark:via-yellow-600/30 dark:to-orange-800/40',
-      borderColor: 'border-amber-400',
-      borderHover: 'group-hover/dp:border-amber-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(245,158,11,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(245,158,11,0.9)]',
-      iconColor: 'text-amber-100 drop-shadow-[0_2px_8px_rgba(245,158,11,0.9)]',
-      innerBorder: 'border-amber-300/40'
-    },
-    acp: {
-      ambientGlow: 'bg-violet-500/25 group-hover/dp:bg-violet-400/40',
-      tabBg: 'bg-violet-500/80',
-      tabBorder: 'border-violet-300',
-      bodyGradient: 'from-violet-500/35 via-purple-500/25 to-indigo-700/35 dark:from-violet-600/40 dark:via-purple-600/30 dark:to-indigo-800/40',
-      borderColor: 'border-violet-400',
-      borderHover: 'group-hover/dp:border-violet-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(139,92,246,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(139,92,246,0.9)]',
-      iconColor: 'text-violet-100 drop-shadow-[0_2px_8px_rgba(139,92,246,0.9)]',
-      innerBorder: 'border-violet-300/40'
-    },
-    test: {
-      ambientGlow: 'bg-blue-500/25 group-hover/dp:bg-blue-400/40',
-      tabBg: 'bg-blue-500/80',
-      tabBorder: 'border-blue-300',
-      bodyGradient: 'from-blue-500/35 via-indigo-500/25 to-blue-700/35 dark:from-blue-600/40 dark:via-indigo-600/30 dark:to-blue-800/40',
-      borderColor: 'border-blue-400',
-      borderHover: 'group-hover/dp:border-blue-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(59,130,246,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(59,130,246,0.9)]',
-      iconColor: 'text-blue-100 drop-shadow-[0_2px_8px_rgba(59,130,246,0.9)]',
-      innerBorder: 'border-blue-300/40'
-    },
-    qna: {
-      ambientGlow: 'bg-orange-500/25 group-hover/dp:bg-orange-400/40',
-      tabBg: 'bg-orange-500/80',
-      tabBorder: 'border-orange-300',
-      bodyGradient: 'from-orange-500/35 via-amber-500/25 to-rose-700/35 dark:from-orange-600/40 dark:via-amber-600/30 dark:to-rose-800/40',
-      borderColor: 'border-orange-400',
-      borderHover: 'group-hover/dp:border-orange-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(249,115,22,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(249,115,22,0.9)]',
-      iconColor: 'text-orange-100 drop-shadow-[0_2px_8px_rgba(249,115,22,0.9)]',
-      innerBorder: 'border-orange-300/40'
-    },
-    sample_papers: {
-      ambientGlow: 'bg-fuchsia-500/25 group-hover/dp:bg-fuchsia-400/40',
-      tabBg: 'bg-fuchsia-500/80',
-      tabBorder: 'border-fuchsia-300',
-      bodyGradient: 'from-fuchsia-500/35 via-pink-500/25 to-purple-700/35 dark:from-fuchsia-600/40 dark:via-pink-600/30 dark:to-purple-800/40',
-      borderColor: 'border-fuchsia-400',
-      borderHover: 'group-hover/dp:border-fuchsia-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(217,70,239,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(217,70,239,0.9)]',
-      iconColor: 'text-fuchsia-100 drop-shadow-[0_2px_8px_rgba(217,70,239,0.9)]',
-      innerBorder: 'border-fuchsia-300/40'
-    },
-    photos: {
-      ambientGlow: 'bg-pink-500/25 group-hover/dp:bg-pink-400/40',
-      tabBg: 'bg-pink-500/80',
-      tabBorder: 'border-pink-300',
-      bodyGradient: 'from-pink-500/35 via-rose-500/25 to-fuchsia-700/35 dark:from-pink-600/40 dark:via-rose-600/30 dark:to-fuchsia-800/40',
-      borderColor: 'border-pink-400',
-      borderHover: 'group-hover/dp:border-pink-300',
-      shadowGlow: 'shadow-[0_0_18px_rgba(236,72,153,0.6)]',
-      shadowHover: 'group-hover/dp:shadow-[0_0_28px_rgba(236,72,153,0.9)]',
-      iconColor: 'text-pink-100 drop-shadow-[0_2px_8px_rgba(236,72,153,0.9)]',
-      innerBorder: 'border-pink-300/40'
-    }
-  };
-
-  // Subfolder: Liquid UI Curved Square Folder with Vibrant Unique Colors
+  // Subfolder: Simple faded color + softly blurred background + custom file-format emoji (no glassmorphism)
   if (type === 'subfolder') {
-    if (id === 'corn') {
-      return (
-        <div className="relative shrink-0 flex items-center justify-center select-none py-1 group/dp">
-          <div className="absolute inset-0 rounded-2xl bg-amber-500/30 group-hover/dp:bg-amber-400/50 blur-md transition-all duration-300 pointer-events-none" />
-          <div className="relative w-12 h-12 sm:w-14 sm:h-14 aspect-square flex items-center justify-center rounded-xl bg-gradient-to-br from-amber-500/40 via-yellow-600/30 to-orange-700/40 border-2 border-amber-400 shadow-[0_0_18px_rgba(245,158,11,0.6)] group-hover/dp:shadow-[0_0_28px_rgba(245,158,11,0.9)] transition-all overflow-hidden">
-            <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
-            <span className="relative z-10 text-2xl animate-emoji-glow-pulse filter drop-shadow-[0_0_12px_rgba(245,158,11,0.9)] select-none">
-              🍿
-            </span>
-            <div className="absolute inset-0 rounded-xl border border-amber-300/40 pointer-events-none" />
-          </div>
-        </div>
-      );
-    }
-
-    if (id === 'leaks') {
-      return (
-        <div className="relative shrink-0 flex items-center justify-center select-none py-1 group/dp">
-          <div className="absolute inset-0 rounded-2xl bg-cyan-500/30 group-hover/dp:bg-cyan-400/50 blur-md transition-all duration-300 pointer-events-none" />
-          <div className="relative w-12 h-12 sm:w-14 sm:h-14 aspect-square flex items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500/40 via-blue-600/30 to-indigo-700/40 border-2 border-cyan-400 shadow-[0_0_18px_rgba(6,182,212,0.6)] group-hover/dp:shadow-[0_0_28px_rgba(6,182,212,0.9)] transition-all overflow-hidden">
-            <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
-            <span className="relative z-10 text-2xl animate-emoji-glow-pulse filter drop-shadow-[0_0_12px_rgba(6,182,212,0.9)] select-none">
-              🔥
-            </span>
-            <div className="absolute inset-0 rounded-xl border border-cyan-300/40 pointer-events-none" />
-          </div>
-        </div>
-      );
-    }
-
-    // Subfolders with custom avatar picture DP (lecture, test, module, notes, acp, dpp, etc.)
-    const SUBFOLDER_DEFAULT_DPS: Record<string, string> = {
-      lecture: '/lecture-dp.jpg',
-      test: '/test-dp.jpg',
-      module: '/module-dp.jpg',
-      notes: '/notes-dp.jpg',
-      qna: '/qna-dp.svg',
-      acp: '/acp-dp.jpg',
-      dpp: '/dpp-dp.jpg'
-    };
-
-    const subfolderDp = avatarUrl || SUBFOLDER_DEFAULT_DPS[id];
-    if (subfolderDp && !imgError) {
-      return (
-        <div className="relative w-full h-full aspect-video rounded-xl overflow-hidden select-none">
-          <ProgressiveFolderImage
-            src={subfolderDp}
-            alt={title || id}
-            onAllFailed={() => setImgError(true)}
-            className="w-full h-full object-cover object-center"
-          />
-        </div>
-      );
-    }
-
-    const liquidTheme = SUBFOLDER_LIQUID_THEMES[id] || SUBFOLDER_LIQUID_THEMES['notes'];
-
+    const emojiSize = size === 'lg' || size === 'xl' ? 'lg' : size === 'sm' ? 'sm' : 'md';
     return (
-      <div className="relative shrink-0 flex items-center justify-center select-none py-1 group/dp">
-        {/* Soft Ambient Neon Glow specific to this subfolder */}
-        {!noGlow && (
-          <div className={`absolute inset-0 rounded-2xl ${liquidTheme.ambientGlow} blur-md transition-all duration-300 pointer-events-none`} />
-        )}
-
-        {/* Square Folder Shell with Curved Edges */}
-        <div className="relative w-12 h-12 sm:w-14 sm:h-14 aspect-square flex items-center justify-center">
-          {/* Top Folder Tab with Soft Curved Edges & Liquid Color */}
-          <div className={`absolute top-0.5 left-1 w-5 sm:w-6 h-2.5 sm:h-3 rounded-t-md ${liquidTheme.tabBg} backdrop-blur-md border-t-2 border-x-2 ${liquidTheme.tabBorder} shadow-sm`} />
-
-          {/* Front Glassy Liquid Folder Body */}
-          <div className={`absolute bottom-0 inset-x-0 h-10 sm:h-12 rounded-xl bg-gradient-to-br ${liquidTheme.bodyGradient} backdrop-blur-xl border-2 ${liquidTheme.borderColor} ${liquidTheme.borderHover} ${!noGlow ? `${liquidTheme.shadowGlow} ${liquidTheme.shadowHover}` : ''} transition-all duration-300 flex items-center justify-center overflow-hidden`}>
-            {/* Liquid Specular Light Reflection Arc */}
-            <div className="absolute top-0 inset-x-0 h-1/2 liquid-specular-arc pointer-events-none" />
-
-            {/* Custom Google-Style Vector Emoji */}
-            <div className={`relative z-10 flex items-center justify-center ${!noGlow ? 'animate-emoji-glow-pulse' : ''}`}>
-              <CustomGoogleEmoji id={id} size={size === 'lg' || size === 'xl' ? 'md' : 'sm'} />
-            </div>
-
-            {/* Inner Glass Refraction Border with Curved Edges */}
-            <div className={`absolute inset-0 rounded-xl border ${liquidTheme.innerBorder} pointer-events-none`} />
-          </div>
+      <div
+        className={`relative shrink-0 flex items-center justify-center select-none overflow-hidden border border-black/10 dark:border-white/10 ${sizeClasses[size]}`}
+      >
+        <div className="relative w-full h-full flex items-center justify-center">
+          <SubfolderFormatDp
+            id={id}
+            title={title}
+            blurredImageUrl={avatarUrl}
+            className="w-full h-full"
+          />
+          <span className="sr-only">{emojiSize}</span>
         </div>
       </div>
     );
   }
 
-  // Subject Tile: Mini Square Gradient Tile with Curved Edges
+  // Subject Tile: Mini Square Tile with Curved Edges
   return (
     <div
-      className={`relative shrink-0 flex items-center justify-center select-none overflow-hidden transition-all duration-200 ${sizeClasses[size]} shadow-sm group-hover:scale-105`}
+      className={`relative shrink-0 flex items-center justify-center select-none overflow-hidden transition-transform duration-100 ${sizeClasses[size]} shadow-sm`}
       style={{ backgroundColor: accentHex }}
     >
       <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-95`} />
@@ -380,7 +461,7 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
           <IconComp className={iconSizes[size]} strokeWidth={2.2} />
         </div>
       )}
-      <div className="absolute inset-0 rounded-[inherit] border border-white/25 pointer-events-none" />
+      <div className="absolute inset-0 rounded-[inherit] border border-white/20 pointer-events-none" />
     </div>
   );
 };

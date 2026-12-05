@@ -33,9 +33,23 @@ import {
   Sparkles,
   RefreshCw,
   ShieldCheck,
-  CloudLightning
+  CloudLightning,
+  PowerOff,
+  Clock,
+  ChevronRight,
+  Layers,
+  PlayCircle,
+  BookOpen
 } from 'lucide-react';
-import { AdminLiveClassesManager } from '../components/AdminLiveClassesManager';
+import {
+  AdminLiveClassesManager,
+  LiveClassVoicePrefill
+} from '../components/AdminLiveClassesManager';
+import {
+  AdminVoiceAssistantBar,
+  AdminVoiceCatalogTarget,
+  AdminVoiceSelectionResult
+} from '../components/AdminVoiceAssistantBar';
 import { AdminKeysPanel } from '../components/AdminKeysPanel';
 import varomUiProfileImg from '../assets/images/varom_ui_profile_1795856918096.jpg';
 import oldUiProfileImg from '../assets/images/old_ui_profile_1795856917417.jpg';
@@ -65,7 +79,161 @@ interface AdminPortalPageProps {
 }
 
 const AVATAR_STORAGE_KEY = 'study_alpha_admin_dp_variant';
+const ADMIN_RECENT_DESTS_KEY = 'study_alpha_admin_recent_dests_v1';
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.85 };
+
+type AdminBatchCategoryKey =
+  | 'aarambh'
+  | 'udaan'
+  | 'p45'
+  | 'abhay'
+  | 'partner'
+  | 'exclusive'
+  | 'custom';
+
+interface AdminRecentDestination {
+  batchKey: AdminBatchCategoryKey;
+  subjectId: string;
+  subFolderId: string;
+  exclusiveCategory?: 'corn' | 'leaks';
+  label: string;
+}
+
+const AARAMBH_SUBJECT_IDS = new Set([
+  'math',
+  'physics',
+  'chemistry',
+  'biology',
+  'english',
+  'hindi',
+  'hindi_b',
+  'sanskrit',
+  'sst',
+  'it',
+  'marathon'
+]);
+
+const BATCH_CATEGORY_META: Array<{
+  key: AdminBatchCategoryKey;
+  label: string;
+  shortLabel: string;
+  accentActive: string;
+  dotColor: string;
+}> = [
+  {
+    key: 'aarambh',
+    label: 'Aarambh Batch',
+    shortLabel: 'Aarambh',
+    accentActive: 'bg-sky-500/16 border-sky-500/55 text-sky-700 dark:text-sky-300',
+    dotColor: 'bg-sky-500'
+  },
+  {
+    key: 'udaan',
+    label: 'Udaan Batch',
+    shortLabel: 'Udaan',
+    accentActive: 'bg-indigo-500/16 border-indigo-500/55 text-indigo-700 dark:text-indigo-300',
+    dotColor: 'bg-indigo-500'
+  },
+  {
+    key: 'p45',
+    label: 'Project 45',
+    shortLabel: 'Project 45',
+    accentActive: 'bg-orange-500/16 border-orange-500/55 text-orange-700 dark:text-orange-300',
+    dotColor: 'bg-orange-500'
+  },
+  {
+    key: 'abhay',
+    label: 'Abhay Batch',
+    shortLabel: 'Abhay',
+    accentActive: 'bg-emerald-500/16 border-emerald-500/55 text-emerald-700 dark:text-emerald-300',
+    dotColor: 'bg-emerald-500'
+  },
+  {
+    key: 'partner',
+    label: 'Partner & MPS',
+    shortLabel: 'Partner / MPS',
+    accentActive: 'bg-amber-500/16 border-amber-500/55 text-amber-700 dark:text-amber-300',
+    dotColor: 'bg-amber-500'
+  },
+  {
+    key: 'exclusive',
+    label: 'Exclusive',
+    shortLabel: 'Exclusive',
+    accentActive: 'bg-pink-500/16 border-pink-500/55 text-pink-700 dark:text-pink-300',
+    dotColor: 'bg-pink-500'
+  },
+  {
+    key: 'custom',
+    label: 'Custom Folders',
+    shortLabel: 'Custom',
+    accentActive: 'bg-violet-500/16 border-violet-500/55 text-violet-700 dark:text-violet-300',
+    dotColor: 'bg-violet-500'
+  }
+];
+
+const SUBFOLDER_HINT_LABELS: Record<string, string> = {
+  lecture: 'Video Class',
+  notes: 'PDF Notes',
+  dpp: 'Daily Practice',
+  module: 'Study Module',
+  acp: 'Adv. Problems',
+  test: 'Exam / Test',
+  qna: 'Q & A Set',
+  sample_papers: 'Sample Paper',
+  photos: 'Photos / Diagrams'
+};
+
+function classifyTargetBatch(
+  id: string,
+  isCustom = false
+): { batchKey: AdminBatchCategoryKey; batchLabel: string; baseSubjectKey: string } {
+  const key = (id || '').toLowerCase();
+  if (isCustom) {
+    return { batchKey: 'custom', batchLabel: 'Custom Folders', baseSubjectKey: key };
+  }
+  if (AARAMBH_SUBJECT_IDS.has(key)) {
+    return { batchKey: 'aarambh', batchLabel: 'Aarambh Batch', baseSubjectKey: key };
+  }
+  if (key.startsWith('udaan_')) {
+    return {
+      batchKey: 'udaan',
+      batchLabel: 'Udaan Batch',
+      baseSubjectKey: key.replace(/^udaan_/, '')
+    };
+  }
+  if (key.startsWith('p45_')) {
+    return {
+      batchKey: 'p45',
+      batchLabel: 'Project 45',
+      baseSubjectKey: key.replace(/^p45_/, '')
+    };
+  }
+  if (key.startsWith('abhay_')) {
+    return {
+      batchKey: 'abhay',
+      batchLabel: 'Abhay Batch',
+      baseSubjectKey: key.replace(/^abhay_/, '')
+    };
+  }
+  if (key.startsWith('exclusive_')) {
+    return { batchKey: 'exclusive', batchLabel: 'Exclusive Content', baseSubjectKey: key };
+  }
+  return { batchKey: 'partner', batchLabel: 'Partner & MPS', baseSubjectKey: key };
+}
+
+function loadRecentDestinations(): AdminRecentDestination[] {
+  try {
+    const raw = localStorage.getItem(ADMIN_RECENT_DESTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.subjectId === 'string' && typeof item.subFolderId === 'string')
+      .slice(0, 4);
+  } catch {
+    return [];
+  }
+}
 
 function extractAutoLectureDpFromUrl(rawUrl: string): string {
   const url = sanitizeInputUrl(rawUrl);
@@ -151,6 +319,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     signInWithGoogle,
     saProKeyCodeRequired,
     setSaProKeyCodeRequired,
+    lightsOutEnabled,
+    setLightsOutEnabled,
     customFolders,
     folderDpOverrides,
     createCustomFolderLive,
@@ -209,6 +379,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [isClearingToday, setIsClearingToday] = useState(false);
   const [confirmClearToday, setConfirmClearToday] = useState(false);
   const [isTogglingSaProKey, setIsTogglingSaProKey] = useState(false);
+  const [isTogglingLightsOut, setIsTogglingLightsOut] = useState(false);
 
   const handleQuickToggleSaProKey = async () => {
     if (isTogglingSaProKey) return;
@@ -233,6 +404,32 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       showToast('Could not update SA-PRO keycode setting.', 'error');
     } finally {
       setIsTogglingSaProKey(false);
+    }
+  };
+
+  const handleQuickToggleLightsOut = async () => {
+    if (isTogglingLightsOut) return;
+    const nextValue = !lightsOutEnabled;
+    setIsTogglingLightsOut(true);
+    playSound('click', soundEnabled);
+    try {
+      const res = await setLightsOutEnabled(nextValue);
+      if (res.ok) {
+        playSound('success', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        showToast(
+          nextValue
+            ? 'Lights Out is ON — Website is now shut down for users (Admins only).'
+            : 'Lights Out is OFF — Website is now live for all users.',
+          'success'
+        );
+      } else {
+        showToast(res.error || 'Could not update Lights Out mode.', 'error');
+      }
+    } catch {
+      showToast('Could not update Lights Out mode.', 'error');
+    } finally {
+      setIsTogglingLightsOut(false);
     }
   };
 
@@ -387,7 +584,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     }
   };
 
-  // Add Material Form State (including Live Lecture DP)
+  // Add Material Form State (including Live Lecture DP & Categorized Quick Picker)
+  const [selectedAddBatchKey, setSelectedAddBatchKey] = useState<AdminBatchCategoryKey>('aarambh');
+  const [quickTargetSearch, setQuickTargetSearch] = useState('');
+  const [recentDestinations, setRecentDestinations] = useState<AdminRecentDestination[]>(() =>
+    loadRecentDestinations()
+  );
+  const [liveClassVoicePrefill, setLiveClassVoicePrefill] =
+    useState<LiveClassVoicePrefill | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [newSubjectId, setNewSubjectId] = useState('physics');
   const [newSubFolderId, setNewSubFolderId] = useState('lecture');
@@ -417,6 +621,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
 
   // Reorder State
+  const [reorderBatchKey, setReorderBatchKey] = useState<AdminBatchCategoryKey>('aarambh');
   const [filterSubject, setFilterSubject] = useState<string>('physics');
   const [filterSubFolder, setFilterSubFolder] = useState<string>('lecture');
   const [reorderList, setReorderList] = useState<StudyMaterial[]>([]);
@@ -428,45 +633,45 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const autoDetectedLectureDp = useMemo(() => extractAutoLectureDpFromUrl(newUrl), [newUrl]);
   const effectiveNewLectureDp = newLectureDpUrl.trim() || autoDetectedLectureDp;
 
-  // All selectable target subjects/batches for adding materials (includes custom batch & subject folders)
+  // All selectable target subjects/batches for adding materials (categorized by Batch)
   const allMaterialTargetFolders = useMemo(() => {
     const seen = new Set<string>();
     const combined: Array<{
       id: string;
       title: string;
+      cleanTitle: string;
       code: string;
       description: string;
       avatarUrl?: string;
+      batchKey: AdminBatchCategoryKey;
+      batchLabel: string;
+      baseSubjectKey: string;
+      isCustom: boolean;
     }> = [];
 
     for (const s of subjects) {
       const key = s.id.toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
-        const batchSuffix = key.startsWith('udaan_')
-          ? ' (Udaan)'
-          : key.startsWith('p45_')
-          ? ' (Project 45)'
-          : key.startsWith('abhay_')
-          ? ' (Abhay)'
-          : [
-              'math',
-              'physics',
-              'chemistry',
-              'biology',
-              'english',
-              'hindi',
-              'hindi_b',
-              'sanskrit',
-              'sst',
-              'it',
-              'marathon'
-            ].includes(key)
-          ? ' (Aarambh)'
-          : '';
+        const cls = classifyTargetBatch(s.id, false);
+        const batchSuffix =
+          cls.batchKey === 'udaan'
+            ? ' (Udaan)'
+            : cls.batchKey === 'p45'
+            ? ' (Project 45)'
+            : cls.batchKey === 'abhay'
+            ? ' (Abhay)'
+            : cls.batchKey === 'aarambh'
+            ? ' (Aarambh)'
+            : '';
         combined.push({
           ...s,
-          title: `${s.title}${batchSuffix}`
+          cleanTitle: s.title,
+          title: `${s.title}${batchSuffix}`,
+          batchKey: cls.batchKey,
+          batchLabel: cls.batchLabel,
+          baseSubjectKey: cls.baseSubjectKey,
+          isCustom: false
         });
       }
     }
@@ -478,18 +683,88 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         !seen.has(key)
       ) {
         seen.add(key);
+        const cls = classifyTargetBatch(f.id, true);
         combined.push({
           id: f.id,
+          cleanTitle: f.title,
           title: `${f.title} (${f.kind === 'batch' ? 'Batch' : f.kind === 'sub_batch' ? 'Sub-Batch' : 'Subject'})`,
           code: f.code || 'CUSTOM',
           description: f.description || '',
-          avatarUrl: folderDpOverrides[f.id] || f.avatarUrl
+          avatarUrl: folderDpOverrides[f.id] || f.avatarUrl,
+          batchKey: cls.batchKey,
+          batchLabel: cls.batchLabel,
+          baseSubjectKey: cls.baseSubjectKey,
+          isCustom: true
         });
       }
     }
 
     return combined;
   }, [subjects, customFolders, folderDpOverrides]);
+
+  const batchCategoryGroups = useMemo(() => {
+    return BATCH_CATEGORY_META.map((meta) => ({
+      ...meta,
+      items: allMaterialTargetFolders.filter((t) => t.batchKey === meta.key)
+    })).filter((g) => g.items.length > 0);
+  }, [allMaterialTargetFolders]);
+
+  const activeAddBatchItems = useMemo(() => {
+    const group = batchCategoryGroups.find((g) => g.key === selectedAddBatchKey);
+    return group ? group.items : allMaterialTargetFolders;
+  }, [batchCategoryGroups, selectedAddBatchKey, allMaterialTargetFolders]);
+
+  const activeReorderBatchItems = useMemo(() => {
+    const group = batchCategoryGroups.find((g) => g.key === reorderBatchKey);
+    return group ? group.items : allMaterialTargetFolders;
+  }, [batchCategoryGroups, reorderBatchKey, allMaterialTargetFolders]);
+
+  const quickSearchTargetMatches = useMemo(() => {
+    const q = quickTargetSearch.trim().toLowerCase();
+    if (!q) return [];
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return allMaterialTargetFolders
+      .filter((item) => {
+        const hay = `${item.cleanTitle} ${item.batchLabel} ${item.id} ${item.code}`.toLowerCase();
+        return tokens.every((tok) => hay.includes(tok));
+      })
+      .slice(0, 12);
+  }, [quickTargetSearch, allMaterialTargetFolders]);
+
+  const selectedAddTargetMeta = useMemo(() => {
+    return (
+      allMaterialTargetFolders.find((t) => t.id === newSubjectId) ||
+      allMaterialTargetFolders[0] ||
+      null
+    );
+  }, [allMaterialTargetFolders, newSubjectId]);
+
+  const handleSelectAddBatch = (batchKey: AdminBatchCategoryKey) => {
+    setSelectedAddBatchKey(batchKey);
+    const group = batchCategoryGroups.find((g) => g.key === batchKey);
+    if (group && group.items.length > 0) {
+      const currentBase = selectedAddTargetMeta?.baseSubjectKey || '';
+      const equivalent = currentBase
+        ? group.items.find((item) => item.baseSubjectKey === currentBase)
+        : undefined;
+      setNewSubjectId((equivalent || group.items[0]).id);
+    }
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+  };
+
+  const handleSelectReorderBatch = (batchKey: AdminBatchCategoryKey) => {
+    setReorderBatchKey(batchKey);
+    const group = batchCategoryGroups.find((g) => g.key === batchKey);
+    if (group && group.items.length > 0) {
+      const current = allMaterialTargetFolders.find((t) => t.id === filterSubject);
+      const equivalent = current
+        ? group.items.find((item) => item.baseSubjectKey === current.baseSubjectKey)
+        : undefined;
+      setFilterSubject((equivalent || group.items[0]).id);
+    }
+    playSound('pop', soundEnabled);
+  };
 
   const getAvailableSubFolders = (subjectId: string) => {
     const sid = (subjectId || '').toLowerCase();
@@ -520,6 +795,65 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     () => getAvailableSubFolders(newSubjectId),
     [newSubjectId, subjects, subFolders, customFolders]
   );
+
+  const voiceCatalogTargets = useMemo<AdminVoiceCatalogTarget[]>(
+    () =>
+      allMaterialTargetFolders.map((t) => ({
+        id: t.id,
+        title: t.cleanTitle,
+        batchKey: t.batchKey,
+        batchLabel: t.batchLabel,
+        allowedSubFolders: getAvailableSubFolders(t.id).map((sf) => sf.id)
+      })),
+    [allMaterialTargetFolders, subjects, subFolders, customFolders]
+  );
+
+  const voiceCatalogSubFolders = useMemo(
+    () => subFolders.map((sf) => ({ id: sf.id, title: sf.title })),
+    [subFolders]
+  );
+
+  const handleApplyVoiceSelection = (result: AdminVoiceSelectionResult) => {
+    if (result.targetAction === 'live_class') {
+      setLiveClassVoicePrefill({
+        nonce: Date.now(),
+        title: result.suggestedTitle || undefined,
+        subjectId: result.subjectId || undefined,
+        teacherName: result.liveTeacherName || undefined,
+        scheduledTime: result.liveScheduledTime || undefined
+      });
+      setActiveAdminTab('live_classes');
+      showToast(result.summary || 'Switched to Live Classes with AI selection.', 'success');
+      return;
+    }
+
+    if (result.targetAction === 'folder') {
+      if (result.suggestedTitle) {
+        setFolderTitle(result.suggestedTitle);
+      }
+      setActiveAdminTab('folders');
+      showToast(result.summary || 'Opened Folder Creator.', 'success');
+      return;
+    }
+
+    const matchedTarget = allMaterialTargetFolders.find((t) => t.id === result.subjectId);
+    if (matchedTarget) {
+      setSelectedAddBatchKey(matchedTarget.batchKey);
+      setNewSubjectId(matchedTarget.id);
+    }
+    if (result.subFolderId) {
+      setNewSubFolderId(result.subFolderId);
+    }
+    if (result.subjectId === 'exclusive_content' && (result.exclusiveCategory === 'corn' || result.exclusiveCategory === 'leaks')) {
+      setNewCategoryFolderId(result.exclusiveCategory);
+    }
+    if (result.suggestedTitle) {
+      setNewTitle(result.suggestedTitle);
+    }
+    setQuickTargetSearch('');
+    setActiveAdminTab('materials');
+    showToast(result.summary || 'AI auto-selected the batch & folder for you!', 'success');
+  };
 
   const reorderAvailableSubFolders = useMemo(
     () => getAvailableSubFolders(filterSubject),
@@ -712,7 +1046,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         driveUrl: effectiveUrl,
         thumbnailUrl: effectiveNewLectureDp || undefined,
         type: inferredType,
-        chapter: 'General',
+        chapter: '',
         size: isPhoto
           ? 'Photo'
           : isYouTubeUrl
@@ -725,6 +1059,40 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       setNewTitle('');
       setNewUrl('');
       setNewLectureDpUrl('');
+
+      // Save destination into Quick-Access Recent Destinations for 1-tap repeat uploads
+      if (selectedAddTargetMeta) {
+        const sfObj = availableSubFolders.find((sf) => sf.id === newSubFolderId);
+        const sfLabel =
+          newSubjectId === 'exclusive_content' && newSubFolderId === 'lecture'
+            ? 'Resources'
+            : sfObj?.title || newSubFolderId;
+        const nextEntry: AdminRecentDestination = {
+          batchKey: selectedAddTargetMeta.batchKey,
+          subjectId: newSubjectId,
+          subFolderId: newSubFolderId,
+          exclusiveCategory: newSubjectId === 'exclusive_content' ? newCategoryFolderId : undefined,
+          label: `${selectedAddTargetMeta.batchLabel.replace(' Batch', '')} › ${selectedAddTargetMeta.cleanTitle} › ${sfLabel}`
+        };
+        setRecentDestinations((prev) => {
+          const deduped = prev.filter(
+            (p) =>
+              !(
+                p.subjectId === nextEntry.subjectId &&
+                p.subFolderId === nextEntry.subFolderId &&
+                p.exclusiveCategory === nextEntry.exclusiveCategory
+              )
+          );
+          const updated = [nextEntry, ...deduped].slice(0, 4);
+          try {
+            localStorage.setItem(ADMIN_RECENT_DESTS_KEY, JSON.stringify(updated));
+          } catch {
+            // ignore storage quota errors
+          }
+          return updated;
+        });
+      }
+
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
       showToast('Lesson & Lecture DP saved and broadcasted live to all devices.', 'success');
@@ -1179,6 +1547,81 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           </button>
         </div>
 
+        {/* Lights Out Website Quick Control Strip */}
+        <div
+          className={`pt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl transition-colors ${
+            lightsOutEnabled
+              ? 'bg-rose-500/[0.08] dark:bg-rose-500/[0.12] px-3.5 py-3 border border-rose-500/30'
+              : ''
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-8 h-8 rounded-[12px] flex items-center justify-center shrink-0 text-white ${
+                lightsOutEnabled
+                  ? 'bg-gradient-to-br from-rose-500 to-red-600 shadow-[0_6px_18px_rgba(225,29,72,0.35)]'
+                  : 'bg-gradient-to-br from-slate-600 to-slate-800'
+              }`}
+            >
+              <PowerOff className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs sm:text-sm font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                  Lights Out Website
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    lightsOutEnabled
+                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  {lightsOutEnabled ? 'Shut Down (ON)' : 'Website Live (OFF)'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-medium">
+                {lightsOutEnabled
+                  ? 'Maintenance pop-up is blocking all users. Only verified Admins can access the site until turned OFF.'
+                  : 'Turn ON to temporarily switch off the website for maintenance. Only Admins can unlock via keycode.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={lightsOutEnabled}
+            aria-label="Toggle Lights Out website maintenance shutdown"
+            disabled={isTogglingLightsOut}
+            onClick={handleQuickToggleLightsOut}
+            className="no-liquid inline-flex items-center gap-2.5 self-start sm:self-center shrink-0 px-3 py-1.5 rounded-full liquid-acrylic-tile cursor-pointer disabled:opacity-60"
+          >
+            <span
+              className={`text-xs font-extrabold ${
+                lightsOutEnabled
+                  ? 'text-rose-600 dark:text-rose-300'
+                  : 'text-[#14171F] dark:text-[#F2F4F8]'
+              }`}
+            >
+              {isTogglingLightsOut ? 'Syncing...' : lightsOutEnabled ? 'ON' : 'OFF'}
+            </span>
+            <span
+              className={`relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                lightsOutEnabled
+                  ? 'bg-rose-500'
+                  : 'bg-slate-400/75 dark:bg-slate-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                  lightsOutEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+
         {/* Liquid Droplet Admin Tab Bar */}
         <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
           <ElasticScrollRow>
@@ -1225,37 +1668,219 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         </div>
       </motion.div>
 
-      {/* TAB 1: ADD MATERIAL + ACTUAL LIVE LECTURE DP */}
+      {/* TAB 1: ADD MATERIAL + AI VOICE QUICK-SELECT + CATEGORIZED PICKER */}
       {activeAdminTab === 'materials' && (
         <div className="space-y-6">
           <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-7 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-4">
               <div>
                 <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
-                  Add New Lesson or File (Live to All Devices)
+                  Add Classes &amp; Study Material (Live to All Devices)
                 </h2>
                 <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                  Pick a folder, enter the material link, and attach or auto-extract the actual Lecture DP.
+                  Speak with AI or pick Batch → Subject → Folder in 3 quick taps.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveAdminTab('folders')}
-                className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-amber-500/15 border border-amber-500/40 text-xs font-extrabold text-amber-600 dark:text-amber-300 cursor-pointer"
-              >
-                <FolderPlus className="w-3.5 h-3.5" />
-                <span>Create Custom Folder / Edit Folder DP</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveAdminTab('live_classes');
+                    playSound('pop', soundEnabled);
+                  }}
+                  className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-rose-500/14 border border-rose-500/40 text-xs font-extrabold text-rose-600 dark:text-rose-300 cursor-pointer"
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  <span>Add Live Class</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveAdminTab('folders')}
+                  className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-amber-500/15 border border-amber-500/40 text-xs font-extrabold text-amber-600 dark:text-amber-300 cursor-pointer"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  <span>New Folder / DP</span>
+                </button>
+              </div>
+            </div>
+
+            {/* AI VOICE MIC QUICK-SELECT BAR */}
+            <AdminVoiceAssistantBar
+              targets={voiceCatalogTargets}
+              subFolders={voiceCatalogSubFolders}
+              soundEnabled={soundEnabled}
+              hapticsEnabled={hapticsEnabled}
+              onApplySelection={handleApplyVoiceSelection}
+              showToast={showToast}
+            />
+
+            {/* QUICK-ACCESS BAR: INSTANT SEARCH + RECENT DESTINATIONS */}
+            <div className="space-y-3">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#5A6275] dark:text-[#9AA3B8] absolute left-4 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={quickTargetSearch}
+                  onChange={(e) => setQuickTargetSearch(e.target.value)}
+                  placeholder='Quick jump to any batch or subject (e.g. "Udaan Physics", "Project 45 Maths", "SST")...'
+                  className="w-full rounded-full liquid-acrylic-input pl-10 pr-10 py-2.5 text-xs text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[42px]"
+                />
+                {quickTargetSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickTargetSearch('')}
+                    className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5A6275] hover:text-[#14171F] dark:text-[#9AA3B8] dark:hover:text-white cursor-pointer"
+                    aria-label="Clear quick jump search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {quickTargetSearch.trim() && (
+                <div className="rounded-[18px] liquid-acrylic-tile p-3 space-y-2 border border-sky-500/30">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                    Quick Jump Matches ({quickSearchTargetMatches.length})
+                  </p>
+                  {quickSearchTargetMatches.length === 0 ? (
+                    <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] py-1">
+                      No matching batch or subject found.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {quickSearchTargetMatches.map((match) => {
+                        const isSelected = newSubjectId === match.id;
+                        return (
+                          <button
+                            key={match.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedAddBatchKey(match.batchKey);
+                              setNewSubjectId(match.id);
+                              setQuickTargetSearch('');
+                              playSound('pop', soundEnabled);
+                              triggerHaptic('light', hapticsEnabled);
+                            }}
+                            className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[14px] border text-left transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-sky-500/16 border-sky-500/50 text-sky-700 dark:text-sky-300'
+                                : 'bg-black/[0.03] dark:bg-white/[0.04] border-black/[0.06] dark:border-white/[0.08] hover:border-sky-500/40 text-[#14171F] dark:text-[#F2F4F8]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold truncate">{match.cleanTitle}</p>
+                              <p className="text-[10px] font-semibold text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                                {match.batchLabel}
+                              </p>
+                            </div>
+                            {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {recentDestinations.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#5A6275] dark:text-[#9AA3B8]">
+                    <Clock className="w-3.5 h-3.5 text-amber-500" />
+                    Recent:
+                  </span>
+                  {recentDestinations.map((dest) => {
+                    const isCurrent =
+                      newSubjectId === dest.subjectId &&
+                      newSubFolderId === dest.subFolderId &&
+                      (dest.subjectId !== 'exclusive_content' ||
+                        newCategoryFolderId === dest.exclusiveCategory);
+                    return (
+                      <button
+                        key={`${dest.subjectId}_${dest.subFolderId}_${dest.exclusiveCategory || ''}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAddBatchKey(dest.batchKey);
+                          setNewSubjectId(dest.subjectId);
+                          setNewSubFolderId(dest.subFolderId);
+                          if (dest.exclusiveCategory) {
+                            setNewCategoryFolderId(dest.exclusiveCategory);
+                          }
+                          playSound('pop', soundEnabled);
+                          triggerHaptic('light', hapticsEnabled);
+                        }}
+                        className={`no-liquid px-3 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                          isCurrent
+                            ? 'bg-amber-500/18 border-amber-500/55 text-amber-700 dark:text-amber-300'
+                            : 'bg-black/[0.04] dark:bg-white/[0.05] border-black/[0.07] dark:border-white/[0.08] hover:border-amber-500/40 text-[#14171F] dark:text-[#E2E8F0]'
+                        }`}
+                      >
+                        {dest.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleAddMaterial} className="space-y-5">
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-1.5">
-                  <FolderOpen className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                  <span>Target Subject / Batch Folder *</span>
+              {/* STEP 1: CHOOSE BATCH / SECTION */}
+              <div className="space-y-2.5">
+                <label className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-sky-500 text-white text-[11px] font-black inline-flex items-center justify-center">
+                    1
+                  </span>
+                  <Layers className="w-4 h-4 text-sky-500" />
+                  <span>Choose Batch / Section</span>
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                  {allMaterialTargetFolders.map((sub) => {
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                  {batchCategoryGroups.map((group) => {
+                    const isSelected = selectedAddBatchKey === group.key;
+                    return (
+                      <button
+                        key={group.key}
+                        type="button"
+                        onClick={() => handleSelectAddBatch(group.key)}
+                        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[16px] border text-left transition cursor-pointer min-h-[46px] ${
+                          isSelected
+                            ? group.accentActive
+                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8] hover:border-sky-500/30'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${group.dotColor}`} />
+                          <span className="text-xs font-extrabold truncate">{group.label}</span>
+                        </div>
+                        <span className="text-[10px] font-mono font-bold opacity-75 shrink-0">
+                          {group.items.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* STEP 2: CHOOSE SUBJECT INSIDE SELECTED BATCH */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-sky-500 text-white text-[11px] font-black inline-flex items-center justify-center">
+                      2
+                    </span>
+                    <BookOpen className="w-4 h-4 text-indigo-500" />
+                    <span>
+                      Choose Subject in{' '}
+                      <span className="text-sky-600 dark:text-sky-400">
+                        {batchCategoryGroups.find((g) => g.key === selectedAddBatchKey)?.label ||
+                          'Batch'}
+                      </span>
+                    </span>
+                  </label>
+                  <span className="text-[11px] font-semibold text-[#5A6275] dark:text-[#9AA3B8]">
+                    {activeAddBatchItems.length} subjects
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                  {activeAddBatchItems.map((sub) => {
                     const isSelected = newSubjectId === sub.id;
                     return (
                       <button
@@ -1266,13 +1891,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           playSound('pop', soundEnabled);
                           triggerHaptic('light', hapticsEnabled);
                         }}
-                        className={`flex items-center justify-between gap-2 px-4 py-3 rounded-full border text-left transition cursor-pointer min-h-[44px] ${
+                        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[14px] border text-left transition cursor-pointer min-h-[44px] ${
                           isSelected
-                            ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
-                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
+                            ? 'bg-sky-500/16 border-sky-500/55 text-sky-700 dark:text-sky-300 shadow-sm'
+                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8] hover:border-sky-500/30'
                         }`}
                       >
-                        <span className="text-xs font-bold truncate">{sub.title}</span>
+                        <span className="text-xs font-bold truncate">{sub.cleanTitle}</span>
                         {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
                       </button>
                     );
@@ -1280,13 +1905,26 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                  Sub-Folder *
+              {/* STEP 3: CHOOSE CONTENT TYPE / SUB-FOLDER */}
+              <div className="space-y-2.5">
+                <label className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8] flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-sky-500 text-white text-[11px] font-black inline-flex items-center justify-center">
+                    3
+                  </span>
+                  <FolderOpen className="w-4 h-4 text-amber-500" />
+                  <span>Choose Content Type / Folder</span>
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                   {availableSubFolders.map((sf) => {
                     const isSelected = newSubFolderId === sf.id;
+                    const displayLabel =
+                      newSubjectId === 'exclusive_content' && sf.id === 'lecture'
+                        ? 'Resources'
+                        : sf.title;
+                    const hint =
+                      newSubjectId === 'exclusive_content' && sf.id === 'lecture'
+                        ? 'Video / File'
+                        : SUBFOLDER_HINT_LABELS[sf.id] || 'Study Folder';
                     return (
                       <button
                         key={sf.id}
@@ -1296,23 +1934,26 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           playSound('pop', soundEnabled);
                           triggerHaptic('light', hapticsEnabled);
                         }}
-                        className={`flex items-center justify-between gap-2 px-4 py-3 rounded-full border text-left transition cursor-pointer min-h-[44px] ${
+                        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[14px] border text-left transition cursor-pointer min-h-[50px] ${
                           isSelected
-                            ? 'bg-sky-500/14 border-sky-500/45 text-sky-700 dark:text-sky-300'
-                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
+                            ? 'bg-sky-500/16 border-sky-500/55 text-sky-700 dark:text-sky-300 shadow-sm'
+                            : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8] hover:border-sky-500/30'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {sf.id === 'lecture' ? (
-                            <FolderOpen className="w-4 h-4 text-sky-500 shrink-0" />
+                            <PlayCircle className="w-4 h-4 text-sky-500 shrink-0" />
+                          ) : sf.id === 'photos' ? (
+                            <ImageIcon className="w-4 h-4 text-pink-500 shrink-0" />
                           ) : (
-                            <FileText className="w-4 h-4 text-rose-500 shrink-0" />
+                            <FileText className="w-4 h-4 text-amber-500 shrink-0" />
                           )}
-                          <span className="text-xs font-bold truncate">
-                            {newSubjectId === 'exclusive_content' && sf.id === 'lecture'
-                              ? 'Resources'
-                              : sf.title}
-                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold truncate">{displayLabel}</p>
+                            <p className="text-[10px] font-medium text-[#5A6275] dark:text-[#9AA3B8] truncate">
+                              {hint}
+                            </p>
+                          </div>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-sky-500 shrink-0" />}
                       </button>
@@ -1337,7 +1978,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             setNewCategoryFolderId(cat);
                             playSound('pop', soundEnabled);
                           }}
-                          className={`flex items-center justify-between gap-2 px-5 py-3 rounded-full border text-left transition cursor-pointer min-h-[44px] ${
+                          className={`flex items-center justify-between gap-2 px-5 py-3 rounded-[14px] border text-left transition cursor-pointer min-h-[44px] ${
                             isSelected
                               ? 'bg-pink-500/14 border-pink-500/45 text-pink-700 dark:text-pink-300'
                               : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
@@ -1351,6 +1992,31 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {/* LIVE DESTINATION BREADCRUMB SUMMARY */}
+              {selectedAddTargetMeta && (
+                <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5 rounded-[14px] bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="text-[11px] uppercase tracking-wider opacity-80 mr-1">
+                    Saving to:
+                  </span>
+                  <span>{selectedAddTargetMeta.batchLabel}</span>
+                  <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                  <span>{selectedAddTargetMeta.cleanTitle}</span>
+                  <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                  <span>
+                    {newSubjectId === 'exclusive_content' && newSubFolderId === 'lecture'
+                      ? 'Resources'
+                      : availableSubFolders.find((sf) => sf.id === newSubFolderId)?.title ||
+                        newSubFolderId}
+                  </span>
+                  {newSubjectId === 'exclusive_content' && (
+                    <>
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                      <span>{newCategoryFolderId === 'corn' ? 'Porn' : 'Leaks'}</span>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1975,6 +2641,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           soundEnabled={soundEnabled}
           hapticsEnabled={hapticsEnabled}
           showToast={showToast}
+          voicePrefill={liveClassVoicePrefill}
         />
       )}
 
@@ -2011,12 +2678,37 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               )}
             </div>
 
+            <div className="space-y-2.5">
+              <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
+                1. Pick Batch / Section
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                {batchCategoryGroups.map((group) => {
+                  const isSelected = reorderBatchKey === group.key;
+                  return (
+                    <button
+                      key={group.key}
+                      type="button"
+                      onClick={() => handleSelectReorderBatch(group.key)}
+                      className={`px-3 py-2 rounded-[14px] border text-left text-xs font-extrabold transition cursor-pointer truncate min-h-[40px] ${
+                        isSelected
+                          ? group.accentActive
+                          : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
+                      }`}
+                    >
+                      {group.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="space-y-2">
               <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                1. Pick Subject / Batch Folder
+                2. Pick Subject
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                {allMaterialTargetFolders.map((sub) => {
+                {activeReorderBatchItems.map((sub) => {
                   const isSelected = filterSubject === sub.id;
                   return (
                     <button
@@ -2026,13 +2718,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         setFilterSubject(sub.id);
                         playSound('pop', soundEnabled);
                       }}
-                      className={`px-4 py-2.5 rounded-full border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
+                      className={`px-4 py-2.5 rounded-[14px] border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
                         isSelected
-                          ? 'bg-sky-500/18 border-sky-500/60 text-sky-400'
+                          ? 'bg-sky-500/18 border-sky-500/60 text-sky-600 dark:text-sky-400'
                           : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                       }`}
                     >
-                      {sub.title}
+                      {sub.cleanTitle}
                     </button>
                   );
                 })}
@@ -2041,7 +2733,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
             <div className="space-y-2">
               <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                2. Pick Sub-Folder
+                3. Pick Sub-Folder
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {reorderAvailableSubFolders.map((sf) => {

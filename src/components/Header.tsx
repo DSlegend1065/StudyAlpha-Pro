@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import {
@@ -20,6 +20,19 @@ interface HeaderProps {
   setActiveNavTab: (tab: 'explore' | 'live' | 'support') => void;
   onOpenAdminPinModal: () => void;
 }
+
+const TELEGRAM_GROUP_URL = 'https://t.me/+7ZRui0Iw2aRiZDZl';
+
+const TelegramLogoIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M21.94 4.66c.29-1.22-.46-1.7-1.26-1.4L2.69 10.2c-1.22.48-1.2 1.17-.21 1.48l4.6 1.44 10.67-6.73c.5-.31.96-.14.59.2l-8.65 7.81-.33 4.86c.48 0 .69-.22.96-.48l2.31-2.24 4.8 3.55c.88.49 1.52.24 1.74-.82l2.76-13.61z" />
+  </svg>
+);
 
 const NAV_ITEMS: Array<{
   id: 'explore' | 'live' | 'support';
@@ -55,6 +68,71 @@ const NAV_ITEMS: Array<{
   }
 ];
 
+interface NavDropletPillProps {
+  layoutGroup: string;
+  compact?: boolean;
+  activeNavTab: 'explore' | 'live' | 'support';
+  isSudharshanUi: boolean;
+  onSelectTab: (tab: 'explore' | 'live' | 'support') => void;
+}
+
+const NavDropletPill: React.FC<NavDropletPillProps> = ({
+  layoutGroup,
+  compact = false,
+  activeNavTab,
+  isSudharshanUi,
+  onSelectTab
+}) => (
+  <nav
+    className={`liquid-acrylic-bar relative grid grid-cols-3 p-1 rounded-full select-none ${
+      isSudharshanUi
+        ? 'bg-[#141720] border border-amber-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_4px_16px_-4px_rgba(0,0,0,0.55)]'
+        : 'bg-slate-100/85 border border-slate-200/80 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)]'
+    } ${compact ? 'w-full max-w-[380px] mx-auto' : 'w-[285px] lg:w-[320px]'}`}
+  >
+    {NAV_ITEMS.map((item) => {
+      const isActive = activeNavTab === item.id;
+      const grad = isSudharshanUi ? item.sudharshanGrad : item.varomGrad;
+      const iconColor = isSudharshanUi ? item.sudharshanIconColor : item.varomIconColor;
+      const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
+        isActive ? (isSudharshanUi ? 'text-[#09090B]' : 'text-white') : iconColor
+      }`;
+      return (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => onSelectTab(item.id)}
+          className={`nav-segment-btn relative z-10 flex items-center justify-center gap-1 xs:gap-1.5 py-1.5 px-1.5 xs:px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            isActive
+              ? isSudharshanUi
+                ? 'text-[#09090B] font-extrabold'
+                : 'text-white font-bold'
+              : isSudharshanUi
+              ? 'text-zinc-400 hover:text-amber-200 font-semibold'
+              : 'text-[#5A6275] hover:text-[#14171F] font-semibold'
+          }`}
+        >
+          {isActive && (
+            <motion.span
+              layoutId={layoutGroup}
+              transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+              className={`absolute inset-0 rounded-full bg-gradient-to-r ${grad} -z-10`}
+            />
+          )}
+          {item.id === 'explore' ? (
+            <GraduationCap className={iconCls} />
+          ) : item.id === 'live' ? (
+            <Radio className={iconCls} />
+          ) : (
+            <Headphones className={iconCls} />
+          )}
+          <span className="text-[11px] sm:text-xs">{item.label}</span>
+        </button>
+      );
+    })}
+  </nav>
+);
+
 export const Header: React.FC<HeaderProps> = ({
   activeNavTab,
   setActiveNavTab,
@@ -74,6 +152,23 @@ export const Header: React.FC<HeaderProps> = ({
 
   const isOldUi = uiMode === 'old';
   const isSudharshanUi = uiMode === 'sudharshan';
+  const [notifGranted, setNotifGranted] = useState<boolean>(
+    () => getNotificationPermissionStatus() === 'granted'
+  );
+
+  useEffect(() => {
+    const syncNotif = () => {
+      setNotifGranted(getNotificationPermissionStatus() === 'granted');
+    };
+    window.addEventListener('focus', syncNotif);
+    document.addEventListener('visibilitychange', syncNotif);
+    window.addEventListener('notification-permission-changed', syncNotif);
+    return () => {
+      window.removeEventListener('focus', syncNotif);
+      document.removeEventListener('visibilitychange', syncNotif);
+      window.removeEventListener('notification-permission-changed', syncNotif);
+    };
+  }, []);
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -90,68 +185,13 @@ export const Header: React.FC<HeaderProps> = ({
     triggerHaptic('light', hapticsEnabled);
   };
 
-  const renderIcon = (
-    id: 'explore' | 'live' | 'support',
-    isActive: boolean,
-    defaultColor: string
-  ) => {
-    const cls = `w-3.5 h-3.5 shrink-0 transition-colors ${
-      isActive ? (isSudharshanUi ? 'text-[#09090B]' : 'text-white') : defaultColor
-    }`;
-    if (id === 'explore') return <GraduationCap className={cls} />;
-    if (id === 'live') return <Radio className={cls} />;
-    return <Headphones className={cls} />;
+  const handleSelectNavTab = (tab: 'explore' | 'live' | 'support') => {
+    setSelectedSubjectId(null);
+    setSelectedSubFolderId(null);
+    setActiveNavTab(tab);
+    playSound('click', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
   };
-
-  const NavDropletPill = ({ layoutGroup, compact = false }: { layoutGroup: string; compact?: boolean }) => (
-    <nav
-      className={`liquid-acrylic-bar relative grid grid-cols-3 p-1 rounded-full select-none ${
-        isSudharshanUi
-          ? 'bg-[#141720] border border-amber-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_4px_16px_-4px_rgba(0,0,0,0.55)]'
-          : 'bg-slate-100/85 border border-slate-200/80 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)]'
-      } ${compact ? 'w-full max-w-[380px] mx-auto' : 'w-[285px] lg:w-[320px]'}`}
-    >
-      {NAV_ITEMS.map((item) => {
-        const isActive = activeNavTab === item.id;
-        const grad = isSudharshanUi ? item.sudharshanGrad : item.varomGrad;
-        const iconColor = isSudharshanUi ? item.sudharshanIconColor : item.varomIconColor;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => {
-              setSelectedSubjectId(null);
-              setSelectedSubFolderId(null);
-              setActiveNavTab(item.id);
-              playSound('click', soundEnabled);
-              triggerHaptic('light', hapticsEnabled);
-            }}
-            className={`nav-segment-btn relative z-10 flex items-center justify-center gap-1 xs:gap-1.5 py-1.5 px-1.5 xs:px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-              isActive
-                ? isSudharshanUi
-                  ? 'text-[#09090B] font-extrabold'
-                  : 'text-white font-bold'
-                : isSudharshanUi
-                ? 'text-zinc-400 hover:text-amber-200 font-semibold'
-                : 'text-[#5A6275] hover:text-[#14171F] font-semibold'
-            }`}
-          >
-            {isActive && (
-              <motion.span
-                layoutId={layoutGroup}
-                transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
-                className={`absolute inset-0 rounded-full bg-gradient-to-r ${grad} -z-10`}
-              />
-            )}
-            {renderIcon(item.id, isActive, iconColor)}
-            <span className="text-[11px] sm:text-xs">{item.label}</span>
-          </button>
-        );
-      })}
-    </nav>
-  );
-
-  const notifGranted = getNotificationPermissionStatus() === 'granted';
 
   if (isOldUi) {
     return (
@@ -235,6 +275,20 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Quick Actions (UI switcher removed so OS selection is strictly one-time) */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <a
+                href={TELEGRAM_GROUP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  triggerHaptic('light', hapticsEnabled);
+                }}
+                aria-label="Join Telegram Group"
+                title="Join Telegram Group"
+                className="no-liquid flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-sky-500/35 text-sky-400 hover:bg-sky-500 hover:text-black active:scale-95 transition-all duration-200 cursor-pointer shadow-[0_0_12px_rgba(56,189,248,0.14)]"
+              >
+                <TelegramLogoIcon className="w-3.5 h-3.5 -ml-0.5" />
+              </a>
+
               <button
                 type="button"
                 onClick={toggleSound}
@@ -380,10 +434,33 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Zone 2: Nav Tabs */}
-            <NavDropletPill layoutGroup="desktop-island-droplet" />
+            <NavDropletPill
+              layoutGroup="desktop-island-droplet"
+              activeNavTab={activeNavTab}
+              isSudharshanUi={isSudharshanUi}
+              onSelectTab={handleSelectNavTab}
+            />
 
             {/* Zone 3: Quick Actions (UI switcher removed so OS selection is strictly one-time) */}
             <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
+              <a
+                href={TELEGRAM_GROUP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  triggerHaptic('light', hapticsEnabled);
+                }}
+                aria-label="Join Telegram Group"
+                title="Join Telegram Group"
+                className={
+                  isSudharshanUi
+                    ? 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border bg-[#141720] border-sky-500/35 text-sky-400 hover:border-sky-400/70 hover:bg-sky-500/15 cursor-pointer'
+                    : 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border bg-[#229ED9]/12 border-[#229ED9]/35 text-[#229ED9] hover:bg-[#229ED9] hover:text-white cursor-pointer transition-colors'
+                }
+              >
+                <TelegramLogoIcon className="w-3.5 h-3.5 -ml-0.5" />
+              </a>
+
               <button
                 type="button"
                 onClick={toggleSound}
@@ -501,6 +578,24 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
 
               <div className="flex items-center gap-1 xs:gap-1.5 shrink-0">
+                <a
+                  href={TELEGRAM_GROUP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    triggerHaptic('light', hapticsEnabled);
+                  }}
+                  aria-label="Join Telegram Group"
+                  title="Join Telegram Group"
+                  className={
+                    isSudharshanUi
+                      ? 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-sky-500/35 bg-[#141720] text-sky-400 cursor-pointer'
+                      : 'liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-[#229ED9]/35 bg-[#229ED9]/12 text-[#229ED9] hover:bg-[#229ED9] hover:text-white cursor-pointer transition-colors'
+                  }
+                >
+                  <TelegramLogoIcon className="w-3.5 h-3.5 -ml-0.5" />
+                </a>
+
                 <button
                   type="button"
                   onClick={toggleSound}
@@ -573,7 +668,13 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             </div>
 
-            <NavDropletPill layoutGroup="mobile-island-droplet" compact />
+            <NavDropletPill
+              layoutGroup="mobile-island-droplet"
+              compact
+              activeNavTab={activeNavTab}
+              isSudharshanUi={isSudharshanUi}
+              onSelectTab={handleSelectNavTab}
+            />
           </div>
         </div>
       </div>

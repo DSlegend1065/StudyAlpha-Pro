@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { StudyProvider, useStudy } from './context/StudyContext';
-import { MotionBlurProvider, useMotionBlur } from './context/MotionBlurContext';
+import { MotionBlurProvider } from './context/MotionBlurContext';
 import {
   initSilentBackgroundOptimizer,
   runSilentRuntimeOptimization
@@ -22,13 +22,12 @@ import { AppLoadingScreen } from './components/AppLoadingScreen';
 import { GoogleSignInGate } from './components/GoogleSignInGate';
 import { WelcomeBootOnboarding } from './components/WelcomeBootOnboarding';
 import { AdminPinModal } from './components/AdminPinModal';
+import { LightsOutOverlay } from './components/LightsOutOverlay';
 import { TelegramModal } from './components/TelegramModal';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AmbientSmokeBackground } from './components/AmbientSmokeBackground';
 import { LivingBottomBubble } from './components/LivingBottomBubble';
-import { CustomCursorOverlay } from './components/CustomCursorOverlay';
-import { FloatingNotepad } from './components/FloatingNotepad';
 import { StudyMaterialMemeWidget } from './components/StudyMaterialMemeWidget';
 import { OfflineStatusIndicator } from './components/OfflineStatusIndicator';
 import {
@@ -38,7 +37,7 @@ import {
 import { warmUpAllFolderDps } from './utils/imagePreloader';
 import { playSound } from './utils/soundAndHaptics';
 import { resetModalSavedScrollPosition } from './utils/useModalScrollLock';
-import { CheckCircle2, AlertCircle, Info, Palette } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Info, Palette, PowerOff, ShieldCheck } from 'lucide-react';
 
 const FLUID_SPRING = { type: 'spring' as const, stiffness: 560, damping: 34, mass: 0.6 };
 const NAV_TREE_STORAGE_KEY = 'sapro_nav_tree_state_v1';
@@ -108,11 +107,13 @@ const MainAppContent: React.FC = () => {
     onboardingRequired,
     deviceKeyMismatch,
     uiMode,
-    soundEnabled
+    soundEnabled,
+    lightsOutEnabled,
+    setLightsOutEnabled,
+    showToast
   } = useStudy();
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const { isLowEndDevice } = useMotionBlur();
   const [activeNavTab, setActiveNavTab] = useState<'explore' | 'live' | 'support'>(() => {
     const cached = readCachedNavTree();
     return cached.activeNavTab || 'explore';
@@ -241,24 +242,73 @@ const MainAppContent: React.FC = () => {
   };
 
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState<boolean>(false);
+  const [telegramLoginEpoch, setTelegramLoginEpoch] = useState<number>(0);
+  const hasShownTelegramPopupRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (isLoading || !authReady || onboardingRequired || deviceDecisionLoading || deviceKeyMismatch) {
+    const handleUserLoggedIn = () => {
+      hasShownTelegramPopupRef.current = false;
+      try {
+        localStorage.removeItem('study_alpha_telegram_welcomed');
+      } catch {}
+      setTelegramLoginEpoch((n) => n + 1);
+    };
+    window.addEventListener('study-alpha-user-logged-in', handleUserLoggedIn);
+    return () => {
+      window.removeEventListener('study-alpha-user-logged-in', handleUserLoggedIn);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (lightsOutEnabled && !isAdmin) {
+      setActivePreviewMaterial(null);
+      setIsTelegramModalOpen(false);
+      setIsAdminPortalOpen(false);
+    }
+  }, [lightsOutEnabled, isAdmin, setActivePreviewMaterial]);
+
+  useEffect(() => {
+    if (
+      isLoading ||
+      !authReady ||
+      onboardingRequired ||
+      deviceDecisionLoading ||
+      deviceKeyMismatch ||
+      (lightsOutEnabled && !isAdmin)
+    ) {
+      return;
+    }
+    if (hasShownTelegramPopupRef.current) {
       return;
     }
     try {
       if (localStorage.getItem('study_alpha_telegram_welcomed') === 'true') {
+        hasShownTelegramPopupRef.current = true;
         return;
       }
     } catch {}
     const timer = window.setTimeout(() => {
+      hasShownTelegramPopupRef.current = true;
+      try {
+        localStorage.setItem('study_alpha_telegram_welcomed', 'true');
+      } catch {}
       setIsTelegramModalOpen(true);
     }, 850);
     return () => window.clearTimeout(timer);
-  }, [isLoading, authReady, onboardingRequired, deviceDecisionLoading, deviceKeyMismatch]);
+  }, [
+    isLoading,
+    authReady,
+    onboardingRequired,
+    deviceDecisionLoading,
+    deviceKeyMismatch,
+    telegramLoginEpoch,
+    lightsOutEnabled,
+    isAdmin
+  ]);
 
   const handleTelegramClose = () => {
     setIsTelegramModalOpen(false);
+    hasShownTelegramPopupRef.current = true;
     try {
       localStorage.setItem('study_alpha_telegram_welcomed', 'true');
     } catch {}
@@ -282,11 +332,30 @@ const MainAppContent: React.FC = () => {
 
   const initialBootPending = !authReady;
 
-  if (onboardingRequired && !deviceDecisionLoading && !deviceKeyMismatch) {
+  // Enforce Lights Out lock before onboarding or any user view so only verified admins can access
+  if (lightsOutEnabled && !isAdmin) {
+    return (
+      <div className="min-h-screen w-full bg-[#05060A]">
+        <LightsOutOverlay onOpenAdminPin={() => setIsAdminPinModalOpen(true)} />
+        <AdminPinModal
+          isOpen={isAdminPinModalOpen}
+          onClose={() => setIsAdminPinModalOpen(false)}
+          onSuccess={() => {
+            setIsAdmin(true);
+            setIsAdminPortalOpen(true);
+            setIsAdminPinModalOpen(false);
+            setIsLoading(false);
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (onboardingRequired && !(isAdmin && isAdminPortalOpen) && !deviceDecisionLoading && !deviceKeyMismatch) {
     return <WelcomeBootOnboarding />;
   }
 
-  if (isLoading || initialBootPending) {
+  if ((isLoading || initialBootPending) && !(isAdmin && isAdminPortalOpen)) {
     return (
       <AppLoadingScreen
         isReady={!initialBootPending}
@@ -300,7 +369,7 @@ const MainAppContent: React.FC = () => {
     return <GoogleSignInGate />;
   }
 
-  if (onboardingRequired) {
+  if (onboardingRequired && !(isAdmin && isAdminPortalOpen)) {
     return <WelcomeBootOnboarding />;
   }
 
@@ -344,6 +413,41 @@ const MainAppContent: React.FC = () => {
           onOpenAdminPinModal={handleOpenAdmin}
         />
 
+        {lightsOutEnabled && isAdmin && !isAdminPortalOpen && (
+          <div className="relative z-20 w-full bg-rose-600/95 text-white border-b border-rose-400/35 px-3 py-2 shadow-md">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+              <div className="flex items-center gap-2">
+                <PowerOff className="w-4 h-4 shrink-0" />
+                <span>Lights Out is ON — Website is shut down for all users. Only Admins can access right now.</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAdminPortalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold transition cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Admin Portal</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await setLightsOutEnabled(false);
+                    if (res.ok) {
+                      showToast('Lights Out is OFF — Website is now live for all users.', 'success');
+                    } else {
+                      showToast(res.error || 'Could not turn off Lights Out.', 'error');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-rose-700 hover:bg-rose-50 font-extrabold transition cursor-pointer"
+                >
+                  <span>Turn Off Lights Out</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <main
           id="main-content-area"
           style={{
@@ -354,14 +458,13 @@ const MainAppContent: React.FC = () => {
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={`${uiMode}-${viewKey}`}
-              initial={{ opacity: 0, y: 14, scale: 0.986 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.992 }}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
               transition={{
-                duration: 0.24,
-                ease: [0.22, 1, 0.36, 1]
+                duration: 0.11,
+                ease: [0.2, 0, 0, 1]
               }}
-              style={{ willChange: 'transform, opacity' }}
               className="w-full"
             >
               {isAdminPortalOpen && isAdmin ? (
@@ -394,8 +497,6 @@ const MainAppContent: React.FC = () => {
       </div>
 
       <LivingBottomBubble />
-      {!isOldUi && <CustomCursorOverlay />}
-      <FloatingNotepad />
       <StudyMaterialMemeWidget />
 
       {activePreviewMaterial &&
@@ -487,7 +588,7 @@ const AdaptiveMotionWrapper: React.FC<{ children: React.ReactNode }> = ({ childr
   return (
     <MotionConfig
       reducedMotion="user"
-      transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.68 }}
+      transition={{ duration: 0.14, ease: [0.2, 0, 0, 1] }}
     >
       {children}
     </MotionConfig>

@@ -2,8 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { StudyMaterial } from '../types';
-import { FolderIcon } from '../components/FolderIcon';
-import { CustomGoogleEmoji } from '../components/CustomGoogleEmoji';
+import { SubfolderFormatDp } from '../components/FolderIcon';
+import { CustomSubjectFolderEmoji, CustomGoogleEmoji } from '../components/CustomGoogleEmoji';
 import { LectureThumbnail } from '../components/LectureThumbnail';
 import { LecturePreviewRow } from '../components/LecturePreviewRow';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
@@ -92,8 +92,7 @@ const MPS_GLASS_DPS: Record<string, string> = {
   sample_papers: MPS_GLASS_SOURCES.sample_papers.fallback
 };
 
-const FLUID_SPRING = { type: 'spring' as const, stiffness: 440, damping: 30, mass: 0.64 };
-const STAGE_EASE = [0.22, 1, 0.36, 1] as const;
+const FAST_EASE = [0.2, 0, 0, 1] as const;
 
 const VideoPictureDurationLabel: React.FC<{
   url?: string;
@@ -308,7 +307,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const chapters = useMemo(() => {
     const set = new Set<string>();
     subjectMaterials.forEach((m) => {
-      if (m.chapter && m.chapter.trim()) set.add(m.chapter.trim());
+      const ch = (m.chapter || '').trim();
+      const lower = ch.toLowerCase();
+      if (ch && lower !== 'general' && lower !== 'study notes') {
+        set.add(ch);
+      }
     });
     return Array.from(set);
   }, [subjectMaterials]);
@@ -755,10 +758,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         {isExclusiveSubject && !exclusiveCategory ? (
           <motion.div
             key="old-exclusive-cats"
-            initial={{ opacity: 0, y: 14, scale: 0.988 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.992 }}
-            transition={{ duration: 0.22, ease: STAGE_EASE }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.1, ease: FAST_EASE }}
             className="space-y-4"
           >
             <div className="flex items-center justify-between px-1">
@@ -775,38 +778,29 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               {[
                 { id: 'corn' as const, title: 'Porn', subtitle: 'Exclusive Videos & Photos Archive', dp: EXCLUSIVE_VAULT_DPS.corn },
                 { id: 'leaks' as const, title: 'Leaks', subtitle: 'Top Secret Exam Paper Leaks & Notes', dp: EXCLUSIVE_VAULT_DPS.leaks }
-              ].map((cat, idx) => (
+              ].map((cat) => (
                 <motion.div
                   key={cat.id}
-                  initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                  initial={{ opacity: 0, y: 8, scale: 0.985 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ ...FLUID_SPRING, delay: idx * 0.05 }}
-                  whileHover={{ y: -6, scale: 1.015 }}
-                  whileTap={{ scale: 0.97 }}
-                  style={{ willChange: 'transform, opacity' }}
+                  transition={{ duration: 0.11, ease: FAST_EASE }}
                   onClick={() => {
                     playSound('pop', soundEnabled);
                     setExclusiveCategory(cat.id);
                   }}
-                  className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer transition-all duration-200"
+                  className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer"
                 >
-                  <div className="sapro-portrait-folder-media relative z-10 bg-black border border-zinc-800/75 flex items-center justify-center">
-                    <ProgressiveFolderImage
-                      src={cat.dp}
-                      fallbackSrc="/exclusive-content-dp.jpg"
-                      alt={cat.title}
-                      priority="high"
-                      className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                  <div className="sapro-portrait-folder-media relative z-10 bg-[#13161E] border border-zinc-800/75 flex items-center justify-center">
+                    <SubfolderFormatDp
+                      id={cat.id}
+                      title={cat.title}
+                      blurredImageUrl={cat.dp}
+                      darkSurface={true}
                     />
-                    <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center pointer-events-none">
-                      <div className="w-9 h-9 sm:w-11 sm:h-11 bg-emerald-500 rounded-full flex items-center justify-center text-black shadow-lg">
-                        <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-black text-black ml-0.5" />
-                      </div>
-                    </div>
                   </div>
                   <div className="relative z-10 min-w-0 w-full pt-3 pb-0.5 px-0.5 flex flex-col gap-2">
                     <div className="min-w-0">
-                      <h4 className="text-xs sm:text-sm md:text-[15px] font-bold text-white group-hover:text-emerald-400 transition-colors truncate tracking-tight">
+                      <h4 className="text-xs sm:text-sm md:text-[15px] font-bold text-white group-hover:text-emerald-400 transition-colors duration-100 truncate tracking-tight">
                         {cat.title}
                       </h4>
                       <p className="hidden sm:block text-[11px] text-zinc-500 truncate mt-0.5">
@@ -817,7 +811,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       <span className="text-[10px] sm:text-xs font-black text-emerald-400 uppercase tracking-widest drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]">
                         Unlocked
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 group-hover:bg-emerald-400 text-black text-[10px] sm:text-xs font-bold uppercase tracking-wide transition-colors shadow-[0_4px_10px_rgba(16,185,129,0.2)]">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 group-hover:bg-emerald-400 text-black text-[10px] sm:text-xs font-bold uppercase tracking-wide transition-colors duration-100 shadow-[0_4px_10px_rgba(16,185,129,0.2)]">
                         <span>Open</span>
                         <ArrowRight className="w-3 h-3 stroke-[3]" />
                       </span>
@@ -831,10 +825,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           /* Subfolder Directory — Rectangle-Shaped Cards with Curved Edges (.sapro-folder-grid) */
           <motion.div
             key={`old-subfolders-${safeSubjectId}-${exclusiveCategory || 'main'}`}
-            initial={{ opacity: 0, y: 14, scale: 0.988 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.992 }}
-            transition={{ duration: 0.22, ease: STAGE_EASE }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.1, ease: FAST_EASE }}
             className="space-y-4"
           >
             <div className="flex items-center justify-between px-1">
@@ -852,58 +846,31 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </div>
 
             <div className="sapro-folder-grid">
-              {currentSubFolders.map((sf, idx) => {
+              {currentSubFolders.map((sf) => {
                 const displayTitle = isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title;
                 const standardDpImage = resolveSubFolderDpImage(sf);
-                const fallbackDpImage = isMpsSubject
-                  ? MPS_GLASS_DPS[sf.id] || '/notes-dp.jpg'
-                  : (!isAarambhBatchSubject && MODERN_BATCH_SUBFOLDER_DPS[sf.id]) ||
-                    SUBFOLDER_DEFAULT_DPS[sf.id] ||
-                    '/notes-dp.jpg';
 
                 return (
                   <motion.div
                     key={sf.id}
-                    initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                    initial={{ opacity: 0, y: 8, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ ...FLUID_SPRING, delay: Math.min(idx * 0.045, 0.22) }}
-                    whileHover={{ y: -6, scale: 1.015 }}
-                    whileTap={{ scale: 0.97 }}
-                    style={{ willChange: 'transform, opacity' }}
+                    transition={{ duration: 0.11, ease: FAST_EASE }}
                     onClick={() => handleSelectSubFolder(sf.id)}
-                    className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer transition-all duration-200"
+                    className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer"
                   >
-                    <div className="sapro-portrait-folder-media relative z-10 bg-black border border-zinc-800/75 flex items-center justify-center">
-                      {standardDpImage ? (
-                        <ProgressiveFolderImage
-                          src={standardDpImage}
-                          fallbackSrc={fallbackDpImage}
-                          alt={displayTitle}
-                          priority="high"
-                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-zinc-950">
-                          <FolderIcon
-                            type="subfolder"
-                            id={sf.id}
-                            title={displayTitle}
-                            symbol={sf.symbol}
-                            size="md"
-                            noGlow
-                          />
-                        </div>
-                      )}
-                      <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center pointer-events-none">
-                        <div className="w-9 h-9 sm:w-11 sm:h-11 bg-emerald-500 rounded-full flex items-center justify-center text-black shadow-lg">
-                          <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-black text-black ml-0.5" />
-                        </div>
-                      </div>
+                    <div className="sapro-portrait-folder-media relative z-10 bg-[#13161E] border border-zinc-800/75 flex items-center justify-center">
+                      <SubfolderFormatDp
+                        id={sf.id}
+                        title={displayTitle}
+                        blurredImageUrl={standardDpImage || subject.avatarUrl}
+                        darkSurface={true}
+                      />
                     </div>
 
                     <div className="relative z-10 min-w-0 w-full pt-3 pb-0.5 px-0.5 flex flex-col gap-2">
                       <div className="min-w-0">
-                        <h4 className="text-xs sm:text-sm md:text-[15px] font-bold text-white group-hover:text-emerald-400 transition-colors truncate tracking-tight">
+                        <h4 className="text-xs sm:text-sm md:text-[15px] font-bold text-white group-hover:text-emerald-400 transition-colors duration-100 truncate tracking-tight">
                           {displayTitle}
                         </h4>
                         <p className="hidden sm:block text-[11px] text-zinc-500 truncate mt-0.5">
@@ -915,7 +882,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         <span className="text-[10px] sm:text-xs font-black text-emerald-400 uppercase tracking-widest drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]">
                           Free
                         </span>
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 group-hover:bg-emerald-400 text-black text-[10px] sm:text-xs font-bold uppercase tracking-wide transition-colors shadow-[0_4px_10px_rgba(16,185,129,0.2)]">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 group-hover:bg-emerald-400 text-black text-[10px] sm:text-xs font-bold uppercase tracking-wide transition-colors duration-100 shadow-[0_4px_10px_rgba(16,185,129,0.2)]">
                           <span>Open</span>
                           <ArrowRight className="w-3 h-3 stroke-[3]" />
                         </span>
@@ -930,41 +897,43 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           /* Materials List inside Selected Subfolder — StudyPanda Cards & Controls */
           <motion.div
             key={`old-materials-${safeSubjectId}-${selectedSubFolderId}`}
-            initial={{ opacity: 0, y: 14, scale: 0.988 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.992 }}
-            transition={{ duration: 0.22, ease: STAGE_EASE }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.1, ease: FAST_EASE }}
             className="space-y-5"
           >
             {!isExclusiveSubject && (
               <div className="space-y-3">
                 {/* StudyPanda Animated Subfolder Quick Switcher */}
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-                  {currentSubFolders.map((sf) => {
-                    const isActive = sf.id === selectedSubFolderId;
-                    return (
-                      <button
-                        key={sf.id}
-                        type="button"
-                        onClick={() => handleSelectSubFolder(sf.id)}
-                        className={`no-liquid relative z-10 px-3.5 py-2 rounded-[12px] text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                          isActive
-                            ? 'text-white'
-                            : 'text-zinc-400 hover:text-zinc-200 bg-[#111111]/70 border border-zinc-800/70'
-                        }`}
-                      >
-                        {isActive && (
-                          <motion.span
-                            layoutId="old-ui-subfolder-tab"
-                            transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
-                            className="absolute inset-0 rounded-[12px] bg-zinc-900 border border-emerald-500/45 shadow-[0_0_20px_rgba(0,0,0,0.65)] -z-10"
-                          />
-                        )}
-                        <span>{sf.title}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <ElasticScrollRow className="pb-1">
+                  <div className="flex items-center gap-2">
+                    {currentSubFolders.map((sf) => {
+                      const isActive = sf.id === selectedSubFolderId;
+                      return (
+                        <button
+                          key={sf.id}
+                          type="button"
+                          onClick={() => handleSelectSubFolder(sf.id)}
+                          className={`no-liquid relative z-10 px-3.5 py-2 rounded-[12px] text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            isActive
+                              ? 'text-white'
+                              : 'text-zinc-400 hover:text-zinc-200 bg-[#111111]/70 border border-zinc-800/70'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="old-ui-subfolder-tab"
+                              transition={{ type: 'spring', stiffness: 580, damping: 36, mass: 0.5 }}
+                              className="absolute inset-0 rounded-[12px] bg-zinc-900 border border-emerald-500/45 shadow-[0_0_20px_rgba(0,0,0,0.65)] -z-10"
+                            />
+                          )}
+                          <span>{sf.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </ElasticScrollRow>
 
                 {/* StudyPanda Search Container */}
                 <div className="space-y-2.5">
@@ -985,47 +954,49 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
                 {/* StudyPanda Animated Chapter Filter Tabs */}
                 {chapters.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedChapter('all')}
-                      className={`no-liquid relative z-10 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        selectedChapter === 'all'
-                          ? 'text-black'
-                          : 'bg-[#111111] border border-zinc-800/80 text-zinc-400 hover:border-emerald-500/40 hover:text-white'
-                      }`}
-                    >
-                      {selectedChapter === 'all' && (
-                        <motion.span
-                          layoutId="old-ui-chapter-tab"
-                          transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
-                          className="absolute inset-0 rounded-xl bg-emerald-500 shadow-[0_4px_12px_rgba(16,185,129,0.28)] -z-10"
-                        />
-                      )}
-                      <span>All Chapters</span>
-                    </button>
-                    {chapters.map((ch) => (
+                  <ElasticScrollRow className="pb-1">
+                    <div className="flex items-center gap-1.5">
                       <button
-                        key={ch}
                         type="button"
-                        onClick={() => setSelectedChapter(ch)}
+                        onClick={() => setSelectedChapter('all')}
                         className={`no-liquid relative z-10 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                          selectedChapter === ch
+                          selectedChapter === 'all'
                             ? 'text-black'
                             : 'bg-[#111111] border border-zinc-800/80 text-zinc-400 hover:border-emerald-500/40 hover:text-white'
                         }`}
                       >
-                        {selectedChapter === ch && (
+                        {selectedChapter === 'all' && (
                           <motion.span
                             layoutId="old-ui-chapter-tab"
-                            transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                            transition={{ type: 'spring', stiffness: 580, damping: 36, mass: 0.5 }}
                             className="absolute inset-0 rounded-xl bg-emerald-500 shadow-[0_4px_12px_rgba(16,185,129,0.28)] -z-10"
                           />
                         )}
-                        <span>{ch}</span>
+                        <span>All Chapters</span>
                       </button>
-                    ))}
-                  </div>
+                      {chapters.map((ch) => (
+                        <button
+                          key={ch}
+                          type="button"
+                          onClick={() => setSelectedChapter(ch)}
+                          className={`no-liquid relative z-10 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            selectedChapter === ch
+                              ? 'text-black'
+                              : 'bg-[#111111] border border-zinc-800/80 text-zinc-400 hover:border-emerald-500/40 hover:text-white'
+                          }`}
+                        >
+                          {selectedChapter === ch && (
+                            <motion.span
+                              layoutId="old-ui-chapter-tab"
+                              transition={{ type: 'spring', stiffness: 580, damping: 36, mass: 0.5 }}
+                              className="absolute inset-0 rounded-xl bg-emerald-500 shadow-[0_4px_12px_rgba(16,185,129,0.28)] -z-10"
+                            />
+                          )}
+                          <span>{ch}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </ElasticScrollRow>
                 )}
               </div>
             )}
@@ -1095,7 +1066,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         url={mat.driveUrl || mat.pdfUrl}
                         thumbnailUrl={mat.thumbnailUrl}
                         title={mat.title}
-                        chapter={mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
+                        chapter={
+                          mat.chapter &&
+                          !['general', 'study notes'].includes(mat.chapter.trim().toLowerCase())
+                            ? mat.chapter
+                            : subject.title
+                        }
                         isExclusive={isMatExclusive}
                         priority={idx < 8}
                       />
@@ -1121,7 +1097,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           {mat.title}
                         </h3>
                         <p className="hidden sm:block text-xs text-zinc-400 mt-1 truncate">
-                          {subject.title} · {mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : 'Full Lecture'}
+                          {subject.title} ·{' '}
+                          {mat.chapter &&
+                          !['general', 'study notes'].includes(mat.chapter.trim().toLowerCase())
+                            ? mat.chapter
+                            : 'Full Lecture'}
                         </p>
                       </div>
 
@@ -1255,7 +1235,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       : 'PDF Notes';
 
                   const chapterLabel =
-                    mat.chapter && mat.chapter.trim().toLowerCase() !== 'general'
+                    mat.chapter &&
+                    !['general', 'study notes'].includes(mat.chapter.trim().toLowerCase())
                       ? mat.chapter
                       : subject.title;
 
@@ -1507,6 +1488,19 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     alt={subject.title}
                     className="w-full h-full object-cover"
                   />
+                ) : !isAarambhBatchSubject && !isExclusiveSubject ? (
+                  <div
+                    className={`w-full h-full flex items-center justify-center ${
+                      isSudharshanUi ? 'bg-zinc-900' : 'bg-slate-100'
+                    }`}
+                  >
+                    <CustomSubjectFolderEmoji
+                      subjectId={subject.id}
+                      title={subject.title}
+                      size="sm"
+                      className="!w-5 !h-5"
+                    />
+                  </div>
                 ) : (
                   <ProgressiveFolderImage
                     src={subject.avatarUrl || '/mps-poster.jpg'}
@@ -1632,11 +1626,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         {isExclusiveSubject && !exclusiveCategory ? (
           <motion.div
             key="exclusive-categories-grid"
-            initial={{ opacity: 0, y: 14, scale: 0.988 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.992 }}
-            transition={{ duration: 0.22, ease: STAGE_EASE }}
-            style={{ willChange: 'transform, opacity' }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.1, ease: FAST_EASE }}
             className="space-y-4"
           >
             <div className="flex items-center justify-between px-1">
@@ -1659,7 +1652,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 <motion.div
                   key={cat.id}
                   data-cursor-target="card"
-                  style={{ willChange: 'transform, opacity' }}
+                  initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.11, ease: FAST_EASE }}
                   onClick={() => {
                     playSound('pop', soundEnabled);
                     triggerHaptic('light', hapticsEnabled);
@@ -1674,20 +1669,20 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   <div
                     className={`sapro-portrait-folder-media relative z-10 flex items-center justify-center ${
                       isSudharshanUi
-                        ? 'bg-[#141720] border border-white/10'
-                        : 'bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]'
+                        ? 'bg-[#13161E] border border-white/10'
+                        : 'bg-[#EFF4FA] border border-black/[0.06] dark:border-white/[0.08]'
                     }`}
                   >
-                    <ProgressiveFolderImage
-                      src={cat.dp}
-                      alt={cat.title}
-                      priority="high"
-                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
+                    <SubfolderFormatDp
+                      id={cat.id}
+                      title={cat.title}
+                      blurredImageUrl={cat.dp}
+                      darkSurface={isSudharshanUi}
                     />
                   </div>
                   <div className="relative z-10 min-w-0 w-full pt-3 pb-0.5 px-0.5">
                     <h4
-                      className={`text-xs sm:text-sm md:text-[15px] font-bold transition-colors truncate tracking-tight ${
+                      className={`text-xs sm:text-sm md:text-[15px] font-bold transition-colors duration-100 truncate tracking-tight ${
                         isSudharshanUi
                           ? 'text-white group-hover:text-amber-300'
                           : 'text-[#14171F] dark:text-[#F2F4F8] group-hover:text-sky-600 dark:group-hover:text-sky-400'
@@ -1702,7 +1697,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     >
                       <span>Open Folder</span>
                       <ArrowRight
-                        className={`w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform ${
+                        className={`w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform duration-100 ${
                           isSudharshanUi ? 'text-amber-400' : 'text-sky-600 dark:text-sky-400'
                         }`}
                       />
@@ -1713,14 +1708,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </div>
           </motion.div>
         ) : !selectedSubFolderId ? (
-          /* SUBFOLDER DIRECTORY — Exact studyalphapro.netlify.app Design & Layout */
+          /* SUBFOLDER DIRECTORY — Simple Faded Blurred Image + File Format Emoji DPs */
           <motion.div
             key={`subfolder-grid-${safeSubjectId}-${exclusiveCategory || 'main'}`}
-            initial={{ opacity: 0, y: 14, scale: 0.988 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.992 }}
-            transition={{ duration: 0.22, ease: STAGE_EASE }}
-            style={{ willChange: 'transform, opacity' }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.1, ease: FAST_EASE }}
             className="space-y-4"
           >
             <div className="flex items-center justify-between px-1">
@@ -1742,19 +1736,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </div>
 
             <div className="sapro-folder-grid">
-              {currentSubFolders.map((sf, index) => {
+              {currentSubFolders.map((sf) => {
                 const displayTitle = isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title;
                 const standardDpImage = resolveSubFolderDpImage(sf);
 
                 return (
                   <motion.div
                     key={sf.id}
-                    initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                    initial={{ opacity: 0, y: 8, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ ...FLUID_SPRING, delay: Math.min(index * 0.045, 0.22) }}
-                    whileHover={{ y: -6, scale: 1.015 }}
-                    whileTap={{ scale: 0.97 }}
-                    style={{ willChange: 'transform, opacity' }}
+                    transition={{ duration: 0.11, ease: FAST_EASE }}
                     data-cursor-target="card"
                     onClick={() => handleSelectSubFolder(sf.id)}
                     className={`group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${
@@ -1766,38 +1757,21 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     <div
                       className={`sapro-portrait-folder-media relative z-10 flex items-center justify-center ${
                         isSudharshanUi
-                          ? 'bg-[#141720] border border-white/10'
-                          : 'bg-slate-200 dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]'
+                          ? 'bg-[#13161E] border border-white/10'
+                          : 'bg-[#EFF4FA] border border-black/[0.06] dark:border-white/[0.08]'
                       }`}
                     >
-                      {standardDpImage ? (
-                        <ProgressiveFolderImage
-                          src={standardDpImage}
-                          alt={displayTitle}
-                          priority="high"
-                          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
-                        />
-                      ) : (
-                        <div
-                          className={`w-full h-full flex items-center justify-center ${
-                            isSudharshanUi ? 'bg-[#141720]' : 'bg-slate-100'
-                          }`}
-                        >
-                          <FolderIcon
-                            type="subfolder"
-                            id={sf.id}
-                            title={displayTitle}
-                            symbol={sf.symbol}
-                            size="md"
-                            noGlow={isMpsSubject}
-                          />
-                        </div>
-                      )}
+                      <SubfolderFormatDp
+                        id={sf.id}
+                        title={displayTitle}
+                        blurredImageUrl={standardDpImage || subject.avatarUrl}
+                        darkSurface={isSudharshanUi}
+                      />
                     </div>
 
                     <div className="relative z-10 min-w-0 w-full pt-3 pb-0.5 px-0.5">
                       <h4
-                        className={`text-xs sm:text-sm md:text-[15px] font-bold transition-colors truncate tracking-tight ${
+                        className={`text-xs sm:text-sm md:text-[15px] font-bold transition-colors duration-100 truncate tracking-tight ${
                           isSudharshanUi
                             ? 'text-white group-hover:text-amber-300'
                             : 'text-[#14171F] dark:text-[#F2F4F8] group-hover:text-sky-600 dark:group-hover:text-sky-400'
@@ -1812,7 +1786,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       >
                         <span>Open Folder</span>
                         <ArrowRight
-                          className={`w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform ${
+                          className={`w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform duration-100 ${
                             isSudharshanUi ? 'text-amber-400' : 'text-sky-600 dark:text-sky-400'
                           }`}
                         />
@@ -1827,10 +1801,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           /* MATERIALS LIST INSIDE SELECTED SUBFOLDER */
           <motion.div
             key={`std-materials-${safeSubjectId}-${selectedSubFolderId}`}
-            initial={{ opacity: 0, y: 14, scale: 0.988 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.992 }}
-            transition={{ duration: 0.22, ease: STAGE_EASE }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.1, ease: FAST_EASE }}
             className="space-y-5"
           >
             {/* Subfolder Quick Switcher & Chapter Filters */}
@@ -2136,7 +2110,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           url={mat.driveUrl || mat.pdfUrl}
                           thumbnailUrl={mat.thumbnailUrl}
                           title={mat.title}
-                          chapter={mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : subject.title}
+                          chapter={
+                            mat.chapter &&
+                            !['general', 'study notes'].includes(mat.chapter.trim().toLowerCase())
+                              ? mat.chapter
+                              : subject.title
+                          }
                           isExclusive={isMatExclusive}
                           priority={idx < 8}
                         />
@@ -2178,7 +2157,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                               isSudharshanUi ? 'text-zinc-400' : 'text-[#5A6275]'
                             }`}
                           >
-                            {subject.title} · {mat.chapter && mat.chapter.trim().toLowerCase() !== 'general' ? mat.chapter : 'Full Lecture'}
+                            {subject.title} ·{' '}
+                            {mat.chapter &&
+                            !['general', 'study notes'].includes(mat.chapter.trim().toLowerCase())
+                              ? mat.chapter
+                              : 'Full Lecture'}
                           </p>
                         </div>
 
@@ -2332,7 +2315,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       : 'PDF Notes';
 
                   const chapterLabel =
-                    mat.chapter && mat.chapter.trim().toLowerCase() !== 'general'
+                    mat.chapter &&
+                    !['general', 'study notes'].includes(mat.chapter.trim().toLowerCase())
                       ? mat.chapter
                       : subject.title;
 
@@ -2566,12 +2550,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   );
 };
 
-function CARD_SPRING_DELAY(idx: number) {
+function CARD_SPRING_DELAY(_idx: number) {
   return {
-    type: 'spring' as const,
-    stiffness: 430,
-    damping: 30,
-    mass: 0.65,
-    delay: Math.min(idx * 0.03, 0.22)
+    duration: 0.11,
+    ease: [0.2, 0, 0, 1] as const
   };
 }

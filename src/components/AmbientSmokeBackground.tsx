@@ -130,29 +130,29 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
       >
         {/* Top-left Sapphire & Cyan Color Dust */}
         <div
-          className="gemini-dust-a absolute -top-28 -left-24 w-[72vw] max-w-[820px] h-[62vh] max-h-[640px] rounded-full blur-3xl"
+          className="gemini-dust-a absolute -top-28 -left-24 w-[72vw] max-w-[820px] h-[62vh] max-h-[640px] rounded-full"
           style={{
             opacity: 0.18,
             background:
-              'radial-gradient(circle at 38% 40%, rgba(29, 78, 216, 0.82) 0%, rgba(6, 182, 212, 0.52) 48%, transparent 75%)'
+              'radial-gradient(circle at 38% 40%, rgba(29, 78, 216, 0.72) 0%, rgba(6, 182, 212, 0.42) 44%, transparent 72%)'
           }}
         />
         {/* Mid-right Violet & Indigo Color Dust */}
         <div
-          className="gemini-dust-b absolute top-[18%] -right-24 w-[66vw] max-w-[760px] h-[58vh] max-h-[600px] rounded-full blur-3xl"
+          className="gemini-dust-b absolute top-[18%] -right-24 w-[66vw] max-w-[760px] h-[58vh] max-h-[600px] rounded-full"
           style={{
             opacity: 0.15,
             background:
-              'radial-gradient(circle at 55% 45%, rgba(99, 102, 241, 0.72) 0%, rgba(168, 85, 247, 0.45) 50%, transparent 76%)'
+              'radial-gradient(circle at 55% 45%, rgba(99, 102, 241, 0.62) 0%, rgba(168, 85, 247, 0.36) 46%, transparent 72%)'
           }}
         />
         {/* Lower Soft Cyan & Sky Wash */}
         <div
-          className="gemini-dust-c absolute -bottom-32 left-[22%] w-[64vw] max-w-[740px] h-[52vh] max-h-[540px] rounded-full blur-3xl"
+          className="gemini-dust-c absolute -bottom-32 left-[22%] w-[64vw] max-w-[740px] h-[52vh] max-h-[540px] rounded-full"
           style={{
             opacity: 0.14,
             background:
-              'radial-gradient(circle at 50% 50%, rgba(14, 165, 233, 0.68) 0%, rgba(56, 189, 248, 0.35) 52%, transparent 76%)'
+              'radial-gradient(circle at 50% 50%, rgba(14, 165, 233, 0.58) 0%, rgba(56, 189, 248, 0.28) 48%, transparent 72%)'
           }}
         />
       </div>

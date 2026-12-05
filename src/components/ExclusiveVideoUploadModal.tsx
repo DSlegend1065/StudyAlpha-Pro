@@ -61,7 +61,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   const [uploadMode, setUploadMode] = useState<'file' | 'link'>('link');
 
   const [title, setTitle] = useState<string>('');
-  const [chapter, setChapter] = useState<string>(isExclusive ? 'Exclusive Pack' : 'Study Notes');
+  const [chapter, setChapter] = useState<string>(isExclusive ? 'Exclusive Pack' : '');
   const [targetCategoryFolderId, setTargetCategoryFolderId] = useState<'corn' | 'leaks'>(
     initialCategoryFolderId || 'corn'
   );
@@ -102,7 +102,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
             : 'lecture'
           : currentSubFolderId || 'notes'
       );
-      setChapter(isExclusive ? 'Exclusive Pack' : 'Study Notes');
+      setChapter(isExclusive ? 'Exclusive Pack' : '');
       if (initialCategoryFolderId) {
         setTargetCategoryFolderId(initialCategoryFolderId);
       }
@@ -284,7 +284,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         driveUrl: finalDriveUrl,
         thumbnailUrl: recognizedThumbnail || undefined,
         type: detectedType,
-        chapter: chapter.trim() || (isExclusive ? 'Exclusive Pack' : 'Study Notes'),
+        chapter: chapter.trim() || (isExclusive ? 'Exclusive Pack' : ''),
         size: sizeString,
         description: isExclusive
           ? `Exclusive resource in ${targetCategoryFolderId === 'leaks' ? 'Leaks' : 'Vault'}.`

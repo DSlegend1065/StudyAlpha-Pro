@@ -196,27 +196,30 @@ html[data-ui-mode="old"] {
   contain: layout style;
 }
 
-/* Refined frosted glass blur strictly under .varom-ui-active & .sudharshan-ui-active */
+/* Keep GPU backdrop-blur scoped strictly to persistent floating chrome (dock, header, pills)
+   and modal side blurs — omit per-card backdrop-filter on large scroll grids for locked 120fps */
 .varom-ui-active .liquid-acrylic-dock,
 .varom-ui-active .premium-glass-header,
-.varom-ui-active .liquid-acrylic-bar,
-.varom-ui-active .premium-glass-bar,
-.varom-ui-active .varom-water-lens-pill,
-.varom-ui-active .liquid-acrylic-card,
-.varom-ui-active .premium-glass-card {
+.varom-ui-active .varom-water-lens-pill {
   backdrop-filter: blur(18px) saturate(180%);
   -webkit-backdrop-filter: blur(18px) saturate(180%);
 }
 
+.varom-ui-active .liquid-acrylic-card,
+.varom-ui-active .premium-glass-card {
+  background: rgba(255, 255, 255, 0.96);
+}
+
 .sudharshan-ui-active .liquid-acrylic-dock,
 .sudharshan-ui-active .premium-glass-header,
-.sudharshan-ui-active .liquid-acrylic-bar,
-.sudharshan-ui-active .premium-glass-bar,
-.sudharshan-ui-active .varom-water-lens-pill,
-.sudharshan-ui-active .liquid-acrylic-card,
-.sudharshan-ui-active .premium-glass-card {
+.sudharshan-ui-active .varom-water-lens-pill {
   backdrop-filter: blur(14px) saturate(130%);
   -webkit-backdrop-filter: blur(14px) saturate(130%);
+}
+
+.sudharshan-ui-active .liquid-acrylic-card,
+.sudharshan-ui-active .premium-glass-card {
+  background: #0E1015;
 }
 
 /* =====================================================================
@@ -409,14 +412,14 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
   border-color: rgba(251, 191, 36, 0.45);
 }
 
-/* Lighter GPU blur budget on high-refresh touch screens to lock 120fps scrolling */
+/* Zero card backdrop-blur on touch devices for smooth 120fps scrolling */
 @media (hover: none) and (pointer: coarse) {
   .varom-ui-active .liquid-acrylic-card,
   .varom-ui-active .premium-glass-card,
   .sudharshan-ui-active .liquid-acrylic-card,
   .sudharshan-ui-active .premium-glass-card {
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 
@@ -471,28 +474,24 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
   backface-visibility: hidden;
 }
 
-/* Crisp Squircle Tile for PDF Document Icon — Clean Light Varom UI */
+/* Simple Faded Squircle Tile for Document / File Icon — Clean Light Varom UI (No Glassmorphism) */
 .varom-ui-active .liquid-pdf-dp-tile {
   position: relative;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 247, 254, 0.92) 100%);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 4px 12px -4px rgba(15, 23, 42, 0.08);
+  background: #EDF3FA;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: none;
 }
 
-/* Crisp Squircle Tile for PDF Document Icon — Sudharshan UI */
+/* Simple Faded Squircle Tile for Document / File Icon — Sudharshan UI (No Glassmorphism) */
 .sudharshan-ui-active .liquid-pdf-dp-tile {
   position: relative;
-  background: linear-gradient(145deg, rgba(24, 27, 36, 0.96) 0%, rgba(15, 17, 23, 0.94) 100%);
-  border: 1px solid rgba(245, 158, 11, 0.30);
-  box-shadow:
-    inset 0 1px 0 rgba(251, 191, 36, 0.16),
-    0 4px 12px -4px rgba(0, 0, 0, 0.45);
+  background: #171A23;
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  box-shadow: none;
 }
 
 /* =====================================================================
-   CLEAN VAROM LIQUID GLASS HOVER ELEVATION (studyalphapro.netlify.app)
+   FAST 120FPS FOLDER POP-UP HOVER ELEVATION (Zero Bounce / Zero Lag)
    ===================================================================== */
 .varom-ui-active .coloros-folder-card,
 .varom-ui-active .coloros17-note-card,
@@ -508,32 +507,19 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
   transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   backface-visibility: hidden;
   transition:
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.2s ease,
-    opacity 0.18s ease;
+    transform 0.095s cubic-bezier(0.2, 0, 0, 1),
+    border-color 0.095s ease,
+    box-shadow 0.095s ease;
 }
 
 .varom-ui-active .coloros-folder-card::before,
 .varom-ui-active .coloros17-note-card::before,
-.varom-ui-active .varom-os-note-card::before {
-  content: "";
-  position: absolute;
-  inset: 6px 4px -10px 4px;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: -1;
-  background: radial-gradient(
-    ellipse at 50% 60%,
-    rgba(14, 165, 233, 0.22) 0%,
-    rgba(15, 23, 42, 0.12) 60%,
-    transparent 100%
-  );
-  filter: blur(16px);
-  opacity: 0;
-  transform: translate3d(0, 2px, 0) scale3d(0.96, 0.96, 1);
-  transition:
-    opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+.varom-ui-active .varom-os-note-card::before,
+.sudharshan-ui-active .coloros-folder-card::before,
+.sudharshan-ui-active .coloros17-note-card::before,
+.sudharshan-ui-active .varom-os-note-card::before {
+  display: none;
+  content: none;
 }
 
 .varom-ui-active .coloros-folder-card::after,
@@ -561,56 +547,22 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
   opacity: 0;
-  transform: translate3d(0, 0, 0);
-  transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.095s ease;
 }
 
 .varom-ui-active .coloros-folder-card[data-pointer-glow="true"],
 .varom-ui-active .coloros17-note-card[data-pointer-glow="true"],
 .varom-ui-active .varom-os-note-card[data-pointer-glow="true"] {
-  will-change: transform;
-  transform: translate3d(0, -4px, 0) scale3d(1.01, 1.01, 1) !important;
+  transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
   z-index: 20;
-  border-color: rgba(56, 189, 248, 0.55) !important;
-}
-
-.varom-ui-active .coloros-folder-card[data-pointer-glow="true"]::before,
-.varom-ui-active .coloros17-note-card[data-pointer-glow="true"]::before,
-.varom-ui-active .varom-os-note-card[data-pointer-glow="true"]::before {
-  opacity: 0.52;
-  transform: translate3d(0, 8px, 0) scale3d(1, 1, 1);
+  border-color: rgba(56, 189, 248, 0.58) !important;
+  box-shadow: 0 14px 28px -10px rgba(14, 165, 233, 0.22);
 }
 
 .varom-ui-active .coloros-folder-card[data-pointer-glow="true"]::after,
 .varom-ui-active .coloros17-note-card[data-pointer-glow="true"]::after,
 .varom-ui-active .varom-os-note-card[data-pointer-glow="true"]::after {
-  opacity: 0.85;
-}
-
-/* =====================================================================
-   SUDHARSHAN OBSIDIAN & GOLD HOVER ELEVATION (GPU 60 FPS)
-   ===================================================================== */
-.sudharshan-ui-active .coloros-folder-card::before,
-.sudharshan-ui-active .coloros17-note-card::before,
-.sudharshan-ui-active .varom-os-note-card::before {
-  content: "";
-  position: absolute;
-  inset: 6px 4px -10px 4px;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: -1;
-  background: radial-gradient(
-    ellipse at 50% 60%,
-    rgba(245, 158, 11, 0.22) 0%,
-    rgba(0, 0, 0, 0.45) 60%,
-    transparent 100%
-  );
-  filter: blur(16px);
-  opacity: 0;
-  transform: translate3d(0, 2px, 0) scale3d(0.96, 0.96, 1);
-  transition:
-    opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0.9;
 }
 
 .sudharshan-ui-active .coloros-folder-card::after,
@@ -638,24 +590,16 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
   opacity: 0;
-  transform: translate3d(0, 0, 0);
-  transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.095s ease;
 }
 
 .sudharshan-ui-active .coloros-folder-card[data-pointer-glow="true"],
 .sudharshan-ui-active .coloros17-note-card[data-pointer-glow="true"],
 .sudharshan-ui-active .varom-os-note-card[data-pointer-glow="true"] {
-  will-change: transform;
-  transform: translate3d(0, -4px, 0) scale3d(1.01, 1.01, 1) !important;
+  transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
   z-index: 20;
   border-color: rgba(251, 191, 36, 0.65) !important;
-}
-
-.sudharshan-ui-active .coloros-folder-card[data-pointer-glow="true"]::before,
-.sudharshan-ui-active .coloros17-note-card[data-pointer-glow="true"]::before,
-.sudharshan-ui-active .varom-os-note-card[data-pointer-glow="true"]::before {
-  opacity: 0.55;
-  transform: translate3d(0, 8px, 0) scale3d(1, 1, 1);
+  box-shadow: 0 14px 28px -10px rgba(245, 158, 11, 0.22);
 }
 
 .sudharshan-ui-active .coloros-folder-card[data-pointer-glow="true"]::after,
@@ -670,19 +614,10 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
   .varom-ui-active .varom-os-note-card:hover,
   .varom-ui-active .coloros-folder-card:focus-visible,
   .varom-ui-active .coloros17-note-card:focus-visible {
-    will-change: transform;
-    transform: translate3d(0, -4px, 0) scale3d(1.01, 1.01, 1) !important;
+    transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
     z-index: 20;
-    border-color: rgba(56, 189, 248, 0.55) !important;
-  }
-
-  .varom-ui-active .coloros-folder-card:hover::before,
-  .varom-ui-active .coloros17-note-card:hover::before,
-  .varom-ui-active .varom-os-note-card:hover::before,
-  .varom-ui-active .coloros-folder-card:focus-visible::before,
-  .varom-ui-active .coloros17-note-card:focus-visible::before {
-    opacity: 0.52;
-    transform: translate3d(0, 8px, 0) scale3d(1, 1, 1);
+    border-color: rgba(56, 189, 248, 0.58) !important;
+    box-shadow: 0 14px 28px -10px rgba(14, 165, 233, 0.22);
   }
 
   .varom-ui-active .coloros-folder-card:hover::after,
@@ -690,7 +625,7 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
   .varom-ui-active .varom-os-note-card:hover::after,
   .varom-ui-active .coloros-folder-card:focus-visible::after,
   .varom-ui-active .coloros17-note-card:focus-visible::after {
-    opacity: 0.85;
+    opacity: 0.9;
   }
 
   .varom-ui-active .liquid-acrylic-bar:hover,
@@ -703,19 +638,10 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
   .sudharshan-ui-active .varom-os-note-card:hover,
   .sudharshan-ui-active .coloros-folder-card:focus-visible,
   .sudharshan-ui-active .coloros17-note-card:focus-visible {
-    will-change: transform;
-    transform: translate3d(0, -4px, 0) scale3d(1.01, 1.01, 1) !important;
+    transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
     z-index: 20;
     border-color: rgba(251, 191, 36, 0.65) !important;
-  }
-
-  .sudharshan-ui-active .coloros-folder-card:hover::before,
-  .sudharshan-ui-active .coloros17-note-card:hover::before,
-  .sudharshan-ui-active .varom-os-note-card:hover::before,
-  .sudharshan-ui-active .coloros-folder-card:focus-visible::before,
-  .sudharshan-ui-active .coloros17-note-card:focus-visible::before {
-    opacity: 0.55;
-    transform: translate3d(0, 8px, 0) scale3d(1, 1, 1);
+    box-shadow: 0 14px 28px -10px rgba(245, 158, 11, 0.22);
   }
 
   .sudharshan-ui-active .coloros-folder-card:hover::after,
@@ -977,9 +903,9 @@ html[data-ui-mode="old"] ::-webkit-scrollbar-thumb:hover {
     backface-visibility: hidden;
     box-shadow: var(--cos-shadow);
     transition:
-      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 0.2s ease,
-      opacity 0.18s ease;
+      transform 0.095s cubic-bezier(0.2, 0, 0, 1),
+      border-color 0.095s ease,
+      box-shadow 0.095s ease;
   }
 
   .sudharshan-ui-active .coloros17-note-card,
@@ -988,80 +914,45 @@ html[data-ui-mode="old"] ::-webkit-scrollbar-thumb:hover {
     font-weight: 700;
     transform: translate3d(0, 0, 0);
     backface-visibility: hidden;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.06),
-      0 6px 18px -6px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.55);
     transition:
-      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 0.2s ease,
-      opacity 0.18s ease;
+      transform 0.095s cubic-bezier(0.2, 0, 0, 1),
+      border-color 0.095s ease,
+      box-shadow 0.095s ease;
   }
 
   .varom-ui-active .nav-segment-btn,
   .sudharshan-ui-active .nav-segment-btn {
     border-radius: 9999px;
-    transition: color 0.14s ease;
+    transition: color 0.1s ease;
   }
 }
 
 .varom-ui-active .interactive-card,
 .sudharshan-ui-active .interactive-card {
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease;
+  transition: transform 0.095s cubic-bezier(0.2, 0, 0, 1), opacity 0.12s ease;
 }
 
 .varom-ui-active .interactive-btn,
 .sudharshan-ui-active .interactive-btn {
   border-radius: 9999px;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+  transition: transform 0.1s cubic-bezier(0.2, 0, 0, 1), opacity 0.1s ease;
 }
 
 /* =====================================================================
-   120FPS TACTILE SPRING PHYSICS, MICRO-JIGGLES & DYNAMIC WILL-CHANGE
-   - GPU-composited transform & opacity only (never width/height/top/left/margin)
-   - Dynamic will-change enabled strictly during active hover/press/focus states
+   120FPS FAST POP-UP INTERACTION (NO SLOW JIGGLE / BOUNCE ON PC HOVER)
    ===================================================================== */
-@keyframes coloros17TactileJiggle {
-  0% {
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
-  }
-  28% {
-    transform: translate3d(0, -3px, 0) scale3d(1.03, 0.975, 1) rotate(-1.1deg);
-  }
-  58% {
-    transform: translate3d(0, -1px, 0) scale3d(0.985, 1.02, 1) rotate(0.85deg);
-  }
-  82% {
-    transform: translate3d(0, 0, 0) scale3d(1.008, 0.995, 1) rotate(-0.3deg);
-  }
-  100% {
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
-  }
-}
-
-/* Tactile active press compression & spring release across folders, cards, and buttons */
 .coloros-folder-card:active,
 .coloros17-note-card:active,
 .varom-os-note-card:active {
-  will-change: transform;
-  transform: translate3d(0, -2px, 0) scale3d(0.972, 0.972, 1) !important;
-  transition-duration: 0.09s !important;
+  transform: translate3d(0, -1px, 0) scale3d(0.975, 0.975, 1) !important;
+  transition-duration: 0.06s !important;
 }
 
 button:not(:disabled):active,
 .liquid-btn:not(:disabled):active {
-  will-change: transform;
-  transform: translate3d(0, 0, 0) scale3d(0.955, 0.955, 1);
-  transition-duration: 0.08s;
-}
-
-@media (any-hover: hover) {
-  .coloros-folder-card:hover .liquid-pdf-dp-tile,
-  .coloros17-note-card:hover .liquid-pdf-dp-tile,
-  .coloros-folder-card:hover [data-cursor-target="tile"],
-  .coloros17-note-card:hover [data-cursor-target="tile"] {
-    will-change: transform;
-    animation: coloros17TactileJiggle 0.46s cubic-bezier(0.22, 1.4, 0.36, 1) both;
-  }
+  transform: translate3d(0, 0, 0) scale3d(0.96, 0.96, 1);
+  transition-duration: 0.06s;
 }
 
 /* =====================================================================
@@ -1516,14 +1407,14 @@ body.modal-open #root {
 .mode-120hz .coloros-folder-card,
 .mode-120hz .coloros17-note-card,
 .mode-120hz .varom-os-note-card {
-  transition-duration: 0.2s;
-  transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
+  transition-duration: 0.095s;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
 .mode-120hz .animate-fadeIn,
 .mode-120hz .animate-blur-transition {
-  animation-duration: 0.14s;
-  animation-timing-function: cubic-bezier(0.2, 1.15, 0.36, 1);
+  animation-duration: 0.11s;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1647,50 +1538,6 @@ html [data-video-modal="true"] .originos-glass-popover {
 
 .mps-controller-spinner {
   animation: spin 1s linear infinite, mpsRainbowSpinnerCycle 4.2s linear infinite;
-}
-
-/* =====================================================================
-   FORCED VAROM UI STAR CURSOR (WHITE BEVEL + GOLDEN FACETED CORE)
-   - Forces exact star cursor across all Varom UI surfaces, buttons, links & modals
-   - Uses 1:1 portal overlay when actively tracking mouse/pen + native CSS cursor fallback
-   - Completely disabled in Old UI
-   ===================================================================== */
-html.varom-ui-active:not(.old-ui-active),
-html.varom-ui-active:not(.old-ui-active) *:not(iframe) {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 64 64' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='w' x1='8%25' y1='8%25' x2='88%25' y2='88%25'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF'/%3E%3Cstop offset='55%25' stop-color='%23FAF7EF'/%3E%3Cstop offset='100%25' stop-color='%23E6E0D0'/%3E%3C/linearGradient%3E%3ClinearGradient id='t' x1='15%25' y1='10%25' x2='85%25' y2='90%25'%3E%3Cstop offset='0%25' stop-color='%23FFF17C'/%3E%3Cstop offset='55%25' stop-color='%23FFDC2E'/%3E%3Cstop offset='100%25' stop-color='%23FFC800'/%3E%3C/linearGradient%3E%3ClinearGradient id='l' x1='10%25' y1='15%25' x2='90%25' y2='85%25'%3E%3Cstop offset='0%25' stop-color='%23FFE552'/%3E%3Cstop offset='100%25' stop-color='%23FFBF00'/%3E%3C/linearGradient%3E%3ClinearGradient id='r' x1='15%25' y1='10%25' x2='85%25' y2='90%25'%3E%3Cstop offset='0%25' stop-color='%23FFD018'/%3E%3Cstop offset='100%25' stop-color='%23F29E00'/%3E%3C/linearGradient%3E%3ClinearGradient id='b' x1='20%25' y1='10%25' x2='80%25' y2='95%25'%3E%3Cstop offset='0%25' stop-color='%23F7B200'/%3E%3Cstop offset='100%25' stop-color='%23E08600'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M4 4Q31 14.5 57 18Q49 32.5 47 47Q32.5 49 18 57Q14.5 31 4 4Z' fill='url(%23w)'/%3E%3Cpath d='M4 4Q14.5 31 18 57L20.5 51.5Q25.5 38 25.5 25.5Z' fill='%23ECE7DA' opacity='0.72'/%3E%3Cpath d='M25.5 25.5Q38 25.5 51.5 20.5L36.5 36.5Z' fill='url(%23t)'/%3E%3Cpath d='M25.5 25.5L36.5 36.5L20.5 51.5Q25.5 38 25.5 25.5Z' fill='url(%23l)'/%3E%3Cpath d='M51.5 20.5Q46.5 33 45 45L36.5 36.5Z' fill='url(%23r)'/%3E%3Cpath d='M36.5 36.5L45 45Q33 46.5 20.5 51.5Z' fill='url(%23b)'/%3E%3Cpath d='M20.5 51.5Q25.5 38 25.5 25.5Q38 25.5 51.5 20.5' fill='none' stroke='%23FFF8BA' stroke-width='1.05' stroke-opacity='0.78' stroke-linejoin='round'/%3E%3Cpath d='M4 4Q31 14.5 57 18Q49 32.5 47 47Q32.5 49 18 57Q14.5 31 4 4Z' fill='none' stroke='%23686257' stroke-opacity='0.68' stroke-width='1.55' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2, auto !important;
-}
-
-html.varom-ui-active.sapro-custom-cursor-active:not(.old-ui-active),
-html.varom-ui-active.sapro-custom-cursor-active:not(.old-ui-active) *:not(iframe) {
-  cursor: none !important;
-}
-
-html[data-ui-mode="old"] [data-sapro-cursor-host="true"],
-.old-ui-active [data-sapro-cursor-host="true"] {
-  display: none !important;
-}
-
-.sapro-genshin-cursor {
-  position: fixed;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  opacity: 0;
-  will-change: transform, opacity;
-  backface-visibility: hidden;
-  transform: translate3d(-200px, -200px, 0) scale3d(1, 1, 1);
-  transition: opacity 0.12s ease;
-}
-
-.sapro-genshin-cursor-svg {
-  display: block;
-  overflow: visible;
-  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.34)) drop-shadow(0 0 1px rgba(15, 23, 42, 0.25));
-  transition: filter 0.16s ease;
-}
-
-.sapro-genshin-cursor[data-cursor-state="interactive"] .sapro-genshin-cursor-svg {
-  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.36)) drop-shadow(0 0 6px rgba(255, 208, 24, 0.42));
 }
 
 /* =====================================================================
@@ -2193,31 +2040,10 @@ html[data-ui-mode="old"] [data-sapro-cursor-host="true"],
   }
 }
 
-/* Smooth GPU sheen sweep on Old UI cards */
+/* Clean crisp Old UI hover border highlight (fast 120fps, zero slow sweep) */
 .old-ui-card-sheen {
   position: relative;
   overflow: hidden;
-}
-
-.old-ui-card-sheen::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    112deg,
-    transparent 32%,
-    rgba(16, 185, 129, 0.09) 48%,
-    rgba(255, 255, 255, 0.06) 52%,
-    transparent 68%
-  );
-  transform: translate3d(-115%, 0, 0);
-  transition: transform 0.65s cubic-bezier(0.16, 1, 0.36, 1);
-  z-index: 5;
-}
-
-.old-ui-card-sheen:hover::after {
-  transform: translate3d(115%, 0, 0);
 }
 
 /* ==========================================================================
@@ -2365,18 +2191,38 @@ html[data-ui-mode="old"] [data-sapro-cursor-host="true"],
   background-color: #0f1420 !important;
 }
 
-/* Smooth GPU-composited card hover & tap feel */
+/* Fast GPU-composited folder pop-up hover & tap feel (locked 120fps, zero JS hover conflict) */
 .sapro-portrait-folder,
-.old-ui-card-sheen {
+.old-ui-card-sheen,
+.sapro-fast-pop-card {
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, background-color 0.22s ease;
+  transition: transform 0.095s cubic-bezier(0.2, 0, 0, 1), border-color 0.095s ease, box-shadow 0.095s ease, background-color 0.095s ease;
+}
+
+@media (any-hover: hover) {
+  .sapro-portrait-folder:hover,
+  .old-ui-card-sheen:hover,
+  .sapro-fast-pop-card:hover {
+    transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
+    z-index: 20;
+  }
+}
+
+.sapro-portrait-folder:active,
+.old-ui-card-sheen:active,
+.sapro-fast-pop-card:active {
+  transform: translate3d(0, 0, 0) scale3d(0.978, 0.978, 1);
+  transition-duration: 0.06s;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .old-ui-card-sheen::after,
   .old-ui-yt-stage-enter,
-  .old-ui-yt-skip-ripple {
+  .old-ui-yt-skip-ripple,
+  .sapro-portrait-folder,
+  .old-ui-card-sheen,
+  .sapro-fast-pop-card {
     animation: none !important;
     transition: none !important;
   }

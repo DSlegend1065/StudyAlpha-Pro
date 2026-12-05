@@ -14,6 +14,8 @@ import {
 import {
   buildPdfStreamProxyUrl,
   extractGoogleDocKind,
+  fetchPdfMeta,
+  getCachedPdfMetaSync,
   isBackendPdfProxyAvailable
 } from './pdfCacheService';
 
@@ -56,15 +58,8 @@ export function prefetchPdfStream(rawUrl: string | undefined | null): void {
   if (!clean || isCloudFileUrl(clean) || prefetchedPdfStreamSet.has(clean)) return;
   if (isBackendPdfProxyAvailable() === false) return;
 
-  const proxyUrl = buildPdfStreamProxyUrl(clean);
-  if (!proxyUrl) return;
-
   prefetchedPdfStreamSet.add(clean);
-  void fetch(proxyUrl, {
-    method: 'GET',
-    headers: { Range: 'bytes=0-32767' },
-    credentials: 'same-origin'
-  }).catch(() => {
+  void fetchPdfMeta(clean).catch(() => {
     prefetchedPdfStreamSet.delete(clean);
   });
 }
@@ -306,10 +301,71 @@ async function fetchUrlAsVerifiedBlob(
   }
 }
 
-function appendDownloadQueryParam(proxyUrl: string): string {
+function appendDownloadQueryParam(proxyUrl: string, filename?: string): string {
   if (!proxyUrl) return '';
-  if (/[?&]download=1\b/.test(proxyUrl)) return proxyUrl;
-  return `${proxyUrl}${proxyUrl.includes('?') ? '&' : '?'}download=1`;
+  let next = /[?&]download=1\b/.test(proxyUrl)
+    ? proxyUrl
+    : `${proxyUrl}${proxyUrl.includes('?') ? '&' : '?'}download=1`;
+  if (filename && !/[?&]filename=/.test(next)) {
+    next = `${next}&filename=${encodeURIComponent(filename)}`;
+  }
+  return next;
+}
+
+/**
+ * Trigger an immediate, zero-RAM-buffering real-time streaming download directly
+ * to the user's device via the backend attachment stream (or direct Drive export).
+ * Ideal for large PDFs (> 24 MB) that cannot be previewed in-browser.
+ */
+export function triggerRealtimeStreamDownload(
+  material: Pick<StudyMaterial, 'id' | 'title' | 'type' | 'driveUrl' | 'pdfUrl' | 'subFolderId' | 'thumbnailUrl'>,
+  options: { ticket?: string; sizeBytes?: number } = {}
+): DirectDownloadResult {
+  const rawUrl = (material.driveUrl || material.pdfUrl || material.thumbnailUrl || '').trim();
+  const filename = buildSafeDownloadFilename(material.title, 'pdf');
+  if (!rawUrl) {
+    return {
+      ok: false,
+      filename,
+      message: 'Download link is unavailable for this item.'
+    };
+  }
+
+  const fileId = extractDriveFileId(rawUrl);
+  const resourceKey = extractGoogleDriveResourceKey(rawUrl) || undefined;
+  let streamDownloadUrl = '';
+
+  if (isBackendPdfProxyAvailable() !== false) {
+    streamDownloadUrl = buildPdfStreamProxyUrl(rawUrl, {
+      fileId: fileId || undefined,
+      resourceKey,
+      ticket: options.ticket,
+      download: true,
+      filename
+    });
+  }
+
+  if (!streamDownloadUrl) {
+    if (fileId) {
+      streamDownloadUrl =
+        buildDirectGoogleExportUrl(rawUrl, 'pdf') ||
+        buildDirectDriveDownloadUrl(fileId, resourceKey);
+    } else {
+      streamDownloadUrl = rawUrl;
+    }
+  }
+
+  triggerHiddenAnchorDownload(streamDownloadUrl, filename);
+  const sizeLabel = options.sizeBytes ? formatBytesHuman(options.sizeBytes) : '';
+  return {
+    ok: true,
+    filename,
+    blobDownloaded: false,
+    sizeBytes: options.sizeBytes,
+    message: sizeLabel
+      ? `Downloading ${filename} (${sizeLabel}) directly to your device...`
+      : `Downloading ${filename} directly to your device...`
+  };
 }
 
 /**
@@ -455,7 +511,18 @@ export async function triggerDirectMaterialDownload(
     return { ok: true, filename, blobDownloaded: false, message: `Downloading ${filename}...` };
   }
 
-  // 5. PDF / Notes / Sample Papers / Q&A Bank Direct Blob Download (Zero Google Drive / Gmail Auth)
+  // 5. PDF / Notes / Sample Papers / Q&A Bank Direct Download
+  // For large PDFs (> 24 MB) already known via /api/pdf/meta, stream directly to disk in real time (0 RAM buffering)
+  const knownMeta = getCachedPdfMetaSync(rawUrl);
+  if (knownMeta?.tooLargeForPreview && isBackendPdfProxyAvailable() !== false) {
+    const realtimeRes = triggerRealtimeStreamDownload(material, {
+      ticket: options.ticket,
+      sizeBytes: knownMeta.totalBytes
+    });
+    options.onStatus?.(realtimeRes.message || `Downloading ${filename}...`, 'success');
+    return realtimeRes;
+  }
+
   const pdfCandidates: string[] = [];
 
   if (fileId) {
@@ -465,7 +532,8 @@ export async function triggerDirectMaterialDownload(
           fileId,
           resourceKey,
           ticket: options.ticket
-        })
+        }),
+        filename
       );
       if (proxyDownloadUrl) {
         pdfCandidates.push(proxyDownloadUrl);
@@ -520,7 +588,8 @@ export async function triggerDirectMaterialDownload(
               fileId,
               resourceKey,
               ticket: options.ticket
-            })
+            }),
+            filename
           )
         : buildDirectGoogleExportUrl(rawUrl, 'pdf') ||
           buildDirectDriveDownloadUrl(fileId, resourceKey);

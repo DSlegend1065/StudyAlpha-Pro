@@ -29,16 +29,20 @@ export function sanitizeInputUrl(input: string): string {
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .trim()
     .replace(/^["'<(\s]+|["'>)\s]+$/g, '');
-  if (!/^(https?:\/\/|cloudfile:\/\/|blob:|data:|\/|\.\/)/i.test(cleaned)) {
+  if (!cleaned) return '';
+  if (!/^(https?:\/\/|cloudfile:\/\/|blob:|data:|mailto:|tel:|\/|\.\/)/i.test(cleaned)) {
     const embeddedUrlMatch = cleaned.match(/https?:\/\/[^\s"'<>]+/i);
     if (embeddedUrlMatch?.[0]) {
       cleaned = embeddedUrlMatch[0].replace(/[),.;]+$/, '');
     } else {
       const bareHostMatch = cleaned.match(
-        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|drive\.google\.com|docs\.google\.com)\/[^\s"'<>]+/i
+        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|drive\.google\.com|docs\.google\.com|meet\.google\.com|classroom\.google\.com|forms\.gle|t\.me|telegram\.me|wa\.me|bit\.ly|tinyurl\.com|mega\.nz|dropbox\.com|onedrive\.live\.com|zoom\.us|pw\.live|ncert\.nic\.in)\/[^\s"'<>]+/i
       );
       if (bareHostMatch?.[0]) {
         return `https://${bareHostMatch[0].replace(/[),.;]+$/, '')}`;
+      }
+      if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s"'<>]*)?$/i.test(cleaned) && !/^[a-zA-Z0-9_-]{25,80}$/.test(cleaned)) {
+        return `https://${cleaned.replace(/[),.;]+$/, '')}`;
       }
     }
   }
@@ -207,6 +211,28 @@ export function isDirectVideoFileUrl(url: string | undefined | null): boolean {
     return true;
   }
   if (/[?&](?:mime|content[-_]?type)=video(?:%2f|\/)/i.test(raw)) {
+    return true;
+  }
+  return false;
+}
+
+export function isDirectDocumentFileUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const raw = sanitizeInputUrl(url);
+  if (!raw) return false;
+  if (raw.startsWith('cloudfile://') && (/[?&]type=pdf/i.test(raw) || /[?&]mime=application(?:%2f|\/)pdf/i.test(raw))) {
+    return true;
+  }
+  if (/^https?:\/\/(?:drive|docs)\.google\.com\/(?:viewerng\/viewer|gview|viewer)/i.test(raw)) {
+    return true;
+  }
+  if (/^https?:\/\/docs\.google\.com\/(?:document|spreadsheets|presentation)\//i.test(raw)) {
+    return true;
+  }
+  if (/\.(pdf|docx?|pptx?|xlsx?|rtf|txt|odt|ods|odp)(?:$|[?#&%])/i.test(raw) || /%2f[^?]*\.pdf/i.test(raw)) {
+    return true;
+  }
+  if (/[?&](?:mime|content[-_]?type)=application(?:%2f|\/)pdf/i.test(raw)) {
     return true;
   }
   return false;
@@ -611,14 +637,19 @@ export function toEmbeddableDriveUrl(
   forceGoogleDrivePdfReader = false
 ): string {
   if (!url) return '';
-  const raw = url.trim();
+  const raw = sanitizeInputUrl(url);
+  if (!raw) return '';
   const resolved = resolveMediaUrl(raw);
   if (resolved.isFolder) return '';
   if (resolved.type === 'gdrive' && resolved.viewerUrl) {
     return resolved.viewerUrl;
   }
+  if (resolved.type === 'document' && resolved.viewerUrl) {
+    return resolved.viewerUrl;
+  }
   if (
     forceGoogleDrivePdfReader &&
+    isDirectDocumentFileUrl(raw) &&
     /^https?:\/\//i.test(raw) &&
     !/^https?:\/\/(?:drive|docs)\.google\.com\//i.test(raw)
   ) {

@@ -2,6 +2,7 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 export const GEMINI_TRIAGE_MODEL = 'gemini-3.1-flash-lite';
 export const GEMINI_ORCHESTRATOR_MODEL = 'gemini-4-hydrogen';
+export const GEMINI_TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
 
 export class GeminiManagerError extends Error {
   public readonly statusCode: number;
@@ -595,5 +596,365 @@ export async function runAdminSystemAuditDualGemini(snapshot: {
   ADMIN_AUDIT_INFLIGHT.set(auditKey, task);
   return task;
 }
+
+export interface AdminVoiceCatalogTarget {
+  id: string;
+  title: string;
+  batchKey: string;
+  batchLabel: string;
+  allowedSubFolders: string[];
+}
+
+export interface AdminVoiceCatalogSubFolder {
+  id: string;
+  title: string;
+}
+
+export interface AdminVoiceSelectInput {
+  audioBase64?: string;
+  mimeType?: string;
+  textCommand?: string;
+  targets: AdminVoiceCatalogTarget[];
+  subFolders: AdminVoiceCatalogSubFolder[];
+}
+
+export interface AdminVoiceSelectResult {
+  transcript: string;
+  targetAction: 'material' | 'live_class' | 'folder';
+  batchKey: string;
+  subjectId: string;
+  subFolderId: string;
+  exclusiveCategory: 'corn' | 'leaks' | '';
+  suggestedTitle: string;
+  liveTeacherName: string;
+  liveScheduledTime: string;
+  summary: string;
+  confidence: 'high' | 'medium' | 'low';
+  modelsUsed: string[];
+}
+
+const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/wav',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/aac',
+  'audio/flac',
+  'audio/x-m4a',
+  'audio/m4a',
+]);
+
+function normalizeAudioMimeType(rawMime: string): string {
+  const base = rawMime.split(';')[0].trim().toLowerCase();
+  if (ALLOWED_AUDIO_MIME_TYPES.has(base)) {
+    if (base === 'audio/mp3') return 'audio/mpeg';
+    if (base === 'audio/x-m4a' || base === 'audio/m4a') return 'audio/mp4';
+    return base;
+  }
+  return 'audio/webm';
+}
+
+/**
+ * Admin Portal Voice-to-Selection Pipeline:
+ * 1. Transcribes admin voice audio via gemini-3.5-transcribe (English / Hindi / Hinglish).
+ * 2. Classifies and maps intent to exact batch, subject, subfolder, and title via gemini-4-hydrogen.
+ */
+export async function resolveAdminVoiceSelection(
+  input: AdminVoiceSelectInput
+): Promise<AdminVoiceSelectResult> {
+  const ai = createGenAIClient();
+  const modelsUsed: string[] = [];
+
+  const cleanTargets = (Array.isArray(input.targets) ? input.targets : [])
+    .slice(0, 120)
+    .map((t) => ({
+      id: String(t.id || '').trim().slice(0, 80),
+      title: String(t.title || '').trim().slice(0, 80),
+      batchKey: String(t.batchKey || '').trim().slice(0, 40),
+      batchLabel: String(t.batchLabel || '').trim().slice(0, 60),
+      allowedSubFolders: Array.isArray(t.allowedSubFolders)
+        ? t.allowedSubFolders.slice(0, 20).map((s) => String(s || '').trim().slice(0, 40))
+        : [],
+    }))
+    .filter((t) => t.id.length > 0);
+
+  const cleanSubFolders = (Array.isArray(input.subFolders) ? input.subFolders : [])
+    .slice(0, 40)
+    .map((sf) => ({
+      id: String(sf.id || '').trim().slice(0, 40),
+      title: String(sf.title || '').trim().slice(0, 60),
+    }))
+    .filter((sf) => sf.id.length > 0);
+
+  if (cleanTargets.length === 0) {
+    throw new GeminiManagerError(
+      'Catalog targets are required for AI selection.',
+      400,
+      'INVALID_CATALOG'
+    );
+  }
+
+  let transcript = typeof input.textCommand === 'string' ? input.textCommand.trim().slice(0, 500) : '';
+
+  if (input.audioBase64 && typeof input.audioBase64 === 'string') {
+    const cleanBase64 = input.audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    if (!cleanBase64) {
+      throw new GeminiManagerError('Recorded audio was empty. Please try again.', 400, 'EMPTY_AUDIO');
+    }
+    if (cleanBase64.length > 6_500_000) {
+      throw new GeminiManagerError(
+        'Voice recording is too long. Please keep commands under 20 seconds.',
+        413,
+        'AUDIO_TOO_LARGE'
+      );
+    }
+
+    const mimeType = normalizeAudioMimeType(input.mimeType || 'audio/webm');
+    const transcribeStart = Date.now();
+    try {
+      const transcribeResp = await ai.models.generateContent({
+        model: GEMINI_TRANSCRIBE_MODEL,
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: cleanBase64,
+              },
+            },
+            {
+              text: [
+                'Transcribe this spoken admin command accurately in English, Hindi, or Hinglish.',
+                'Preserve batch names (Aarambh, Udaan, Project 45, Abhay, Next Toppers, PW, Science and Fun, MPS works, Exclusive),',
+                'subject names (Mathematics/Maths, Physics, Chemistry, Biology, English, Hindi A, Hindi B, Sanskrit, SST, IT, Marathon),',
+                'folder types (Lecture, Notes, DPP, Module, ACP, Test, Q&A, Sample papers, Photos, Live Class),',
+                'and any chapter, lecture number, teacher name, or schedule time mentioned.',
+                'Return ONLY the plain transcript text with no extra commentary.',
+              ].join(' '),
+            },
+          ],
+        },
+      });
+      const heard = (transcribeResp.text || '').trim();
+      modelsUsed.push(GEMINI_TRANSCRIBE_MODEL);
+      recordEvent(
+        'admin-voice-transcribe',
+        `${GEMINI_TRANSCRIBE_MODEL} ok (${Date.now() - transcribeStart}ms)`,
+        true
+      );
+      if (!heard) {
+        throw new GeminiManagerError(
+          'No clear speech detected in the recording. Please speak closer to the mic and try again.',
+          422,
+          'EMPTY_TRANSCRIPT',
+          GEMINI_TRANSCRIBE_MODEL
+        );
+      }
+      transcript = heard.slice(0, 500);
+    } catch (err) {
+      if (err instanceof GeminiManagerError) throw err;
+      const mapped = classifyGeminiUpstreamError(err, GEMINI_TRANSCRIBE_MODEL);
+      stats.totalFailures += 1;
+      stats.lastError = {
+        code: mapped.code,
+        message: mapped.message,
+        statusCode: mapped.statusCode,
+        at: Date.now(),
+      };
+      recordEvent('admin-voice-transcribe', `${mapped.code}: ${mapped.message}`, false);
+      throw mapped;
+    }
+  }
+
+  if (!transcript) {
+    throw new GeminiManagerError(
+      'Please record a voice command or enter text for AI selection.',
+      400,
+      'MISSING_COMMAND'
+    );
+  }
+
+  const intentStart = Date.now();
+  const intentModelsToTry = [GEMINI_TRIAGE_MODEL, GEMINI_ORCHESTRATOR_MODEL];
+  const intentContents = JSON.stringify({
+    command: transcript,
+    availableTargets: cleanTargets,
+    availableSubFolders: cleanSubFolders,
+  });
+  const intentConfig = {
+    systemInstruction: [
+      'You are the StudyPulse Admin Portal voice-selection router.',
+      'Given an admin command (in English, Hindi, or Hinglish) and the exact list of availableTargets and availableSubFolders, choose the exact destination the admin wants to add content to.',
+      'Rules:',
+      '1. targetAction: Use "live_class" ONLY if the admin explicitly asks to add/schedule/start/host a live class or live session. Use "folder" ONLY if they explicitly ask to create a new folder/batch. Otherwise use "material".',
+      '2. subjectId: MUST exactly match an id from availableTargets. If the admin names a subject (e.g. "Physics", "Maths", "Chemistry", "SST", "Bio", "Hindi") without naming a batch, default to the Aarambh batch target (batchKey === "aarambh"). Match Hinglish/abbreviations smartly ("maths"->"math", "bio"->"biology", "chem"->"chemistry", "phy"->"physics", "social"->"sst", "p45"/"project 45"->batchKey "p45", "udaan"->batchKey "udaan", "abhay"->batchKey "abhay", "nt"/"next toppers"->"next_toppers", "physics wallah"/"pw"->"pw", "science and fun"/"snf"->"science_and_fun", "mps"->"mps_works", "exclusive"->"exclusive_content").',
+      '3. batchKey: MUST match the batchKey of the selected target from availableTargets.',
+      '4. subFolderId: MUST be one of the selected target\'s allowedSubFolders. Map "video"/"class"/"lec"/"recorded" -> "lecture", "pdf"/"handwritten"/"sheet"/"note" -> "notes", "practice"/"worksheet"/"dpp" -> "dpp", "question"/"qna"/"q and a" -> "qna", "exam"/"paper"/"test" -> "test", "sample" -> "sample_papers", "photo"/"image"/"diagram" -> "photos", "module" -> "module", "acp" -> "acp". If unclear and targetAction is "material", prefer "lecture" if allowed, else the first allowedSubFolder.',
+      '5. exclusiveCategory: Only when subjectId === "exclusive_content", return "leaks" if leaks/paper is mentioned, otherwise "corn". For all other subjects return "none".',
+      '6. suggestedTitle: Extract a clean, concise title for the lesson/material/live class if mentioned (e.g. "Electrostatics Lecture 5", "Chapter 2 Polynomials Notes"). Remove filler words like "add karo", "upload", "in aarambh batch", "please". If no specific topic/chapter/number was spoken, return "".',
+      '7. liveTeacherName and liveScheduledTime: Only populate if targetAction === "live_class" and mentioned in the command; otherwise "".',
+      '8. summary: A short, friendly 1-line summary like "Selected Aarambh Batch → Physics → Lecture" (or "Switched to Live Classes for Physics").',
+    ].join('\n'),
+    responseMimeType: 'application/json',
+    thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        targetAction: { type: Type.STRING, enum: ['material', 'live_class', 'folder'] },
+        batchKey: { type: Type.STRING },
+        subjectId: { type: Type.STRING },
+        subFolderId: { type: Type.STRING },
+        exclusiveCategory: { type: Type.STRING, enum: ['corn', 'leaks', 'none'] },
+        suggestedTitle: { type: Type.STRING },
+        liveTeacherName: { type: Type.STRING },
+        liveScheduledTime: { type: Type.STRING },
+        summary: { type: Type.STRING },
+        confidence: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
+      },
+      required: [
+        'targetAction',
+        'batchKey',
+        'subjectId',
+        'subFolderId',
+        'exclusiveCategory',
+        'suggestedTitle',
+        'liveTeacherName',
+        'liveScheduledTime',
+        'summary',
+        'confidence',
+      ],
+    },
+  };
+
+  let rawText = '';
+  let activeModelUsed = intentModelsToTry[0];
+  let lastMappedError: GeminiManagerError | null = null;
+
+  for (let i = 0; i < intentModelsToTry.length; i++) {
+    const candidateModel = intentModelsToTry[i];
+    try {
+      const response = await ai.models.generateContent({
+        model: candidateModel,
+        contents: intentContents,
+        config: intentConfig,
+      });
+      rawText = (response.text || '').trim();
+      activeModelUsed = candidateModel;
+      lastMappedError = null;
+      break;
+    } catch (err) {
+      const mapped = classifyGeminiUpstreamError(err, candidateModel);
+      lastMappedError = mapped;
+      const isTransient = mapped.statusCode === 503 || mapped.statusCode === 504 || mapped.statusCode === 429;
+      if (!isTransient || i === intentModelsToTry.length - 1) {
+        stats.totalFailures += 1;
+        stats.lastError = {
+          code: mapped.code,
+          message: mapped.message,
+          statusCode: mapped.statusCode,
+          at: Date.now(),
+        };
+        recordEvent('admin-voice-select', `${mapped.code}: ${mapped.message}`, false);
+        throw mapped;
+      }
+    }
+  }
+
+  if (lastMappedError || !rawText) {
+    throw (
+      lastMappedError ||
+      new GeminiManagerError('AI returned an empty selection response.', 502, 'EMPTY_AI_RESPONSE')
+    );
+  }
+
+  try {
+    const elapsed = Date.now() - intentStart;
+    if (activeModelUsed === GEMINI_TRIAGE_MODEL) {
+      stats.triageCalls += 1;
+      stats.triageTotalMs += elapsed;
+    } else {
+      stats.orchestratorCalls += 1;
+      stats.orchestratorTotalMs += elapsed;
+    }
+    stats.lastSuccessAt = Date.now();
+    modelsUsed.push(activeModelUsed);
+
+    const parsed = JSON.parse(rawText) as Omit<AdminVoiceSelectResult, 'transcript' | 'modelsUsed'>;
+
+    // Strictly snap returned IDs to valid catalog entries so the UI never breaks
+    const matchedTarget =
+      cleanTargets.find((t) => t.id === parsed.subjectId) ||
+      cleanTargets.find((t) => t.id.toLowerCase() === String(parsed.subjectId || '').toLowerCase()) ||
+      cleanTargets.find((t) => t.batchKey === parsed.batchKey) ||
+      cleanTargets[0];
+
+    const allowed = matchedTarget.allowedSubFolders;
+    let resolvedSubFolder = String(parsed.subFolderId || '').trim();
+    if (allowed.length > 0 && !allowed.includes(resolvedSubFolder)) {
+      resolvedSubFolder = allowed.includes('lecture') ? 'lecture' : allowed[0];
+    }
+
+    const resolvedAction: 'material' | 'live_class' | 'folder' =
+      parsed.targetAction === 'live_class' || parsed.targetAction === 'folder'
+        ? parsed.targetAction
+        : 'material';
+
+    const resolvedExclusive: 'corn' | 'leaks' | '' =
+      matchedTarget.id === 'exclusive_content'
+        ? parsed.exclusiveCategory === 'leaks'
+          ? 'leaks'
+          : 'corn'
+        : '';
+
+    const subFolderTitle =
+      cleanSubFolders.find((sf) => sf.id === resolvedSubFolder)?.title || resolvedSubFolder;
+
+    const cleanSummary =
+      (parsed.summary || '').trim() ||
+      (resolvedAction === 'live_class'
+        ? `Ready to schedule Live Class for ${matchedTarget.batchLabel} → ${matchedTarget.title}`
+        : resolvedAction === 'folder'
+        ? 'Switched to Custom Folder Creator'
+        : `Selected ${matchedTarget.batchLabel} → ${matchedTarget.title} → ${subFolderTitle}`);
+
+    recordEvent(
+      'admin-voice-select',
+      `${GEMINI_ORCHESTRATOR_MODEL} ok (${elapsed}ms): ${matchedTarget.id}/${resolvedSubFolder}`,
+      true
+    );
+
+    return {
+      transcript,
+      targetAction: resolvedAction,
+      batchKey: matchedTarget.batchKey,
+      subjectId: matchedTarget.id,
+      subFolderId: resolvedSubFolder,
+      exclusiveCategory: resolvedExclusive,
+      suggestedTitle: String(parsed.suggestedTitle || '').trim().slice(0, 140),
+      liveTeacherName: String(parsed.liveTeacherName || '').trim().slice(0, 60),
+      liveScheduledTime: String(parsed.liveScheduledTime || '').trim().slice(0, 60),
+      summary: cleanSummary.slice(0, 200),
+      confidence:
+        parsed.confidence === 'high' || parsed.confidence === 'medium' || parsed.confidence === 'low'
+          ? parsed.confidence
+          : 'medium',
+      modelsUsed,
+    };
+  } catch (err) {
+    const mapped = classifyGeminiUpstreamError(err, GEMINI_ORCHESTRATOR_MODEL);
+    stats.totalFailures += 1;
+    stats.lastError = {
+      code: mapped.code,
+      message: mapped.message,
+      statusCode: mapped.statusCode,
+      at: Date.now(),
+    };
+    recordEvent('admin-voice-select', `${mapped.code}: ${mapped.message}`, false);
+    throw mapped;
+  }
+}
+
 
 

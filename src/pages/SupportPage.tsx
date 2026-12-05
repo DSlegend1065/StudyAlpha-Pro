@@ -41,7 +41,7 @@ export const SupportPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-center shrink-0 rounded-full bg-zinc-900 border border-emerald-500/35 px-4 py-2 text-xs font-bold uppercase tracking-wider text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.16)]">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
             <span>Free Access Active</span>
           </div>
         </motion.div>
@@ -184,7 +184,7 @@ export const SupportPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2.5 self-start sm:self-center shrink-0 rounded-full bg-[#141720] border border-amber-500/30 px-4 py-2 text-xs font-bold text-zinc-200">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
             <span>Direct Free Access Active</span>
           </div>
         </motion.div>

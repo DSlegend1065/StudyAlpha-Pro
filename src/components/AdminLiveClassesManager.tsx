@@ -42,18 +42,28 @@ import {
   AdminAvatarVariant
 } from './AdminCustomAvatar';
 
+export interface LiveClassVoicePrefill {
+  nonce: number;
+  title?: string;
+  subjectId?: string;
+  teacherName?: string;
+  scheduledTime?: string;
+}
+
 interface AdminLiveClassesManagerProps {
   subjects: Subject[];
   soundEnabled: boolean;
   hapticsEnabled: boolean;
   showToast: (msg: string, type?: 'info' | 'success' | 'error' | 'theme') => void;
+  voicePrefill?: LiveClassVoicePrefill | null;
 }
 
 export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = ({
   subjects,
   soundEnabled,
   hapticsEnabled,
-  showToast
+  showToast,
+  voicePrefill
 }) => {
   const [classes, setClasses] = useState<LiveClass[]>([]);
   const [permissionStatus, setPermissionStatus] = useState<NotificationPermission>('default');
@@ -99,6 +109,16 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
 
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!voicePrefill) return;
+    if (voicePrefill.title) setTitle(voicePrefill.title);
+    if (voicePrefill.subjectId && subjects.some((s) => s.id === voicePrefill.subjectId)) {
+      setSelectedSubjectId(voicePrefill.subjectId);
+    }
+    if (voicePrefill.teacherName) setTeacherName(voicePrefill.teacherName);
+    if (voicePrefill.scheduledTime) setScheduledTime(voicePrefill.scheduledTime);
+  }, [voicePrefill, subjects]);
 
   const handleConnectClassroom = async () => {
     setIsLoadingCourses(true);
@@ -508,11 +528,37 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
                 onChange={(e) => setSelectedSubjectId(e.target.value)}
                 className="w-full px-4 py-2.5 rounded-full liquid-acrylic-input text-xs text-[#14171F] dark:text-[#F2F4F8] focus:outline-none focus:ring-2 focus:ring-sky-500/35 cursor-pointer min-h-[44px]"
               >
-                {subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id} className="bg-white dark:bg-slate-900">
-                    {sub.title}
-                  </option>
-                ))}
+                {(() => {
+                  const aarambhIds = new Set([
+                    'math', 'physics', 'chemistry', 'biology', 'english',
+                    'hindi', 'hindi_b', 'sanskrit', 'sst', 'it', 'marathon'
+                  ]);
+                  const groups: Array<{ label: string; items: Subject[] }> = [
+                    { label: 'Aarambh Batch', items: subjects.filter((s) => aarambhIds.has(s.id.toLowerCase())) },
+                    { label: 'Udaan Batch', items: subjects.filter((s) => s.id.toLowerCase().startsWith('udaan_')) },
+                    { label: 'Project 45', items: subjects.filter((s) => s.id.toLowerCase().startsWith('p45_')) },
+                    { label: 'Abhay Batch', items: subjects.filter((s) => s.id.toLowerCase().startsWith('abhay_')) },
+                    {
+                      label: 'Partner & Special Batches',
+                      items: subjects.filter(
+                        (s) =>
+                          !aarambhIds.has(s.id.toLowerCase()) &&
+                          !s.id.toLowerCase().startsWith('udaan_') &&
+                          !s.id.toLowerCase().startsWith('p45_') &&
+                          !s.id.toLowerCase().startsWith('abhay_')
+                      )
+                    }
+                  ].filter((g) => g.items.length > 0);
+                  return groups.map((group) => (
+                    <optgroup key={group.label} label={group.label} className="bg-white dark:bg-slate-900 font-bold">
+                      {group.items.map((sub) => (
+                        <option key={sub.id} value={sub.id} className="bg-white dark:bg-slate-900">
+                          {sub.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ));
+                })()}
               </select>
             </div>
 

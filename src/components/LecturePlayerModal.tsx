@@ -5,6 +5,7 @@ import {
   resolveMediaUrl,
   toEmbeddableDriveUrl,
   isDirectVideoFileUrl,
+  isDirectDocumentFileUrl,
   extractDriveFileId,
   extractYouTubeId,
   extractYouTubeStartSeconds,
@@ -62,9 +63,14 @@ import {
 import {
   buildPdfCacheKey,
   buildPdfStreamProxyUrl,
+  fetchPdfMeta,
+  getCachedPdfMetaSync,
   isBackendPdfProxyAvailable
 } from '../utils/pdfCacheService';
-import { triggerDirectMaterialDownload } from '../utils/directDownloadService';
+import {
+  triggerDirectMaterialDownload,
+  triggerRealtimeStreamDownload
+} from '../utils/directDownloadService';
 import {
   recordCourseVideoProgress,
   schedulePredictiveVideoPreload,
@@ -99,7 +105,9 @@ import {
   Sun,
   KeyRound,
   Download,
-  SkipForward
+  SkipForward,
+  Link2,
+  Copy
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -343,7 +351,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   } = useStudy();
   const isOldUi = uiMode === 'old';
   const isVaromPlayerActive = true;
-  const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(false);
+  const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(true);
 
   const subFolderLower = (material.subFolderId || '').trim().toLowerCase();
   const subjectLower = (material.subjectId || '').trim().toLowerCase();
@@ -505,6 +513,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const manualQualityOverrideRef = useRef<boolean>(false);
   const [videoQuality, setVideoQuality] = useState<VideoQuality>('auto');
   const [qualitySeekSec, setQualitySeekSec] = useState<number>(0);
+  const [qualitySwitchGen, setQualitySwitchGen] = useState<number>(0);
   const [showQualityMenu, setShowQualityMenu] = useState<boolean>(false);
   const [workerStreamFailed, setWorkerStreamFailed] = useState<boolean>(false);
   const [tsProxyFailed, setTsProxyFailed] = useState<boolean>(false);
@@ -512,11 +521,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [directDriveHtml5Failed, setDirectDriveHtml5Failed] = useState<boolean>(false);
   const [driveIframeFallback, setDriveIframeFallback] = useState<boolean>(false);
   const [externalIframeFallback, setExternalIframeFallback] = useState<boolean>(false);
-  const [youtubeUseNoCookie, setYoutubeUseNoCookie] = useState<boolean>(false);
   const [videoError, setVideoError] = useState<boolean>(false);
   const [streamReloadNonce, setStreamReloadNonce] = useState<number>(0);
   const [pdfIframeLoaded, setPdfIframeLoaded] = useState<boolean>(false);
   const [pdfIframeSlow, setPdfIframeSlow] = useState<boolean>(false);
+  const [pdfMetaSettled, setPdfMetaSettled] = useState<boolean>(false);
+  const [largePdfAutoInfo, setLargePdfAutoInfo] = useState<{
+    totalBytes: number;
+    filename: string;
+    allowPreviewOverride: boolean;
+  } | null>(null);
   const lastResolvedDirectSrcRef = useRef<string>('');
 
   // Native HTML5 <video> controls & floating HUD state
@@ -603,6 +617,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const lastTimeStateUpdateAtRef = useRef<number>(0);
   const lastBufferedPctRef = useRef<number>(0);
   const lastMouseWakeAtRef = useRef<number>(0);
+  const playerSessionIdRef = useRef<string>(
+    `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
+  );
+  const qualityRetryCountRef = useRef<number>(0);
+  const qualitySeekGraceUntilRef = useRef<number>(0);
+  const autoDownloadedPdfKeyRef = useRef<string>('');
   const mpegtsRuntimeRef = useRef<{
     sizeBytes?: number;
     durationSec?: number;
@@ -662,9 +682,24 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const ytVideoId = !isPhotoMaterial ? extractYouTubeId(rawMaterialUrl) : null;
   const isYouTubeMedia = media.type === 'youtube' || Boolean(ytVideoId);
 
+  const openDirectLinkUrl =
+    !isCloudUrl && /^https?:\/\//i.test(media.openInNativeUrl || rawMaterialUrl)
+      ? media.openInNativeUrl || rawMaterialUrl
+      : '';
+
+  const isExternalLinkMaterial =
+    !isPhotoMaterial &&
+    !isCloudUrl &&
+    !media.isFolder &&
+    !isYouTubeMedia &&
+    media.type === 'external' &&
+    !isDirectVideoFileUrl(rawMaterialUrl) &&
+    !isDirectDocumentFileUrl(rawMaterialUrl);
+
   const isDeclaredDocument =
     !isPhotoMaterial &&
     !isYouTubeMedia &&
+    !isExternalLinkMaterial &&
     (['pdf', 'notes', 'questions', 'dpp', 'module', 'acp', 'test', 'document'].includes(
       String(material.type || '').toLowerCase()
     ) ||
@@ -693,6 +728,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const isVideoLecture =
     !isPhotoMaterial &&
     !isDeclaredDocument &&
+    !isExternalLinkMaterial &&
     !media.isFolder &&
     (material.type === 'video' ||
       subFolderLower === 'lecture' ||
@@ -709,6 +745,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const isDocumentMaterial =
     !isPhotoMaterial &&
     !isVideoLecture &&
+    !isExternalLinkMaterial &&
     (isDeclaredDocument ||
       resolvedCloudFileType === 'pdf' ||
       resolvedCloudMimeType === 'application/pdf' ||
@@ -718,15 +755,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const youtubeStartSec = ytVideoId ? extractYouTubeStartSeconds(rawMaterialUrl) : 0;
   const youtubeEmbedUrl = ytVideoId
     ? buildYouTubeEmbedUrl(ytVideoId, {
-        nocookie: youtubeUseNoCookie,
         startSec: youtubeStartSec,
         autoplay: true
       })
-    : '';
-  const youtubeWatchUrl = ytVideoId
-    ? youtubeStartSec > 0
-      ? `https://www.youtube.com/watch?v=${ytVideoId}&t=${youtubeStartSec}s`
-      : `https://www.youtube.com/watch?v=${ytVideoId}`
     : '';
 
   // Track viewport dimensions cleanly for rotated mobile landscape fullscreen + live network status
@@ -856,18 +887,26 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     }
 
     setPdfTicketReady(false);
+    const ticketSafetyTimer = window.setTimeout(() => {
+      if (active) setPdfTicketReady(true);
+    }, 1200);
     ensureBackendDriveStreamTicket()
       .then((ticket) => {
         if (!active) return;
+        window.clearTimeout(ticketSafetyTimer);
         if (ticket) setPdfStreamTicket(ticket);
         setPdfTicketReady(true);
       })
       .catch(() => {
-        if (active) setPdfTicketReady(true);
+        if (active) {
+          window.clearTimeout(ticketSafetyTimer);
+          setPdfTicketReady(true);
+        }
       });
 
     return () => {
       active = false;
+      window.clearTimeout(ticketSafetyTimer);
     };
   }, [driveAccessToken, isCloudUrl, isDocumentMaterial, pdfCacheKey]);
 
@@ -958,7 +997,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setDirectDriveHtml5Failed(false);
     setDriveIframeFallback(false);
     setExternalIframeFallback(false);
-    setYoutubeUseNoCookie(false);
     setDriveAuthNeeded(false);
     lastResolvedDirectSrcRef.current = '';
     setIsMpegTsDetected(syncCached?.containerFormat === 'mpegts');
@@ -969,6 +1007,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     manualQualityOverrideRef.current = false;
     setVideoQuality('auto');
     setQualitySeekSec(0);
+    setQualitySwitchGen((g) => g + 1);
     setShowQualityMenu(false);
     setShowSpeedMenu(false);
     setBufferPhase('idle');
@@ -1192,10 +1231,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   ]);
 
   const canUseMpegTsMse = typeof window !== 'undefined' && mpegts.isSupported();
-  const canSelectQuality =
-    isDriveVideo &&
-    Boolean(backendResolved?.streamUrl) &&
-    backendResolved?.supportsTranscode === true;
+  const canSelectQuality = Boolean(
+    isVideoLecture &&
+      !youtubeEmbedUrl &&
+      !driveIframeFallback &&
+      !externalIframeFallback &&
+      !media.isFolder
+  );
   const useMpegTsMseMode =
     isVideoLecture && isMpegTsDetected && videoQuality === 'auto' && canUseMpegTsMse && !tsMseFailed;
   const isAnchoredStream = isMpegTsDetected || videoQuality !== 'auto';
@@ -1214,7 +1256,24 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     } else if (isCloudUrl) {
       nextSrc = resolvedCloudObjectUrl || '';
     } else if (media.type === 'video' && media.directStreamUrl) {
-      nextSrc = media.directStreamUrl;
+      if (
+        videoQuality !== 'auto' &&
+        isSameOriginDriveBackendLikelyAvailable() &&
+        /^https?:\/\//i.test(media.directStreamUrl)
+      ) {
+        const vParams = new URLSearchParams({
+          url: media.directStreamUrl,
+          quality: videoQuality,
+          ss: String(Math.max(0, Math.floor(qualitySeekSec))),
+          sid: playerSessionIdRef.current,
+          qgen: String(qualitySwitchGen)
+        });
+        if (useLowNetFlag) vParams.set('lowNet', '1');
+        if (streamReloadNonce > 0) vParams.set('retry', String(streamReloadNonce));
+        nextSrc = `/api/video/stream?${vParams.toString()}`;
+      } else {
+        nextSrc = media.directStreamUrl;
+      }
     } else if (media.type === 'gdrive' && extractedDriveFileId) {
       const workerStream = hasActiveWorkerUrl
         ? buildWorkerStreamUrl(streamWorkerBaseUrl, extractedDriveFileId, media.resourceKey)
@@ -1236,18 +1295,26 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         isSameOriginDriveBackendLikelyAvailable() && (!driveAccessToken || activeDriveTicket)
       );
       const stillResolvingBackend = isResolvingBackend || !backendResolveSettled;
+      const effectiveQualityBaseUrl =
+        backendResolved?.streamUrl && backendResolved.supportsTranscode !== false
+          ? backendResolved.streamUrl
+          : canOptimisticSameOrigin
+          ? buildDriveProxyStreamUrl(
+              extractedDriveFileId,
+              media.resourceKey,
+              activeDriveTicket || undefined
+            )
+          : '';
 
       if (!workerProbeDone && !backendResolved?.streamUrl && !canOptimisticSameOrigin) {
         nextSrc = '';
-      } else if (
-        videoQuality !== 'auto' &&
-        backendResolved?.streamUrl &&
-        backendResolved?.supportsTranscode === true
-      ) {
-        const sep = backendResolved.streamUrl.includes('?') ? '&' : '?';
+      } else if (videoQuality !== 'auto' && effectiveQualityBaseUrl) {
+        const sep = effectiveQualityBaseUrl.includes('?') ? '&' : '?';
         const qParams = new URLSearchParams({
           quality: videoQuality,
-          ss: String(Math.max(0, Math.floor(qualitySeekSec)))
+          ss: String(Math.max(0, Math.floor(qualitySeekSec))),
+          sid: playerSessionIdRef.current,
+          qgen: String(qualitySwitchGen)
         });
         if (isMpegTsDetected) {
           qParams.set('srcFormat', 'ts');
@@ -1257,7 +1324,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         }
         if (useLowNetFlag) qParams.set('lowNet', '1');
         if (streamReloadNonce > 0) qParams.set('retry', String(streamReloadNonce));
-        nextSrc = `${backendResolved.streamUrl}${sep}${qParams.toString()}`;
+        nextSrc = `${effectiveQualityBaseUrl}${sep}${qParams.toString()}`;
       } else if (driveIframeFallback) {
         nextSrc = '';
       } else if (isMpegTsDetected) {
@@ -1349,7 +1416,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       !externalIframeFallback
     ) {
       // External direct CDN/video URLs without literal .mp4 extension (common in Exclusive Content)
-      nextSrc = rawMaterialUrl;
+      if (videoQuality !== 'auto' && isSameOriginDriveBackendLikelyAvailable()) {
+        const vParams = new URLSearchParams({
+          url: rawMaterialUrl,
+          quality: videoQuality,
+          ss: String(Math.max(0, Math.floor(qualitySeekSec))),
+          sid: playerSessionIdRef.current,
+          qgen: String(qualitySwitchGen)
+        });
+        if (useLowNetFlag) vParams.set('lowNet', '1');
+        if (streamReloadNonce > 0) vParams.set('retry', String(streamReloadNonce));
+        nextSrc = `/api/video/stream?${vParams.toString()}`;
+      } else {
+        nextSrc = rawMaterialUrl;
+      }
     }
 
     if (shouldTriggerDriveIframe) {
@@ -1449,7 +1529,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     tsStartByte,
     tsTargetSeek,
     videoQuality,
-    qualitySeekSec
+    qualitySeekSec,
+    qualitySwitchGen
   ]);
 
   mpegtsRuntimeRef.current = {
@@ -2070,12 +2151,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     } catch {}
     const slowBonus = getNetworkAdaptationState().isSlowNetwork ? 6000 : 0;
     const watchdogMs =
-      (videoQuality !== 'auto' || currentReadyState < 2 ? 22000 : 16000) + slowBonus;
+      (videoQuality !== 'auto' ? 16000 : currentReadyState < 2 ? 22000 : 16000) + slowBonus;
     stallWatchdogRef.current = window.setTimeout(() => {
       const vid = videoRef.current;
+      const isInitialQualityLoadPaused =
+        Boolean(vid) && videoQuality !== 'auto' && (vid?.readyState ?? 0) < 2;
       if (
         !vid ||
-        vid.paused ||
+        (vid.paused && !isInitialQualityLoadPaused) ||
         vid.ended ||
         !directVideoSrc ||
         isScrubbingRef.current ||
@@ -2101,19 +2184,48 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         return;
       }
 
-      // If a transcoded quality preset stalled, recover immediately to Auto direct range stream
+      // If a transcoded quality preset genuinely stalled, retry once before falling back to Auto at the EXACT timestamp
       if (videoQuality !== 'auto') {
-        const currentLogical = isAnchoredStream
-          ? tsSeekOffsetRef.current + (vid.currentTime || 0)
-          : vid.currentTime || 0;
+        const currentLogical = Math.max(
+          0,
+          pendingSeekTargetRef.current ??
+            (isAnchoredStream ? tsSeekOffsetRef.current + (vid.currentTime || 0) : vid.currentTime || 0)
+        );
+        if (qualityRetryCountRef.current < 1) {
+          qualityRetryCountRef.current += 1;
+          const retryFloor = Math.floor(currentLogical);
+          wasPlayingBeforeSwitchRef.current = true;
+          pendingPlayAfterSeekRef.current = true;
+          hasAttemptedInitialAutoPlayRef.current = false;
+          qualitySeekGraceUntilRef.current = Date.now() + 1200;
+          tsSeekOffsetRef.current = retryFloor;
+          lastResolvedDirectSrcRef.current = '';
+          setDirectVideoSrc('');
+          setTsSeekOffsetSec(retryFloor);
+          setQualitySeekSec(retryFloor);
+          setQualitySwitchGen((g) => g + 1);
+          setStreamReloadNonce((n) => n + 1);
+          setIsBuffering(true);
+          return;
+        }
         wasPlayingBeforeSwitchRef.current = true;
+        pendingPlayAfterSeekRef.current = true;
         manualQualityOverrideRef.current = true;
-        resumeTimeRef.current = Math.max(0, currentLogical);
-        tsSeekOffsetRef.current = 0;
-        setTsSeekOffsetSec(0);
+        if (isMpegTsDetected && extractedDriveFileId && currentLogical > 1.5) {
+          const seekId = `${++tsSeekSeqRef.current}-${Date.now().toString(36)}`;
+          tsSeekOffsetRef.current = currentLogical;
+          setTsSeekOffsetSec(currentLogical);
+          setTsStartByte(0);
+          setTsTargetSeek({ targetSec: currentLogical, seekId });
+        } else {
+          resumeTimeRef.current = currentLogical;
+          tsSeekOffsetRef.current = 0;
+          setTsSeekOffsetSec(0);
+        }
         setQualitySeekSec(0);
         setVideoQuality('auto');
         setIsBuffering(true);
+        showToast('Switched to Auto quality for smoother playback', 'info');
         return;
       }
 
@@ -2194,6 +2306,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     hasActiveWorkerUrl,
     isAnchoredStream,
     isDriveVideo,
+    showToast,
     tsMseFailed,
     tsProxyFailed,
     useMpegTsMseMode,
@@ -2657,8 +2770,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           for (let i = 0; i < vid.buffered.length; i++) {
             const bStart = vid.buffered.start(i);
             const bEnd = vid.buffered.end(i);
-            if (localTarget >= bStart && localTarget <= Math.max(bStart, bEnd - 0.2)) {
-              inBuffered = true;
+            if (localTarget >= bStart && localTarget <= Math.max(bStart, bEnd - 0.25)) {
+              // For piped quality streams (Accept-Ranges: none), verify localTarget is also within seekable bounds
+              if (videoQuality !== 'auto') {
+                let isLocallySeekable = false;
+                for (let s = 0; s < vid.seekable.length; s++) {
+                  if (localTarget >= vid.seekable.start(s) && localTarget <= vid.seekable.end(s) - 0.2) {
+                    isLocallySeekable = true;
+                    break;
+                  }
+                }
+                inBuffered = isLocallySeekable;
+              } else {
+                inBuffered = true;
+              }
               break;
             }
           }
@@ -2677,7 +2802,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             targetSec: clamped,
             anchorSec: currentAnchor,
             issuedAt: Date.now(),
-            mode: 'mpegts',
+            mode: videoQuality !== 'auto' ? 'quality' : 'mpegts',
             seekId: '',
             metaReconciled: true,
             frameCommitted: false
@@ -2714,64 +2839,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         wasPlayingBeforeSwitchRef.current = shouldPlay;
         pendingPlayAfterSeekRef.current = shouldPlay;
         setIsPlaying(false);
-        stopPlaybackImmediatelyForSeek(true);
-        setIsBuffering(true);
-        setBufferPhase('buffering');
 
         if (videoQuality !== 'auto') {
-          if (isMpegTsDetected && extractedDriveFileId) {
-            seekReconcileRef.current = {
-              epoch: reqId,
-              targetSec: clamped,
-              anchorSec: clamped,
-              issuedAt: Date.now(),
-              mode: 'quality',
-              seekId: '',
-              metaReconciled: false,
-              frameCommitted: false
-            };
-            tsSeekInflightRef.current = reqId;
-            void resolveTsSeekPoint(extractedDriveFileId, clamped, {
-              resourceKey: media.resourceKey,
-              ticket: backendResolved?.ticket,
-              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined,
-              signal: seekCtrl.signal
-            })
-              .then((seekRes) => {
-                if (seekCtrl.signal.aborted || tsSeekInflightRef.current !== reqId) return;
-                tsSeekInflightRef.current = 0;
-                const nextOffset = seekRes?.actualStartSec ?? clamped;
-                const nextByte = seekRes?.startByte ?? 0;
-                tsSeekOffsetRef.current = nextOffset;
-                pendingSeekTargetRef.current = nextOffset;
-                pendingSeekSetAtRef.current = Date.now();
-                if (seekReconcileRef.current?.epoch === reqId) {
-                  seekReconcileRef.current.anchorSec = nextOffset;
-                  seekReconcileRef.current.metaReconciled = true;
-                }
-                setTsSeekOffsetSec(nextOffset);
-                if (seekRes?.durationSec && seekRes.durationSec > 0) {
-                  setTsTotalDurationSec(seekRes.durationSec);
-                  lastKnownDurationRef.current = seekRes.durationSec;
-                }
-                setTsTargetSeek(null);
-                setTsStartByte(nextByte);
-                setQualitySeekSec(nextOffset);
-                setCurrentTime(nextOffset);
-                updatePlaybackProgress(nextOffset, seekRes?.durationSec || effectiveTotalDuration);
-                setStreamReloadNonce((n) => n + 1);
-              })
-              .catch(() => {
-                if (!seekCtrl.signal.aborted && tsSeekInflightRef.current === reqId) {
-                  tsSeekInflightRef.current = 0;
-                  pendingSeekTargetRef.current = null;
-                  setIsBuffering(false);
-                }
-              });
-            return;
-          }
+          // Single-hop quality seek: pause cleanly WITHOUT stripping src/calling load() so browser never fires a synthetic code-4 error!
+          stopPlaybackImmediatelyForSeek(false);
+          setIsBuffering(true);
+          setBufferPhase('buffering');
+          setVideoError(false);
 
-          const seekSecFloor = Math.floor(clamped);
+          const seekSecFloor = Math.max(0, Math.floor(clamped));
+          qualitySeekGraceUntilRef.current = Date.now() + 1400;
+          qualityRetryCountRef.current = 0;
           seekReconcileRef.current = {
             epoch: reqId,
             targetSec: seekSecFloor,
@@ -2782,15 +2860,26 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             metaReconciled: true,
             frameCommitted: false
           };
+          tsSeekInflightRef.current = 0;
           tsSeekOffsetRef.current = seekSecFloor;
           pendingSeekTargetRef.current = seekSecFloor;
+          pendingSeekSetAtRef.current = Date.now();
+          hasAttemptedInitialAutoPlayRef.current = false;
+          lastResolvedDirectSrcRef.current = '';
+          setDirectVideoSrc('');
+          setTsTargetSeek(null);
+          setTsStartByte(0);
           setTsSeekOffsetSec(seekSecFloor);
           setQualitySeekSec(seekSecFloor);
+          setQualitySwitchGen((g) => g + 1);
           setCurrentTime(seekSecFloor);
           updatePlaybackProgress(seekSecFloor, effectiveTotalDuration);
-          setStreamReloadNonce((n) => n + 1);
           return;
         }
+
+        stopPlaybackImmediatelyForSeek(true);
+        setIsBuffering(true);
+        setBufferPhase('buffering');
 
         if (!canUseMpegTsMse || tsMseFailed) {
           seekReconcileRef.current = {
@@ -2810,11 +2899,25 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         }
 
         // Single-Hop Instant TS Seek via backend /api/drive/stream?ts=1&targetSec=...&seekId=...:
-        // Zero ts-seek waterfall delay and zero React render delay — mounts MSE player synchronously at 0ms.
+        // Works even before /api/drive/resolve settles (optimistic same-origin URL) — 0ms waterfall delay!
+        const activeSeekTicket = driveAccessToken
+          ? pdfStreamTicket || getCachedBackendDriveStreamTicketSync()
+          : '';
+        const optimisticSingleHopBase =
+          extractedDriveFileId &&
+          isSameOriginDriveBackendLikelyAvailable() &&
+          (!driveAccessToken || activeSeekTicket)
+            ? buildDriveProxyStreamUrl(
+                extractedDriveFileId,
+                media.resourceKey,
+                activeSeekTicket || undefined
+              )
+            : '';
+        const effectiveSingleHopStream = backendResolved?.streamUrl || optimisticSingleHopBase;
         const useBackendSingleHop =
-          Boolean(backendResolved?.streamUrl) && !(hasActiveWorkerUrl && tsProxyFailed);
-        if (useBackendSingleHop && backendResolved?.streamUrl) {
-          const baseDriveStream = backendResolved.streamUrl;
+          Boolean(effectiveSingleHopStream) && !(hasActiveWorkerUrl && tsProxyFailed);
+        if (useBackendSingleHop && effectiveSingleHopStream) {
+          const baseDriveStream = effectiveSingleHopStream;
           const sep = baseDriveStream.includes('?') ? '&' : '?';
           const seekId = `${reqId}-${Date.now().toString(36)}`;
           tsSeekInflightRef.current = 0;
@@ -2986,9 +3089,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         setBufferPhase('buffering');
       }
 
-      if (Math.abs((vid.currentTime || 0) - clamped) >= 0.04) {
+      const jumpDistance = Math.abs((vid.currentTime || 0) - clamped);
+      if (jumpDistance >= 0.04) {
         try {
-          vid.currentTime = clamped;
+          const fastSeekFn = (vid as HTMLVideoElement & { fastSeek?: (time: number) => void })
+            .fastSeek;
+          if (!isTargetBuffered && jumpDistance >= 12 && typeof fastSeekFn === 'function') {
+            fastSeekFn.call(vid, clamped);
+          } else {
+            vid.currentTime = clamped;
+          }
         } catch {}
       }
 
@@ -3014,6 +3124,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       canUseMpegTsMse,
       cancelUpNextCountdown,
       clearStallWatchdog,
+      driveAccessToken,
       effectiveTotalDuration,
       extractedDriveFileId,
       getLiveTotalDuration,
@@ -3022,6 +3133,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       isMpegTsDetected,
       media.resourceKey,
       mountMpegTsPlayerForUrl,
+      pdfStreamTicket,
+      qualitySeekSec,
       stopPlaybackImmediatelyForSeek,
       streamReloadNonce,
       streamWorkerBaseUrl,
@@ -3084,6 +3197,32 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         return;
       }
 
+      const canSameOriginTranscode = isSameOriginDriveBackendLikelyAvailable();
+      const canTranscodeDrive =
+        media.type === 'gdrive' &&
+        Boolean(extractedDriveFileId) &&
+        (Boolean(backendResolved?.streamUrl) || canSameOriginTranscode);
+      const canTranscodeDirectExternal =
+        ((media.type === 'video' &&
+          Boolean(media.directStreamUrl) &&
+          /^https?:\/\//i.test(media.directStreamUrl || '')) ||
+          (media.type === 'external' && /^https?:\/\//i.test(rawMaterialUrl))) &&
+        canSameOriginTranscode;
+      const supportsServerTranscode = canTranscodeDrive || canTranscodeDirectExternal;
+
+      if (!supportsServerTranscode) {
+        setVideoQuality(nextQuality);
+        showToast(
+          nextQuality === 'auto'
+            ? 'Quality set to Auto (Original)'
+            : `Original local stream (${VIDEO_QUALITY_LABELS[nextQuality]} transcoding requires online video)`,
+          'info'
+        );
+        triggerHaptic('light', hapticsEnabled);
+        scheduleHideControls();
+        return;
+      }
+
       const vid = videoRef.current;
       const currentLogical = vid
         ? isAnchoredStream
@@ -3095,24 +3234,53 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           ? Math.max(0, Math.min(effectiveTotalDuration - 0.5, currentLogical))
           : Math.max(0, currentLogical);
 
-      wasPlayingBeforeSwitchRef.current = vid ? !vid.paused && !vid.ended : isPlaying;
+      const wasExplicitlyPaused = Boolean(
+        vid && vid.paused && !vid.ended && vid.readyState >= 2 && !isBuffering && !isPlaying
+      );
+      wasPlayingBeforeSwitchRef.current = !wasExplicitlyPaused;
+      pendingPlayAfterSeekRef.current = !wasExplicitlyPaused;
       hasAttemptedInitialAutoPlayRef.current = false;
       stallRecoveryCountRef.current = 0;
+      qualityRetryCountRef.current = 0;
+      qualitySeekGraceUntilRef.current = 0;
       lastMountedMpegTsUrlRef.current = '';
       seekReconcileRef.current = null;
       setTsTargetSeek(null);
 
+      if (vid) {
+        try {
+          if (!vid.paused) vid.pause();
+        } catch {}
+      }
       if (mpegtsPlayerRef.current) {
         destroyMpegTsPlayerInstance(mpegtsPlayerRef.current);
       }
+      if (tsSeekAbortCtrlRef.current) {
+        try {
+          tsSeekAbortCtrlRef.current.abort();
+        } catch {}
+        tsSeekAbortCtrlRef.current = null;
+      }
 
+      // Unmount the previous <video> immediately BEFORE updating videoQuality so Render #1 NEVER fires a ghost request for the old quality URL!
+      lastResolvedDirectSrcRef.current = '';
+      setDirectVideoSrc('');
+      setQualitySwitchGen((g) => g + 1);
       setIsBuffering(true);
+      setBufferPhase('buffering');
       setVideoError(false);
+
+      showToast(
+        nextQuality === 'auto'
+          ? 'Switching to Auto (Original)...'
+          : `Switching to ${VIDEO_QUALITY_LABELS[nextQuality]}...`,
+        'info'
+      );
 
       if (nextQuality === 'auto') {
         if (isMpegTsDetected && extractedDriveFileId) {
-          if (clampedLogical <= 1) {
-            tsSeekInflightRef.current = 0;
+          tsSeekInflightRef.current = 0;
+          if (clampedLogical <= 1.5) {
             tsSeekOffsetRef.current = 0;
             setTsSeekOffsetSec(0);
             setTsStartByte(0);
@@ -3120,40 +3288,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             setCurrentTime(0);
             setVideoQuality('auto');
           } else {
-            if (tsSeekAbortCtrlRef.current) {
-              try {
-                tsSeekAbortCtrlRef.current.abort();
-              } catch {}
-            }
-            const seekCtrl = new AbortController();
-            tsSeekAbortCtrlRef.current = seekCtrl;
-            const reqId = ++tsSeekSeqRef.current;
-            tsSeekInflightRef.current = reqId;
+            const seekId = `${++tsSeekSeqRef.current}-${Date.now().toString(36)}`;
+            tsSeekOffsetRef.current = clampedLogical;
+            setTsSeekOffsetSec(clampedLogical);
+            setTsStartByte(0);
+            setTsTargetSeek({ targetSec: clampedLogical, seekId });
+            setQualitySeekSec(0);
             setCurrentTime(clampedLogical);
-            void resolveTsSeekPoint(extractedDriveFileId, clampedLogical, {
-              resourceKey: media.resourceKey,
-              ticket: backendResolved?.ticket,
-              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined,
-              signal: seekCtrl.signal
-            })
-              .then((seekRes) => {
-                if (seekCtrl.signal.aborted || tsSeekInflightRef.current !== reqId) return;
-                tsSeekInflightRef.current = 0;
-                const nextOffset = seekRes?.actualStartSec ?? clampedLogical;
-                const nextByte = seekRes?.startByte ?? 0;
-                tsSeekOffsetRef.current = nextOffset;
-                setTsSeekOffsetSec(nextOffset);
-                setTsStartByte(nextByte);
-                setQualitySeekSec(0);
-                setCurrentTime(nextOffset);
-                setVideoQuality('auto');
-              })
-              .catch(() => {
-                if (!seekCtrl.signal.aborted && tsSeekInflightRef.current === reqId) {
-                  tsSeekInflightRef.current = 0;
-                  setVideoQuality('auto');
-                }
-              });
+            setVideoQuality('auto');
           }
         } else {
           tsSeekInflightRef.current = 0;
@@ -3165,80 +3307,38 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           setVideoQuality('auto');
         }
       } else {
-        if (isMpegTsDetected && extractedDriveFileId) {
-          if (clampedLogical <= 1) {
-            tsSeekInflightRef.current = 0;
-            tsSeekOffsetRef.current = 0;
-            setTsSeekOffsetSec(0);
-            setTsStartByte(0);
-            setQualitySeekSec(0);
-            setCurrentTime(0);
-            setVideoQuality(nextQuality);
-          } else {
-            if (tsSeekAbortCtrlRef.current) {
-              try {
-                tsSeekAbortCtrlRef.current.abort();
-              } catch {}
-            }
-            const seekCtrl = new AbortController();
-            tsSeekAbortCtrlRef.current = seekCtrl;
-            const reqId = ++tsSeekSeqRef.current;
-            tsSeekInflightRef.current = reqId;
-            setCurrentTime(clampedLogical);
-            void resolveTsSeekPoint(extractedDriveFileId, clampedLogical, {
-              resourceKey: media.resourceKey,
-              ticket: backendResolved?.ticket,
-              workerBaseUrl: hasActiveWorkerUrl ? streamWorkerBaseUrl : undefined,
-              signal: seekCtrl.signal
-            })
-              .then((seekRes) => {
-                if (seekCtrl.signal.aborted || tsSeekInflightRef.current !== reqId) return;
-                tsSeekInflightRef.current = 0;
-                const nextOffset = seekRes?.actualStartSec ?? clampedLogical;
-                const nextByte = seekRes?.startByte ?? 0;
-                tsSeekOffsetRef.current = nextOffset;
-                setTsSeekOffsetSec(nextOffset);
-                setTsStartByte(nextByte);
-                setQualitySeekSec(nextOffset);
-                setCurrentTime(nextOffset);
-                setVideoQuality(nextQuality);
-              })
-              .catch(() => {
-                if (!seekCtrl.signal.aborted && tsSeekInflightRef.current === reqId) {
-                  tsSeekInflightRef.current = 0;
-                  setQualitySeekSec(Math.floor(clampedLogical));
-                  setVideoQuality(nextQuality);
-                }
-              });
-          }
-        } else {
-          tsSeekInflightRef.current = 0;
-          const seekFloor = Math.floor(clampedLogical);
-          tsSeekOffsetRef.current = seekFloor;
-          setTsSeekOffsetSec(seekFloor);
-          setQualitySeekSec(seekFloor);
-          setCurrentTime(seekFloor);
-          setVideoQuality(nextQuality);
-        }
+        // Single-hop real server FFmpeg transcoding at exact playback timestamp
+        tsSeekInflightRef.current = 0;
+        const seekFloor = Math.floor(clampedLogical);
+        tsSeekOffsetRef.current = seekFloor;
+        pendingSeekTargetRef.current = seekFloor;
+        pendingSeekSetAtRef.current = Date.now();
+        setTsSeekOffsetSec(seekFloor);
+        setTsStartByte(0);
+        setQualitySeekSec(seekFloor);
+        setCurrentTime(seekFloor);
+        setVideoQuality(nextQuality);
       }
 
       triggerHaptic('light', hapticsEnabled);
       scheduleHideControls();
     },
     [
-      backendResolved?.ticket,
+      backendResolved?.streamUrl,
       currentTime,
       destroyMpegTsPlayerInstance,
       effectiveTotalDuration,
       extractedDriveFileId,
       hapticsEnabled,
-      hasActiveWorkerUrl,
       isAnchoredStream,
+      isBuffering,
       isMpegTsDetected,
       isPlaying,
-      media.resourceKey,
+      media.directStreamUrl,
+      media.type,
+      rawMaterialUrl,
       scheduleHideControls,
-      streamWorkerBaseUrl,
+      showToast,
       videoQuality
     ]
   );
@@ -3870,13 +3970,103 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     : '';
 
   useEffect(() => {
-    setPdfAutoFallbackToDrive(false);
+    setPdfAutoFallbackToDrive(!isCloudUrl);
     setPdfIframeLoaded(false);
     setPdfIframeSlow(false);
-  }, [material.id, rawMaterialUrl]);
+    setLargePdfAutoInfo(null);
+    setPdfMetaSettled(false);
+  }, [material.id, rawMaterialUrl, isCloudUrl]);
+
+  // Real-time automatic download for PDFs too large to preview (> 24 MB)
+  useEffect(() => {
+    if (!isDocumentMaterial || isCloudUrl || !rawMaterialUrl || media.isFolder) {
+      setPdfMetaSettled(true);
+      return;
+    }
+    if (driveAccessToken && !pdfTicketReady) {
+      const waitFallback = window.setTimeout(() => {
+        setPdfMetaSettled(true);
+      }, 450);
+      return () => window.clearTimeout(waitFallback);
+    }
+
+    let active = true;
+    const pdfKey = `${material.id}:${rawMaterialUrl}`;
+
+    const applyMetaResult = (meta: { totalBytes: number; tooLargeForPreview: boolean } | null) => {
+      if (!active) return;
+      setPdfMetaSettled(true);
+      if (meta?.tooLargeForPreview) {
+        const shouldTriggerNow = autoDownloadedPdfKeyRef.current !== pdfKey;
+        if (shouldTriggerNow) {
+          autoDownloadedPdfKeyRef.current = pdfKey;
+        }
+        const dlRes = shouldTriggerNow
+          ? triggerRealtimeStreamDownload(material, {
+              ticket: pdfStreamTicket || undefined,
+              sizeBytes: meta.totalBytes
+            })
+          : null;
+        const displayFilename = dlRes?.filename || `${material.title}.pdf`;
+        setLargePdfAutoInfo({
+          totalBytes: meta.totalBytes,
+          filename: displayFilename,
+          allowPreviewOverride: false
+        });
+        if (shouldTriggerNow && dlRes?.ok) {
+          showToast(
+            dlRes.message || `PDF too large to preview — downloading "${displayFilename}"...`,
+            'success'
+          );
+        }
+      }
+    };
+
+    const syncMeta = getCachedPdfMetaSync(rawMaterialUrl);
+    if (syncMeta) {
+      applyMetaResult(syncMeta);
+      return;
+    }
+
+    // Allow a brief 450ms head-start so ultra-fast /api/pdf/meta catches oversized PDFs before mounting Drive iframe
+    const graceTimer = window.setTimeout(() => {
+      if (active) setPdfMetaSettled(true);
+    }, 450);
+
+    void fetchPdfMeta(rawMaterialUrl, {
+      fileId: media.fileId,
+      resourceKey: media.resourceKey,
+      ticket: pdfStreamTicket || undefined
+    }).then((meta) => {
+      window.clearTimeout(graceTimer);
+      applyMetaResult(meta);
+    });
+
+    return () => {
+      active = false;
+      window.clearTimeout(graceTimer);
+    };
+  }, [
+    driveAccessToken,
+    isCloudUrl,
+    isDocumentMaterial,
+    material,
+    media.fileId,
+    media.isFolder,
+    media.resourceKey,
+    pdfStreamTicket,
+    pdfTicketReady,
+    rawMaterialUrl,
+    showToast
+  ]);
 
   useEffect(() => {
-    if (!isDocumentMaterial || !embeddableDocumentUrl || pdfIframeLoaded) {
+    if (
+      !isDocumentMaterial ||
+      !embeddableDocumentUrl ||
+      pdfIframeLoaded ||
+      (largePdfAutoInfo && !largePdfAutoInfo.allowPreviewOverride)
+    ) {
       setPdfIframeSlow(false);
       return;
     }
@@ -3884,7 +4074,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       setPdfIframeSlow(true);
     }, 6500);
     return () => window.clearTimeout(timer);
-  }, [embeddableDocumentUrl, isDocumentMaterial, pdfAutoFallbackToDrive, pdfIframeLoaded]);
+  }, [
+    embeddableDocumentUrl,
+    isDocumentMaterial,
+    largePdfAutoInfo,
+    pdfAutoFallbackToDrive,
+    pdfIframeLoaded
+  ]);
 
   const handlePdfCanvasFailure = useCallback(() => {
     if (embeddableDocumentUrl) {
@@ -3893,6 +4089,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   }, [embeddableDocumentUrl]);
 
   const handleDirectDownloadInViewer = useCallback(() => {
+    if (largePdfAutoInfo) {
+      const res = triggerRealtimeStreamDownload(material, {
+        ticket: pdfStreamTicket || undefined,
+        sizeBytes: largePdfAutoInfo.totalBytes
+      });
+      showToast(
+        res.message || `Downloading "${res.filename}" directly to your device...`,
+        res.ok ? 'success' : 'error'
+      );
+      return;
+    }
     showToast(`Preparing "${material.title}" download...`, 'info');
     void triggerDirectMaterialDownload(material, {
       ticket: pdfStreamTicket || undefined
@@ -3903,7 +4110,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         showToast(result.message || `Could not download "${material.title}".`, 'error');
       }
     });
-  }, [material, pdfStreamTicket, showToast]);
+  }, [largePdfAutoInfo, material, pdfStreamTicket, showToast]);
 
   useModalScrollLock(true);
 
@@ -4148,11 +4355,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         data-rotated-landscape={isRotatedLandscape ? 'true' : 'false'}
         style={rotatedBoxStyle}
       >
-        {media.isFolder ? (
+        {media.isFolder || isExternalLinkMaterial ? (
           <div className="flex-1 w-full bg-[#0D111B] flex flex-col">
             <div className="h-14 px-4 sm:px-5 flex items-center justify-between border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <FolderOpen className="w-4 h-4 text-sky-400 shrink-0" />
+                {media.isFolder ? (
+                  <FolderOpen className="w-4 h-4 text-sky-400 shrink-0" />
+                ) : (
+                  <Link2 className="w-4 h-4 text-sky-400 shrink-0" />
+                )}
                 <h2 className="text-sm font-bold text-white truncate">{material.title}</h2>
               </div>
               <button
@@ -4165,18 +4376,58 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               </button>
             </div>
             <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4">
-              <p className="text-xs text-slate-300 max-w-md">
-                This item links to an external folder. Open it to browse all files.
-              </p>
-              <a
-                href={media.openInNativeUrl || material.driveUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
-              >
-                <ExternalLink className="w-4 h-4" />
-                <span>Open Folder</span>
-              </a>
+              <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
+                {media.isFolder ? (
+                  <FolderOpen className="w-6 h-6" />
+                ) : (
+                  <ExternalLink className="w-6 h-6" />
+                )}
+              </div>
+              <div className="space-y-1.5 max-w-md">
+                <h3 className="text-base font-bold text-white">{material.title}</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {media.isFolder
+                    ? 'This item links to an external folder. Open it to browse all files.'
+                    : 'Tap below to open this external resource link directly in a new tab.'}
+                </p>
+                {openDirectLinkUrl && (
+                  <p className="text-[11px] font-mono text-slate-400 truncate max-w-xs sm:max-w-sm mx-auto pt-0.5">
+                    {openDirectLinkUrl}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                {openDirectLinkUrl ? (
+                  <a
+                    href={openDirectLinkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer transition"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>{media.isFolder ? 'Open Folder' : 'Open Link'}</span>
+                  </a>
+                ) : (
+                  <span className="text-xs text-rose-400 font-semibold">Invalid or missing URL.</span>
+                )}
+                {openDirectLinkUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (navigator.clipboard?.writeText) {
+                        navigator.clipboard
+                          .writeText(openDirectLinkUrl)
+                          .then(() => showToast('Link copied to clipboard', 'success'))
+                          .catch(() => showToast('Could not copy link', 'error'));
+                      }
+                    }}
+                    className="no-liquid inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-slate-200 font-semibold text-xs cursor-pointer transition"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Link</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         ) : isVideoLecture ? (
@@ -4192,65 +4443,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               <div
                 data-hud-control="true"
                 onPointerDown={(e) => e.stopPropagation()}
-                className="shrink-0 h-11 px-3 sm:px-4 bg-[#090d16] border-b border-white/10 flex items-center justify-between gap-2 z-40"
+                className="shrink-0 h-10 px-3 sm:px-4 bg-[#090d16] border-b border-white/10 flex items-center justify-between gap-2 z-40"
               >
-                <div className="min-w-0 flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/35 text-[10px] font-bold uppercase tracking-wider text-rose-300 shrink-0">
-                    YouTube
-                  </span>
-                  <h2 className="text-xs sm:text-sm font-bold text-white truncate">
-                    {material.title}
-                  </h2>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setYoutubeUseNoCookie((prev) => !prev)}
-                    title={
-                      youtubeUseNoCookie
-                        ? 'Switch back to standard YouTube player'
-                        : 'Switch to privacy-enhanced YouTube embed'
-                    }
-                    className="no-liquid inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white/90 cursor-pointer transition"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span className="hidden sm:inline">
-                      {youtubeUseNoCookie ? 'Standard Player' : 'Alt Embed'}
-                    </span>
-                  </button>
-                  {youtubeWatchUrl && (
-                    <a
-                      href={youtubeWatchUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Open video directly on YouTube"
-                      className="no-liquid inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/35 text-[11px] font-bold text-rose-200 hover:text-white transition"
-                    >
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                      <span>Watch on YT</span>
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleToggleFullscreen}
-                    aria-label="Fullscreen"
-                    className="no-liquid w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition shrink-0"
-                  >
-                    {isFullscreen || isRotatedLandscape ? (
-                      <Minimize className="w-3.5 h-3.5" />
-                    ) : (
-                      <Maximize className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    aria-label="Close"
-                    className="no-liquid w-7 h-7 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer transition shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+                <h2 className="text-xs sm:text-sm font-semibold text-white truncate min-w-0">
+                  {material.title}
+                </h2>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  aria-label="Close"
+                  className="no-liquid w-7 h-7 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             )}
             <div
@@ -4411,7 +4616,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     <span>Retry</span>
                   </button>
                 </div>
-              ) : (isResolvingBackend || !backendResolveSettled || !workerProbeDone) && !directVideoSrc ? (
+              ) : (isResolvingBackend || !backendResolveSettled || !workerProbeDone || isBuffering) && !directVideoSrc ? (
                 <div className="pointer-events-none w-full h-full flex flex-col items-center justify-center bg-black gap-3 px-4">
                   <div className={`w-11 h-11 rounded-full border-2 border-white/20 ${ctrlSpinnerClass} animate-spin`} />
                   <span className="text-[11px] font-mono font-medium tracking-wide text-white/75 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
@@ -4636,7 +4841,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 <>
                   {/* GPU-Accelerated HTML5 <video> Pipeline (Native MP4/WebM + mpegts.js MSE for MPEG-TS) */}
                   <video
-                    key={material.id}
+                    key={
+                      useMpegTsMseMode
+                        ? `${material.id}-mse-${streamReloadNonce}`
+                        : `${material.id}-${directVideoSrc}`
+                    }
                     ref={videoRef}
                     src={useMpegTsMseMode ? undefined : directVideoSrc}
                     crossOrigin={
@@ -4655,19 +4864,32 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       setIsBuffering(true);
                       setBufferPhase('metadata');
                       setBufferedPct(0);
+                      if (videoQuality !== 'auto') {
+                        armStallWatchdog();
+                      }
                     }}
                     onDurationChange={(e) => {
                       const vid = e.currentTarget;
                       const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+                      // Never overwrite full lecture duration with a partial transcoded fMP4 fragment duration when anchored
                       if (dur > 0) {
-                        if (!isMpegTsDetected || tsTotalDurationSec <= 0) {
-                          setDuration(dur);
-                        }
-                        if (isMpegTsDetected && tsTotalDurationSec <= 0 && tsSeekOffsetRef.current <= 0) {
-                          setTsTotalDurationSec(dur);
-                        }
-                        if (lastKnownDurationRef.current <= 0) {
-                          lastKnownDurationRef.current = dur;
+                        const isPartialQualitySegment =
+                          videoQuality !== 'auto' &&
+                          (tsSeekOffsetRef.current > 0 || lastKnownDurationRef.current > 0);
+                        if (!isPartialQualitySegment) {
+                          if (!isMpegTsDetected || tsTotalDurationSec <= 0) {
+                            setDuration(dur);
+                          }
+                          if (isMpegTsDetected && tsTotalDurationSec <= 0 && tsSeekOffsetRef.current <= 0) {
+                            setTsTotalDurationSec(dur);
+                          }
+                          if (lastKnownDurationRef.current <= 0) {
+                            lastKnownDurationRef.current = dur;
+                          }
+                        } else if (tsSeekOffsetRef.current + dur > lastKnownDurationRef.current + 2) {
+                          const mergedDur = tsSeekOffsetRef.current + dur;
+                          lastKnownDurationRef.current = mergedDur;
+                          setDuration(mergedDur);
                         }
                       }
                     }}
@@ -4686,14 +4908,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       vid.muted = isMuted;
                       const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
                       if (dur > 0) {
-                        if (!isMpegTsDetected || tsTotalDurationSec <= 0) {
-                          setDuration(dur);
-                        }
-                        if (isMpegTsDetected && tsTotalDurationSec <= 0 && tsSeekOffsetRef.current <= 0) {
-                          setTsTotalDurationSec(dur);
-                        }
-                        if (lastKnownDurationRef.current <= 0) {
-                          lastKnownDurationRef.current = dur;
+                        const isPartialQualitySegment =
+                          videoQuality !== 'auto' &&
+                          (tsSeekOffsetRef.current > 0 || lastKnownDurationRef.current > 0);
+                        if (!isPartialQualitySegment) {
+                          if (!isMpegTsDetected || tsTotalDurationSec <= 0) {
+                            setDuration(dur);
+                          }
+                          if (isMpegTsDetected && tsTotalDurationSec <= 0 && tsSeekOffsetRef.current <= 0) {
+                            setTsTotalDurationSec(dur);
+                          }
+                          if (lastKnownDurationRef.current <= 0) {
+                            lastKnownDurationRef.current = dur;
+                          }
                         }
                       }
                       if (
@@ -4948,6 +5175,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     onPlaying={() => {
                       clearStallWatchdog();
                       stallRecoveryCountRef.current = 0;
+                      qualityRetryCountRef.current = 0;
                       pendingPlayAfterSeekRef.current = false;
                       wasPlayingBeforeSwitchRef.current = false;
                       if (tsSeekInflightRef.current === 0 && !videoRef.current?.seeking) {
@@ -5099,7 +5327,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       setIsPlaying(false);
                       setIsBuffering(false);
                       setControlsVisible(true);
-                      if (vid && vid.currentTime > 0.5 && !isMpegTsDetected) {
+                      if (vid && vid.currentTime > 0.5 && !isAnchoredStream) {
                         resumeTimeRef.current = vid.currentTime;
                       }
 
@@ -5113,12 +5341,54 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         return;
                       }
 
-                      // If live ffmpeg quality transcode failed, fall back to Auto (or Drive Player if transcode was already a codec fallback)
+                      // If live ffmpeg quality transcode failed during seek or playback:
+                      // 1) Retry ONCE at the exact same quality & timestamp (prevents transient seek preemption aborts from dropping quality!)
+                      // 2) Only if retry fails, cleanly fall back to Auto WHILE PRESERVING the exact playback timestamp!
                       if (videoQuality !== 'auto') {
+                        const computedAnchorSec = tsSeekOffsetRef.current + (vid.currentTime || 0);
+                        const preserveSec = Math.max(
+                          0,
+                          pendingSeekTargetRef.current ??
+                            (computedAnchorSec > 0 ? computedAnchorSec : qualitySeekSec)
+                        );
+                        if (qualityRetryCountRef.current < 1) {
+                          qualityRetryCountRef.current += 1;
+                          const retryFloor = Math.floor(preserveSec);
+                          wasPlayingBeforeSwitchRef.current = true;
+                          pendingPlayAfterSeekRef.current = true;
+                          hasAttemptedInitialAutoPlayRef.current = false;
+                          qualitySeekGraceUntilRef.current = Date.now() + 1400;
+                          tsSeekOffsetRef.current = retryFloor;
+                          pendingSeekTargetRef.current = retryFloor;
+                          pendingSeekSetAtRef.current = Date.now();
+                          lastResolvedDirectSrcRef.current = '';
+                          setDirectVideoSrc('');
+                          setTsSeekOffsetSec(retryFloor);
+                          setQualitySeekSec(retryFloor);
+                          setQualitySwitchGen((g) => g + 1);
+                          setStreamReloadNonce((n) => n + 1);
+                          setVideoError(false);
+                          setIsBuffering(true);
+                          setBufferPhase('buffering');
+                          return;
+                        }
+
                         manualQualityOverrideRef.current = true;
-                        tsSeekOffsetRef.current = 0;
-                        setTsSeekOffsetSec(0);
+                        wasPlayingBeforeSwitchRef.current = true;
+                        pendingPlayAfterSeekRef.current = true;
+                        if (isMpegTsDetected && extractedDriveFileId && preserveSec > 1.5) {
+                          const seekId = `${++tsSeekSeqRef.current}-${Date.now().toString(36)}`;
+                          tsSeekOffsetRef.current = preserveSec;
+                          setTsSeekOffsetSec(preserveSec);
+                          setTsStartByte(0);
+                          setTsTargetSeek({ targetSec: preserveSec, seekId });
+                        } else {
+                          resumeTimeRef.current = preserveSec;
+                          tsSeekOffsetRef.current = 0;
+                          setTsSeekOffsetSec(0);
+                        }
                         setQualitySeekSec(0);
+                        setCurrentTime(preserveSec);
                         setVideoQuality('auto');
                         if (codecTranscodeFallbackAttemptedRef.current && isDriveVideo && extractedDriveFileId) {
                           setDirectDriveHtml5Failed(true);
@@ -6685,27 +6955,55 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     >
                       <RefreshCw className="w-4 h-4" />
                     </button>
+                    {openDirectLinkUrl && (
+                      <a
+                        href={openDirectLinkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Open link in new tab"
+                        title="Open Link"
+                        className="no-liquid px-3 py-1.5 bg-black/65 hover:bg-black/85 rounded-full border border-white/15 text-white/95 hover:text-sky-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open Link</span>
+                      </a>
+                    )}
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center h-full bg-black gap-5">
+                <div className="flex flex-col items-center justify-center h-full bg-black gap-4 px-6 text-center">
                   <AlertCircle className="w-8 h-8 text-amber-400 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]" />
-                  <button
-                    type="button"
-                    data-hud-control="true"
-                    onClick={() => {
-                      setVideoError(false);
-                      setDirectDriveHtml5Failed(false);
-                      setDriveIframeFallback(false);
-                      setExternalIframeFallback(false);
-                      setIsBuffering(true);
-                      setStreamReloadNonce((n) => n + 1);
-                    }}
-                    aria-label="Retry"
-                    className="no-liquid p-2 bg-transparent border-none shadow-none text-white hover:text-sky-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
-                  >
-                    <RefreshCw className="w-6 h-6" />
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      data-hud-control="true"
+                      onClick={() => {
+                        setVideoError(false);
+                        setDirectDriveHtml5Failed(false);
+                        setDriveIframeFallback(false);
+                        setExternalIframeFallback(false);
+                        setIsBuffering(true);
+                        setStreamReloadNonce((n) => n + 1);
+                      }}
+                      aria-label="Retry"
+                      className="no-liquid px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>Retry</span>
+                    </button>
+                    {openDirectLinkUrl && (
+                      <a
+                        href={openDirectLinkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-hud-control="true"
+                        className="no-liquid px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                        <span>Open Link</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -6720,12 +7018,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             {(isPhotoMaterial ||
               Boolean(cloudLoadError) ||
               (isCloudUrl && !resolvedCloudObjectUrl) ||
-              pdfAutoFallbackToDrive ||
+              (!isCloudUrl && pdfAutoFallbackToDrive) ||
               !canvasPdfSourceUrl) && (
               <div
                 className={
                   isOldUi
-                    ? 'h-13 px-3.5 sm:px-5 flex items-center justify-between gap-2 bg-[#090d16] border-b border-zinc-800/90 shrink-0 text-xs text-slate-100 z-30'
+                    ? 'h-12 px-3.5 sm:px-5 flex items-center justify-between gap-2 bg-[#090d16] border-b border-zinc-800/90 shrink-0 text-xs text-slate-100 z-30'
                     : 'h-11 px-3 flex items-center justify-between gap-2 bg-[#0B0F1A]/95 border-b border-white/10 shrink-0 text-xs text-slate-200 z-30'
                 }
               >
@@ -6737,15 +7035,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {isGoogleDrivePdfDocument && pdfAutoFallbackToDrive && (
-                    <button
-                      type="button"
-                      onClick={() => setPdfAutoFallbackToDrive(false)}
-                      title="Switch to Canvas HD Zoom Reader"
-                      className="no-liquid h-8 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500 border border-sky-500/35 text-sky-300 hover:text-white font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors text-[11px]"
+                  {openDirectLinkUrl && (
+                    <a
+                      href={openDirectLinkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Open link in new tab"
+                      title="Open Link"
+                      className={
+                        isOldUi
+                          ? 'no-liquid h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-sky-300 hover:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors'
+                          : 'no-liquid h-8 px-2.5 rounded-full bg-sky-500/20 hover:bg-sky-500/80 text-sky-300 hover:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer transition'
+                      }
                     >
-                      <span>HD Reader</span>
-                    </button>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline text-[11px]">Open Link</span>
+                    </a>
                   )}
 
                   {!isPhotoMaterial && (
@@ -6810,43 +7115,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             >
               {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
                 <div className="h-full w-full flex flex-col items-center justify-center bg-[#0D121E] px-6 text-center select-none">
-                  <div className="w-full max-w-xs flex flex-col items-center gap-4">
-                    <div className="relative flex items-center justify-center w-20 h-20">
-                      <div
-                        className={`absolute inset-0 rounded-2xl border-2 border-t-transparent animate-spin ${
-                          isOldUi ? 'border-emerald-400/70' : 'border-sky-400/70'
-                        }`}
-                      />
-                      <div
-                        className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg animate-pulse ${
-                          isOldUi
-                            ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-300'
-                            : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
-                        }`}
-                      >
-                        <FileText className="w-7 h-7" />
-                      </div>
-                    </div>
-                    <div className="space-y-1 w-full">
-                      <p className="text-sm font-bold text-white truncate">{material.title}</p>
-                      <p className="text-xs font-medium text-slate-300">
-                        {cloudLoadProgressPct > 0
-                          ? `Loading PDF... ${cloudLoadProgressPct}%`
-                          : 'Preparing PDF document...'}
-                      </p>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          isOldUi
-                            ? 'bg-gradient-to-r from-emerald-500 to-teal-300'
-                            : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-400'
-                        }`}
-                        style={{
-                          width: `${Math.max(12, Math.min(100, cloudLoadProgressPct || 18))}%`
-                        }}
-                      />
-                    </div>
+                  <div className="flex flex-col items-center gap-3">
+                    <div
+                      className={`w-8 h-8 rounded-full border-2 border-t-transparent animate-spin ${
+                        isOldUi ? 'border-emerald-400' : 'border-sky-400'
+                      }`}
+                    />
+                    <p className="text-xs font-medium text-slate-300">
+                      {cloudLoadProgressPct > 0
+                        ? `Loading PDF... ${cloudLoadProgressPct}%`
+                        : 'Loading PDF...'}
+                    </p>
                   </div>
                 </div>
               ) : cloudLoadError ? (
@@ -6861,6 +7140,139 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     alt={material.title}
                     className="max-w-full max-h-full object-contain rounded-lg"
                   />
+                </div>
+              ) : isCloudUrl && canvasPdfSourceUrl ? (
+                <MobilePdfCanvasViewer
+                  key={canvasPdfSourceUrl}
+                  src={canvasPdfSourceUrl}
+                  cacheKey={pdfCacheKey}
+                  title={material.title}
+                  isOldUi={isOldUi}
+                  isFullscreen={isFullscreen}
+                  onToggleFullscreen={() => {
+                    void handleToggleFullscreen();
+                  }}
+                  onDownload={handleDirectDownloadInViewer}
+                  isDriveAuthMissing={!driveAccessToken}
+                  isDriveSigningIn={isDriveSigningIn}
+                  onUnlockDrive={() => {
+                    void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
+                  }}
+                  nativeViewerUrl={embeddableDocumentUrl || undefined}
+                  onAutoFallback={embeddableDocumentUrl ? handlePdfCanvasFailure : undefined}
+                  onClose={handleClose}
+                />
+              ) : largePdfAutoInfo && !largePdfAutoInfo.allowPreviewOverride ? (
+                <div className="relative w-full h-full bg-[#0D121E] flex flex-col items-center justify-center px-6 text-center select-none">
+                  <div className="max-w-sm w-full rounded-2xl border border-white/10 bg-white/[0.04] p-6 flex flex-col items-center gap-3.5 shadow-2xl">
+                    <div
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
+                        isOldUi
+                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25'
+                          : 'bg-sky-500/15 text-sky-400 border border-sky-500/25'
+                      }`}
+                    >
+                      <Download className="w-6 h-6 animate-bounce" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-bold text-white">
+                        Large PDF ({(largePdfAutoInfo.totalBytes / (1024 * 1024)).toFixed(1)} MB)
+                      </h3>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        This PDF is too large for browser preview, so it is downloading directly to
+                        your device in real time.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleDirectDownloadInViewer}
+                        className={`no-liquid px-4 py-2 rounded-full text-xs font-semibold text-white cursor-pointer transition inline-flex items-center gap-1.5 ${
+                          isOldUi
+                            ? 'bg-emerald-500 hover:bg-emerald-400'
+                            : 'bg-sky-500 hover:bg-sky-400'
+                        }`}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Again</span>
+                      </button>
+                      {embeddableDocumentUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLargePdfAutoInfo((prev) =>
+                              prev ? { ...prev, allowPreviewOverride: true } : prev
+                            )
+                          }
+                          className="no-liquid px-3.5 py-2 rounded-full text-xs font-medium text-slate-200 bg-white/10 hover:bg-white/15 cursor-pointer transition"
+                        >
+                          Try Preview Anyway
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : embeddableDocumentUrl && !pdfMetaSettled ? (
+                <div className="relative w-full h-full bg-[#0D121E] flex flex-col items-center justify-center px-6 text-center select-none">
+                  <div className="flex flex-col items-center gap-3">
+                    <div
+                      className={`w-8 h-8 rounded-full border-2 border-t-transparent animate-spin ${
+                        isOldUi ? 'border-emerald-400' : 'border-sky-400'
+                      }`}
+                    />
+                    <p className="text-xs font-medium text-slate-300">Loading PDF...</p>
+                  </div>
+                </div>
+              ) : embeddableDocumentUrl ? (
+                <div className="relative w-full h-full bg-[#141926] overflow-hidden">
+                  <iframe
+                    key={embeddableDocumentUrl}
+                    ref={pdfIframeRef}
+                    src={embeddableDocumentUrl}
+                    title={material.title}
+                    onLoad={() => {
+                      setPdfIframeLoaded(true);
+                      setPdfIframeSlow(false);
+                    }}
+                    className="w-full h-full border-none block bg-[#141926]"
+                    allow="autoplay; fullscreen"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                  {!pdfIframeLoaded && (
+                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#0D121E] px-6 text-center select-none">
+                      <div className="flex flex-col items-center gap-3">
+                        <div
+                          className={`w-8 h-8 rounded-full border-2 border-t-transparent animate-spin ${
+                            isOldUi ? 'border-emerald-400' : 'border-sky-400'
+                          }`}
+                        />
+                        <p className="text-xs font-medium text-slate-300">Loading PDF...</p>
+                        {pdfIframeSlow && (
+                          <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                            {openDirectLinkUrl && (
+                              <a
+                                href={openDirectLinkUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="no-liquid px-3.5 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer transition inline-flex items-center gap-1.5"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Open Link</span>
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleDirectDownloadInViewer}
+                              className="no-liquid px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-medium text-xs cursor-pointer transition inline-flex items-center gap-1.5"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download PDF</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : !pdfAutoFallbackToDrive && canvasPdfSourceUrl ? (
                 <MobilePdfCanvasViewer
@@ -6883,84 +7295,21 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   onAutoFallback={embeddableDocumentUrl ? handlePdfCanvasFailure : undefined}
                   onClose={handleClose}
                 />
-              ) : embeddableDocumentUrl ? (
-                <div className="relative w-full h-full bg-[#141926] overflow-hidden">
-                  <iframe
-                    key={embeddableDocumentUrl}
-                    ref={pdfIframeRef}
-                    src={embeddableDocumentUrl}
-                    title={material.title}
-                    onLoad={() => {
-                      setPdfIframeLoaded(true);
-                      setPdfIframeSlow(false);
-                    }}
-                    className="w-full h-full border-none block bg-[#141926]"
-                    allow="fullscreen"
-                    referrerPolicy="no-referrer-when-downgrade"
-                  />
-                  {!pdfIframeLoaded && (
-                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#0D121E] px-6 text-center select-none">
-                      <div className="w-full max-w-xs flex flex-col items-center gap-4">
-                        <div className="relative flex items-center justify-center w-20 h-20">
-                          <div
-                            className={`absolute inset-0 rounded-2xl border-2 border-t-transparent animate-spin ${
-                              isOldUi ? 'border-emerald-400/75' : 'border-sky-400/75'
-                            }`}
-                          />
-                          <div
-                            className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg animate-pulse ${
-                              isOldUi
-                                ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-300'
-                                : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
-                            }`}
-                          >
-                            <FileText className="w-7 h-7" />
-                          </div>
-                        </div>
-                        <div className="space-y-1 w-full">
-                          <p className="text-sm font-bold text-white truncate">{material.title}</p>
-                          <p className="text-xs font-medium text-slate-300">
-                            {pdfIframeSlow ? 'Still connecting to preview...' : 'Opening PDF preview...'}
-                          </p>
-                        </div>
-                        <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-                          <div
-                            className={`h-full w-2/3 rounded-full animate-pulse ${
-                              isOldUi
-                                ? 'bg-gradient-to-r from-emerald-500 to-teal-300'
-                                : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-400'
-                            }`}
-                          />
-                        </div>
-                        {pdfIframeSlow && (
-                          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                            {isGoogleDrivePdfDocument && (
-                              <button
-                                type="button"
-                                onClick={() => setPdfAutoFallbackToDrive(false)}
-                                className="no-liquid px-3.5 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer transition"
-                              >
-                                Try HD Reader
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={handleDirectDownloadInViewer}
-                              className="no-liquid px-3.5 py-1.5 rounded-full bg-white/12 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer transition inline-flex items-center gap-1.5"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Direct Download</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
               ) : (
-                <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
+                <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3.5">
                   <AlertCircle className="w-9 h-9 text-rose-400" />
                   <p className="text-sm font-bold text-white">Document preview unavailable.</p>
+                  {openDirectLinkUrl && (
+                    <a
+                      href={openDirectLinkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="no-liquid inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer transition"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      <span>Open Link Directly</span>
+                    </a>
+                  )}
                 </div>
               )}
             </div>
