@@ -3,6 +3,8 @@ import { extractDriveFileId, extractGoogleDriveResourceKey } from './driveUtils'
 
 // Remember whether the host provides the /api/pdf/stream proxy (static hosts serve index.html)
 let backendPdfProxyState: boolean | null = null;
+// Track /api/pdf/meta separately so an older deployment without /api/pdf/meta never disables /api/pdf/stream
+let backendPdfMetaState: boolean | null = null;
 
 export function isBackendPdfProxyAvailable(): boolean | null {
   return backendPdfProxyState;
@@ -109,7 +111,7 @@ export function buildPdfMetaProxyUrl(
     ticket?: string;
   }
 ): string {
-  if (backendPdfProxyState === false) return '';
+  if (backendPdfProxyState === false || backendPdfMetaState === false) return '';
   const clean = (rawUrl || '').trim();
   if (!clean || isCloudFileUrl(clean) || /\/folders\//i.test(clean)) return '';
 
@@ -150,7 +152,7 @@ export async function fetchPdfMeta(
     ticket?: string;
   }
 ): Promise<PdfMetaInfo | null> {
-  if (backendPdfProxyState === false) return null;
+  if (backendPdfProxyState === false || backendPdfMetaState === false) return null;
   const cacheKey = buildPdfCacheKey(rawUrl);
   if (cacheKey) {
     const cached = PDF_META_CLIENT_CACHE.get(cacheKey);
@@ -178,7 +180,7 @@ export async function fetchPdfMeta(
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       if (!resp.ok || !ct.includes('application/json')) {
         if (ct.includes('text/html')) {
-          markBackendPdfProxyUnavailable();
+          backendPdfMetaState = false;
         }
         return null;
       }
@@ -190,6 +192,7 @@ export async function fetchPdfMeta(
         previewLimitBytes?: number;
       };
       if (!data?.ok) return null;
+      backendPdfMetaState = true;
       markBackendPdfProxyAvailable();
       const totalBytes = Number(data.totalBytes || 0);
       const previewLimitBytes = Number(data.previewLimitBytes || PDF_PREVIEW_LIMIT_BYTES);

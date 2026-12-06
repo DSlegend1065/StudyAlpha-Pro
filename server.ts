@@ -282,7 +282,7 @@ app.get('/api/health', (_req, res) => {
 const DRIVE_FILE_ID_REGEX = /^[a-zA-Z0-9_-]{10,80}$/;
 const DRIVE_RK_REGEX = /^[a-zA-Z0-9_-]{1,80}$/;
 const RANGE_HEADER_REGEX = /^bytes=\d*-\d*(?:,\s*\d*-\d*)*$/i;
-const SAFE_CONFIRM_TOKEN_REGEX = /^[a-zA-Z0-9_.-]{1,128}$/;
+const SAFE_CONFIRM_TOKEN_REGEX = /^[a-zA-Z0-9_.:\-+=~\/]{1,512}$/;
 const DRIVE_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_CONFIRM_HTML_BYTES = 256 * 1024;
@@ -1141,8 +1141,13 @@ function extractConfirmHtmlToken(html: string, name: string): string {
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const mA = html.match(new RegExp(`<input[^>]+name=["']${esc}["'][^>]+value=["']([^"']+)["']`, 'i'));
   const mB = html.match(new RegExp(`<input[^>]+value=["']([^"']+)["'][^>]+name=["']${esc}["']`, 'i'));
-  const mQ = html.match(new RegExp(`[?&](?:amp;)?${esc}=([a-zA-Z0-9_.-]{1,128})`, 'i'));
-  const raw = (mA?.[1] || mB?.[1] || mQ?.[1] || '').trim();
+  const mQ = html.match(new RegExp(`[?&](?:amp;)?${esc}=([a-zA-Z0-9_.:\-+=~%]{1,512})`, 'i'));
+  let raw = (mA?.[1] || mB?.[1] || mQ?.[1] || '').trim();
+  if (raw.includes('%')) {
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {}
+  }
   return SAFE_CONFIRM_TOKEN_REGEX.test(raw) ? raw : '';
 }
 
@@ -1153,7 +1158,7 @@ function extractFormHiddenInputs(html: string): Record<string, string> {
   while ((tagMatch = inputRegex.exec(html)) !== null) {
     const tag = tagMatch[0];
     const nameMatch = tag.match(/\bname=["']([a-zA-Z0-9_.-]{1,40})["']/i);
-    const valMatch = tag.match(/\bvalue=["']([^"']{1,128})["']/i);
+    const valMatch = tag.match(/\bvalue=["']([^"']{1,512})["']/i);
     if (nameMatch?.[1] && valMatch?.[1] && SAFE_CONFIRM_TOKEN_REGEX.test(valMatch[1])) {
       params[nameMatch[1]] = valMatch[1];
     }
@@ -5281,8 +5286,13 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
         !extResp ||
         !(isDownloadMode ? isBinaryDownloadUpstream(extResp) : isBinaryPdfUpstream(extResp))
       ) {
+        const failStatus = extResp?.status || 422;
         try { await extResp?.body?.cancel(); } catch {}
-        res.status(extResp?.status === 404 ? 404 : 422).json({
+        if (isDownloadMode && method === 'GET' && failStatus !== 404) {
+          res.redirect(302, safeUrl.toString());
+          return;
+        }
+        res.status(failStatus === 404 ? 404 : 422).json({
           ok: false,
           error: 'PDF_STREAM_UNAVAILABLE'
         });
@@ -5373,8 +5383,15 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       });
       nodeStream.pipe(res);
     } catch {
-      if (!res.headersSent) res.status(502).json({ ok: false, error: 'PDF_UPSTREAM_FAILED' });
-      else res.end();
+      if (!res.headersSent) {
+        if (isDownloadMode && method === 'GET') {
+          res.redirect(302, safeUrl.toString());
+        } else {
+          res.status(502).json({ ok: false, error: 'PDF_UPSTREAM_FAILED' });
+        }
+      } else {
+        res.end();
+      }
     }
     return;
   }
@@ -5458,10 +5475,24 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
     let authRequired = false;
     let quotaExceeded = false;
 
+    const isValidDriveUpstream = (resp: Response | null): resp is Response =>
+      Boolean(resp && (isDownloadMode ? isBinaryDownloadUpstream(resp) : isBinaryPdfUpstream(resp)));
+
+    const directDriveFallbackUrl = isGoogleWorkspaceDoc
+      ? `https://docs.google.com/${docType}/d/${encodeURIComponent(fileId)}/export?format=pdf${
+          resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey)}` : ''
+        }`
+      : buildPublicDriveDownloadUrl('usercontent', {
+          id: fileId,
+          export: 'download',
+          confirm: 't',
+          resourcekey: resourceKey
+        });
+
     if (authToken) {
       const headers: Record<string, string> = {
         Authorization: `Bearer ${authToken}`,
-        Accept: 'application/pdf,*/*'
+        Accept: isDownloadMode ? '*/*' : 'application/pdf,*/*'
       };
       if (!isGoogleWorkspaceDoc) {
         headers.Range = method === 'HEAD' ? 'bytes=0-1023' : pdfRange;
@@ -5483,7 +5514,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
         headers,
         signal: abortCtrl.signal
       });
-      if (apiResp.ok && isBinaryPdfUpstream(apiResp)) {
+      if (apiResp.ok && isValidDriveUpstream(apiResp)) {
         upstream = apiResp;
       } else {
         if (apiResp.status === 401 || apiResp.status === 403) authRequired = true;
@@ -5496,7 +5527,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
     if (!upstream && serverDriveApiKey && !isGoogleWorkspaceDoc) {
       const apiHeaders: Record<string, string> = {
         Range: method === 'HEAD' ? 'bytes=0-1023' : pdfRange,
-        Accept: 'application/pdf,*/*'
+        Accept: isDownloadMode ? '*/*' : 'application/pdf,*/*'
       };
       if (resourceKey) {
         apiHeaders['X-Goog-Drive-Resource-Keys'] = `${fileId}/${resourceKey}`;
@@ -5507,7 +5538,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
         )}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(serverDriveApiKey)}`,
         { method: 'GET', headers: apiHeaders, signal: abortCtrl.signal }
       );
-      if (keyResp.ok && isBinaryPdfUpstream(keyResp)) {
+      if (keyResp.ok && isValidDriveUpstream(keyResp)) {
         upstream = keyResp;
       } else {
         try { await keyResp.body?.cancel(); } catch {}
@@ -5539,6 +5570,10 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       if (!cachedUpstream || cachedUpstream.expiresAt <= Date.now()) {
         const resolvedMeta = await resolvePublicDrivePdfUpstream(upstreamKey, fileId, resourceKey);
         if (resolvedMeta?.quotaExceeded) {
+          if (isDownloadMode && method === 'GET') {
+            res.redirect(302, directDriveFallbackUrl);
+            return;
+          }
           res.status(429).json({ ok: false, error: 'DRIVE_QUOTA_EXCEEDED' });
           return;
         }
@@ -5547,6 +5582,10 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
           return;
         }
         if (resolvedMeta?.authRequired) {
+          if (isDownloadMode && method === 'GET') {
+            res.redirect(302, directDriveFallbackUrl);
+            return;
+          }
           res.status(403).json({ ok: false, error: 'DRIVE_AUTH_REQUIRED' });
           return;
         }
@@ -5568,7 +5607,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
         try {
           const directHeaders: Record<string, string> = {
             'User-Agent': DRIVE_USER_AGENT,
-            Accept: 'application/pdf,*/*',
+            Accept: isDownloadMode ? '*/*' : 'application/pdf,*/*',
             Range: method === 'HEAD' ? 'bytes=0-1023' : pdfRange
           };
           if (cachedUpstream.cookieHeader) {
@@ -5580,7 +5619,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
             headers: directHeaders,
             signal: abortCtrl.signal
           });
-          if (isBinaryPdfUpstream(fastResp)) {
+          if (isValidDriveUpstream(fastResp)) {
             upstream = fastResp;
           } else {
             PDF_RESOLVED_UPSTREAM_CACHE.delete(upstreamKey);
@@ -5599,12 +5638,13 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
         pdfRange,
         method,
         abortCtrl.signal,
-        true
+        true,
+        isDownloadMode
       );
       upstream = pubRes.response;
       if (pubRes.authRequired) authRequired = true;
       if (pubRes.quotaExceeded) quotaExceeded = true;
-      if (!authToken && upstream && isBinaryPdfUpstream(upstream) && pubRes.resolvedUrl) {
+      if (!authToken && isValidDriveUpstream(upstream) && pubRes.resolvedUrl) {
         const cr = upstream.headers.get('content-range');
         const cl = Number(upstream.headers.get('content-length') || 0);
         const tm = cr ? cr.match(/\/(\d+)$/) : null;
@@ -5625,9 +5665,13 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       }
     }
 
-    if (!upstream || !isBinaryPdfUpstream(upstream)) {
+    if (!isValidDriveUpstream(upstream)) {
       const status = upstream?.status || 422;
       try { await upstream?.body?.cancel(); } catch {}
+      if (isDownloadMode && method === 'GET' && status !== 404) {
+        res.redirect(302, directDriveFallbackUrl);
+        return;
+      }
       if (quotaExceeded || status === 429) {
         res.status(429).json({ ok: false, error: 'DRIVE_QUOTA_EXCEEDED' });
         return;
@@ -5658,7 +5702,13 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       warmFullDrivePdfInBackground(publicCacheKey, fileId, resourceKey, docType);
     }
 
-    res.setHeader('Content-Type', 'application/pdf');
+    const upstreamDriveCt = (upstream.headers.get('content-type') || '').toLowerCase();
+    res.setHeader(
+      'Content-Type',
+      isDownloadMode && upstreamDriveCt && !upstreamDriveCt.includes('octet-stream')
+        ? upstreamDriveCt
+        : 'application/pdf'
+    );
     res.setHeader('Accept-Ranges', upstreamSupportsRanges ? 'bytes' : 'none');
     res.setHeader('X-PDF-Supports-Ranges', upstreamSupportsRanges ? '1' : '0');
     res.setHeader(
@@ -5757,7 +5807,21 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
     nodeStream.pipe(res);
   } catch {
     if (!res.headersSent) {
-      res.status(502).json({ ok: false, error: 'PDF_UPSTREAM_FAILED' });
+      if (isDownloadMode && method === 'GET') {
+        const fallbackUrl = isGoogleWorkspaceDoc
+          ? `https://docs.google.com/${docType}/d/${encodeURIComponent(fileId)}/export?format=pdf${
+              resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey)}` : ''
+            }`
+          : buildPublicDriveDownloadUrl('usercontent', {
+              id: fileId,
+              export: 'download',
+              confirm: 't',
+              resourcekey: resourceKey
+            });
+        res.redirect(302, fallbackUrl);
+      } else {
+        res.status(502).json({ ok: false, error: 'PDF_UPSTREAM_FAILED' });
+      }
     } else {
       res.end();
     }

@@ -6,7 +6,7 @@
 const FILE_ID_PATTERN = /^[a-zA-Z0-9_-]{10,80}$/;
 const RESOURCE_KEY_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
 const RANGE_HEADER_PATTERN = /^bytes=\d*-\d*(?:,\s*\d*-\d*)*$/i;
-const SAFE_TOKEN_PATTERN = /^[a-zA-Z0-9_.-]{1,128}$/;
+const SAFE_TOKEN_PATTERN = /^[a-zA-Z0-9_.:\-+=~\/]{1,512}$/;
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -291,9 +291,14 @@ function extractHtmlToken(html: string, name: string): string {
     new RegExp(`<input[^>]+value=["']([^"']+)["'][^>]+name=["']${escaped}["']`, 'i')
   );
   const matchQ = html.match(
-    new RegExp(`[?&](?:amp;)?${escaped}=([a-zA-Z0-9_.-]{1,128})`, 'i')
+    new RegExp(`[?&](?:amp;)?${escaped}=([a-zA-Z0-9_.:\-+=~%]{1,512})`, 'i')
   );
-  const raw = (matchA?.[1] || matchB?.[1] || matchQ?.[1] || '').trim();
+  let raw = (matchA?.[1] || matchB?.[1] || matchQ?.[1] || '').trim();
+  if (raw.includes('%')) {
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {}
+  }
   return SAFE_TOKEN_PATTERN.test(raw) ? raw : '';
 }
 
@@ -304,7 +309,7 @@ function extractFormHiddenInputs(html: string): Record<string, string> {
   while ((tagMatch = inputRegex.exec(html)) !== null) {
     const tag = tagMatch[0];
     const nameMatch = tag.match(/\bname=["']([a-zA-Z0-9_.-]{1,40})["']/i);
-    const valMatch = tag.match(/\bvalue=["']([^"']{1,128})["']/i);
+    const valMatch = tag.match(/\bvalue=["']([^"']{1,512})["']/i);
     if (nameMatch?.[1] && valMatch?.[1] && SAFE_TOKEN_PATTERN.test(valMatch[1])) {
       params[nameMatch[1]] = valMatch[1];
     }
@@ -369,9 +374,11 @@ async function fetchDriveUpstream(
   const effectiveRange = method === 'HEAD' ? 'bytes=0-0' : rangeHeader;
   const baseHeaders: Record<string, string> = {
     'User-Agent': USER_AGENT,
-    Accept: acceptPdf ? 'application/pdf,*/*' : '*/*',
-    Range: effectiveRange
+    Accept: acceptAnyBinary ? '*/*' : acceptPdf ? 'application/pdf,*/*' : '*/*'
   };
+  if (effectiveRange) {
+    baseHeaders.Range = effectiveRange;
+  }
 
   if (authToken) {
     const headers: Record<string, string> = {
@@ -1340,6 +1347,16 @@ export async function handleEdgeDriveStream(request: Request): Promise<Response>
   }
 }
 
+function redirectDownloadFallback(targetUrl: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: buildCorsHeaders({
+      Location: targetUrl,
+      'Cache-Control': 'no-store'
+    })
+  });
+}
+
 export async function handleEdgePdfStream(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptionsRequest();
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -1363,7 +1380,7 @@ export async function handleEdgePdfStream(request: Request): Promise<Response> {
     method === 'HEAD'
       ? 'bytes=0-0'
       : isDownloadMode
-      ? 'bytes=0-'
+      ? ''
       : incomingRange && RANGE_HEADER_PATTERN.test(incomingRange)
       ? incomingRange
       : 'bytes=0-';
@@ -1375,10 +1392,10 @@ export async function handleEdgePdfStream(request: Request): Promise<Response> {
     }
     try {
       const extHeaders: Record<string, string> = {
-        'User-Agent': USER_AGENT,
+        'User-Agent': 'StudyAlphaPRO-PDFStream/1.0',
         Accept: isDownloadMode ? '*/*' : 'application/pdf,*/*'
       };
-      if (!isDownloadMode || method === 'HEAD') {
+      if (pdfRange) {
         extHeaders.Range = pdfRange;
       }
       const extResp = await fetchSafePublicUrlWithRedirects(safeUrl, extHeaders);
@@ -1386,10 +1403,14 @@ export async function handleEdgePdfStream(request: Request): Promise<Response> {
         !extResp ||
         !(isDownloadMode ? isBinaryDownloadResponse(extResp) : isBinaryPdfResponse(extResp))
       ) {
+        const failStatus = extResp?.status || 422;
         try {
           await extResp?.body?.cancel();
         } catch {}
-        return jsonResponse(extResp?.status === 404 ? 404 : 422, {
+        if (isDownloadMode && method === 'GET' && failStatus !== 404) {
+          return redirectDownloadFallback(safeUrl.toString());
+        }
+        return jsonResponse(failStatus === 404 ? 404 : 422, {
           ok: false,
           error: 'PDF_STREAM_UNAVAILABLE'
         });
@@ -1398,7 +1419,10 @@ export async function handleEdgePdfStream(request: Request): Promise<Response> {
       const cl = extResp.headers.get('content-length');
       const upstreamCt = (extResp.headers.get('content-type') || '').toLowerCase();
       const headers = buildCorsHeaders({
-        'Content-Type': isDownloadMode && upstreamCt ? upstreamCt : 'application/pdf',
+        'Content-Type':
+          isDownloadMode && upstreamCt && !upstreamCt.includes('octet-stream')
+            ? upstreamCt
+            : 'application/pdf',
         'Accept-Ranges': 'bytes',
         'Cache-Control': downloadDisposition ? 'no-store' : 'public, max-age=86400',
         'X-Content-Type-Options': 'nosniff'
@@ -1422,6 +1446,9 @@ export async function handleEdgePdfStream(request: Request): Promise<Response> {
         headers
       });
     } catch {
+      if (isDownloadMode && method === 'GET') {
+        return redirectDownloadFallback(safeUrl.toString());
+      }
       return jsonResponse(502, { ok: false, error: 'PDF_UPSTREAM_FAILED' });
     }
   }
@@ -1437,6 +1464,16 @@ export async function handleEdgePdfStream(request: Request): Promise<Response> {
   const apiKey = getEnvVar('GOOGLE_DRIVE_API_KEY') || getEnvVar('DRIVE_API_KEY');
   const isWorkspaceDoc =
     docType === 'document' || docType === 'spreadsheets' || docType === 'presentation';
+  const directDriveFallbackUrl = isWorkspaceDoc
+    ? `https://docs.google.com/${docType}/d/${encodeURIComponent(fileId)}/export?format=pdf${
+        resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey)}` : ''
+      }`
+    : buildDriveUrl('usercontent', {
+        id: fileId,
+        export: 'download',
+        confirm: 't',
+        resourcekey: resourceKey
+      });
 
   try {
     let upstream: Response | null = null;
@@ -1479,13 +1516,21 @@ export async function handleEdgePdfStream(request: Request): Promise<Response> {
     }
 
     if (!upstream) {
+      if (isDownloadMode && method === 'GET') {
+        return redirectDownloadFallback(directDriveFallbackUrl);
+      }
       return jsonResponse(422, { ok: false, error: 'PDF_STREAM_UNAVAILABLE' });
     }
 
     const cr = upstream.headers.get('content-range');
     const cl = upstream.headers.get('content-length');
+    const upstreamCt = (upstream.headers.get('content-type') || '').toLowerCase();
+    const resolvedCt =
+      isDownloadMode && upstreamCt && !upstreamCt.includes('octet-stream')
+        ? upstreamCt
+        : 'application/pdf';
     const headers = buildCorsHeaders({
-      'Content-Type': 'application/pdf',
+      'Content-Type': resolvedCt,
       'Accept-Ranges': 'bytes',
       'Cache-Control': downloadDisposition
         ? 'no-store'
@@ -1515,6 +1560,41 @@ export async function handleEdgePdfStream(request: Request): Promise<Response> {
       headers
     });
   } catch {
+    if (isDownloadMode && method === 'GET') {
+      return redirectDownloadFallback(directDriveFallbackUrl);
+    }
     return jsonResponse(502, { ok: false, error: 'PDF_UPSTREAM_FAILED' });
   }
+}
+
+const EDGE_PDF_PREVIEW_MAX_BYTES = 24 * 1024 * 1024;
+
+export async function handleEdgePdfMeta(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') return handleOptionsRequest();
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse(405, { ok: false, error: 'METHOD_NOT_ALLOWED' });
+  }
+
+  const headReq = new Request(request.url, {
+    method: 'HEAD',
+    headers: request.headers
+  });
+
+  const probe = await handleEdgePdfStream(headReq);
+  if (!probe.ok) {
+    return jsonResponse(probe.status || 422, {
+      ok: false,
+      error: 'PDF_META_UNAVAILABLE'
+    });
+  }
+
+  const totalBytes = Number(probe.headers.get('content-length') || 0);
+  const supportsRanges = (probe.headers.get('accept-ranges') || '').toLowerCase().includes('bytes');
+  return jsonResponse(200, {
+    ok: true,
+    totalBytes: Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : 0,
+    supportsRanges,
+    tooLargeForPreview: totalBytes > EDGE_PDF_PREVIEW_MAX_BYTES,
+    previewLimitBytes: EDGE_PDF_PREVIEW_MAX_BYTES
+  });
 }

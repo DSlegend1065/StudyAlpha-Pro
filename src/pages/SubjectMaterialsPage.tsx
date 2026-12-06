@@ -577,7 +577,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const handleDownloadMaterial = (e: React.MouseEvent, mat: StudyMaterial) => {
     e.stopPropagation();
 
-    showToast(`Preparing "${mat.title}" download...`, 'info');
     if (!isOldUi) {
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
@@ -585,7 +584,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
     void triggerDirectMaterialDownload(mat).then((result) => {
       if (result.ok) {
-        showToast(result.message || `Downloaded "${result.filename}"`, 'success');
+        showToast(result.message || `Downloading "${result.filename}"...`, 'success');
       } else {
         showToast(result.message || `Could not download "${mat.title}".`, 'error');
       }

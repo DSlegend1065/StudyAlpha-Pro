@@ -20,6 +20,10 @@
   function = "pdf-stream"
 
 [[edge_functions]]
+  path = "/api/pdf/meta"
+  function = "pdf-meta"
+
+[[edge_functions]]
   path = "/api/ai/live-voices"
   function = "ai-live-voices"
 
@@ -30,6 +34,10 @@
 [[edge_functions]]
   path = "/api/ai/live-voice/turn"
   function = "ai-live-voice-turn"
+
+[[edge_functions]]
+  path = "/api/ai/live-voice/token"
+  function = "ai-live-voice-token"
 
 [[edge_functions]]
   path = "/api/ai/admin-voice-select"

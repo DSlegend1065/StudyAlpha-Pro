@@ -52,12 +52,12 @@ export interface LiveVoiceCallbacks {
 
 const TARGET_INPUT_SAMPLE_RATE = 16000;
 const OUTPUT_SAMPLE_RATE = 24000;
-const HTTP_VAD_PRE_ROLL_FRAMES = 10; // ~210ms pre-roll so first syllable is never clipped
-const HTTP_VAD_SPEECH_RMS = 0.018;
-const HTTP_VAD_BARGE_IN_RMS = 0.042;
-const HTTP_VAD_MIN_SPEECH_MS = 240;
-const HTTP_VAD_SILENCE_END_MS = 620;
-const HTTP_VAD_MAX_UTTERANCE_MS = 9500;
+const HTTP_VAD_PRE_ROLL_FRAMES = 8; // ~170ms pre-roll so first syllable is never clipped
+const HTTP_VAD_SPEECH_RMS = 0.017;
+const HTTP_VAD_BARGE_IN_RMS = 0.04;
+const HTTP_VAD_MIN_SPEECH_MS = 180;
+const HTTP_VAD_SILENCE_END_MS = 380;
+const HTTP_VAD_MAX_UTTERANCE_MS = 9000;
 
 /**
  * Resolves the API base URL for Live Voice & AI command routing.
@@ -79,6 +79,133 @@ function buildWebSocketUrl(apiBase: string, wsPath: string): string {
   }
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${wsProtocol}//${window.location.host}${normalizedPath}`;
+}
+
+function sanitizeField(value: unknown, maxLen: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, maxLen) : '';
+}
+
+function normalizeClientToolSelection(
+  rawArgs: Record<string, unknown>,
+  context: LiveVoiceStartContext | undefined,
+  fallbackTranscript: string,
+  modelLabel: string
+): LiveVoiceAutoSelection | null {
+  const targets = context?.targets || [];
+  const subFolders = context?.subFolders || [];
+  if (targets.length === 0) return null;
+
+  const rawSubjectId = sanitizeField(rawArgs.subjectId, 80).toLowerCase();
+  const rawBatchKey = sanitizeField(rawArgs.batchKey, 60).toLowerCase();
+  const rawSubFolderId = sanitizeField(rawArgs.subFolderId, 60).toLowerCase();
+  const rawAction = sanitizeField(rawArgs.targetAction, 30).toLowerCase();
+  const rawExclusive = sanitizeField(rawArgs.exclusiveCategory, 20).toLowerCase();
+  const suggestedTitle = sanitizeField(rawArgs.suggestedTitle, 140);
+  const liveTeacherName = sanitizeField(rawArgs.liveTeacherName, 80);
+  const liveScheduledTime = sanitizeField(rawArgs.liveScheduledTime, 60);
+  const transcript =
+    sanitizeField(rawArgs.spokenTranscript, 240) || sanitizeField(fallbackTranscript, 240);
+
+  let matchedTarget =
+    targets.find((t) => t.id.toLowerCase() === rawSubjectId) ||
+    targets.find(
+      (t) =>
+        rawSubjectId &&
+        (t.id.toLowerCase().includes(rawSubjectId) ||
+          t.title.toLowerCase() === rawSubjectId ||
+          `${t.batchKey} ${t.title}`.toLowerCase().includes(rawSubjectId))
+    );
+
+  if (!matchedTarget && (rawBatchKey || transcript)) {
+    const combinedQuery = `${rawBatchKey} ${rawSubjectId} ${transcript}`.toLowerCase();
+    let bestScore = 0;
+    for (const t of targets) {
+      let score = 0;
+      const cleanTitle = t.title.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+      const cleanBatch = `${t.batchKey} ${t.batchLabel}`.toLowerCase();
+      if (rawBatchKey && cleanBatch.includes(rawBatchKey)) score += 3;
+      for (const word of cleanTitle.split(/\s+/).filter((w) => w.length >= 3)) {
+        if (combinedQuery.includes(word)) score += 4;
+      }
+      if (t.batchKey && combinedQuery.includes(t.batchKey.toLowerCase())) score += 3;
+      if (score > bestScore) {
+        bestScore = score;
+        matchedTarget = t;
+      }
+    }
+    if (bestScore < 3) matchedTarget = undefined;
+  }
+
+  if (!matchedTarget) return null;
+
+  const allowedIds =
+    matchedTarget.allowedSubFolders && matchedTarget.allowedSubFolders.length > 0
+      ? matchedTarget.allowedSubFolders
+      : subFolders.map((f) => f.id);
+
+  let subFolderId =
+    allowedIds.find((id) => id.toLowerCase() === rawSubFolderId) ||
+    subFolders.find(
+      (f) =>
+        allowedIds.includes(f.id) &&
+        rawSubFolderId &&
+        (f.id.toLowerCase().includes(rawSubFolderId) || f.title.toLowerCase().includes(rawSubFolderId))
+    )?.id ||
+    allowedIds[0] ||
+    'lecture';
+
+  if (rawSubFolderId) {
+    if (/video|lec|class|recording/i.test(rawSubFolderId) && allowedIds.includes('lecture')) {
+      subFolderId = 'lecture';
+    } else if (/note|pdf|slide|handwritten/i.test(rawSubFolderId) && allowedIds.includes('notes')) {
+      subFolderId = 'notes';
+    } else if (/photo|img|pic|image/i.test(rawSubFolderId) && allowedIds.includes('photos')) {
+      subFolderId = 'photos';
+    } else if (/q&a|qna|question|important/i.test(rawSubFolderId) && allowedIds.includes('qna')) {
+      subFolderId = 'qna';
+    } else if (/dpp|practice|sheet/i.test(rawSubFolderId) && allowedIds.includes('dpp')) {
+      subFolderId = 'dpp';
+    }
+  }
+
+  const targetAction: LiveVoiceAutoSelection['targetAction'] =
+    rawAction === 'live_class' || rawAction === 'folder' ? rawAction : 'material';
+
+  const exclusiveCategory: LiveVoiceAutoSelection['exclusiveCategory'] =
+    matchedTarget.id === 'exclusive_content'
+      ? rawExclusive === 'leaks'
+        ? 'leaks'
+        : rawExclusive === 'corn' || rawExclusive === 'porn'
+        ? 'corn'
+        : ''
+      : '';
+
+  const folderLabel = subFolders.find((f) => f.id === subFolderId)?.title || subFolderId;
+  const cleanBatchLabel = (matchedTarget.batchLabel || matchedTarget.batchKey || '').replace(
+    /\s*Batch$/i,
+    ''
+  );
+  const summary =
+    targetAction === 'live_class'
+      ? `Auto-selected Live Class: ${cleanBatchLabel} › ${matchedTarget.title}${
+          liveScheduledTime ? ` (${liveScheduledTime})` : ''
+        }`
+      : `Auto-selected: ${cleanBatchLabel} › ${matchedTarget.title} › ${folderLabel}`;
+
+  return {
+    transcript: transcript || summary,
+    targetAction,
+    batchKey: matchedTarget.batchKey,
+    subjectId: matchedTarget.id,
+    subFolderId,
+    exclusiveCategory,
+    suggestedTitle,
+    liveTeacherName,
+    liveScheduledTime,
+    summary,
+    confidence: 'high',
+    modelsUsed: [modelLabel]
+  };
 }
 
 function downsampleFloat32ToInt16(
@@ -177,13 +304,13 @@ function encodeInt16ChunksToWavBase64(chunks: Int16Array[], sampleRate: number):
   view.setUint32(4, 36 + dataBytes, true);
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format
-  view.setUint16(22, 1, true); // mono
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
   view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true); // byte rate
-  view.setUint16(32, 2, true); // block align
-  view.setUint16(34, 16, true); // bits per sample
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
   writeStr(36, 'data');
   view.setUint32(40, dataBytes, true);
 
@@ -201,10 +328,25 @@ function encodeInt16ChunksToWavBase64(chunks: Int16Array[], sampleRate: number):
 interface LiveVoiceStatusProbe {
   ok: boolean;
   configured: boolean;
-  transport: 'ws' | 'http-turn';
+  transport: 'ws' | 'direct-live' | 'http-turn';
   wsPath: string;
+  tokenPath: string;
   httpTurnPath: string;
   isJsonBackend: boolean;
+}
+
+interface DirectLiveTokenResponse {
+  ok: boolean;
+  token?: string;
+  wsUrl?: string;
+  model?: string;
+  prebuiltVoiceName?: string;
+  playbackRate?: number;
+  supportsThinkingLevel?: boolean;
+  supportsNonBlockingTool?: boolean;
+  systemInstruction?: string;
+  error?: string;
+  message?: string;
 }
 
 export class LiveVoiceClient {
@@ -244,14 +386,19 @@ export class LiveVoiceClient {
   private status: LiveVoiceStatus = 'idle';
   private callbacks: LiveVoiceCallbacks;
 
-  // Dual-transport state (WebSocket on Node/Cloud Run, HTTP-Turn on Netlify Edge / WS-blocked proxies)
-  private transportMode: 'ws' | 'http-turn' = 'ws';
+  // Multi-transport state:
+  // - 'ws': Node/Express backend WebSocket proxy (/ws/live-voice)
+  // - 'direct-live': Real-time bidirectional Gemini Live WebSocket via Netlify Edge Ephemeral Auth Token (~300–700ms!)
+  // - 'http-turn': Ultra-fast single-pass HTTPS fallback (/api/ai/live-voice/turn)
+  private transportMode: 'ws' | 'direct-live' | 'http-turn' = 'ws';
   private activeVoiceName: LiveVoiceName = 'yuki';
   private activeContext?: LiveVoiceStartContext;
   private apiBase = '';
+  private tokenPath = '/api/ai/live-voice/token';
   private httpTurnPath = '/api/ai/live-voice/turn';
   private activeFetchAbort: AbortController | null = null;
   private httpTurnInFlight = false;
+  private lastDirectUserTranscript = '';
 
   constructor(callbacks: LiveVoiceCallbacks = {}) {
     this.callbacks = callbacks;
@@ -274,9 +421,13 @@ export class LiveVoiceClient {
       });
     }
     if (muted) {
-      if (this.transportMode === 'ws' && this.ws?.readyState === WebSocket.OPEN && this.ready) {
+      if (this.ws?.readyState === WebSocket.OPEN && this.ready) {
         try {
-          this.ws.send(JSON.stringify({ type: 'audio_end' }));
+          if (this.transportMode === 'ws') {
+            this.ws.send(JSON.stringify({ type: 'audio_end' }));
+          } else if (this.transportMode === 'direct-live') {
+            this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+          }
         } catch {
           // ignore
         }
@@ -299,6 +450,18 @@ export class LiveVoiceClient {
       return false;
     }
     this.clearPlaybackQueue();
+    if (this.transportMode === 'direct-live') {
+      this.lastDirectUserTranscript = trimmed;
+      this.ws.send(
+        JSON.stringify({
+          clientContent: {
+            turns: [{ role: 'user', parts: [{ text: trimmed }] }],
+            turnComplete: true
+          }
+        })
+      );
+      return true;
+    }
     this.ws.send(JSON.stringify({ type: 'text', text: trimmed }));
     return true;
   }
@@ -402,7 +565,10 @@ export class LiveVoiceClient {
     }
   }
 
-  private async probeLiveVoiceStatusOnce(apiBase: string, timeoutMs: number): Promise<LiveVoiceStatusProbe> {
+  private async probeLiveVoiceStatusOnce(
+    apiBase: string,
+    timeoutMs: number
+  ): Promise<LiveVoiceStatusProbe> {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -418,16 +584,28 @@ export class LiveVoiceClient {
           configured: false,
           transport: 'ws',
           wsPath: '/ws/live-voice',
+          tokenPath: '/api/ai/live-voice/token',
           httpTurnPath: '/api/ai/live-voice/turn',
           isJsonBackend: false
         };
       }
       const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+      const rawTransport = String(data.transport || '');
+      const transport: LiveVoiceStatusProbe['transport'] =
+        rawTransport === 'direct-live'
+          ? 'direct-live'
+          : rawTransport === 'http-turn'
+          ? 'http-turn'
+          : 'ws';
       return {
         ok: Boolean(data.ok),
         configured: data.configured !== false,
-        transport: data.transport === 'http-turn' ? 'http-turn' : 'ws',
+        transport,
         wsPath: typeof data.wsPath === 'string' && data.wsPath ? data.wsPath : '/ws/live-voice',
+        tokenPath:
+          typeof data.tokenPath === 'string' && data.tokenPath
+            ? data.tokenPath
+            : '/api/ai/live-voice/token',
         httpTurnPath:
           typeof data.httpTurnPath === 'string' && data.httpTurnPath
             ? data.httpTurnPath
@@ -440,6 +618,7 @@ export class LiveVoiceClient {
         configured: false,
         transport: 'ws',
         wsPath: '/ws/live-voice',
+        tokenPath: '/api/ai/live-voice/token',
         httpTurnPath: '/api/ai/live-voice/turn',
         isJsonBackend: false
       };
@@ -453,7 +632,6 @@ export class LiveVoiceClient {
     if (first.isJsonBackend) {
       return first;
     }
-    // One quick retry handles cold-starting Netlify Edge / Cloud Run or transient mobile 5G hiccups
     return this.probeLiveVoiceStatusOnce(apiBase, 6000);
   }
 
@@ -496,6 +674,7 @@ export class LiveVoiceClient {
     this.closedManually = false;
     this.ready = false;
     this.muted = false;
+    this.lastDirectUserTranscript = '';
     this.activeVoiceName = options.voiceName;
     this.activeContext = options.context;
     this.apiBase = resolveLiveVoiceApiBase();
@@ -524,7 +703,6 @@ export class LiveVoiceClient {
         throw new Error('Web Audio API is not supported in this browser.');
       }
 
-      // Start backend capability probe in parallel with microphone request so connection is instant!
       const statusPromise = this.probeLiveVoiceStatus(this.apiBase);
 
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -559,7 +737,6 @@ export class LiveVoiceClient {
           latencyHint: 'interactive'
         });
       } catch {
-        // Fallback for Android/Bluetooth audio hardware that rejects fixed 24kHz AudioContext
         playbackCtx = new AudioCtx({ latencyHint: 'interactive' });
       }
       this.captureCtx = captureCtx;
@@ -614,6 +791,7 @@ export class LiveVoiceClient {
         return;
       }
 
+      this.tokenPath = probe.tokenPath || '/api/ai/live-voice/token';
       this.httpTurnPath = probe.httpTurnPath || '/api/ai/live-voice/turn';
 
       if (probe.isJsonBackend && !probe.configured) {
@@ -634,13 +812,18 @@ export class LiveVoiceClient {
         return;
       }
 
-      // Netlify Edge or serverless HTTPS host: connect directly via zero-WebSocket Hands-Free HTTP-Turn Live Voice!
+      // Netlify Edge: TRUE real-time bidirectional Gemini Live WebSocket via single-use Ephemeral Token!
+      if (probe.transport === 'direct-live') {
+        await this.startDirectGeminiLiveSession(seq);
+        return;
+      }
+
       if (probe.transport === 'http-turn') {
         this.startHttpTurnSession(seq);
         return;
       }
 
-      // Full-stack Node / Cloud Run / AI Studio: connect via low-latency WebSocket, with automatic HTTP-Turn failover if any proxy or network interrupts WS
+      // Full-stack Node / Cloud Run / AI Studio: connect via backend WebSocket with automatic failover
       this.startWebSocketSession(seq, probe.wsPath, true);
     } catch (err: unknown) {
       if (isCancelled()) {
@@ -657,6 +840,410 @@ export class LiveVoiceClient {
       this.cleanupResources();
       this.setStatus('error');
     }
+  }
+
+  /**
+   * Connects directly to Google's real-time bidirectional Gemini Live WebSocket
+   * using a server-minted single-use Ephemeral Auth Token (~300–700ms audio latency on Netlify!).
+   */
+  private async startDirectGeminiLiveSession(seq: number): Promise<void> {
+    const isCancelled = () => this.closedManually || seq !== this.connectSeq;
+    if (isCancelled()) return;
+
+    const controller = new AbortController();
+    this.activeFetchAbort = controller;
+    const tokenTimer = window.setTimeout(() => controller.abort(), 10000);
+
+    let tokenData: DirectLiveTokenResponse | null = null;
+    let tokenStatus = 0;
+    try {
+      const resp = await fetch(`${this.apiBase}${this.tokenPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          voiceName: this.activeVoiceName,
+          context: this.activeContext
+        })
+      });
+      tokenStatus = resp.status;
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        tokenData = (await resp.json().catch(() => null)) as DirectLiveTokenResponse | null;
+      }
+    } catch {
+      tokenData = null;
+    } finally {
+      window.clearTimeout(tokenTimer);
+      if (this.activeFetchAbort === controller) {
+        this.activeFetchAbort = null;
+      }
+    }
+
+    if (isCancelled()) return;
+
+    if (
+      tokenStatus === 401 ||
+      tokenStatus === 503 ||
+      tokenData?.error === 'GEMINI_KEY_INVALID' ||
+      tokenData?.error === 'GEMINI_KEY_MISSING'
+    ) {
+      this.callbacks.onError?.(
+        tokenData?.message ||
+          'GEMINI_API_KEY is missing or invalid in Netlify Environment Variables.'
+      );
+      this.cleanupResources();
+      this.setStatus('error');
+      return;
+    }
+
+    if (!tokenData?.ok || !tokenData.wsUrl || !tokenData.model) {
+      // Fallback smoothly to our fast single-pass HTTP-Turn engine if ephemeral token isn't available
+      this.startHttpTurnSession(seq);
+      return;
+    }
+
+    if (typeof tokenData.playbackRate === 'number' && Number.isFinite(tokenData.playbackRate)) {
+      this.playbackRate = Math.max(0.85, Math.min(1.25, tokenData.playbackRate));
+    }
+
+    this.transportMode = 'direct-live';
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(tokenData.wsUrl);
+    } catch {
+      this.startHttpTurnSession(seq);
+      return;
+    }
+
+    this.ws = ws;
+    let fallbackTriggered = false;
+    let readyTimer: number | null = window.setTimeout(() => {
+      readyTimer = null;
+      if (!this.ready && !isCancelled() && this.ws === ws) {
+        triggerFallback();
+      }
+    }, 6000);
+
+    const clearReadyTimer = () => {
+      if (readyTimer !== null) {
+        window.clearTimeout(readyTimer);
+        readyTimer = null;
+      }
+    };
+
+    const triggerFallback = () => {
+      if (fallbackTriggered || isCancelled()) return false;
+      fallbackTriggered = true;
+      clearReadyTimer();
+      this.detachMicCaptureNodes();
+      if (this.ws === ws) {
+        this.ws = null;
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+      this.startHttpTurnSession(seq);
+      return true;
+    };
+
+    const modelName = tokenData.model;
+    const prebuiltVoiceName = tokenData.prebuiltVoiceName || 'Leda';
+    const systemInstruction = tokenData.systemInstruction || '';
+    const supportsThinkingLevel = Boolean(tokenData.supportsThinkingLevel);
+    const supportsNonBlockingTool = Boolean(tokenData.supportsNonBlockingTool);
+
+    ws.onopen = () => {
+      if (isCancelled() || this.ws !== ws) {
+        clearReadyTimer();
+        try {
+          ws.close(1000, 'Cancelled');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      const generationConfig: Record<string, unknown> = {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: {
+              voiceName: prebuiltVoiceName
+            }
+          }
+        }
+      };
+      if (supportsThinkingLevel) {
+        generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+      }
+
+      const toolDeclaration: Record<string, unknown> = {
+        name: 'select_admin_target',
+        description:
+          'Automatically selects the exact batch, subject, folder type, exclusive category, lecture/material title, or live class details in the Study Alpha pro Admin form immediately when the user mentions any batch, subject, folder, title, or live class.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            targetAction: { type: 'STRING', description: '"material", "live_class", or "folder".' },
+            batchKey: { type: 'STRING', description: 'Batch key from catalog (e.g. aarambh, udaan).' },
+            subjectId: { type: 'STRING', description: 'Exact subjectId from catalog.' },
+            subFolderId: { type: 'STRING', description: 'Folder ID: lecture, notes, dpp, qna, test, photos.' },
+            exclusiveCategory: { type: 'STRING', description: '"corn", "leaks", or "".' },
+            suggestedTitle: { type: 'STRING', description: 'Optional lecture/material/live class title.' },
+            liveTeacherName: { type: 'STRING', description: 'Optional teacher name.' },
+            liveScheduledTime: { type: 'STRING', description: 'Optional live class time.' },
+            spokenTranscript: { type: 'STRING', description: 'Short summary of what the user asked.' }
+          },
+          required: ['subjectId']
+        }
+      };
+      if (supportsNonBlockingTool) {
+        toolDeclaration.behavior = 'NON_BLOCKING';
+      }
+
+      const setupPayload: Record<string, unknown> = {
+        model: modelName,
+        generationConfig,
+        realtimeInputConfig: {
+          automaticActivityDetection: {
+            disabled: false,
+            startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+            endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+            prefixPaddingMs: 60,
+            silenceDurationMs: 180
+          }
+        },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        tools: [{ functionDeclarations: [toolDeclaration] }]
+      };
+      if (systemInstruction) {
+        setupPayload.systemInstruction = { parts: [{ text: systemInstruction }] };
+      }
+
+      try {
+        ws.send(JSON.stringify({ setup: setupPayload }));
+      } catch {
+        triggerFallback();
+      }
+    };
+
+    ws.onmessage = async (event) => {
+      if (isCancelled() || this.ws !== ws) return;
+      let rawText = '';
+      try {
+        if (typeof event.data === 'string') {
+          rawText = event.data;
+        } else if (event.data instanceof Blob) {
+          rawText = await event.data.text();
+        } else if (event.data instanceof ArrayBuffer) {
+          rawText = new TextDecoder().decode(event.data);
+        }
+      } catch {
+        return;
+      }
+      if (!rawText || isCancelled() || this.ws !== ws) return;
+
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      if (msg.setupComplete) {
+        clearReadyTimer();
+        this.ready = true;
+        this.startDirectLiveMicStreaming(seq);
+        this.setStatus('live');
+        return;
+      }
+
+      // Real-time function calls from Gemini Live -> apply immediately in Admin form!
+      const toolCall = msg.toolCall as
+        | { functionCalls?: Array<{ id?: string; name?: string; args?: Record<string, unknown> }> }
+        | undefined;
+      if (Array.isArray(toolCall?.functionCalls) && toolCall.functionCalls.length > 0) {
+        const functionResponses: Array<Record<string, unknown>> = [];
+        for (const call of toolCall.functionCalls) {
+          if (call.name === 'select_admin_target') {
+            const validated = normalizeClientToolSelection(
+              call.args || {},
+              this.activeContext,
+              this.lastDirectUserTranscript,
+              modelName.replace(/^models\//, '')
+            );
+            if (validated) {
+              this.callbacks.onAutoSelection?.(validated);
+              functionResponses.push({
+                id: call.id,
+                name: call.name,
+                response: {
+                  ok: true,
+                  selected: true,
+                  summary: validated.summary,
+                  suggestedTitle: validated.suggestedTitle
+                }
+              });
+            } else {
+              functionResponses.push({
+                id: call.id,
+                name: call.name,
+                response: { ok: false, message: 'Could not match that batch or subject.' }
+              });
+            }
+          } else {
+            functionResponses.push({
+              id: call.id,
+              name: call.name,
+              response: { ok: false, message: 'Unknown tool' }
+            });
+          }
+        }
+        try {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      const serverContent = msg.serverContent as
+        | {
+            interrupted?: boolean;
+            turnComplete?: boolean;
+            inputTranscription?: { text?: string; finished?: boolean };
+            outputTranscription?: { text?: string; finished?: boolean };
+            modelTurn?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
+          }
+        | undefined;
+      if (!serverContent) return;
+
+      if (serverContent.interrupted) {
+        this.clearPlaybackQueue();
+        this.callbacks.onInterrupted?.();
+      }
+
+      if (serverContent.inputTranscription?.text) {
+        const chunkText = serverContent.inputTranscription.text;
+        const finished = Boolean(serverContent.inputTranscription.finished);
+        this.lastDirectUserTranscript = finished
+          ? chunkText.trim() || this.lastDirectUserTranscript
+          : `${this.lastDirectUserTranscript}${chunkText}`.trimStart();
+        this.callbacks.onInputTranscript?.(chunkText, finished);
+      }
+
+      if (serverContent.outputTranscription?.text) {
+        this.callbacks.onOutputTranscript?.(
+          serverContent.outputTranscription.text,
+          Boolean(serverContent.outputTranscription.finished)
+        );
+      }
+
+      if (Array.isArray(serverContent.modelTurn?.parts)) {
+        for (const part of serverContent.modelTurn.parts) {
+          if (part.inlineData?.data) {
+            this.enqueueOutputAudio(part.inlineData.data);
+          }
+        }
+      }
+
+      if (serverContent.turnComplete) {
+        this.lastDirectUserTranscript = '';
+        this.callbacks.onTurnComplete?.();
+      }
+    };
+
+    ws.onerror = () => {
+      if (isCancelled() || this.ws !== ws) return;
+      clearReadyTimer();
+      triggerFallback();
+    };
+
+    ws.onclose = (event) => {
+      clearReadyTimer();
+      if (this.ws !== ws) return;
+      if (!isCancelled() && (!this.ready || event.code !== 1000) && triggerFallback()) {
+        return;
+      }
+      this.cleanupResources();
+      if (!isCancelled() && this.status !== 'error') {
+        this.setStatus('idle');
+      }
+    };
+  }
+
+  private startDirectLiveMicStreaming(seq: number): void {
+    if (
+      this.closedManually ||
+      seq !== this.connectSeq ||
+      !this.captureCtx ||
+      !this.mediaStream ||
+      this.processorNode
+    ) {
+      return;
+    }
+
+    const source = this.captureCtx.createMediaStreamSource(this.mediaStream);
+    const processor = this.captureCtx.createScriptProcessor(1024, 1, 1);
+    const silentGain = this.captureCtx.createGain();
+    silentGain.gain.value = 0;
+
+    const inputRate = this.captureCtx.sampleRate;
+
+    processor.onaudioprocess = (event) => {
+      if (
+        this.closedManually ||
+        seq !== this.connectSeq ||
+        this.muted ||
+        !this.ready ||
+        !this.ws ||
+        this.ws.readyState !== WebSocket.OPEN
+      ) {
+        return;
+      }
+      const channelData = event.inputBuffer.getChannelData(0);
+      let sumSquares = 0;
+      for (let i = 0; i < channelData.length; i++) {
+        sumSquares += channelData[i] * channelData[i];
+      }
+      const rms = Math.sqrt(sumSquares / Math.max(1, channelData.length));
+      this.callbacks.onMicLevel?.(Math.min(1, rms * 5));
+
+      const pcm16 = downsampleFloat32ToInt16(channelData, inputRate, TARGET_INPUT_SAMPLE_RATE);
+      const b64 = int16ToBase64(pcm16);
+
+      try {
+        this.ws.send(
+          JSON.stringify({
+            realtimeInput: {
+              audio: {
+                data: b64,
+                mimeType: 'audio/pcm;rate=16000'
+              }
+            }
+          })
+        );
+      } catch {
+        // ignore transient send errors
+      }
+    };
+
+    source.connect(processor);
+    processor.connect(silentGain);
+    silentGain.connect(this.captureCtx.destination);
+
+    this.sourceNode = source;
+    this.processorNode = processor;
+    this.silentGainNode = silentGain;
   }
 
   private startWebSocketSession(seq: number, wsPath: string, allowHttpFallback: boolean): void {
@@ -769,11 +1356,7 @@ export class LiveVoiceClient {
         this.callbacks.onTurnComplete?.();
       } else if (type === 'error') {
         const code = typeof msg.code === 'string' ? msg.code : '';
-        if (
-          allowHttpFallback &&
-          code !== 'VOICE_NOT_CONFIGURED' &&
-          triggerFallback()
-        ) {
+        if (allowHttpFallback && code !== 'VOICE_NOT_CONFIGURED' && triggerFallback()) {
           return;
         }
         clearReadyTimer();
@@ -798,7 +1381,6 @@ export class LiveVoiceClient {
     ws.onerror = () => {
       if (isCancelled() || this.ws !== ws) return;
       clearReadyTimer();
-      // Seamlessly fail over to HTTPS Edge Live Voice Turn mode whether WS failed on upgrade OR mid-session!
       if (triggerFallback()) {
         return;
       }
@@ -810,7 +1392,6 @@ export class LiveVoiceClient {
     ws.onclose = (event) => {
       clearReadyTimer();
       if (this.ws !== ws) return;
-      // Fail over seamlessly on abnormal WS close or failed upgrade
       if (!isCancelled() && (!this.ready || event.code !== 1000) && triggerFallback()) {
         return;
       }
@@ -893,9 +1474,7 @@ export class LiveVoiceClient {
   }
 
   /**
-   * Hands-free client-side VAD streaming for Netlify Edge / HTTPS Turn mode.
-   * Captures natural spoken utterances, detects end-of-speech silence (~620ms),
-   * and sends crisp 16kHz WAV turns to /api/ai/live-voice/turn.
+   * Snappy hands-free client-side VAD streaming fallback (~380ms end-of-speech detection).
    */
   private startHttpVadStreaming(seq: number): void {
     if (
@@ -938,7 +1517,6 @@ export class LiveVoiceClient {
       const now = performance.now();
       const assistantTalking = this.scheduledSources.size > 0;
 
-      // Barge-in detection while assistant is speaking
       if (assistantTalking) {
         if (rms >= HTTP_VAD_BARGE_IN_RMS) {
           bargeInFrames += 1;
@@ -1098,6 +1676,7 @@ export class LiveVoiceClient {
     this.ready = false;
     this.muted = true;
     this.httpTurnInFlight = false;
+    this.lastDirectUserTranscript = '';
     LiveVoiceClient.activeInstances.delete(this);
 
     if (this.activeFetchAbort) {
@@ -1110,34 +1689,7 @@ export class LiveVoiceClient {
     }
 
     this.clearPlaybackQueue();
-
-    if (this.processorNode) {
-      this.processorNode.onaudioprocess = null;
-      try {
-        this.processorNode.disconnect();
-      } catch {
-        // ignore
-      }
-      this.processorNode = null;
-    }
-
-    if (this.sourceNode) {
-      try {
-        this.sourceNode.disconnect();
-      } catch {
-        // ignore
-      }
-      this.sourceNode = null;
-    }
-
-    if (this.silentGainNode) {
-      try {
-        this.silentGainNode.disconnect();
-      } catch {
-        // ignore
-      }
-      this.silentGainNode = null;
-    }
+    this.detachMicCaptureNodes();
 
     if (this.mediaStream) {
       const stream = this.mediaStream;
@@ -1181,7 +1733,7 @@ export class LiveVoiceClient {
       ws.onerror = null;
       ws.onclose = null;
       try {
-        if (ws.readyState === WebSocket.OPEN) {
+        if (this.transportMode === 'ws' && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'stop' }));
         }
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {

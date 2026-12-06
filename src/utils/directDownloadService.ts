@@ -9,7 +9,9 @@ import {
   extractGoogleDriveResourceKey,
   getGoogleDriveAltThumbnail,
   getGoogleDriveThumbnail,
-  isDirectVideoFileUrl
+  isDirectVideoFileUrl,
+  normalizeCloudStorageDirectUrl,
+  sanitizeInputUrl
 } from './driveUtils';
 import {
   buildPdfStreamProxyUrl,
@@ -20,13 +22,15 @@ import {
 } from './pdfCacheService';
 
 /**
- * DIRECT BLOB DOWNLOAD SERVICE (ZERO GOOGLE DRIVE / GMAIL AUTH FLOWS)
- * - Fetches static assets (PDFs, notes, sample papers, study diagrams, files) directly into memory
- *   using streaming `fetch()` -> `new Blob(chunks, { type })` -> `URL.createObjectURL(blob)` ->
- *   programmatic `<a href="blob:..." download="...">` click -> `URL.revokeObjectURL(objectUrl)`.
- * - Bypasses all Google Drive / Gmail OAuth prompts, account chooser dialogs, and Android Drive app
- *   intent intercepts because the browser downloads a local `blob:` URL with an explicit filename.
- * - Validates binary headers & magic bytes so Google HTML pages are never saved as corrupt `.pdf` files.
+ * INSTANT STREAMING DOWNLOAD SERVICE
+ * - For PDFs, Books, Modules, Notes, and Videos: triggers an IMMEDIATE, SYNCHRONOUS
+ *   same-origin attachment stream (`/api/pdf/stream?...&download=1&filename=...` or
+ *   `/api/drive/stream?...&download=1&filename=...`) right inside the user click gesture.
+ *   This hands the file directly to the browser's native Download Manager with:
+ *   - 0 MB JS RAM buffering (works reliably for 20 MB–500 MB+ books like Brahmastra Booklet)
+ *   - Zero mobile user-gesture expiration (Chrome/Android/Safari never block the download)
+ *   - Instant OS download progress bar & automatic server-side virus-scan bypass + fallback
+ * - For `cloudfile://` assets: resolves from local/cloud object store into a Blob URL.
  */
 
 export interface DirectDownloadOptions {
@@ -46,15 +50,32 @@ export interface DirectDownloadResult {
   message?: string;
 }
 
-const MAX_IN_MEMORY_BLOB_BYTES = 180 * 1024 * 1024; // 180 MB safe ceiling for in-memory Blob assembly
+const MAX_IN_MEMORY_BLOB_BYTES = 64 * 1024 * 1024;
 const prefetchedPdfStreamSet = new Set<string>();
+
+function normalizeMaterialDownloadUrl(raw: string | undefined | null): string {
+  const sanitized = sanitizeInputUrl(raw || '');
+  if (!sanitized) return '';
+  if (isCloudFileUrl(sanitized)) return sanitized;
+  return normalizeCloudStorageDirectUrl(sanitized);
+}
+
+function isSafeDownloadHref(url: string): boolean {
+  const clean = (url || '').trim();
+  if (!clean) return false;
+  return (
+    clean.startsWith('/') ||
+    clean.startsWith('blob:') ||
+    /^https?:\/\//i.test(clean)
+  );
+}
 
 /**
  * Warm up the backend PDF byte-stream proxy on card hover/focus so opening or
  * downloading a PDF starts with zero cold-start latency.
  */
 export function prefetchPdfStream(rawUrl: string | undefined | null): void {
-  const clean = (rawUrl || '').trim();
+  const clean = normalizeMaterialDownloadUrl(rawUrl);
   if (!clean || isCloudFileUrl(clean) || prefetchedPdfStreamSet.has(clean)) return;
   if (isBackendPdfProxyAvailable() === false) return;
 
@@ -97,7 +118,7 @@ export function buildSafeDownloadFilename(
     .slice(0, 110);
 
   const safeBase = cleaned || 'Study-Material';
-  if (/\.(pdf|mp4|webm|mkv|mov|jpg|jpeg|png|webp|zip|docx|pptx|xlsx)$/i.test(safeBase)) {
+  if (/\.(pdf|mp4|webm|mkv|mov|jpg|jpeg|png|webp|zip|rar|epub|docx|pptx|xlsx)$/i.test(safeBase)) {
     return safeBase;
   }
   return `${safeBase}.${defaultExtension}`;
@@ -118,14 +139,22 @@ function formatBytesHuman(bytes: number): string {
 }
 
 /**
- * Trigger a hidden `<a download>` click in the current document without opening
- * a blank tab or navigating the top window.
+ * Trigger a hidden `<a download>` click synchronously in the current document
+ * so mobile Chrome / Android / Safari immediately hand the stream to the OS Download Manager.
  */
-function triggerHiddenAnchorDownload(url: string, filename: string): void {
-  if (typeof document === 'undefined') return;
+function triggerHiddenAnchorDownload(
+  url: string,
+  filename: string,
+  openInNewTab = false
+): void {
+  if (typeof document === 'undefined' || !isSafeDownloadHref(url)) return;
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = filename;
+  if (openInNewTab) {
+    anchor.target = '_blank';
+  } else {
+    anchor.download = filename;
+  }
   anchor.rel = 'noopener noreferrer';
   anchor.style.display = 'none';
   document.body.appendChild(anchor);
@@ -177,7 +206,7 @@ function isHtmlPayloadBuffer(firstChunk: Uint8Array, contentType: string): boole
 }
 
 /**
- * Stream a `fetch` response into a `Blob` with progress reporting and HTML-trap rejection.
+ * Stream a `fetch` response into a `Blob` (used for small local/photo assets).
  */
 async function fetchUrlAsVerifiedBlob(
   url: string,
@@ -187,7 +216,7 @@ async function fetchUrlAsVerifiedBlob(
   if (!url) return null;
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 65_000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
 
   try {
     const response = await fetch(url, {
@@ -301,27 +330,18 @@ async function fetchUrlAsVerifiedBlob(
   }
 }
 
-function appendDownloadQueryParam(proxyUrl: string, filename?: string): string {
-  if (!proxyUrl) return '';
-  let next = /[?&]download=1\b/.test(proxyUrl)
-    ? proxyUrl
-    : `${proxyUrl}${proxyUrl.includes('?') ? '&' : '?'}download=1`;
-  if (filename && !/[?&]filename=/.test(next)) {
-    next = `${next}&filename=${encodeURIComponent(filename)}`;
-  }
-  return next;
-}
-
 /**
  * Trigger an immediate, zero-RAM-buffering real-time streaming download directly
  * to the user's device via the backend attachment stream (or direct Drive export).
- * Ideal for large PDFs (> 24 MB) that cannot be previewed in-browser.
+ * Runs 100% synchronously inside the tap gesture so mobile Chrome / Safari never block it.
  */
 export function triggerRealtimeStreamDownload(
   material: Pick<StudyMaterial, 'id' | 'title' | 'type' | 'driveUrl' | 'pdfUrl' | 'subFolderId' | 'thumbnailUrl'>,
   options: { ticket?: string; sizeBytes?: number } = {}
 ): DirectDownloadResult {
-  const rawUrl = (material.driveUrl || material.pdfUrl || material.thumbnailUrl || '').trim();
+  const rawUrl = normalizeMaterialDownloadUrl(
+    material.driveUrl || material.pdfUrl || material.thumbnailUrl || ''
+  );
   const filename = buildSafeDownloadFilename(material.title, 'pdf');
   if (!rawUrl) {
     return {
@@ -331,11 +351,22 @@ export function triggerRealtimeStreamDownload(
     };
   }
 
+  // Google Drive folder links cannot be streamed as a single PDF binary
+  if (/drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?)?folders\//i.test(rawUrl)) {
+    triggerHiddenAnchorDownload(rawUrl, filename, true);
+    return {
+      ok: true,
+      filename,
+      blobDownloaded: false,
+      message: `Opening "${material.title}" folder to download files...`
+    };
+  }
+
   const fileId = extractDriveFileId(rawUrl);
   const resourceKey = extractGoogleDriveResourceKey(rawUrl) || undefined;
   let streamDownloadUrl = '';
 
-  if (isBackendPdfProxyAvailable() !== false) {
+  if (isBackendPdfProxyAvailable() !== false && (fileId || /^https?:\/\//i.test(rawUrl))) {
     streamDownloadUrl = buildPdfStreamProxyUrl(rawUrl, {
       fileId: fileId || undefined,
       resourceKey,
@@ -363,23 +394,26 @@ export function triggerRealtimeStreamDownload(
     blobDownloaded: false,
     sizeBytes: options.sizeBytes,
     message: sizeLabel
-      ? `Downloading ${filename} (${sizeLabel}) directly to your device...`
-      : `Downloading ${filename} directly to your device...`
+      ? `Downloading "${filename}" (${sizeLabel})...`
+      : `Downloading "${filename}"...`
   };
 }
 
 /**
- * Trigger an immediate, no-auth direct binary download for any study material:
- * - Cloud Object Store (`cloudfile://...`) -> resolved to Blob / ObjectURL -> `URL.createObjectURL(blob)`
- * - Local static public assets (`/notes.pdf`, `https://.../file.pdf`) -> fetched into `Blob` -> `URL.createObjectURL(blob)`
- * - Google Drive / Docs / Sheets / Slides PDFs -> fetched via `/api/pdf/stream?id=...&download=1` or public export
- *   into a client-side `Blob` -> `URL.createObjectURL(blob)` -> instant `<a download>` click (zero Google Drive or Gmail auth)
+ * Trigger an immediate direct download for any study material:
+ * - Cloud Object Store (`cloudfile://...`) -> resolved to Blob / ObjectURL -> `<a download>`
+ * - PDFs / Books / Modules / Notes / Sample Papers / Q&A -> SYNCHRONOUS same-origin
+ *   `/api/pdf/stream?...&download=1&filename=...` attachment stream (0 RAM, instant native download)
+ * - Videos -> SYNCHRONOUS `/api/drive/stream?...&download=1&filename=...` attachment stream
+ * - Photos -> SYNCHRONOUS Drive attachment stream or verified Blob fallback
  */
 export async function triggerDirectMaterialDownload(
   material: Pick<StudyMaterial, 'id' | 'title' | 'type' | 'driveUrl' | 'pdfUrl' | 'subFolderId' | 'thumbnailUrl'>,
   options: DirectDownloadOptions = {}
 ): Promise<DirectDownloadResult> {
-  const rawUrl = (material.driveUrl || material.pdfUrl || material.thumbnailUrl || '').trim();
+  const rawUrl = normalizeMaterialDownloadUrl(
+    material.driveUrl || material.pdfUrl || material.thumbnailUrl || ''
+  );
   const isVideo =
     material.type === 'video' ||
     material.subFolderId === 'lecture' ||
@@ -409,7 +443,7 @@ export async function triggerDirectMaterialDownload(
         const blob = await blobResp.blob();
         triggerBlobObjectDownload(blob, filename);
         const sizeLabel = formatBytesHuman(blob.size);
-        const msg = sizeLabel ? `Downloaded ${filename} (${sizeLabel})` : `Downloaded ${filename}`;
+        const msg = sizeLabel ? `Downloaded "${filename}" (${sizeLabel})` : `Downloaded "${filename}"`;
         options.onStatus?.(msg, 'success');
         return {
           ok: true,
@@ -435,51 +469,45 @@ export async function triggerDirectMaterialDownload(
   const fileId = extractDriveFileId(rawUrl);
   const resourceKey = extractGoogleDriveResourceKey(rawUrl) || undefined;
 
-  // 3. Video Material Direct Download
+  // 3. Video Material Instant Synchronous Download
   if (isVideo) {
     if (fileId) {
       const rkParam = resourceKey ? `&rk=${encodeURIComponent(resourceKey)}` : '';
       const ticketParam = options.ticket ? `&ticket=${encodeURIComponent(options.ticket)}` : '';
       const downloadUrl =
         isBackendPdfProxyAvailable() !== false
-          ? `/api/drive/stream?id=${encodeURIComponent(fileId)}&download=1${rkParam}${ticketParam}`
+          ? `/api/drive/stream?id=${encodeURIComponent(fileId)}&download=1&filename=${encodeURIComponent(
+              filename
+            )}${rkParam}${ticketParam}`
           : buildDirectDriveDownloadUrl(fileId, resourceKey);
 
       triggerHiddenAnchorDownload(downloadUrl, filename);
-      const msg = `Downloading ${filename}...`;
+      const msg = `Downloading "${filename}"...`;
       options.onStatus?.(msg, 'success');
       return { ok: true, filename, blobDownloaded: false, message: msg };
     }
 
-    const blobResult = await fetchUrlAsVerifiedBlob(rawUrl, 'mp4', options.onProgress);
-    if (blobResult) {
-      triggerBlobObjectDownload(blobResult.blob, filename);
-      const sizeLabel = formatBytesHuman(blobResult.sizeBytes);
-      const msg = sizeLabel ? `Downloaded ${filename} (${sizeLabel})` : `Downloaded ${filename}`;
-      options.onStatus?.(msg, 'success');
-      return {
-        ok: true,
-        filename,
-        blobDownloaded: true,
-        sizeBytes: blobResult.sizeBytes,
-        message: msg
-      };
-    }
-
     triggerHiddenAnchorDownload(rawUrl, filename);
-    return { ok: true, filename, blobDownloaded: false, message: `Downloading ${filename}...` };
+    const msg = `Downloading "${filename}"...`;
+    options.onStatus?.(msg, 'success');
+    return { ok: true, filename, blobDownloaded: false, message: msg };
   }
 
-  // 4. Photo / Diagram Material Direct Blob Download
+  // 4. Photo / Diagram Material Direct Download
   if (isPhoto) {
+    if (fileId && isBackendPdfProxyAvailable() !== false) {
+      const rkParam = resourceKey ? `&rk=${encodeURIComponent(resourceKey)}` : '';
+      const photoStreamUrl = `/api/drive/stream?id=${encodeURIComponent(
+        fileId
+      )}&download=1&filename=${encodeURIComponent(filename)}${rkParam}`;
+      triggerHiddenAnchorDownload(photoStreamUrl, filename);
+      const msg = `Downloading "${filename}"...`;
+      options.onStatus?.(msg, 'success');
+      return { ok: true, filename, blobDownloaded: false, message: msg };
+    }
+
     const candidateUrls: string[] = [];
     if (fileId) {
-      if (isBackendPdfProxyAvailable() !== false) {
-        const rkParam = resourceKey ? `&rk=${encodeURIComponent(resourceKey)}` : '';
-        candidateUrls.push(
-          `/api/drive/stream?id=${encodeURIComponent(fileId)}&download=1${rkParam}`
-        );
-      }
       const thumb1 = getGoogleDriveThumbnail(rawUrl, 'w2000');
       const thumb2 = getGoogleDriveAltThumbnail(rawUrl);
       if (thumb1) candidateUrls.push(thumb1);
@@ -494,7 +522,7 @@ export async function triggerDirectMaterialDownload(
       if (blobRes) {
         triggerBlobObjectDownload(blobRes.blob, filename);
         const sizeLabel = formatBytesHuman(blobRes.sizeBytes);
-        const msg = sizeLabel ? `Downloaded ${filename} (${sizeLabel})` : `Downloaded ${filename}`;
+        const msg = sizeLabel ? `Downloaded "${filename}" (${sizeLabel})` : `Downloaded "${filename}"`;
         options.onStatus?.(msg, 'success');
         return {
           ok: true,
@@ -508,110 +536,20 @@ export async function triggerDirectMaterialDownload(
 
     const fallbackPhotoUrl = candidateUrls[0] || rawUrl;
     triggerHiddenAnchorDownload(fallbackPhotoUrl, filename);
-    return { ok: true, filename, blobDownloaded: false, message: `Downloading ${filename}...` };
+    return { ok: true, filename, blobDownloaded: false, message: `Downloading "${filename}"...` };
   }
 
-  // 5. PDF / Notes / Sample Papers / Q&A Bank Direct Download
-  // For large PDFs (> 24 MB) already known via /api/pdf/meta, stream directly to disk in real time (0 RAM buffering)
+  // 5. PDFs, Books, Booklets, Modules, Notes, Sample Papers & Q&A Banks:
+  // ALWAYS trigger an immediate, SYNCHRONOUS zero-RAM attachment stream inside the click gesture.
+  // Never buffer 30MB–300MB books into JS memory (which times out & expires mobile user activation).
   const knownMeta = getCachedPdfMetaSync(rawUrl);
-  if (knownMeta?.tooLargeForPreview && isBackendPdfProxyAvailable() !== false) {
-    const realtimeRes = triggerRealtimeStreamDownload(material, {
-      ticket: options.ticket,
-      sizeBytes: knownMeta.totalBytes
-    });
-    options.onStatus?.(realtimeRes.message || `Downloading ${filename}...`, 'success');
-    return realtimeRes;
-  }
-
-  const pdfCandidates: string[] = [];
-
-  if (fileId) {
-    if (isBackendPdfProxyAvailable() !== false) {
-      const proxyDownloadUrl = appendDownloadQueryParam(
-        buildPdfStreamProxyUrl(rawUrl, {
-          fileId,
-          resourceKey,
-          ticket: options.ticket
-        }),
-        filename
-      );
-      if (proxyDownloadUrl) {
-        pdfCandidates.push(proxyDownloadUrl);
-      }
-    }
-    const directExportUrl = buildDirectGoogleExportUrl(rawUrl, 'pdf');
-    if (directExportUrl) {
-      pdfCandidates.push(directExportUrl);
-    }
-    const directUsercontentUrl = buildDirectDriveDownloadUrl(fileId, resourceKey);
-    if (directUsercontentUrl && !pdfCandidates.includes(directUsercontentUrl)) {
-      pdfCandidates.push(directUsercontentUrl);
-    }
-  } else {
-    pdfCandidates.push(rawUrl);
-    if (isBackendPdfProxyAvailable() !== false && /^https?:\/\//i.test(rawUrl)) {
-      const proxyUrl = appendDownloadQueryParam(
-        buildPdfStreamProxyUrl(rawUrl, {
-          ticket: options.ticket
-        })
-      );
-      if (proxyUrl) {
-        pdfCandidates.push(proxyUrl);
-      }
-    }
-  }
-
-  for (const candidateUrl of pdfCandidates) {
-    const blobRes = await fetchUrlAsVerifiedBlob(candidateUrl, 'pdf', options.onProgress);
-    if (blobRes) {
-      triggerBlobObjectDownload(blobRes.blob, filename);
-      const sizeLabel = formatBytesHuman(blobRes.sizeBytes);
-      const msg = sizeLabel ? `Downloaded ${filename} (${sizeLabel})` : `Downloaded ${filename}`;
-      options.onStatus?.(msg, 'success');
-      return {
-        ok: true,
-        filename,
-        blobDownloaded: true,
-        sizeBytes: blobRes.sizeBytes,
-        message: msg
-      };
-    }
-  }
-
-  // Safe attachment stream fallback (when file > 180MB or cross-origin CORS blocks fetch() on static Netlify host)
-  // Always uses direct binary export / proxy attachment — never opens drive.google.com/.../view
-  if (fileId) {
-    const directFallbackUrl =
-      isBackendPdfProxyAvailable() !== false
-        ? appendDownloadQueryParam(
-            buildPdfStreamProxyUrl(rawUrl, {
-              fileId,
-              resourceKey,
-              ticket: options.ticket
-            }),
-            filename
-          )
-        : buildDirectGoogleExportUrl(rawUrl, 'pdf') ||
-          buildDirectDriveDownloadUrl(fileId, resourceKey);
-
-    if (directFallbackUrl) {
-      triggerHiddenAnchorDownload(directFallbackUrl, filename);
-      const msg = `Downloading ${filename}...`;
-      options.onStatus?.(msg, 'success');
-      return {
-        ok: true,
-        filename,
-        blobDownloaded: false,
-        message: msg
-      };
-    }
-  }
-
-  triggerHiddenAnchorDownload(rawUrl, filename);
-  return {
-    ok: true,
-    filename,
-    blobDownloaded: false,
-    message: `Downloading ${filename}...`
-  };
+  const realtimeRes = triggerRealtimeStreamDownload(material, {
+    ticket: options.ticket,
+    sizeBytes: knownMeta?.totalBytes
+  });
+  options.onStatus?.(
+    realtimeRes.message || `Downloading "${filename}"...`,
+    realtimeRes.ok ? 'success' : 'error'
+  );
+  return realtimeRes;
 }
