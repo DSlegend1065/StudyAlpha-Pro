@@ -204,7 +204,30 @@ let sharedLiveAi: GoogleGenAI | null = null;
 let sharedLiveAiKey = '';
 
 function getLiveApiKey(): string {
-  return (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.API_KEY
+  ];
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue;
+    let cleaned = raw.replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '').trim();
+    cleaned = cleaned.replace(/^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i, '');
+    cleaned = cleaned.replace(/^Bearer\s+/i, '');
+    if (
+      (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+      (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+      (cleaned.startsWith('`') && cleaned.endsWith('`'))
+    ) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    cleaned = cleaned.replace(/\s+/g, '');
+    if (cleaned.length >= 16 && !/^(my_|your_|replace_|enter_|paste_|test_|placeholder|example|<)/i.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  return '';
 }
 
 export function isLiveVoiceConfigured(): boolean {

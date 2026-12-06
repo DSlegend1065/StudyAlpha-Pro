@@ -1039,10 +1039,20 @@ export class LiveVoiceClient {
         : null;
 
       if (!resp.ok || !data) {
+        const errCode = data && typeof data.error === 'string' ? data.error : '';
         const errMsg =
           (data && typeof data.message === 'string' && data.message) ||
           `Voice request failed (HTTP ${resp.status}).`;
         this.callbacks.onError?.(errMsg);
+        if (
+          errCode === 'GEMINI_KEY_INVALID' ||
+          errCode === 'GEMINI_KEY_MISSING' ||
+          resp.status === 401 ||
+          resp.status === 503
+        ) {
+          this.cleanupResources();
+          this.setStatus('error');
+        }
         return;
       }
 

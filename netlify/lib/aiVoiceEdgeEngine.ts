@@ -100,19 +100,68 @@ const PUBLIC_VOICES = EDGE_VOICE_PROFILES.map(({ id, label, tone, defaultLanguag
   defaultLanguage
 }));
 
-function getGeminiApiKey(): string {
+function sanitizeApiKeyCandidate(raw: string | undefined): string {
+  if (typeof raw !== 'string') return '';
+  let cleaned = raw
+    .replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '')
+    .trim();
+  // Strip accidental "GEMINI_API_KEY=" or "Bearer " prefixes pasted by users
+  cleaned = cleaned.replace(/^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i, '');
+  cleaned = cleaned.replace(/^Bearer\s+/i, '');
+  // Strip accidental surrounding quotes
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+    (cleaned.startsWith('`') && cleaned.endsWith('`'))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  // Remove any remaining stray whitespace inside the key
+  cleaned = cleaned.replace(/\s+/g, '');
+  if (!cleaned || cleaned.length < 16) return '';
+  if (/^(my_|your_|replace_|enter_|paste_|test_|placeholder|example|<)/i.test(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
+
+function readEnvVar(name: string): string {
   const g = globalThis as unknown as {
     Netlify?: { env?: { get?: (key: string) => string | undefined } };
     Deno?: { env?: { get?: (key: string) => string | undefined } };
     process?: { env?: Record<string, string | undefined> };
   };
   return (
-    g.Netlify?.env?.get?.('GEMINI_API_KEY') ||
-    g.Deno?.env?.get?.('GEMINI_API_KEY') ||
-    g.process?.env?.GEMINI_API_KEY ||
+    g.Netlify?.env?.get?.(name) ||
+    g.Deno?.env?.get?.(name) ||
+    g.process?.env?.[name] ||
     ''
-  ).trim();
+  );
 }
+
+function getGeminiApiKey(): string {
+  const candidates = [
+    readEnvVar('GEMINI_API_KEY'),
+    readEnvVar('GOOGLE_GEMINI_API_KEY'),
+    readEnvVar('GOOGLE_API_KEY'),
+    readEnvVar('API_KEY')
+  ];
+  for (const raw of candidates) {
+    const cleaned = sanitizeApiKeyCandidate(raw);
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
+function isInvalidApiKeyError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /API key not valid|API_KEY_INVALID|invalid api key|API key expired|PERMISSION_DENIED.*API key/i.test(
+    msg
+  );
+}
+
+const INVALID_KEY_HELP_MESSAGE =
+  'Your GEMINI_API_KEY in Netlify is invalid or not a Gemini API key. Create a free Gemini API key at aistudio.google.com/apikey, set it in Netlify → Site configuration → Environment variables → GEMINI_API_KEY (without quotes, enabled for Functions), and click Trigger deploy.';
 
 function buildCorsHeaders(extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -195,11 +244,12 @@ async function callGeminiGenerateContent(
   model: string,
   body: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`;
   const res = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
       'User-Agent': 'aistudio-build'
     },
     body: JSON.stringify(body)
@@ -217,6 +267,41 @@ async function callGeminiGenerateContent(
     throw err;
   }
   return data;
+}
+
+function wrapPcmBase64ToWavBase64(pcmBase64: string, sampleRate = 24000): string {
+  const binary = atob(pcmBase64);
+  const pcmLen = binary.length;
+  const wavBytes = new Uint8Array(44 + pcmLen);
+  const view = new DataView(wavBytes.buffer);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + pcmLen, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, pcmLen, true);
+  for (let i = 0; i < pcmLen; i++) {
+    wavBytes[44 + i] = binary.charCodeAt(i);
+  }
+  let out = '';
+  const chunkSize = 0x4000;
+  for (let i = 0; i < wavBytes.length; i += chunkSize) {
+    const slice = wavBytes.subarray(i, Math.min(wavBytes.length, i + chunkSize));
+    out += String.fromCharCode(...slice);
+  }
+  return btoa(out);
 }
 
 function extractResponseText(data: Record<string, unknown>): string {
@@ -245,9 +330,18 @@ function extractResponseInlineAudio(data: Record<string, unknown>): { data: stri
       unknown
     > | null;
     if (inlineData && typeof inlineData.data === 'string' && inlineData.data.length > 0) {
+      const mimeType = typeof inlineData.mimeType === 'string' ? inlineData.mimeType : 'audio/wav';
+      if (/audio\/(?:L16|pcm)/i.test(mimeType)) {
+        const rateMatch = mimeType.match(/rate=(\d{4,5})/i);
+        const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+        return {
+          data: wrapPcmBase64ToWavBase64(inlineData.data, Number.isFinite(rate) ? rate : 24000),
+          mimeType: 'audio/wav'
+        };
+      }
       return {
         data: inlineData.data,
-        mimeType: typeof inlineData.mimeType === 'string' ? inlineData.mimeType : 'audio/wav'
+        mimeType
       };
     }
   }
@@ -369,24 +463,40 @@ export async function handleEdgeAdminVoiceSelect(request: Request): Promise<Resp
 
   if (!transcript && typeof body.audioBase64 === 'string' && body.audioBase64.trim()) {
     const mimeType = sanitizeString(body.mimeType, 60) || 'audio/wav';
-    try {
-      const txResp = await callGeminiGenerateContent(apiKey, MODEL_TRANSCRIBE, {
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { inlineData: { mimeType, data: body.audioBase64.trim() } },
-              {
-                text: 'Transcribe this spoken admin command accurately in Hindi, Hinglish, or English. Return ONLY the clean transcription text.'
-              }
-            ]
-          }
-        ]
-      });
-      transcript = extractResponseText(txResp);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Audio transcription failed.';
-      return jsonResp(502, { error: 'TRANSCRIBE_FAILED', message: msg });
+    const transcribeModels = [MODEL_TRANSCRIBE, MODEL_TRIAGE, 'gemini-2.5-flash'];
+    let lastTxErr: unknown = null;
+    for (const txModel of transcribeModels) {
+      try {
+        const txResp = await callGeminiGenerateContent(apiKey, txModel, {
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType, data: body.audioBase64.trim() } },
+                {
+                  text: 'Transcribe this spoken admin command accurately in Hindi, Hinglish, or English. Return ONLY the clean transcription text.'
+                }
+              ]
+            }
+          ]
+        });
+        transcript = extractResponseText(txResp);
+        lastTxErr = null;
+        break;
+      } catch (err: unknown) {
+        if (isInvalidApiKeyError(err)) {
+          return jsonResp(401, {
+            ok: false,
+            error: 'GEMINI_KEY_INVALID',
+            message: INVALID_KEY_HELP_MESSAGE
+          });
+        }
+        lastTxErr = err;
+      }
+    }
+    if (lastTxErr && !transcript) {
+      const msg = lastTxErr instanceof Error ? lastTxErr.message : 'Audio transcription failed.';
+      return jsonResp(502, { ok: false, error: 'TRANSCRIBE_FAILED', message: msg });
     }
   }
 
@@ -434,10 +544,21 @@ export async function handleEdgeAdminVoiceSelect(request: Request): Promise<Resp
     ]
   };
 
-  const models = [MODEL_TRIAGE, MODEL_ORCHESTRATOR];
+  const routeModels: Array<{ model: string; thinkingLevel?: 'MINIMAL' | 'LOW' }> = [
+    { model: MODEL_TRIAGE, thinkingLevel: 'MINIMAL' },
+    { model: MODEL_ORCHESTRATOR, thinkingLevel: 'LOW' },
+    { model: 'gemini-2.5-flash' }
+  ];
   let lastError = 'Could not route voice command.';
-  for (const model of models) {
+  for (const { model, thinkingLevel } of routeModels) {
     try {
+      const generationConfig: Record<string, unknown> = {
+        responseMimeType: 'application/json',
+        responseSchema
+      };
+      if (thinkingLevel) {
+        generationConfig.thinkingConfig = { thinkingLevel };
+      }
       const resp = await callGeminiGenerateContent(apiKey, model, {
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents: [
@@ -454,23 +575,24 @@ export async function handleEdgeAdminVoiceSelect(request: Request): Promise<Resp
             ]
           }
         ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema,
-          thinkingConfig: {
-            thinkingLevel: model === MODEL_TRIAGE ? 'MINIMAL' : 'LOW'
-          }
-        }
+        generationConfig
       });
       const rawJson = extractResponseText(resp);
       const parsed = JSON.parse(rawJson || '{}') as Record<string, unknown>;
       return jsonResp(200, normalizeSelection(parsed, transcript, targets, subFolders, model));
     } catch (err: unknown) {
+      if (isInvalidApiKeyError(err)) {
+        return jsonResp(401, {
+          ok: false,
+          error: 'GEMINI_KEY_INVALID',
+          message: INVALID_KEY_HELP_MESSAGE
+        });
+      }
       lastError = err instanceof Error ? err.message : lastError;
     }
   }
 
-  return jsonResp(502, { error: 'ROUTE_FAILED', message: lastError });
+  return jsonResp(502, { ok: false, error: 'ROUTE_FAILED', message: lastError });
 }
 
 export async function handleEdgeLiveVoiceTurn(request: Request): Promise<Response> {
@@ -484,6 +606,7 @@ export async function handleEdgeLiveVoiceTurn(request: Request): Promise<Respons
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
     return jsonResp(503, {
+      ok: false,
       error: 'GEMINI_KEY_MISSING',
       message: 'GEMINI_API_KEY is not configured in Netlify Environment Variables.'
     });
@@ -493,7 +616,7 @@ export async function handleEdgeLiveVoiceTurn(request: Request): Promise<Respons
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return jsonResp(400, { error: 'INVALID_JSON', message: 'Invalid JSON request body.' });
+    return jsonResp(400, { ok: false, error: 'INVALID_JSON', message: 'Invalid JSON request body.' });
   }
 
   const profile = resolveVoiceProfile(body.voiceName);
@@ -504,24 +627,40 @@ export async function handleEdgeLiveVoiceTurn(request: Request): Promise<Respons
   let userTranscript = sanitizeString(body.text, 600);
   if (!userTranscript && typeof body.audioBase64 === 'string' && body.audioBase64.trim()) {
     const mimeType = sanitizeString(body.mimeType, 60) || 'audio/wav';
-    try {
-      const txResp = await callGeminiGenerateContent(apiKey, MODEL_TRANSCRIBE, {
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { inlineData: { mimeType, data: body.audioBase64.trim() } },
-              {
-                text: 'Transcribe the user speech accurately in Hindi, Hinglish, or English. If there is only silence or background noise with no speech, return an empty string.'
-              }
-            ]
-          }
-        ]
-      });
-      userTranscript = extractResponseText(txResp).replace(/^["']|["']$/g, '').trim();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Could not transcribe voice audio.';
-      return jsonResp(502, { error: 'TRANSCRIBE_FAILED', message: msg });
+    const transcribeModels = [MODEL_TRANSCRIBE, MODEL_TRIAGE, 'gemini-2.5-flash'];
+    let lastTxErr: unknown = null;
+    for (const txModel of transcribeModels) {
+      try {
+        const txResp = await callGeminiGenerateContent(apiKey, txModel, {
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType, data: body.audioBase64.trim() } },
+                {
+                  text: 'Transcribe the user speech accurately in Hindi, Hinglish, or English. If there is only silence or background noise with no speech, return an empty string.'
+                }
+              ]
+            }
+          ]
+        });
+        userTranscript = extractResponseText(txResp).replace(/^["']|["']$/g, '').trim();
+        lastTxErr = null;
+        break;
+      } catch (err: unknown) {
+        if (isInvalidApiKeyError(err)) {
+          return jsonResp(401, {
+            ok: false,
+            error: 'GEMINI_KEY_INVALID',
+            message: INVALID_KEY_HELP_MESSAGE
+          });
+        }
+        lastTxErr = err;
+      }
+    }
+    if (lastTxErr && !userTranscript) {
+      const msg = lastTxErr instanceof Error ? lastTxErr.message : 'Could not transcribe voice audio.';
+      return jsonResp(502, { ok: false, error: 'TRANSCRIBE_FAILED', message: msg });
     }
   }
 
@@ -576,34 +715,44 @@ export async function handleEdgeLiveVoiceTurn(request: Request): Promise<Respons
 
   let parsedTurn: Record<string, unknown> = {};
   let modelUsed = MODEL_TRIAGE;
-  try {
-    const resp = await callGeminiGenerateContent(apiKey, MODEL_TRIAGE, {
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: 'user', parts: [{ text: userTranscript }] }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: turnSchema,
-        thinkingConfig: { thinkingLevel: 'MINIMAL' }
-      }
-    });
-    parsedTurn = JSON.parse(extractResponseText(resp) || '{}') as Record<string, unknown>;
-  } catch {
+  const turnModels: Array<{ model: string; thinkingLevel?: 'MINIMAL' | 'LOW' }> = [
+    { model: MODEL_TRIAGE, thinkingLevel: 'MINIMAL' },
+    { model: MODEL_ORCHESTRATOR, thinkingLevel: 'LOW' },
+    { model: 'gemini-2.5-flash' }
+  ];
+  let lastTurnErr: unknown = null;
+  for (const { model, thinkingLevel } of turnModels) {
     try {
-      modelUsed = MODEL_ORCHESTRATOR;
-      const resp = await callGeminiGenerateContent(apiKey, MODEL_ORCHESTRATOR, {
+      modelUsed = model;
+      const generationConfig: Record<string, unknown> = {
+        responseMimeType: 'application/json',
+        responseSchema: turnSchema
+      };
+      if (thinkingLevel) {
+        generationConfig.thinkingConfig = { thinkingLevel };
+      }
+      const resp = await callGeminiGenerateContent(apiKey, model, {
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents: [{ role: 'user', parts: [{ text: userTranscript }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: turnSchema,
-          thinkingConfig: { thinkingLevel: 'LOW' }
-        }
+        generationConfig
       });
       parsedTurn = JSON.parse(extractResponseText(resp) || '{}') as Record<string, unknown>;
+      lastTurnErr = null;
+      break;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Could not process live voice turn.';
-      return jsonResp(502, { ok: false, error: 'VOICE_TURN_FAILED', message: msg });
+      if (isInvalidApiKeyError(err)) {
+        return jsonResp(401, {
+          ok: false,
+          error: 'GEMINI_KEY_INVALID',
+          message: INVALID_KEY_HELP_MESSAGE
+        });
+      }
+      lastTurnErr = err;
     }
+  }
+  if (lastTurnErr) {
+    const msg = lastTurnErr instanceof Error ? lastTurnErr.message : 'Could not process live voice turn.';
+    return jsonResp(502, { ok: false, error: 'VOICE_TURN_FAILED', message: msg });
   }
 
   const selection =
@@ -620,6 +769,13 @@ export async function handleEdgeLiveVoiceTurn(request: Request): Promise<Respons
 
   let audioWavBase64 = '';
   let audioMimeType = 'audio/wav';
+  const publicFallbackVoice =
+    profile.id === 'yuki'
+      ? 'Leda'
+      : profile.id === 'hana'
+      ? 'Zephyr'
+      : profile.prebuiltVoiceName;
+
   try {
     const ttsResp = await callGeminiGenerateContent(apiKey, MODEL_TTS, {
       contents: [
@@ -651,8 +807,41 @@ export async function handleEdgeLiveVoiceTurn(request: Request): Promise<Respons
       audioWavBase64 = audio.data;
       audioMimeType = audio.mimeType;
     }
-  } catch {
-    // If TTS fails transiently, still return selection + reply transcript cleanly
+  } catch (ttsErr: unknown) {
+    if (!isInvalidApiKeyError(ttsErr)) {
+      // Fallback for standard public Google AI Studio API keys (aistudio.google.com/apikey)
+      try {
+        const fallbackTtsResp = await callGeminiGenerateContent(apiKey, 'gemini-2.5-flash-preview-tts', {
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `Speak softly, politely, warmly, and sweetly in pure Hindi without any exclamation starter: ${replyText}`
+                }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: publicFallbackVoice
+                }
+              }
+            }
+          }
+        });
+        const fallbackAudio = extractResponseInlineAudio(fallbackTtsResp);
+        if (fallbackAudio) {
+          audioWavBase64 = fallbackAudio.data;
+          audioMimeType = fallbackAudio.mimeType;
+        }
+      } catch {
+        // Still return selection + reply transcript cleanly if TTS transiently fails
+      }
+    }
   }
 
   return jsonResp(200, {
