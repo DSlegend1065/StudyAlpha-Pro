@@ -17,6 +17,11 @@ import {
   resolveAdminVoiceSelection,
   runAdminSystemAuditDualGemini
 } from './server/dualGeminiManager.ts';
+import {
+  attachLiveVoiceWebSocketServer,
+  registerLiveVoiceRoutes
+} from './server/liveVoiceBackend.ts';
+import { registerUniversalUrlRoutes } from './server/universalUrlBackend.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2419,33 +2424,35 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       ? Math.floor(rawStartByte / 188) * 188
       : 0;
 
+  const requestedFormat = String(req.query.format || 'mp4').toLowerCase() === 'ts' ? 'ts' : 'mp4';
+
   const QUALITY_PRESETS: Record<
     string,
     { height: number; crf: string; maxrate: string; bufsize: string; audioBitrate: string }
   > = {
-    '240p': { height: 240, crf: '31', maxrate: '260k', bufsize: '520k', audioBitrate: '48k' },
+    '240p': { height: 240, crf: '31', maxrate: '260k', bufsize: '260k', audioBitrate: '48k' },
     '360p': {
       height: 360,
-      crf: isLowNet ? '29' : '28',
-      maxrate: isLowNet ? '440k' : '540k',
-      bufsize: isLowNet ? '880k' : '1080k',
-      audioBitrate: isLowNet ? '64k' : '80k'
+      crf: isLowNet ? '30' : '29',
+      maxrate: isLowNet ? '420k' : '520k',
+      bufsize: isLowNet ? '420k' : '520k',
+      audioBitrate: '64k'
     },
     '480p': {
       height: 480,
-      crf: isLowNet ? '26' : '25',
-      maxrate: isLowNet ? '820k' : '1000k',
-      bufsize: isLowNet ? '1640k' : '2000k',
+      crf: isLowNet ? '28' : '27',
+      maxrate: isLowNet ? '780k' : '950k',
+      bufsize: isLowNet ? '780k' : '950k',
       audioBitrate: '96k'
     },
-    '720p': { height: 720, crf: '24', maxrate: '1800k', bufsize: '3600k', audioBitrate: '128k' },
-    '1080p': { height: 1080, crf: '23', maxrate: '3400k', bufsize: '6800k', audioBitrate: '128k' }
+    '720p': { height: 720, crf: '26', maxrate: '1600k', bufsize: '1600k', audioBitrate: '96k' },
+    '1080p': { height: 1080, crf: '25', maxrate: '2800k', bufsize: '2800k', audioBitrate: '128k' }
   };
 
   const qualityPreset = QUALITY_PRESETS[requestedQuality];
   if (qualityPreset) {
     if (method === 'HEAD') {
-      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Type', requestedFormat === 'ts' ? 'video/mp2t' : 'video/mp4');
       res.setHeader('Accept-Ranges', 'none');
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).end();
@@ -2580,6 +2587,8 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       ffInputArgs = [
         '-rw_timeout',
         '15000000',
+        '-seekable',
+        '0',
         '-reconnect',
         '1',
         '-reconnect_streamed',
@@ -2589,19 +2598,24 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         '-reconnect_delay_max',
         '2',
         '-fflags',
-        '+nobuffer+genpts+discardcorrupt',
+        '+genpts+discardcorrupt',
         '-analyzeduration',
-        '1500000',
+        '2000000',
         '-probesize',
-        '1500000',
+        '2000000',
         '-i',
         `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`
       ];
     } else if (isTsSource) {
       localParams.set('ts', '1');
+      if (seekSec > 1.5) {
+        localParams.set('targetSec', seekSec.toFixed(2));
+      }
       ffInputArgs = [
         '-rw_timeout',
         '15000000',
+        '-seekable',
+        '0',
         '-reconnect',
         '1',
         '-reconnect_streamed',
@@ -2611,23 +2625,22 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         '-reconnect_delay_max',
         '2',
         '-fflags',
-        '+nobuffer+genpts+discardcorrupt',
+        '+genpts+discardcorrupt',
         '-analyzeduration',
-        '1500000',
+        '2000000',
         '-probesize',
-        '1500000',
-        ...(seekSec > 0 ? ['-ss', seekSec.toFixed(3)] : []),
+        '2000000',
         '-i',
         `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`
       ];
     } else {
-      // Seekable HTTP Range MP4/WebM input: enable -seekable 1 so -ss jumps straight via HTTP 206 Range
+      // Seekable HTTP Range MP4/WebM input: use -seekable 1 only when seeking so byte-0 playback streams in 1 hop
       localParams.set('raw', '1');
       ffInputArgs = [
         '-rw_timeout',
         '15000000',
         '-seekable',
-        '1',
+        seekSec > 0 ? '1' : '0',
         '-reconnect',
         '1',
         '-reconnect_streamed',
@@ -2637,16 +2650,33 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
         '-reconnect_delay_max',
         '2',
         '-fflags',
-        '+nobuffer+genpts+discardcorrupt',
-        '-analyzeduration',
-        '1500000',
-        '-probesize',
-        '1500000',
+        '+genpts+discardcorrupt',
         ...(seekSec > 0 ? ['-ss', seekSec.toFixed(3)] : []),
         '-i',
         `http://127.0.0.1:${PORT}/api/drive/stream?${localParams.toString()}`
       ];
     }
+
+    const ffOutputArgs =
+      requestedFormat === 'ts'
+        ? [
+            '-f',
+            'mpegts',
+            '-mpegts_flags',
+            '+resend_headers+initial_discontinuity',
+            '-flush_packets',
+            '1',
+            'pipe:1'
+          ]
+        : [
+            '-f',
+            'mp4',
+            '-movflags',
+            'frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset',
+            '-flush_packets',
+            '1',
+            'pipe:1'
+          ];
 
     const ffArgs = [
       '-hide_banner',
@@ -2666,7 +2696,7 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       '-tune',
       'zerolatency',
       '-x264-params',
-      'rc-lookahead=0:bframes=0:scenecut=0',
+      'rc-lookahead=0:bframes=0:scenecut=0:aq-mode=0:me=dia:subme=0:trellis=0',
       '-threads',
       '0',
       '-pix_fmt',
@@ -2693,23 +2723,15 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       'make_zero',
       '-max_muxing_queue_size',
       '1024',
-      '-f',
-      'mp4',
-      '-movflags',
-      'frag_keyframe+empty_moov+default_base_moof',
-      '-frag_duration',
-      '500000',
-      '-flush_packets',
-      '1',
-      'pipe:1'
+      ...ffOutputArgs
     ];
 
     const ff = spawn('ffmpeg', ffArgs, { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
     let headersCommitted = false;
     let isKilled = false;
     let stderrTail = '';
-    const preMoofChunks: Buffer[] = [];
-    let preMoofBytes = 0;
+    const preCommitChunks: Buffer[] = [];
+    let preCommitBytes = 0;
     const MOOF_MARKER = Buffer.from('moof');
 
     ff.stderr.on('data', (errChunk: Buffer) => {
@@ -2742,11 +2764,12 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       if (headersCommitted || res.headersSent) return;
       headersCommitted = true;
       clearStartupTimer();
-      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Type', requestedFormat === 'ts' ? 'video/mp2t' : 'video/mp4');
       res.setHeader('Accept-Ranges', 'none');
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Accel-Buffering', 'no');
       res.setHeader('X-Stream-Quality', requestedQuality);
+      res.setHeader('X-Stream-Format', requestedFormat);
       res.setHeader('X-Actual-Start-Sec', resolvedActualStartSec.toFixed(3));
       res.status(200);
       if (typeof res.flushHeaders === 'function') {
@@ -2769,17 +2792,26 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
     ff.stdout.on('data', (chunk: Buffer) => {
       if (res.destroyed || res.writableEnded) return;
       if (!headersCommitted) {
-        preMoofChunks.push(chunk);
-        preMoofBytes += chunk.length;
-        // Wait for the first real playable video fragment (moof) before committing 200 OK
-        // so FFmpeg startup errors return a clean 502 instead of a zombie 200 OK with empty moov!
-        if (!chunk.includes(MOOF_MARKER) && preMoofBytes < 262_144) {
-          return;
+        preCommitChunks.push(chunk);
+        preCommitBytes += chunk.length;
+        if (requestedFormat === 'ts') {
+          // Commit immediately once valid MPEG-TS packets begin flowing (~170ms across all qualities)
+          if (preCommitBytes < 188) {
+            return;
+          }
+        } else {
+          // For fMP4 fallback, check combined buffer so moof markers split across chunks are detected immediately
+          const combinedCheck =
+            preCommitChunks.length === 1 ? preCommitChunks[0] : Buffer.concat(preCommitChunks);
+          if (!combinedCheck.includes(MOOF_MARKER) && preCommitBytes < 262_144) {
+            return;
+          }
         }
         commitHeaders();
-        const initialBurst = preMoofChunks.length === 1 ? preMoofChunks[0] : Buffer.concat(preMoofChunks);
-        preMoofChunks.length = 0;
-        preMoofBytes = 0;
+        const initialBurst =
+          preCommitChunks.length === 1 ? preCommitChunks[0] : Buffer.concat(preCommitChunks);
+        preCommitChunks.length = 0;
+        preCommitBytes = 0;
         if (!res.write(initialBurst)) {
           ff.stdout.pause();
           res.once('drain', () => {
@@ -2813,7 +2845,7 @@ const handleDriveStreamRequest = async (req: express.Request, res: express.Respo
       unregisterActive();
       if (!headersCommitted && !res.headersSent) {
         if (stderrTail.trim()) {
-          console.warn(`[quality-transcode] drive ${requestedQuality} failed (code=${code}): ${stderrTail.trim().slice(0, 300)}`);
+          console.warn(`[quality-transcode] drive ${requestedQuality} (${requestedFormat}) failed (code=${code}): ${stderrTail.trim().slice(0, 300)}`);
         }
         res.status(502).json({ ok: false, error: 'STREAM_TRANSCODE_EMPTY' });
       } else if (!res.writableFinished && !res.writableEnded) {
@@ -3652,6 +3684,7 @@ app.head('/api/drive/stream', handleDriveStreamRequest);
 const handleDirectVideoQualityStream = async (req: express.Request, res: express.Response) => {
   const rawUrl = String(req.query.url || '').trim();
   const requestedQuality = String(req.query.quality || '').toLowerCase();
+  const requestedFormat = String(req.query.format || 'mp4').toLowerCase() === 'ts' ? 'ts' : 'mp4';
   const rawSeekSec = Number(req.query.ss || 0);
   const seekSec = Number.isFinite(rawSeekSec) && rawSeekSec > 0 ? Math.min(rawSeekSec, 86400) : 0;
   const isLowNet = String(req.query.lowNet || '') === '1';
@@ -3664,34 +3697,43 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     string,
     { height: number; crf: string; maxrate: string; bufsize: string; audioBitrate: string }
   > = {
-    '240p': { height: 240, crf: '31', maxrate: '260k', bufsize: '520k', audioBitrate: '48k' },
+    '240p': { height: 240, crf: '31', maxrate: '260k', bufsize: '260k', audioBitrate: '48k' },
     '360p': {
       height: 360,
-      crf: isLowNet ? '29' : '28',
-      maxrate: isLowNet ? '440k' : '540k',
-      bufsize: isLowNet ? '880k' : '1080k',
-      audioBitrate: isLowNet ? '64k' : '80k'
+      crf: isLowNet ? '30' : '29',
+      maxrate: isLowNet ? '420k' : '520k',
+      bufsize: isLowNet ? '420k' : '520k',
+      audioBitrate: '64k'
     },
     '480p': {
       height: 480,
-      crf: isLowNet ? '26' : '25',
-      maxrate: isLowNet ? '820k' : '1000k',
-      bufsize: isLowNet ? '1640k' : '2000k',
+      crf: isLowNet ? '28' : '27',
+      maxrate: isLowNet ? '780k' : '950k',
+      bufsize: isLowNet ? '780k' : '950k',
       audioBitrate: '96k'
     },
-    '720p': { height: 720, crf: '23', maxrate: '2200k', bufsize: '4400k', audioBitrate: '128k' },
-    '1080p': { height: 1080, crf: '22', maxrate: '4400k', bufsize: '8800k', audioBitrate: '128k' }
+    '720p': { height: 720, crf: '26', maxrate: '1600k', bufsize: '1600k', audioBitrate: '96k' },
+    '1080p': { height: 1080, crf: '25', maxrate: '2800k', bufsize: '2800k', audioBitrate: '128k' }
   };
+
+  let clientClosedEarly = false;
+  const onEarlyClose = () => {
+    if (!res.writableFinished) clientClosedEarly = true;
+  };
+  res.on('close', onEarlyClose);
 
   const preset = EXTERNAL_QUALITY_PRESETS[requestedQuality];
   const safeUrl = rawUrl ? await assertSafePublicHttpUrl(rawUrl) : null;
+  if (clientClosedEarly || res.destroyed || res.writableEnded) {
+    return;
+  }
   if (!safeUrl || !preset) {
     res.status(400).json({ ok: false, error: 'INVALID_VIDEO_QUALITY_REQUEST' });
     return;
   }
 
   if (req.method === 'HEAD') {
-    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Content-Type', requestedFormat === 'ts' ? 'video/mp2t' : 'video/mp4');
     res.setHeader('Accept-Ranges', 'none');
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).end();
@@ -3710,6 +3752,27 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     return;
   }
 
+  const extOutputArgs =
+    requestedFormat === 'ts'
+      ? [
+          '-f',
+          'mpegts',
+          '-mpegts_flags',
+          '+resend_headers+initial_discontinuity',
+          '-flush_packets',
+          '1',
+          'pipe:1'
+        ]
+      : [
+          '-f',
+          'mp4',
+          '-movflags',
+          'frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset',
+          '-flush_packets',
+          '1',
+          'pipe:1'
+        ];
+
   const ffArgs = [
     '-hide_banner',
     '-loglevel',
@@ -3717,7 +3780,7 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     '-rw_timeout',
     '15000000',
     '-seekable',
-    '1',
+    seekSec > 0 ? '1' : '0',
     '-reconnect',
     '1',
     '-reconnect_streamed',
@@ -3729,11 +3792,7 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     '-user_agent',
     DRIVE_USER_AGENT,
     '-fflags',
-    '+nobuffer+genpts+discardcorrupt',
-    '-analyzeduration',
-    '1500000',
-    '-probesize',
-    '1500000',
+    '+genpts+discardcorrupt',
     ...(seekSec > 0 ? ['-ss', seekSec.toFixed(3)] : []),
     '-i',
     normalizedUrl,
@@ -3750,7 +3809,7 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     '-tune',
     'zerolatency',
     '-x264-params',
-    'rc-lookahead=0:bframes=0:scenecut=0',
+    'rc-lookahead=0:bframes=0:scenecut=0:aq-mode=0:me=dia:subme=0:trellis=0',
     '-threads',
     '0',
     '-pix_fmt',
@@ -3777,23 +3836,15 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     'make_zero',
     '-max_muxing_queue_size',
     '1024',
-    '-f',
-    'mp4',
-    '-movflags',
-    'frag_keyframe+empty_moov+default_base_moof',
-    '-frag_duration',
-    '500000',
-    '-flush_packets',
-    '1',
-    'pipe:1'
+    ...extOutputArgs
   ];
 
   const ff = spawn('ffmpeg', ffArgs, { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
   let headersCommitted = false;
   let isKilled = false;
   let stderrTail = '';
-  const preMoofChunks: Buffer[] = [];
-  let preMoofBytes = 0;
+  const preCommitChunks: Buffer[] = [];
+  let preCommitBytes = 0;
   const MOOF_MARKER = Buffer.from('moof');
 
   ff.stderr.on('data', (errChunk: Buffer) => {
@@ -3824,11 +3875,12 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     if (headersCommitted || res.headersSent) return;
     headersCommitted = true;
     clearStartupTimer();
-    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Content-Type', requestedFormat === 'ts' ? 'video/mp2t' : 'video/mp4');
     res.setHeader('Accept-Ranges', 'none');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Accel-Buffering', 'no');
     res.setHeader('X-Stream-Quality', requestedQuality);
+    res.setHeader('X-Stream-Format', requestedFormat);
     res.setHeader('X-Actual-Start-Sec', seekSec.toFixed(3));
     res.status(200);
     if (typeof res.flushHeaders === 'function') {
@@ -3840,6 +3892,7 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     unregisterActive();
     if (!res.writableFinished) killFfmpeg();
   };
+  res.off('close', onEarlyClose);
   res.on('close', cleanupOnDisconnect);
   res.on('error', () => {
     clearStartupTimer();
@@ -3849,15 +3902,24 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
   ff.stdout.on('data', (chunk: Buffer) => {
     if (res.destroyed || res.writableEnded) return;
     if (!headersCommitted) {
-      preMoofChunks.push(chunk);
-      preMoofBytes += chunk.length;
-      if (!chunk.includes(MOOF_MARKER) && preMoofBytes < 262_144) {
-        return;
+      preCommitChunks.push(chunk);
+      preCommitBytes += chunk.length;
+      if (requestedFormat === 'ts') {
+        if (preCommitBytes < 188) {
+          return;
+        }
+      } else {
+        const combinedCheck =
+          preCommitChunks.length === 1 ? preCommitChunks[0] : Buffer.concat(preCommitChunks);
+        if (!combinedCheck.includes(MOOF_MARKER) && preCommitBytes < 262_144) {
+          return;
+        }
       }
       commitHeaders();
-      const initialBurst = preMoofChunks.length === 1 ? preMoofChunks[0] : Buffer.concat(preMoofChunks);
-      preMoofChunks.length = 0;
-      preMoofBytes = 0;
+      const initialBurst =
+        preCommitChunks.length === 1 ? preCommitChunks[0] : Buffer.concat(preCommitChunks);
+      preCommitChunks.length = 0;
+      preCommitBytes = 0;
       if (!res.write(initialBurst)) {
         ff.stdout.pause();
         res.once('drain', () => {
@@ -3891,7 +3953,7 @@ const handleDirectVideoQualityStream = async (req: express.Request, res: express
     unregisterActive();
     if (!headersCommitted && !res.headersSent) {
       if (stderrTail.trim()) {
-        console.warn(`[quality-transcode] ext ${requestedQuality} failed (code=${code}): ${stderrTail.trim().slice(0, 300)}`);
+        console.warn(`[quality-transcode] ext ${requestedQuality} (${requestedFormat}) failed (code=${code}): ${stderrTail.trim().slice(0, 300)}`);
       }
       res.status(502).json({ ok: false, error: 'VIDEO_TRANSCODE_EMPTY' });
     } else if (!res.writableFinished && !res.writableEnded) {
@@ -6056,6 +6118,9 @@ app.post('/api/bg/diagnose-glitch', async (req, res) => {
   });
 });
 
+registerLiveVoiceRoutes(app);
+registerUniversalUrlRoutes(app, assertSafePublicHttpUrl);
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -6164,6 +6229,7 @@ async function startServer() {
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 66_000;
   httpServer.requestTimeout = 0;
+  attachLiveVoiceWebSocketServer(httpServer);
 }
 
 startServer().catch((err) => {

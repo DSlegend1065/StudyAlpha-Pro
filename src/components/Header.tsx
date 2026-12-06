@@ -84,7 +84,7 @@ const NavDropletPill: React.FC<NavDropletPillProps> = ({
   onSelectTab
 }) => (
   <nav
-    className={`liquid-acrylic-bar relative grid grid-cols-3 p-1 rounded-full select-none ${
+    className={`liquid-acrylic-bar isolate relative grid grid-cols-3 p-1 rounded-full select-none ${
       isSudharshanUi
         ? 'bg-[#141720] border border-amber-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_4px_16px_-4px_rgba(0,0,0,0.55)]'
         : 'bg-slate-100/85 border border-slate-200/80 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)]'
@@ -232,7 +232,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Desktop Center Nav */}
-            <nav className="hidden md:grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[300px] lg:w-[316px] shadow-inner">
+            <nav className="hidden md:grid isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[300px] lg:w-[316px] shadow-inner">
               {NAV_ITEMS.map((item) => {
                 const isActive = activeNavTab === item.id;
                 const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
@@ -284,7 +284,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 aria-label="Join Telegram Group"
                 title="Join Telegram Group"
-                className="no-liquid flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-sky-500/35 text-sky-400 hover:bg-sky-500 hover:text-black active:scale-95 transition-all duration-200 cursor-pointer shadow-[0_0_12px_rgba(56,189,248,0.14)]"
+                className="no-liquid flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-sky-500/35 text-sky-400 hover:bg-sky-500 hover:text-black active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer shadow-[0_0_12px_rgba(56,189,248,0.14)]"
               >
                 <TelegramLogoIcon className="w-3.5 h-3.5 -ml-0.5" />
               </a>
@@ -294,7 +294,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={toggleSound}
                 aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
                 title={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
-                className="no-liquid hidden min-[410px]:flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-zinc-400 hover:text-emerald-400 active:scale-95 transition-all duration-200 cursor-pointer"
+                className="no-liquid hidden min-[410px]:flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-zinc-400 hover:text-emerald-400 active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer"
               >
                 {soundEnabled ? (
                   <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -310,7 +310,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 aria-label="Live Class Alerts"
                 title="Live Class Alerts"
-                className={`no-liquid flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all duration-200 cursor-pointer ${
+                className={`no-liquid flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer ${
                   notifGranted
                     ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.18)]'
                     : 'bg-zinc-900 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black shadow-[0_0_15px_rgba(16,185,129,0.12)]'
@@ -323,7 +323,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdminPinModal}
-                className={`no-liquid flex items-center gap-1.5 h-8 px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all duration-200 cursor-pointer ${
+                className={`no-liquid flex items-center gap-1.5 h-8 px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer ${
                   isAdmin
                     ? 'bg-emerald-500 border-emerald-400 text-black shadow-[0_0_18px_rgba(16,185,129,0.35)]'
                     : 'bg-zinc-900 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black shadow-[0_0_15px_rgba(16,185,129,0.15)]'
@@ -336,7 +336,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Mobile Nav Tabs */}
-          <nav className="grid md:hidden grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
+          <nav className="grid md:hidden isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
             {NAV_ITEMS.map((item) => {
               const isActive = activeNavTab === item.id;
               const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${

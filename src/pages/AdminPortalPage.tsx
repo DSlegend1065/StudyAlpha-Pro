@@ -66,6 +66,7 @@ import {
   extractDriveFileId,
   extractYouTubeId,
   getYouTubeThumbnail,
+  resolveMediaUrl,
   sanitizeInputUrl
 } from '../utils/driveUtils';
 import {
@@ -1018,9 +1019,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     triggerHaptic('medium', hapticsEnabled);
 
     try {
-      const isPhoto = newSubFolderId === 'photos';
-      const isYouTubeUrl = Boolean(!isPhoto && extractYouTubeId(effectiveUrl));
-      const isExplicitPdfUrl = /\.pdf(?:$|[?#&%])/i.test(effectiveUrl);
+      const resolved = resolveMediaUrl(effectiveUrl);
+      const isPhoto = newSubFolderId === 'photos' || resolved.type === 'image';
+      const isAudio = !isPhoto && resolved.type === 'audio';
+      const isYouTubeUrl = Boolean(!isPhoto && !isAudio && (resolved.type === 'youtube' || extractYouTubeId(effectiveUrl)));
+      const isPlatformEmbedUrl = !isPhoto && !isAudio && resolved.type === 'embed';
+      const isHlsOrDirectVideo = !isPhoto && !isAudio && (resolved.type === 'hls' || resolved.type === 'video');
+      const isExplicitDocUrl =
+        resolved.type === 'document' || /\.pdf(?:$|[?#&%])/i.test(effectiveUrl);
       const isLectureFolder =
         newSubFolderId === 'lecture' ||
         newSubFolderId === 'corn' ||
@@ -1028,11 +1034,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         newSubjectId === 'marathon';
       const inferredType: StudyMaterial['type'] = isPhoto
         ? 'photo'
-        : isYouTubeUrl
+        : isYouTubeUrl || isPlatformEmbedUrl || isHlsOrDirectVideo
         ? 'video'
-        : isExplicitPdfUrl
+        : isExplicitDocUrl
         ? 'pdf'
-        : isLectureFolder
+        : isLectureFolder && resolved.type !== 'external'
         ? 'video'
         : ['dpp', 'test', 'qna', 'sample_papers'].includes(newSubFolderId)
         ? 'questions'
@@ -1049,11 +1055,19 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         chapter: '',
         size: isPhoto
           ? 'Photo'
+          : isAudio
+          ? 'Audio'
           : isYouTubeUrl
           ? 'YouTube Video'
+          : isPlatformEmbedUrl
+          ? resolved.providerLabel || 'Embedded Media'
+          : resolved.type === 'hls'
+          ? 'HLS Stream'
           : inferredType === 'video'
           ? 'HD Video'
-          : 'PDF'
+          : resolved.type === 'external'
+          ? resolved.providerLabel || 'Web Link'
+          : resolved.providerLabel || 'PDF'
       });
 
       setNewTitle('');
@@ -1357,16 +1371,16 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 size="lg"
                 className="group-hover:border-sky-400 transition"
               />
-              <span className="mt-1 block text-[10px] font-bold text-amber-400 text-center">
+              <span className="mt-1 block text-[10px] font-bold text-sky-600 dark:text-amber-400 text-center">
                 Edit DP
               </span>
             </button>
 
             <div>
-              <h1 className="font-display-serif text-lg sm:text-xl font-bold text-white tracking-tight">
+              <h1 className="font-display-serif text-lg sm:text-xl font-bold text-[#14171F] dark:text-white tracking-tight">
                 Admin Panel
               </h1>
-              <p className="text-xs text-zinc-400 font-medium mt-0.5">
+              <p className="text-xs text-[#5A6275] dark:text-zinc-400 font-medium mt-0.5">
                 {studyMaterials.length} lessons · {customFolders.length} custom folders
                 <span className="mx-1.5" aria-hidden="true">·</span>
                 <span>{isFirebaseConnected ? 'Cloud Live Sync Active' : 'Saving locally'}</span>
@@ -1627,7 +1641,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           <ElasticScrollRow>
             <nav
               aria-label="Admin sections"
-              className="inline-flex items-center gap-1.5 p-1 rounded-full liquid-acrylic-bar"
+              className="inline-flex isolate relative items-center gap-1.5 p-1 rounded-full liquid-acrylic-bar"
             >
               {adminTabs.map((tab) => {
                 const isActive = activeAdminTab === tab.id;
@@ -1643,8 +1657,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       isActive
                         ? tab.id === 'live_classes'
                           ? 'text-white font-bold'
-                          : 'text-[#09090B] font-extrabold'
-                        : 'text-zinc-400 hover:text-amber-200 font-semibold'
+                          : 'text-white dark:text-[#09090B] font-extrabold'
+                        : 'text-[#475569] hover:text-[#14171F] dark:text-zinc-400 dark:hover:text-amber-200 font-semibold'
                     }`}
                   >
                     {isActive && (
@@ -1654,7 +1668,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         className={`absolute inset-0 rounded-full -z-10 ${
                           tab.id === 'live_classes'
                             ? 'bg-gradient-to-r from-rose-500 to-pink-500 shadow-sm'
-                            : 'bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 shadow-sm'
+                            : 'bg-gradient-to-r from-sky-500 to-blue-600 dark:from-amber-400 dark:via-amber-500 dark:to-yellow-500 shadow-sm'
                         }`}
                       />
                     )}
@@ -2044,9 +2058,25 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                     required
                     value={newUrl}
                     onChange={(e) => setNewUrl(e.target.value)}
-                    placeholder="Paste Google Drive, YouTube, or direct link"
+                    placeholder="Any URL — Drive, YouTube, Vimeo, HLS (.m3u8), MP4, MP3, PDF, Dropbox, GitHub, Canva, or web link"
                     className="w-full rounded-full liquid-acrylic-input px-4 py-3 text-xs text-[#14171F] dark:text-[#F2F4F8] font-mono placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:ring-2 focus:ring-sky-500/35 focus:outline-none min-h-[44px]"
                   />
+                  {newUrl.trim() && (() => {
+                    const sanitized = sanitizeInputUrl(newUrl);
+                    if (!sanitized) {
+                      return (
+                        <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1">
+                          Unsupported or unsafe URL scheme. Please paste an http/https link.
+                        </p>
+                      );
+                    }
+                    const previewInfo = resolveMediaUrl(sanitized);
+                    return (
+                      <p className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 px-1 truncate">
+                        Detected: {previewInfo.providerLabel || previewInfo.type} ({previewInfo.type})
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -2395,13 +2425,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         }}
                         className={`p-3.5 rounded-[18px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
                           isSelected
-                            ? 'bg-amber-500/15 border-amber-500/60 text-amber-400'
+                            ? 'bg-amber-500/15 border-amber-500/60 text-amber-700 dark:text-amber-400'
                             : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-extrabold">{item.title}</span>
-                          {isSelected && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
+                          {isSelected && <Check className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />}
                         </div>
                         <span className="text-[11px] text-[#5A6275] dark:text-zinc-400 leading-snug">
                           {item.desc}
@@ -2454,12 +2484,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           }}
                           className={`flex items-center justify-between gap-2 px-4 py-2.5 rounded-full border text-left transition cursor-pointer ${
                             isSelected
-                              ? 'bg-sky-500/15 border-sky-500/50 text-sky-400'
+                              ? 'bg-sky-500/15 border-sky-500/50 text-sky-700 dark:text-sky-400'
                               : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                           }`}
                         >
                           <span className="text-xs font-bold truncate">{parent.title}</span>
-                          {isSelected && <Check className="w-4 h-4 text-sky-400 shrink-0" />}
+                          {isSelected && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
                         </button>
                       );
                     })}
@@ -2592,7 +2622,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                         />
                       </div>
                       <div className="min-w-0">
-                        <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
+                        <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                           {folder.kindLabel}
                         </span>
                         <h4 className="text-sm font-bold text-[#14171F] dark:text-white truncate">
@@ -2608,7 +2638,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           setEditingFolderIdForDp(folder.id);
                           overrideFolderDpInputRef.current?.click();
                         }}
-                        className="liquid-btn px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-400 text-xs font-extrabold cursor-pointer inline-flex items-center gap-1"
+                        className="liquid-btn px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-400 text-xs font-extrabold cursor-pointer inline-flex items-center gap-1"
                         title="Change Folder DP Live"
                       >
                         <ImageIcon className="w-3.5 h-3.5" />
@@ -2748,7 +2778,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       }}
                       className={`px-4 py-2.5 rounded-full border text-left text-xs font-bold transition cursor-pointer truncate min-h-[42px] ${
                         isSelected
-                          ? 'bg-amber-500/20 border-amber-500/60 text-amber-400'
+                          ? 'bg-amber-500/20 border-amber-500/60 text-amber-700 dark:text-amber-400'
                           : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
                       }`}
                     >
@@ -2763,25 +2793,25 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           {/* Sticky Status & Filter Header */}
           <div className="rounded-[22px] liquid-acrylic-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-xs font-extrabold text-amber-400">
+              <span className="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-xs font-extrabold text-amber-700 dark:text-amber-400">
                 {reorderList.length} Files
               </span>
               <span className="text-sm font-extrabold text-[#14171F] dark:text-white">
                 {currentSubjectObj?.title}
-                <span className="mx-1.5 text-zinc-500">/</span>
-                <span className="text-sky-400">{currentSubFolderObj?.title}</span>
+                <span className="mx-1.5 text-slate-400 dark:text-zinc-500">/</span>
+                <span className="text-sky-600 dark:text-sky-400">{currentSubFolderObj?.title}</span>
               </span>
             </div>
 
             <div className="flex items-center gap-2.5">
               <div className="relative flex-1 sm:w-64">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#5A6275] dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={reorderSearchQuery}
                   onChange={(e) => setReorderSearchQuery(e.target.value)}
                   placeholder="Highlight file by name..."
-                  className="w-full rounded-full liquid-acrylic-input pl-9 pr-4 py-1.5 text-xs text-[#14171F] dark:text-white placeholder-zinc-400 focus:outline-none"
+                  className="w-full rounded-full liquid-acrylic-input pl-9 pr-4 py-1.5 text-xs text-[#14171F] dark:text-white placeholder-[#5A6275] dark:placeholder-zinc-400 focus:outline-none"
                 />
               </div>
               {hasReorderChanges && (
@@ -2829,8 +2859,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         {/* High-Contrast Rank Number Badge */}
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <GripVertical className="w-4 h-4 text-zinc-400 cursor-grab shrink-0" />
-                          <span className="inline-flex items-center justify-center min-w-[36px] h-9 px-2 rounded-xl bg-amber-500/20 border border-amber-500/45 text-amber-300 font-mono text-xs sm:text-sm font-black tabular-nums">
+                          <GripVertical className="w-4 h-4 text-[#5A6275] dark:text-zinc-400 cursor-grab shrink-0" />
+                          <span className="inline-flex items-center justify-center min-w-[36px] h-9 px-2 rounded-xl bg-amber-500/20 border border-amber-500/45 text-amber-700 dark:text-amber-300 font-mono text-xs sm:text-sm font-black tabular-nums">
                             #{index + 1}
                           </span>
                         </div>
@@ -2841,10 +2871,10 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             src={thumbUrl}
                             alt={mat.title}
                             referrerPolicy="no-referrer"
-                            className="w-16 aspect-video rounded-[10px] object-cover border border-white/15 shrink-0 bg-black"
+                            className="w-16 aspect-video rounded-[10px] object-cover border border-black/10 dark:border-white/15 shrink-0 bg-black"
                           />
                         ) : (
-                          <div className="w-16 aspect-video rounded-[10px] bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0 text-sky-400">
+                          <div className="w-16 aspect-video rounded-[10px] bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0 text-sky-600 dark:text-sky-400">
                             <FileText className="w-4 h-4" />
                           </div>
                         )}
@@ -2855,10 +2885,10 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                             {mat.title}
                           </p>
                           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 uppercase">
+                            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-400 uppercase">
                               {mat.type}
                             </span>
-                            <span className="text-zinc-400">
+                            <span className="text-[#5A6275] dark:text-zinc-400">
                               {currentSubjectObj?.title} · {currentSubFolderObj?.title}
                             </span>
                           </div>
@@ -2866,9 +2896,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       </div>
 
                       {/* Clear Rearrangement Controls: Position Input + Top / Up / Down / Bottom + Delete */}
-                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/10">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-black/10 dark:border-white/10">
                         <div className="flex items-center gap-1 mr-1">
-                          <span className="text-[10px] font-bold uppercase text-zinc-400">Pos:</span>
+                          <span className="text-[10px] font-bold uppercase text-[#5A6275] dark:text-zinc-400">Pos:</span>
                           <input
                             type="number"
                             min={1}
@@ -2880,7 +2910,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                                 handleMoveToPosition(index, val - 1);
                               }
                             }}
-                            className="w-14 rounded-lg bg-black/30 border border-white/15 px-2 py-1 text-center text-xs font-mono font-bold text-white focus:border-amber-400 focus:outline-none"
+                            className="w-14 rounded-lg bg-white dark:bg-black/30 border border-slate-300 dark:border-white/15 px-2 py-1 text-center text-xs font-mono font-bold text-[#14171F] dark:text-white focus:border-sky-500 dark:focus:border-amber-400 focus:outline-none"
                             title="Jump to exact position number"
                           />
                         </div>
@@ -2892,7 +2922,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                           className="liquid-btn px-2.5 py-2 rounded-xl liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-white disabled:opacity-30 cursor-pointer inline-flex items-center gap-1"
                           title="Move to Top (#1)"
                         >
-                          <ChevronsUp className="w-3.5 h-3.5 text-amber-400" />
+                          <ChevronsUp className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                           <span className="hidden md:inline">Top</span>
                         </button>
 

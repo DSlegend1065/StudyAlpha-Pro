@@ -222,9 +222,9 @@ const MainAppContent: React.FC = () => {
   useEffect(() => {
     runSilentRuntimeOptimization({
       uiMode,
-      activeMaterialType: activePreviewMaterial?.type || null
+      activeMaterialType: null
     }).catch(() => {});
-  }, [uiMode, activePreviewMaterial?.id, activePreviewMaterial?.type]);
+  }, [uiMode]);
 
   useEffect(() => {
     resetModalSavedScrollPosition();
@@ -453,44 +453,41 @@ const MainAppContent: React.FC = () => {
           style={{
             paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2.5rem)'
           }}
-          className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0"
+          className="relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0"
         >
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={`${uiMode}-${viewKey}`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{
-                duration: 0.11,
-                ease: [0.2, 0, 0, 1]
-              }}
-              className="w-full"
-            >
-              {isAdminPortalOpen && isAdmin ? (
-                <AdminPortalPage
-                  onSwitchToLiveMode={() => {
-                    setIsAdminPortalOpen(false);
-                  }}
-                />
-              ) : activeNavTab === 'live' ? (
-                <LiveClassroomHub />
-              ) : activeNavTab === 'support' ? (
-                <SupportPage />
-              ) : (
-                <HomePage
-                  currentView={homeView}
-                  onViewChange={setHomeView}
-                  onSelectSubject={(subId) => {
-                    setSelectedSubjectId(subId);
-                    setSelectedSubFolderId(null);
-                    setIsAdminPortalOpen(false);
-                  }}
-                  onOpenAdmin={handleOpenAdmin}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={`${uiMode}-${viewKey}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{
+              duration: 0.14,
+              ease: [0.16, 1, 0.3, 1]
+            }}
+            className="w-full"
+          >
+            {isAdminPortalOpen && isAdmin ? (
+              <AdminPortalPage
+                onSwitchToLiveMode={() => {
+                  setIsAdminPortalOpen(false);
+                }}
+              />
+            ) : activeNavTab === 'live' ? (
+              <LiveClassroomHub />
+            ) : activeNavTab === 'support' ? (
+              <SupportPage />
+            ) : (
+              <HomePage
+                currentView={homeView}
+                onViewChange={setHomeView}
+                onSelectSubject={(subId) => {
+                  setSelectedSubjectId(subId);
+                  setSelectedSubFolderId(null);
+                  setIsAdminPortalOpen(false);
+                }}
+                onOpenAdmin={handleOpenAdmin}
+              />
+            )}
+          </motion.div>
         </main>
 
         <Footer />

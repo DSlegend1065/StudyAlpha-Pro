@@ -38,9 +38,9 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
     >
       <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
       <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 12 }}
+        initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.24, ease: [0.16, 1, 0.36, 1] }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         data-modal-card="true"
         className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/40 shadow-[0_24px_64px_rgba(0,0,0,0.94)] p-6 space-y-4 text-center"
       >
@@ -77,7 +77,7 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
               try {
                 localStorage.setItem('study_alpha_telegram_welcomed', 'true');
               } catch {}
-              window.setTimeout(onClose, 180);
+              window.setTimeout(onClose, 50);
             }}
             className="no-liquid flex items-center justify-center gap-2 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors shadow-[0_4px_14px_rgba(16,185,129,0.28)]"
           >
@@ -104,9 +104,9 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
     >
       <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
       <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 14 }}
+        initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
+        transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.75 }}
         data-modal-card="true"
         className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] liquid-glass-modal p-6 space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
       >
@@ -141,7 +141,7 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
               try {
                 localStorage.setItem('study_alpha_telegram_welcomed', 'true');
               } catch {}
-              window.setTimeout(onClose, 180);
+              window.setTimeout(onClose, 50);
             }}
             className="liquid-btn w-full flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide shadow-md shadow-sky-500/20 cursor-pointer"
           >

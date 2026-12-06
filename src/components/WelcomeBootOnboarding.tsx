@@ -26,7 +26,7 @@ const BOOT_MINI_CIRCLES = [
   { color: '#22D3EE', glow: 'rgba(34, 211, 238, 0.75)', angleDeg: 300, delay: '1.1s' }
 ];
 
-const SLOW_BLUR_EASE = [0.22, 1, 0.36, 1] as const;
+const FAST_SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
 
 export const VaromUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
   const [imgError, setImgError] = useState(false);
@@ -118,15 +118,15 @@ export const WelcomeBootOnboarding: React.FC = () => {
 
     const p1 = window.setTimeout(() => {
       setBootCaptionIndex(1);
-      setBootProgress(58);
-    }, 650);
+      setBootProgress(62);
+    }, 320);
     const p2 = window.setTimeout(() => {
       setBootCaptionIndex(2);
       setBootProgress(100);
-    }, 1350);
+    }, 680);
     const doneTimer = window.setTimeout(() => {
       setStep('welcome');
-    }, 2150);
+    }, 1050);
 
     return () => {
       window.clearTimeout(p1);
@@ -149,14 +149,12 @@ export const WelcomeBootOnboarding: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-[100] overflow-hidden select-none bg-[#ECF4FC]">
-      <AnimatePresence mode="wait">
         {step === 'booting' ? (
           <motion.div
             key="boot-sequence"
-            initial={{ opacity: 0, filter: 'blur(14px)', scale: 0.96 }}
-            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
-            exit={{ opacity: 0, filter: 'blur(22px)', scale: 1.05 }}
-            transition={{ duration: 0.65, ease: SLOW_BLUR_EASE }}
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.24, ease: FAST_SMOOTH_EASE }}
             className="absolute inset-0 overflow-y-auto flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-10 bg-[#ECF4FC] text-[#14171F]"
           >
             <div className="relative z-10 flex-1 flex flex-col items-center justify-between max-w-xl w-full mx-auto py-6">
@@ -245,9 +243,9 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   {/* Animated Smooth Progress Bar */}
                   <div className="w-full h-1.5 rounded-full bg-slate-200/90 overflow-hidden p-0.5">
                     <motion.div
-                      initial={{ width: '10%' }}
+                      initial={{ width: '16%' }}
                       animate={{ width: `${bootProgress}%` }}
-                      transition={{ duration: 0.55, ease: 'easeOut' }}
+                      transition={{ duration: 0.28, ease: 'easeOut' }}
                       className="h-full rounded-full bg-gradient-to-r from-sky-500 via-blue-600 to-cyan-500"
                     />
                   </div>
@@ -266,17 +264,16 @@ export const WelcomeBootOnboarding: React.FC = () => {
         ) : step === 'welcome' ? (
           <motion.div
             key="welcome-reveal"
-            initial={{ opacity: 0, filter: 'blur(20px)', scale: 0.96 }}
-            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
-            exit={{ opacity: 0, filter: 'blur(16px)', scale: 1.03 }}
-            transition={{ duration: 0.7, ease: SLOW_BLUR_EASE }}
+            initial={{ opacity: 0, scale: 0.985 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.24, ease: FAST_SMOOTH_EASE }}
             className="absolute inset-0 overflow-y-auto flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-10 bg-[#ECF4FC] text-[#14171F]"
           >
             <div className="relative z-10 flex-1 flex flex-col items-center justify-between max-w-3xl w-full mx-auto py-4">
               <motion.div
-                initial={{ opacity: 0, y: -8, filter: 'blur(8px)' }}
-                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                transition={{ delay: 0.12, duration: 0.5, ease: SLOW_BLUR_EASE }}
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.04, duration: 0.22, ease: FAST_SMOOTH_EASE }}
                 className="flex items-center gap-2 text-xs font-semibold text-[#5A6275]"
               >
                 <ShieldCheck className="w-4 h-4 text-[#1A73E8]" />
@@ -285,9 +282,9 @@ export const WelcomeBootOnboarding: React.FC = () => {
 
               <div className="flex flex-col items-center text-center space-y-7 my-auto py-8">
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.85, filter: 'blur(12px)' }}
-                  animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                  transition={{ delay: 0.1, duration: 0.65, ease: SLOW_BLUR_EASE }}
+                  initial={{ opacity: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ delay: 0.04, duration: 0.26, ease: FAST_SMOOTH_EASE }}
                   className="relative flex items-center justify-center w-36 h-36"
                 >
                   <div className="absolute inset-0 rounded-full bg-sky-400/20 blur-2xl animate-pulse pointer-events-none" />
@@ -304,9 +301,9 @@ export const WelcomeBootOnboarding: React.FC = () => {
 
                 <div className="space-y-3 max-w-xl">
                   <motion.h1
-                    initial={{ opacity: 0, y: 14, filter: 'blur(12px)' }}
-                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    transition={{ delay: 0.22, duration: 0.65, ease: SLOW_BLUR_EASE }}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.08, duration: 0.24, ease: FAST_SMOOTH_EASE }}
                     className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#14171F] leading-tight text-balance"
                   >
                     Welcome to{' '}
@@ -316,9 +313,9 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   </motion.h1>
 
                   <motion.p
-                    initial={{ opacity: 0, y: 10, filter: 'blur(8px)' }}
-                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    transition={{ delay: 0.36, duration: 0.6, ease: SLOW_BLUR_EASE }}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.12, duration: 0.22, ease: FAST_SMOOTH_EASE }}
                     className="text-base sm:text-lg font-bold text-[#1A73E8] leading-relaxed"
                   >
                     Study is the Key to success.
@@ -327,15 +324,15 @@ export const WelcomeBootOnboarding: React.FC = () => {
               </div>
 
               <motion.div
-                initial={{ opacity: 0, y: 14, filter: 'blur(8px)' }}
-                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                transition={{ delay: 0.48, duration: 0.6, ease: SLOW_BLUR_EASE }}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.16, duration: 0.22, ease: FAST_SMOOTH_EASE }}
                 className="w-full max-w-xs pb-2"
               >
                 <button
                   type="button"
                   onClick={() => setStep('select')}
-                  className="w-full flex items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 text-white py-3.5 px-8 text-sm sm:text-base font-bold shadow-[0_14px_30px_-8px_rgba(26,115,232,0.45)] cursor-pointer"
+                  className="w-full flex items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 text-white py-3.5 px-8 text-sm sm:text-base font-bold shadow-[0_14px_30px_-8px_rgba(26,115,232,0.45)] cursor-pointer active:scale-[0.98] transition-transform duration-150"
                 >
                   <span>Choose Your UI</span>
                   <ArrowRight className="w-4 h-4" />
@@ -347,10 +344,9 @@ export const WelcomeBootOnboarding: React.FC = () => {
           /* STAGE 3: Single-Time Intro Directory UI Selector — (1) Clean UI, (2) Griffin OS */
           <motion.div
             key="ui-selector-stage"
-            initial={{ opacity: 0, filter: 'blur(16px)', scale: 0.97 }}
-            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
-            exit={{ opacity: 0, filter: 'blur(14px)' }}
-            transition={{ duration: 0.55, ease: SLOW_BLUR_EASE }}
+            initial={{ opacity: 0, scale: 0.985 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.22, ease: FAST_SMOOTH_EASE }}
             className="absolute inset-0 overflow-y-auto flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-10 bg-[#ECF4FC] text-[#14171F]"
           >
             <div className="relative z-10 flex-1 flex flex-col justify-between max-w-4xl w-full mx-auto py-2 sm:py-4 gap-6">
@@ -378,7 +374,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   whileTap={{ scale: 0.985 }}
                   onClick={() => handleSelectModeCard('varom')}
                   disabled={isLocking}
-                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-5 border bg-white/90 text-[#14171F] ${
+                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-5 sm:p-6 transition-[border-color,box-shadow] duration-200 cursor-pointer flex flex-col justify-between gap-5 border bg-white/90 text-[#14171F] ${
                     selectedChoice === 'varom'
                       ? 'border-sky-500 shadow-[0_16px_38px_-10px_rgba(14,165,233,0.32)] ring-2 ring-sky-400/40'
                       : 'border-slate-200/90 hover:border-sky-400/70 shadow-sm'
@@ -424,7 +420,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   whileTap={{ scale: 0.985 }}
                   onClick={() => handleSelectModeCard('old')}
                   disabled={isLocking}
-                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-5 border bg-[#111111] text-white ${
+                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-5 sm:p-6 transition-[border-color,box-shadow] duration-200 cursor-pointer flex flex-col justify-between gap-5 border bg-[#111111] text-white ${
                     selectedChoice === 'old'
                       ? 'border-emerald-500 shadow-[0_14px_38px_rgba(16,185,129,0.28)] ring-2 ring-emerald-500/40'
                       : 'border-zinc-800/80 hover:border-emerald-500/55 shadow-lg'
@@ -485,7 +481,7 @@ export const WelcomeBootOnboarding: React.FC = () => {
                   type="button"
                   disabled={!selectedChoice || isLocking}
                   onClick={handleEnterSelectedUi}
-                  className={`no-liquid w-full sm:w-auto flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all ${
+                  className={`no-liquid w-full sm:w-auto flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-[background-color,box-shadow,opacity,transform] duration-150 ${
                     selectedChoice === 'old'
                       ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-[0_6px_22px_rgba(16,185,129,0.35)]'
                       : selectedChoice === 'varom'
@@ -516,7 +512,6 @@ export const WelcomeBootOnboarding: React.FC = () => {
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
     </div>
   );
 };

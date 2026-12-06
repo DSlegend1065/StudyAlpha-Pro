@@ -7,7 +7,11 @@ export type ResolvedMediaType =
   | 'gdrive'
   | 'cloudfile'
   | 'video'
+  | 'hls'
+  | 'audio'
+  | 'image'
   | 'youtube'
+  | 'embed'
   | 'external'
   | 'document';
 
@@ -24,28 +28,79 @@ export interface ResolvedUrlInfo {
   isFolder?: boolean;
 }
 
+const DANGEROUS_SCHEME_REGEX = /^(?:javascript|vbscript|file|filesystem|about):/i;
+const DANGEROUS_DATA_REGEX = /^data:(?!image\/(?:png|jpe?g|webp|gif|avif|bmp|ico);base64,|audio\/|video\/)/i;
+
+/**
+ * Checks whether a URL is a safe http/https URL (blocks javascript:, vbscript:, data:text/html, etc.).
+ */
+export function isSafeHttpUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed || DANGEROUS_SCHEME_REGEX.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function sanitizeInputUrl(input: string): string {
   let cleaned = (input || '')
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .trim()
-    .replace(/^["'<(\s]+|["'>)\s]+$/g, '');
+    .trim();
   if (!cleaned) return '';
+
+  // Support pasting raw HTML <iframe src="..."> or <video src="..."> embed snippets
+  const iframeSrcMatch = cleaned.match(/<(?:iframe|video|audio|source|embed)\b[^>]*\bsrc=["']([^"']+)["']/i);
+  if (iframeSrcMatch?.[1]) {
+    cleaned = iframeSrcMatch[1].trim();
+  }
+
+  // Support pasting Markdown links [title](https://...)
+  const mdLinkMatch = cleaned.match(/^\[[^\]]*\]\(([^)\s]+)\)$/);
+  if (mdLinkMatch?.[1]) {
+    cleaned = mdLinkMatch[1].trim();
+  }
+
+  cleaned = cleaned.replace(/^["'<(\s]+|["'>)\s]+$/g, '');
+  if (!cleaned) return '';
+
+  // Explicitly block unsafe script/file/html-data schemes
+  if (DANGEROUS_SCHEME_REGEX.test(cleaned) || DANGEROUS_DATA_REGEX.test(cleaned)) {
+    return '';
+  }
+
+  // Upgrade protocol-relative URLs (//cdn.example.com/video.mp4)
+  if (cleaned.startsWith('//') && cleaned.length > 4) {
+    cleaned = `https:${cleaned}`;
+  }
+
   if (!/^(https?:\/\/|cloudfile:\/\/|blob:|data:|mailto:|tel:|\/|\.\/)/i.test(cleaned)) {
     const embeddedUrlMatch = cleaned.match(/https?:\/\/[^\s"'<>]+/i);
     if (embeddedUrlMatch?.[0]) {
       cleaned = embeddedUrlMatch[0].replace(/[),.;]+$/, '');
     } else {
       const bareHostMatch = cleaned.match(
-        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|drive\.google\.com|docs\.google\.com|meet\.google\.com|classroom\.google\.com|forms\.gle|t\.me|telegram\.me|wa\.me|bit\.ly|tinyurl\.com|mega\.nz|dropbox\.com|onedrive\.live\.com|zoom\.us|pw\.live|ncert\.nic\.in)\/[^\s"'<>]+/i
+        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|vimeo\.com|player\.vimeo\.com|dailymotion\.com|dai\.ly|loom\.com|streamable\.com|wistia\.com|twitch\.tv|clips\.twitch\.tv|rumble\.com|bilibili\.com|archive\.org|ok\.ru|vk\.com|drive\.google\.com|docs\.google\.com|meet\.google\.com|classroom\.google\.com|forms\.gle|t\.me|telegram\.me|wa\.me|bit\.ly|tinyurl\.com|rb\.gy|is\.gd|cutt\.ly|shorturl\.at|1drv\.ms|mega\.nz|dropbox\.com|dl\.dropboxusercontent\.com|onedrive\.live\.com|app\.box\.com|pixeldrain\.com|terabox\.com|1024terabox\.com|teraboxapp\.com|github\.com|raw\.githubusercontent\.com|gitlab\.com|canva\.com|figma\.com|desmos\.com|geogebra\.org|codepen\.io|scribd\.com|slideshare\.net|arxiv\.org|zoom\.us|pw\.live|ncert\.nic\.in|imgur\.com|i\.imgur\.com|open\.spotify\.com|soundcloud\.com)\/[^\s"'<>]+/i
       );
       if (bareHostMatch?.[0]) {
         return `https://${bareHostMatch[0].replace(/[),.;]+$/, '')}`;
       }
-      if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s"'<>]*)?$/i.test(cleaned) && !/^[a-zA-Z0-9_-]{25,80}$/.test(cleaned)) {
+      if (
+        /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[:]\d{2,5})?(?:\/[^\s"'<>]*)?$/i.test(cleaned) &&
+        !/^[a-zA-Z0-9_-]{25,80}$/.test(cleaned)
+      ) {
         return `https://${cleaned.replace(/[),.;]+$/, '')}`;
       }
     }
   }
+
+  if (DANGEROUS_SCHEME_REGEX.test(cleaned) || DANGEROUS_DATA_REGEX.test(cleaned)) {
+    return '';
+  }
+
   return cleaned;
 }
 
@@ -56,6 +111,139 @@ export function normalizeYouTubeUrl(url: string | undefined | null): string | nu
   return startSec > 0
     ? `https://www.youtube.com/watch?v=${ytId}&t=${startSec}s`
     : `https://www.youtube.com/watch?v=${ytId}`;
+}
+
+/**
+ * Converts popular cloud/code share URLs (Dropbox, GitHub blob, GitLab blob, PixelDrain, arXiv)
+ * into their direct binary/raw media URLs so native video, audio, image, and PDF readers work seamlessly.
+ */
+export function normalizeCloudStorageDirectUrl(raw: string): string {
+  if (!raw || !/^https?:\/\//i.test(raw)) return raw;
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+
+    // Dropbox share links -> direct raw stream
+    if (host === 'www.dropbox.com' || host === 'dropbox.com') {
+      if (
+        parsed.pathname.startsWith('/s/') ||
+        parsed.pathname.startsWith('/scl/fi/') ||
+        parsed.pathname.startsWith('/sh/')
+      ) {
+        parsed.searchParams.delete('dl');
+        parsed.searchParams.set('raw', '1');
+        return parsed.toString();
+      }
+    }
+
+    // GitHub blob -> raw.githubusercontent.com
+    if (host === 'github.com' || host === 'www.github.com') {
+      const ghMatch = parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/blob\/(.+)$/);
+      if (ghMatch) {
+        return `https://raw.githubusercontent.com/${ghMatch[1]}/${ghMatch[2]}/${ghMatch[3]}`;
+      }
+    }
+
+    // GitLab blob -> raw
+    if (host === 'gitlab.com' || host === 'www.gitlab.com') {
+      if (parsed.pathname.includes('/-/blob/')) {
+        parsed.pathname = parsed.pathname.replace('/-/blob/', '/-/raw/');
+        return parsed.toString();
+      }
+    }
+
+    // PixelDrain file page -> direct API file endpoint
+    if (host === 'pixeldrain.com' || host === 'www.pixeldrain.com') {
+      const pdMatch = parsed.pathname.match(/^\/u\/([a-zA-Z0-9_-]+)/);
+      if (pdMatch?.[1]) {
+        return `https://pixeldrain.com/api/file/${pdMatch[1]}`;
+      }
+    }
+
+    // arXiv abstract -> direct PDF
+    if (host === 'arxiv.org' || host === 'www.arxiv.org') {
+      const arxivMatch = parsed.pathname.match(/^\/abs\/([a-zA-Z0-9._/-]+?)(?:\.pdf)?$/i);
+      if (arxivMatch?.[1]) {
+        return `https://arxiv.org/pdf/${arxivMatch[1]}.pdf`;
+      }
+    }
+  } catch {
+    // keep raw if URL parsing fails
+  }
+  return raw;
+}
+
+export function isShortenedUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(sanitizeInputUrl(url)).hostname.toLowerCase().replace(/^www\./, '');
+    return [
+      'bit.ly',
+      'tinyurl.com',
+      't.co',
+      'goo.gl',
+      'rb.gy',
+      'is.gd',
+      'cutt.ly',
+      'ow.ly',
+      'shorturl.at',
+      'rebrand.ly',
+      'tiny.cc',
+      '1drv.ms',
+      's.id',
+      'v.gd',
+      'buff.ly',
+      'lnkd.in'
+    ].includes(host);
+  } catch {
+    return false;
+  }
+}
+
+export function isHlsStreamUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const raw = sanitizeInputUrl(url);
+  if (!raw) return false;
+  return (
+    /\.m3u8(?:$|[?#&%])/i.test(raw) ||
+    /%2em3u8(?:$|[?#&%])/i.test(raw) ||
+    /[?&](?:format|type|ext)=m3u8(?:$|&)/i.test(raw) ||
+    /[?&]mime=application(?:%2f|\/)(?:vnd\.apple\.mpegurl|x-mpegurl)/i.test(raw)
+  );
+}
+
+export function isDirectAudioFileUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const raw = normalizeCloudStorageDirectUrl(sanitizeInputUrl(url));
+  if (!raw) return false;
+  if (raw.startsWith('data:audio/')) return true;
+  if (/\.(mp3|wav|m4a|aac|flac|opus|weba|oga|wma)(?:$|[?#&%])/i.test(raw)) return true;
+  if (/[?&](?:mime|content[-_]?type)=audio(?:%2f|\/)/i.test(raw)) return true;
+  return false;
+}
+
+export function isDirectImageFileUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const raw = normalizeCloudStorageDirectUrl(sanitizeInputUrl(url));
+  if (!raw) return false;
+  if (raw.startsWith('data:image/')) return true;
+  if (
+    raw.startsWith('cloudfile://') &&
+    (/[?&]type=photo/i.test(raw) || /[?&]mime=image/i.test(raw))
+  ) {
+    return true;
+  }
+  if (/\.(jpe?g|png|webp|gif|avif|bmp|svg|ico)(?:$|[?#&%])/i.test(raw)) return true;
+  if (/[?&](?:mime|content[-_]?type)=image(?:%2f|\/)/i.test(raw)) return true;
+  if (/^https?:\/\/(?:i\.imgur\.com|i\.ibb\.co|i\.postimg\.cc)\//i.test(raw)) return true;
+  return false;
+}
+
+export function isOfficeDocumentUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const raw = normalizeCloudStorageDirectUrl(sanitizeInputUrl(url));
+  if (!raw) return false;
+  return /\.(docx?|pptx?|xlsx?|rtf|odt|ods|odp)(?:$|[?#&%])/i.test(raw);
 }
 
 /**
@@ -202,12 +390,15 @@ export function getDirectGoogleDriveStreamUrl(
 
 export function isDirectVideoFileUrl(url: string | undefined | null): boolean {
   if (!url) return false;
-  const raw = sanitizeInputUrl(url);
+  const raw = normalizeCloudStorageDirectUrl(sanitizeInputUrl(url));
   if (raw.startsWith('blob:') || raw.startsWith('data:video/')) return true;
-  if (raw.startsWith('cloudfile://') && (/[?&]type=video/i.test(raw) || /[?&]mime=video/i.test(raw))) {
+  if (
+    raw.startsWith('cloudfile://') &&
+    (/[?&]type=video/i.test(raw) || /[?&]mime=video/i.test(raw))
+  ) {
     return true;
   }
-  if (/\.(mp4|webm|m4v|mov|ogg|ogv|m3u8|mkv|ts|avi|3gp|flv)(?:$|[?#&%])/i.test(raw)) {
+  if (/\.(mp4|webm|m4v|mov|ogg|ogv|m3u8|mkv|ts|avi|3gp|flv|mpeg|mpg)(?:$|[?#&%])/i.test(raw)) {
     return true;
   }
   if (/[?&](?:mime|content[-_]?type)=video(?:%2f|\/)/i.test(raw)) {
@@ -218,9 +409,12 @@ export function isDirectVideoFileUrl(url: string | undefined | null): boolean {
 
 export function isDirectDocumentFileUrl(url: string | undefined | null): boolean {
   if (!url) return false;
-  const raw = sanitizeInputUrl(url);
+  const raw = normalizeCloudStorageDirectUrl(sanitizeInputUrl(url));
   if (!raw) return false;
-  if (raw.startsWith('cloudfile://') && (/[?&]type=pdf/i.test(raw) || /[?&]mime=application(?:%2f|\/)pdf/i.test(raw))) {
+  if (
+    raw.startsWith('cloudfile://') &&
+    (/[?&]type=pdf/i.test(raw) || /[?&]mime=application(?:%2f|\/)pdf/i.test(raw))
+  ) {
     return true;
   }
   if (/^https?:\/\/(?:drive|docs)\.google\.com\/(?:viewerng\/viewer|gview|viewer)/i.test(raw)) {
@@ -229,13 +423,406 @@ export function isDirectDocumentFileUrl(url: string | undefined | null): boolean
   if (/^https?:\/\/docs\.google\.com\/(?:document|spreadsheets|presentation)\//i.test(raw)) {
     return true;
   }
-  if (/\.(pdf|docx?|pptx?|xlsx?|rtf|txt|odt|ods|odp)(?:$|[?#&%])/i.test(raw) || /%2f[^?]*\.pdf/i.test(raw)) {
+  if (
+    /\.(pdf|docx?|pptx?|xlsx?|rtf|txt|odt|ods|odp)(?:$|[?#&%])/i.test(raw) ||
+    /%2f[^?]*\.pdf/i.test(raw)
+  ) {
     return true;
   }
   if (/[?&](?:mime|content[-_]?type)=application(?:%2f|\/)pdf/i.test(raw)) {
     return true;
   }
   return false;
+}
+
+function resolveKnownPlatformEmbed(raw: string): ResolvedUrlInfo | null {
+  if (!/^https?:\/\//i.test(raw)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const path = parsed.pathname;
+
+  // YouTube Playlists (when no single video ID was matched)
+  if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+    const listId = parsed.searchParams.get('list');
+    if (listId && /^[a-zA-Z0-9_-]{8,80}$/.test(listId)) {
+      return {
+        type: 'embed',
+        fileId: listId,
+        viewerUrl: `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(listId)}&rel=0`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'YouTube Playlist',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Vimeo (vimeo.com/123456, vimeo.com/123456/hash, player.vimeo.com/video/123456)
+  if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+    const vimeoMatch =
+      path.match(/^\/(?:video\/|channels\/[^/]+\/|groups\/[^/]+\/videos\/|album\/\d+\/video\/|ondemand\/[^/]+\/)?(\d{6,14})(?:\/([a-zA-Z0-9]{6,20}))?/i);
+    if (vimeoMatch?.[1]) {
+      const id = vimeoMatch[1];
+      const hash = vimeoMatch[2] || parsed.searchParams.get('h') || '';
+      const hParam = hash ? `?h=${encodeURIComponent(hash)}&autoplay=1` : '?autoplay=1';
+      return {
+        type: 'embed',
+        fileId: id,
+        viewerUrl: `https://player.vimeo.com/video/${id}${hParam}`,
+        openInNativeUrl: `https://vimeo.com/${id}${hash ? `/${hash}` : ''}`,
+        originalUrl: raw,
+        providerLabel: 'Vimeo',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Dailymotion (dailymotion.com/video/x..., dai.ly/x..., geo.dailymotion.com/player.html?video=x...)
+  if (host === 'dailymotion.com' || host === 'dai.ly' || host === 'geo.dailymotion.com') {
+    const dmId =
+      parsed.searchParams.get('video') ||
+      (host === 'dai.ly' ? path.match(/^\/([a-zA-Z0-9]{4,16})/)?.[1] : null) ||
+      path.match(/\/(?:video|embed\/video)\/([a-zA-Z0-9]{4,16})/i)?.[1];
+    if (dmId) {
+      return {
+        type: 'embed',
+        fileId: dmId,
+        viewerUrl: `https://geo.dailymotion.com/player.html?video=${encodeURIComponent(dmId)}`,
+        openInNativeUrl: `https://www.dailymotion.com/video/${dmId}`,
+        originalUrl: raw,
+        providerLabel: 'Dailymotion',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Loom (loom.com/share/{id}, loom.com/embed/{id})
+  if (host === 'loom.com') {
+    const loomMatch = path.match(/^\/(?:share|embed)\/([a-zA-Z0-9]{16,40})/i);
+    if (loomMatch?.[1]) {
+      const id = loomMatch[1];
+      return {
+        type: 'embed',
+        fileId: id,
+        viewerUrl: `https://www.loom.com/embed/${id}`,
+        openInNativeUrl: `https://www.loom.com/share/${id}`,
+        originalUrl: raw,
+        providerLabel: 'Loom',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Streamable (streamable.com/{id}, streamable.com/e/{id})
+  if (host === 'streamable.com') {
+    const stMatch = path.match(/^\/(?:e\/|o\/)?([a-zA-Z0-9]{4,16})(?:\/|$)/i);
+    if (stMatch?.[1]) {
+      const id = stMatch[1];
+      return {
+        type: 'embed',
+        fileId: id,
+        viewerUrl: `https://streamable.com/e/${id}`,
+        openInNativeUrl: `https://streamable.com/${id}`,
+        originalUrl: raw,
+        providerLabel: 'Streamable',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Wistia (*.wistia.com/medias/{id}, fast.wistia.net/embed/iframe/{id})
+  if (host.endsWith('wistia.com') || host.endsWith('wistia.net')) {
+    const wMatch = path.match(/\/(?:medias|embed\/iframe)\/([a-zA-Z0-9]{6,20})/i);
+    if (wMatch?.[1]) {
+      const id = wMatch[1];
+      return {
+        type: 'embed',
+        fileId: id,
+        viewerUrl: `https://fast.wistia.net/embed/iframe/${id}`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Wistia',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Twitch (videos & clips)
+  if (host === 'twitch.tv' || host === 'm.twitch.tv' || host === 'clips.twitch.tv') {
+    const parentHost =
+      typeof window !== 'undefined' && window.location.hostname
+        ? window.location.hostname
+        : 'localhost';
+    const videoMatch = path.match(/^\/videos\/(\d+)/i);
+    if (videoMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: videoMatch[1],
+        viewerUrl: `https://player.twitch.tv/?video=${encodeURIComponent(videoMatch[1])}&parent=${encodeURIComponent(parentHost)}&autoplay=false`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Twitch',
+        canEmbed: true
+      };
+    }
+    const clipMatch =
+      host === 'clips.twitch.tv'
+        ? path.match(/^\/([a-zA-Z0-9_-]{8,80})/)
+        : path.match(/\/clip\/([a-zA-Z0-9_-]{8,80})/i);
+    if (clipMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: clipMatch[1],
+        viewerUrl: `https://clips.twitch.tv/embed?clip=${encodeURIComponent(clipMatch[1])}&parent=${encodeURIComponent(parentHost)}`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Twitch Clip',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Bilibili (bilibili.com/video/BV...)
+  if (host === 'bilibili.com' || host === 'm.bilibili.com') {
+    const bvMatch = path.match(/\/video\/(BV[a-zA-Z0-9]+)/i);
+    if (bvMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: bvMatch[1],
+        viewerUrl: `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvMatch[1])}&high_quality=1&autoplay=0`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Bilibili',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Bunny Stream / Cloudflare Stream / Rumble embed / OK.ru / Archive.org
+  if (host === 'iframe.mediadelivery.net' && path.startsWith('/embed/')) {
+    return {
+      type: 'embed',
+      viewerUrl: raw,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Bunny Stream',
+      canEmbed: true
+    };
+  }
+  if (host === 'watch.cloudflarestream.com' || host.endsWith('.cloudflarestream.com')) {
+    const cfMatch = path.match(/^\/([a-f0-9]{32})/i);
+    if (cfMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: cfMatch[1],
+        viewerUrl: `https://iframe.videodelivery.net/${cfMatch[1]}`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Cloudflare Stream',
+        canEmbed: true
+      };
+    }
+  }
+  if (host === 'rumble.com' && path.startsWith('/embed/')) {
+    return {
+      type: 'embed',
+      viewerUrl: raw,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Rumble',
+      canEmbed: true
+    };
+  }
+  if (host === 'ok.ru') {
+    const okMatch = path.match(/^\/(?:video|videoembed)\/(\d+)/i);
+    if (okMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: okMatch[1],
+        viewerUrl: `https://ok.ru/videoembed/${okMatch[1]}`,
+        openInNativeUrl: `https://ok.ru/video/${okMatch[1]}`,
+        originalUrl: raw,
+        providerLabel: 'OK Video',
+        canEmbed: true
+      };
+    }
+  }
+  if (host === 'archive.org') {
+    const archMatch = path.match(/^\/(?:details|embed)\/([a-zA-Z0-9._-]+)/i);
+    if (archMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: archMatch[1],
+        viewerUrl: `https://archive.org/embed/${archMatch[1]}`,
+        openInNativeUrl: `https://archive.org/details/${archMatch[1]}`,
+        originalUrl: raw,
+        providerLabel: 'Archive.org',
+        canEmbed: true
+      };
+    }
+  }
+
+  // MEGA.nz file -> embed player
+  if (host === 'mega.nz' || host === 'mega.co.nz') {
+    const megaMatch = raw.match(/mega\.nz\/(?:file|embed)\/([a-zA-Z0-9_-]+(?:#[a-zA-Z0-9_-]+)?)/i);
+    if (megaMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: megaMatch[1],
+        viewerUrl: `https://mega.nz/embed/${megaMatch[1]}`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'MEGA',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Box.com shared link -> embed
+  if (host === 'app.box.com' || host.endsWith('.box.com')) {
+    const boxMatch = path.match(/^\/(?:s|embed\/s)\/([a-zA-Z0-9]+)/i);
+    if (boxMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: boxMatch[1],
+        viewerUrl: `https://app.box.com/embed/s/${boxMatch[1]}`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Box',
+        canEmbed: true
+      };
+    }
+  }
+
+  // OneDrive embed links
+  if (host === 'onedrive.live.com' && (path.startsWith('/embed') || parsed.searchParams.has('resid'))) {
+    const embedUrl = path.startsWith('/embed')
+      ? raw
+      : raw.replace('onedrive.live.com/redir', 'onedrive.live.com/embed');
+    return {
+      type: 'embed',
+      viewerUrl: embedUrl,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'OneDrive',
+      canEmbed: true
+    };
+  }
+
+  // Google Forms
+  if (host === 'docs.google.com' && path.startsWith('/forms/')) {
+    const formUrl = raw.includes('embedded=true')
+      ? raw
+      : `${raw}${raw.includes('?') ? '&' : '?'}embedded=true`;
+    return {
+      type: 'embed',
+      viewerUrl: formUrl,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Google Forms',
+      canEmbed: true
+    };
+  }
+
+  // Canva designs
+  if (host === 'canva.com' && /\/design\/[a-zA-Z0-9_-]+/i.test(path)) {
+    const base = raw.split('?')[0].replace(/\/(edit|view)$/i, '/view');
+    return {
+      type: 'embed',
+      viewerUrl: `${base}?embed`,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Canva',
+      canEmbed: true
+    };
+  }
+
+  // Figma
+  if (host === 'figma.com' && /^\/(?:file|design|proto|board|slides)\//i.test(path)) {
+    return {
+      type: 'embed',
+      viewerUrl: `https://www.figma.com/embed?embed_host=studyalpha&url=${encodeURIComponent(raw)}`,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Figma',
+      canEmbed: true
+    };
+  }
+
+  // Desmos / GeoGebra / PhET / CodePen / Scribd / Spotify / SoundCloud
+  if (host === 'desmos.com' && path.startsWith('/calculator/')) {
+    return {
+      type: 'embed',
+      viewerUrl: `${raw.split('?')[0]}?embed`,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Desmos',
+      canEmbed: true
+    };
+  }
+  if (host === 'geogebra.org' && /^\/(?:m|classic|graphing)\//i.test(path)) {
+    return {
+      type: 'embed',
+      viewerUrl: raw,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'GeoGebra',
+      canEmbed: true
+    };
+  }
+  if (host === 'phet.colorado.edu') {
+    return {
+      type: 'embed',
+      viewerUrl: raw,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'PhET Simulation',
+      canEmbed: true
+    };
+  }
+  if (host === 'codepen.io') {
+    const cpMatch = path.match(/^\/([^/]+)\/(?:pen|embed|full)\/([a-zA-Z0-9]+)/i);
+    if (cpMatch) {
+      return {
+        type: 'embed',
+        viewerUrl: `https://codepen.io/${cpMatch[1]}/embed/${cpMatch[2]}?default-tab=result`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'CodePen',
+        canEmbed: true
+      };
+    }
+  }
+  if (host === 'open.spotify.com') {
+    const spMatch = path.match(/^\/(track|episode|playlist|album|show)\/([a-zA-Z0-9]+)/i);
+    if (spMatch) {
+      return {
+        type: 'embed',
+        viewerUrl: `https://open.spotify.com/embed/${spMatch[1]}/${spMatch[2]}`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Spotify',
+        canEmbed: true
+      };
+    }
+  }
+  if (host === 'soundcloud.com' && path.split('/').filter(Boolean).length >= 2) {
+    return {
+      type: 'embed',
+      viewerUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(raw)}&auto_play=false&visual=true`,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'SoundCloud',
+      canEmbed: true
+    };
+  }
+
+  return null;
 }
 
 export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo {
@@ -249,6 +836,15 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   }
 
   const raw = sanitizeInputUrl(url);
+  if (!raw) {
+    return {
+      type: 'external',
+      openInNativeUrl: '',
+      originalUrl: '',
+      providerLabel: 'Invalid URL',
+      canEmbed: false
+    };
+  }
 
   // Standalone Google Drive ID match (25-80 chars)
   if (/^[a-zA-Z0-9_-]{25,80}$/.test(raw)) {
@@ -316,12 +912,19 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     }
     driveId = driveFileMatch[2];
   } else {
-    const driveMobileMatch = raw.match(/\/drive\/(?:u\/\d+\/)?mobile\/files\/([a-zA-Z0-9_-]{10,80})/i);
+    const driveMobileMatch = raw.match(
+      /\/drive\/(?:u\/\d+\/)?mobile\/files\/([a-zA-Z0-9_-]{10,80})/i
+    );
     if (driveMobileMatch && driveMobileMatch[1]) {
       driveId = driveMobileMatch[1];
     } else {
       const genericSlashDMatch = raw.match(/\/d\/([a-zA-Z0-9_-]{25,80})/i);
-      if (genericSlashDMatch?.[1] && !raw.toLowerCase().includes('/folders/')) {
+      if (
+        genericSlashDMatch?.[1] &&
+        !raw.toLowerCase().includes('/folders/') &&
+        !raw.toLowerCase().includes('/forms/') &&
+        (raw.toLowerCase().includes('google.com') || raw.toLowerCase().includes('googleusercontent.com'))
+      ) {
         driveId = genericSlashDMatch[1];
       } else {
         const driveQueryMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]{10,80})/i);
@@ -360,7 +963,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
       viewerUrl: previewUrl,
       openInNativeUrl: openNativeUrl,
       originalUrl: raw,
-      providerLabel: 'Cloud Media',
+      providerLabel: googleDocKind === 'file' ? 'Cloud Media' : `Google ${googleDocKind[0].toUpperCase()}${googleDocKind.slice(1)}`,
       canEmbed: true
     };
   }
@@ -406,15 +1009,63 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Direct HTML5 video URL (.mp4, .webm, .mov, blob:, etc.)
-  if (isDirectVideoFileUrl(raw)) {
+  // Known embeddable platforms (Vimeo, Dailymotion, Loom, Streamable, Wistia, Twitch, Bilibili, Bunny, Cloudflare Stream, Mega, Box, Canva, Figma, Google Forms, Archive.org, etc.)
+  const platformEmbed = resolveKnownPlatformEmbed(raw);
+  if (platformEmbed) {
+    return platformEmbed;
+  }
+
+  // Normalize Dropbox / GitHub / GitLab / PixelDrain / arXiv to direct file URLs
+  const directCandidate = normalizeCloudStorageDirectUrl(raw);
+
+  // HLS Adaptive Stream (.m3u8)
+  if (isHlsStreamUrl(directCandidate)) {
     return {
-      type: 'video',
-      directStreamUrl: raw,
-      viewerUrl: raw,
+      type: 'hls',
+      directStreamUrl: directCandidate,
+      viewerUrl: directCandidate,
       openInNativeUrl: raw,
       originalUrl: raw,
-      providerLabel: 'Direct Video',
+      providerLabel: 'HLS Stream',
+      canEmbed: true
+    };
+  }
+
+  // Direct HTML5 Video (.mp4, .webm, .mov, .mkv, .ts, blob:, etc.)
+  if (isDirectVideoFileUrl(directCandidate)) {
+    return {
+      type: 'video',
+      directStreamUrl: directCandidate,
+      viewerUrl: directCandidate,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: directCandidate !== raw ? 'Cloud Direct Video' : 'Direct Video',
+      canEmbed: true
+    };
+  }
+
+  // Direct Audio (.mp3, .wav, .m4a, .aac, .flac, .opus)
+  if (isDirectAudioFileUrl(directCandidate)) {
+    return {
+      type: 'audio',
+      directStreamUrl: directCandidate,
+      viewerUrl: directCandidate,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Audio Lecture',
+      canEmbed: true
+    };
+  }
+
+  // Direct Image (.jpg, .png, .webp, .gif, .avif, Imgur, etc.)
+  if (isDirectImageFileUrl(directCandidate)) {
+    return {
+      type: 'image',
+      directStreamUrl: directCandidate,
+      viewerUrl: directCandidate,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Image',
       canEmbed: true
     };
   }
@@ -431,14 +1082,15 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Direct PDF or Web Document -> Google Drive Native PDF Reader
-  const isPdf = /\.pdf(?:$|[?#&%])/i.test(raw) || /%2f[^?]*\.pdf/i.test(raw);
+  // Direct PDF or arXiv PDF -> Canvas PDF Reader + Google Viewer fallback
+  const isPdf = /\.pdf(?:$|[?#&%])/i.test(directCandidate) || /%2f[^?]*\.pdf/i.test(directCandidate);
   if (isPdf) {
-    const pdfViewerUrl = /^https?:\/\//i.test(raw)
-      ? `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(raw)}`
-      : raw;
+    const pdfViewerUrl = /^https?:\/\//i.test(directCandidate)
+      ? `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(directCandidate)}`
+      : directCandidate;
     return {
       type: 'document',
+      directStreamUrl: directCandidate,
       viewerUrl: pdfViewerUrl,
       openInNativeUrl: raw,
       originalUrl: raw,
@@ -447,13 +1099,31 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
+  // Office Documents (.docx, .pptx, .xlsx, .odt, .rtf) -> Microsoft Office Online / Google Viewer
+  if (isOfficeDocumentUrl(directCandidate)) {
+    const officeViewer = /^https?:\/\//i.test(directCandidate)
+      ? `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(directCandidate)}`
+      : directCandidate;
+    return {
+      type: 'document',
+      directStreamUrl: directCandidate,
+      viewerUrl: officeViewer,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Office Document',
+      canEmbed: true
+    };
+  }
+
+  // Any other valid HTTP/HTTPS URL (websites, shortened URLs, extensionless CDN links, interactive portals)
   return {
     type: 'external',
-    viewerUrl: undefined,
+    directStreamUrl: directCandidate !== raw ? directCandidate : undefined,
+    viewerUrl: isSafeHttpUrl(raw) ? raw : undefined,
     openInNativeUrl: raw,
     originalUrl: raw,
-    providerLabel: 'External Link',
-    canEmbed: false
+    providerLabel: isShortenedUrl(raw) ? 'Shortened Link' : 'Web Resource',
+    canEmbed: isSafeHttpUrl(raw)
   };
 }
 
@@ -568,6 +1238,10 @@ export function extractDriveFileId(url: string | undefined | null): string | nul
     return null;
   }
 
+  if (!raw.toLowerCase().includes('google.com') && !raw.toLowerCase().includes('googleusercontent.com')) {
+    return null;
+  }
+
   const standardPattern = raw.match(/(?:\/d\/|id=|files\/)([a-zA-Z0-9_-]{25,})/i);
   if (standardPattern?.[1]) return standardPattern[1];
 
@@ -619,6 +1293,8 @@ export function getAutoLectureThumbnail(url: string | undefined | null): string 
   if (yt) return yt;
   const gdrive = getGoogleDriveThumbnail(url, 'w800');
   if (gdrive) return gdrive;
+  const normalized = normalizeCloudStorageDirectUrl(sanitizeInputUrl(url));
+  if (isDirectImageFileUrl(normalized)) return normalized;
   return null;
 }
 
@@ -644,7 +1320,7 @@ export function toEmbeddableDriveUrl(
   if (resolved.type === 'gdrive' && resolved.viewerUrl) {
     return resolved.viewerUrl;
   }
-  if (resolved.type === 'document' && resolved.viewerUrl) {
+  if ((resolved.type === 'document' || resolved.type === 'embed') && resolved.viewerUrl) {
     return resolved.viewerUrl;
   }
   if (
@@ -660,7 +1336,7 @@ export function toEmbeddableDriveUrl(
 
 export function toNativeGoogleDriveReaderUrl(url: string | undefined | null): string {
   if (!url) return '';
-  const raw = url.trim();
+  const raw = sanitizeInputUrl(url);
   const resolved = resolveMediaUrl(raw);
   if (resolved.type === 'gdrive' && resolved.openInNativeUrl) {
     return resolved.openInNativeUrl;

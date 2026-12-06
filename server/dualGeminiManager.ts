@@ -112,6 +112,9 @@ export function isGeminiConfigured(): boolean {
   return Boolean((process.env.GEMINI_API_KEY || '').trim());
 }
 
+let cachedGenAIClient: GoogleGenAI | null = null;
+let cachedGenAIApiKey = '';
+
 function createGenAIClient(): GoogleGenAI {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
@@ -121,7 +124,11 @@ function createGenAIClient(): GoogleGenAI {
       'GEMINI_KEY_MISSING'
     );
   }
-  return new GoogleGenAI({
+  if (cachedGenAIClient && cachedGenAIApiKey === apiKey) {
+    return cachedGenAIClient;
+  }
+  cachedGenAIApiKey = apiKey;
+  cachedGenAIClient = new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
@@ -129,6 +136,7 @@ function createGenAIClient(): GoogleGenAI {
       },
     },
   });
+  return cachedGenAIClient;
 }
 
 function classifyGeminiUpstreamError(err: unknown, model: string): GeminiManagerError {
@@ -834,11 +842,16 @@ export async function resolveAdminVoiceSelection(
 
   for (let i = 0; i < intentModelsToTry.length; i++) {
     const candidateModel = intentModelsToTry[i];
+    const perModelThinkingLevel =
+      candidateModel === GEMINI_TRIAGE_MODEL ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
     try {
       const response = await ai.models.generateContent({
         model: candidateModel,
         contents: intentContents,
-        config: intentConfig,
+        config: {
+          ...intentConfig,
+          thinkingConfig: { thinkingLevel: perModelThinkingLevel },
+        },
       });
       rawText = (response.text || '').trim();
       activeModelUsed = candidateModel;

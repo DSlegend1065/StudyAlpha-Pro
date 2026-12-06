@@ -1303,8 +1303,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSelectedSubFolderId(null);
       setSearchQuery('');
       setUiModeState('varom');
-      setThemeState('dark');
-      applyThemeToDomRef.current('dark', 'varom');
+      setThemeState('light');
+      applyThemeToDomRef.current('light', 'varom');
       setIsSignInDeferred(false);
       setOnboardingRequired(true);
 

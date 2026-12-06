@@ -51,7 +51,7 @@ export const OfflineStatusIndicator: React.FC = () => {
       style={{
         top: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)'
       }}
-      className="fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 animate-fadeIn"
+      className="fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-[opacity,transform] duration-200 ease-out animate-fadeIn"
       role="status"
       aria-live="polite"
     >

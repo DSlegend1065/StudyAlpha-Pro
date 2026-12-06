@@ -1293,7 +1293,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
   return (
     <div
       className={`relative w-full h-full flex flex-col overflow-hidden select-none ${
-        isOldUi ? 'bg-[#0f1420] text-slate-100 font-sans' : 'bg-[#111521]'
+        isOldUi ? 'bg-[#0f1420] text-slate-100 font-sans' : 'bg-[#F4F7FC] dark:bg-[#111521] text-[#14171F] dark:text-slate-100'
       }`}
       onDoubleClick={(e) => {
         if ((e.target as HTMLElement)?.closest('[data-pdf-hud="true"]')) return;
@@ -1436,18 +1436,18 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       ) : (
         <div
           data-pdf-hud="true"
-          className="h-11 px-3 flex items-center justify-between gap-2 bg-[#0B0F1A]/95 border-b border-white/10 shrink-0 text-xs text-slate-200 z-30"
+          className="h-11 px-3 flex items-center justify-between gap-2 bg-white/95 dark:bg-[#0B0F1A]/95 border-b border-slate-200 dark:border-white/10 shrink-0 text-xs text-[#14171F] dark:text-slate-200 z-30"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <FileText className="w-4 h-4 shrink-0 text-sky-400" />
-            <span className="font-bold truncate max-w-[140px] sm:max-w-[360px] text-white">
+            <FileText className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
+            <span className="font-bold truncate max-w-[140px] sm:max-w-[360px] text-[#14171F] dark:text-white">
               {title || 'Document'}
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             {numPages > 0 && !error && !passwordRequired && (
-              <span className="px-2 py-0.5 text-[11px] font-mono tabular-nums text-slate-300">
+              <span className="px-2 py-0.5 text-[11px] font-mono tabular-nums text-[#5A6275] dark:text-slate-300">
                 {activePage} / {numPages}
               </span>
             )}
@@ -1458,7 +1458,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
                 onClick={onDownload}
                 aria-label="Download PDF directly"
                 title="Direct Download PDF"
-                className="no-liquid w-8 h-8 rounded-full bg-emerald-500/20 hover:bg-emerald-500/80 text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition"
+                className="no-liquid w-8 h-8 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-700 dark:text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition"
               >
                 <Download className="w-4 h-4" />
               </button>
@@ -1470,7 +1470,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
                 onClick={onToggleFullscreen}
                 aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen PDF'}
                 title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen PDF'}
-                className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-sky-500/80 text-white flex items-center justify-center cursor-pointer transition"
+                className="no-liquid w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-sky-500 text-[#14171F] dark:text-white hover:text-white flex items-center justify-center cursor-pointer transition"
               >
                 {isFullscreen ? (
                   <Minimize2 className="w-4 h-4" />
@@ -1486,7 +1486,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
                 onClick={onClose}
                 aria-label="Close document"
                 title="Close PDF (Esc)"
-                className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition"
+                className="no-liquid w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-rose-500 text-[#14171F] dark:text-white hover:text-white flex items-center justify-center cursor-pointer transition"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1501,19 +1501,19 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         {(!pdfDoc || (numPages > 0 && !renderedPages[activePage] && !renderedPages[1])) &&
           !error &&
           !passwordRequired && (
-            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center px-6 text-center select-none bg-[#0D121E]/95 backdrop-blur-sm">
+            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center px-6 text-center select-none bg-[#F4F7FC]/95 dark:bg-[#0D121E]/95 backdrop-blur-sm">
               <div className="w-full max-w-xs flex flex-col items-center gap-4">
                 <div className="relative flex items-center justify-center w-20 h-20">
                   <div
                     className={`absolute inset-0 rounded-2xl border-2 border-t-transparent animate-spin ${
-                      isOldUi ? 'border-emerald-400/80' : 'border-sky-400/80'
+                      isOldUi ? 'border-emerald-400/80' : 'border-sky-500/80 dark:border-sky-400/80'
                     }`}
                   />
                   <div
                     className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg animate-pulse ${
                       isOldUi
                         ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-300'
-                        : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                        : 'bg-sky-500/12 border border-sky-500/30 text-sky-600 dark:text-sky-300'
                     }`}
                   >
                     <FileText className="w-7 h-7" />
@@ -1521,14 +1521,14 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
                 </div>
 
                 <div className="space-y-1 w-full">
-                  <p className="text-sm font-bold text-white truncate">{title}</p>
-                  <p className="text-xs font-medium text-slate-300">
+                  <p className="text-sm font-bold text-[#14171F] dark:text-white truncate">{title}</p>
+                  <p className="text-xs font-medium text-[#5A6275] dark:text-slate-300">
                     {loadProgressText ||
                       (pdfDoc ? 'Rendering first page...' : 'Loading PDF document...')}
                   </p>
                 </div>
 
-                <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
                   <div
                     className={`h-full rounded-full animate-pulse ${
                       isOldUi
@@ -1540,7 +1540,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
                 </div>
 
                 {fileSizeBytes > 0 && (
-                  <span className="text-[11px] font-mono font-semibold text-slate-400">
+                  <span className="text-[11px] font-mono font-semibold text-[#5A6275] dark:text-slate-400">
                     {formatPdfSizeMb(fileSizeBytes)}
                   </span>
                 )}

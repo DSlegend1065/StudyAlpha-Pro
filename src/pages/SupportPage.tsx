@@ -53,7 +53,7 @@ export const SupportPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
             whileHover={{ y: -4 }}
-            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-all duration-200"
+            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
           >
             <div className="space-y-3">
               <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
@@ -83,7 +83,7 @@ export const SupportPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, delay: 0.09, ease: [0.22, 1, 0.36, 1] }}
             whileHover={{ y: -4 }}
-            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-all duration-200"
+            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
           >
             <div className="space-y-3">
               <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
@@ -115,7 +115,7 @@ export const SupportPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
             whileHover={{ y: -4 }}
-            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-all duration-200"
+            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
           >
             <div className="space-y-3">
               <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">

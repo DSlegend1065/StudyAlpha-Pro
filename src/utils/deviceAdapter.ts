@@ -184,7 +184,6 @@ export function applyAdaptiveDeviceMode(overrides?: AdaptiveDeviceOverrides): De
         html, body {
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
-          text-rendering: optimizeSpeed;
         }
       `;
       document.head.appendChild(styleEl);

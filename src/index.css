@@ -162,64 +162,57 @@ html[data-ui-mode="old"] {
    - Zero nested backdrop-filter inside cards/bars to prevent GPU overdraw
    - Static box-shadow (never animated) so GPU compositing stays locked at 60/120fps
    ===================================================================== */
-.liquid-acrylic-dock,
-.premium-glass-header {
-  position: relative;
-  background: var(--cos-acrylic-strong);
-  border: 1px solid var(--cos-border);
-  box-shadow: var(--cos-shadow);
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-  contain: layout style;
-}
+@layer components {
+  .liquid-acrylic-dock,
+  .premium-glass-header {
+    position: relative;
+    background: var(--cos-acrylic-strong);
+    border: 1px solid var(--cos-border);
+    box-shadow: var(--cos-shadow);
+  }
 
-.liquid-acrylic-bar,
-.premium-glass-bar {
-  position: relative;
-  background: var(--cos-acrylic);
-  border: 1px solid var(--cos-border);
-  box-shadow: var(--cos-shadow);
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-  contain: layout style;
-}
+  .liquid-acrylic-bar,
+  .premium-glass-bar {
+    position: relative;
+    background: var(--cos-acrylic);
+    border: 1px solid var(--cos-border);
+    box-shadow: var(--cos-shadow);
+  }
 
-.liquid-acrylic-card,
-.premium-glass-card {
-  position: relative;
-  background: var(--cos-acrylic);
-  border: 1px solid var(--cos-border);
-  box-shadow: var(--cos-shadow);
-  border-radius: 24px;
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-  contain: layout style;
-}
+  .liquid-acrylic-card,
+  .premium-glass-card {
+    position: relative;
+    background: var(--cos-acrylic);
+    border: 1px solid var(--cos-border);
+    box-shadow: var(--cos-shadow);
+    border-radius: 24px;
+  }
 
-/* Keep GPU backdrop-blur scoped strictly to persistent floating chrome (dock, header, pills)
-   and modal side blurs — omit per-card backdrop-filter on large scroll grids for locked 120fps */
-.varom-ui-active .liquid-acrylic-dock,
-.varom-ui-active .premium-glass-header,
-.varom-ui-active .varom-water-lens-pill {
-  backdrop-filter: blur(18px) saturate(180%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-}
+  /* Keep GPU backdrop-blur scoped strictly to persistent floating chrome (dock, header, pills)
+     and modal side blurs — omit per-card backdrop-filter on large scroll grids for locked 120fps */
+  .varom-ui-active .liquid-acrylic-dock,
+  .varom-ui-active .premium-glass-header,
+  .varom-ui-active .varom-water-lens-pill {
+    backdrop-filter: blur(18px) saturate(180%);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+  }
 
-.varom-ui-active .liquid-acrylic-card,
-.varom-ui-active .premium-glass-card {
-  background: rgba(255, 255, 255, 0.96);
-}
+  .varom-ui-active .liquid-acrylic-card,
+  .varom-ui-active .premium-glass-card {
+    background: rgba(255, 255, 255, 0.96);
+  }
 
-.sudharshan-ui-active .liquid-acrylic-dock,
-.sudharshan-ui-active .premium-glass-header,
-.sudharshan-ui-active .varom-water-lens-pill {
-  backdrop-filter: blur(14px) saturate(130%);
-  -webkit-backdrop-filter: blur(14px) saturate(130%);
-}
+  .sudharshan-ui-active .liquid-acrylic-dock,
+  .sudharshan-ui-active .premium-glass-header,
+  .sudharshan-ui-active .varom-water-lens-pill {
+    backdrop-filter: blur(14px) saturate(130%);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
+  }
 
-.sudharshan-ui-active .liquid-acrylic-card,
-.sudharshan-ui-active .premium-glass-card {
-  background: #0E1015;
+  .sudharshan-ui-active .liquid-acrylic-card,
+  .sudharshan-ui-active .premium-glass-card {
+    background: #0E1015;
+  }
 }
 
 /* =====================================================================
@@ -265,8 +258,6 @@ html[data-ui-mode="old"] .liquid-glass-backdrop,
   box-shadow:
     0 24px 64px -12px rgba(15, 23, 42, 0.34),
     0 4px 18px -4px rgba(14, 165, 233, 0.12);
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
 }
 
 .dark .liquid-glass-modal,
@@ -336,8 +327,6 @@ html[data-ui-mode="old"] .premium-keycode-backdrop,
   box-shadow:
     0 26px 70px -12px rgba(15, 23, 42, 0.36),
     0 0 0 1px rgba(15, 23, 42, 0.06);
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
 }
 
 .dark .premium-keycode-modal,
@@ -457,21 +446,47 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
   -webkit-backdrop-filter: none !important;
 }
 
-.liquid-acrylic-input,
-.premium-glass-input {
-  background: var(--cos-acrylic-strong);
-  border: 1px solid var(--cos-border);
-  box-shadow: var(--cos-shadow);
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-}
+@layer components {
+  .liquid-acrylic-input,
+  .premium-glass-input {
+    background: var(--cos-acrylic-strong);
+    border: 1px solid var(--cos-border);
+    box-shadow: var(--cos-shadow);
+  }
 
-.liquid-acrylic-tile {
-  background: var(--cos-acrylic-tile);
-  border: 1px solid var(--cos-border);
-  box-shadow: var(--cos-shadow);
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
+  .liquid-acrylic-tile {
+    background: var(--cos-acrylic-tile);
+    border: 1px solid var(--cos-border);
+    box-shadow: var(--cos-shadow);
+  }
+
+  .liquid-acrylic-strong {
+    background: var(--cos-acrylic-strong);
+    border: 1px solid var(--cos-border);
+    box-shadow: 0 14px 32px -12px rgba(15, 23, 42, 0.22);
+  }
+
+  .liquid-acrylic-button {
+    background: var(--cos-acrylic-tile);
+    border: 1px solid var(--cos-border);
+    box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.14);
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .liquid-acrylic-button:hover {
+    background: var(--cos-acrylic-strong);
+  }
+
+  .liquid-glass-pill {
+    background: var(--cos-acrylic-tile);
+    border: 1px solid var(--cos-border);
+    box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.14);
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .liquid-glass-pill:hover {
+    background: var(--cos-acrylic-strong);
+  }
 }
 
 /* Simple Faded Squircle Tile for Document / File Icon — Clean Light Varom UI (No Glassmorphism) */
@@ -491,170 +506,174 @@ html[data-ui-mode="sudharshan"] .premium-keycode-btn-secondary:hover {
 }
 
 /* =====================================================================
-   FAST 120FPS FOLDER POP-UP HOVER ELEVATION (Zero Bounce / Zero Lag)
+   FAST 120FPS FOLDER POP-UP HOVER ELEVATION (Zero Framer Transform Conflict)
+   Uses CSS individual `translate` + `scale` so it composes cleanly alongside
+   any Framer Motion entrance without snapping, fighting, or blurring text.
    ===================================================================== */
-.varom-ui-active .coloros-folder-card,
-.varom-ui-active .coloros17-note-card,
-.varom-ui-active .varom-os-note-card,
-.sudharshan-ui-active .coloros-folder-card,
-.sudharshan-ui-active .coloros17-note-card,
-.sudharshan-ui-active .varom-os-note-card {
-  position: relative;
-  isolation: isolate;
-  overflow: visible !important;
-  border-radius: 22px;
-  contain: layout style;
-  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
-  backface-visibility: hidden;
-  transition:
-    transform 0.095s cubic-bezier(0.2, 0, 0, 1),
-    border-color 0.095s ease,
-    box-shadow 0.095s ease;
-}
+@layer components {
+  .varom-ui-active .coloros-folder-card,
+  .varom-ui-active .coloros17-note-card,
+  .varom-ui-active .varom-os-note-card,
+  .sudharshan-ui-active .coloros-folder-card,
+  .sudharshan-ui-active .coloros17-note-card,
+  .sudharshan-ui-active .varom-os-note-card {
+    position: relative;
+    isolation: isolate;
+    transition:
+      translate 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+      scale 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.14s ease,
+      box-shadow 0.14s ease;
+  }
 
-.varom-ui-active .coloros-folder-card::before,
-.varom-ui-active .coloros17-note-card::before,
-.varom-ui-active .varom-os-note-card::before,
-.sudharshan-ui-active .coloros-folder-card::before,
-.sudharshan-ui-active .coloros17-note-card::before,
-.sudharshan-ui-active .varom-os-note-card::before {
-  display: none;
-  content: none;
-}
+  .varom-ui-active .coloros-folder-card::before,
+  .varom-ui-active .coloros17-note-card::before,
+  .varom-ui-active .varom-os-note-card::before,
+  .sudharshan-ui-active .coloros-folder-card::before,
+  .sudharshan-ui-active .coloros17-note-card::before,
+  .sudharshan-ui-active .varom-os-note-card::before {
+    display: none;
+    content: none;
+  }
 
-.varom-ui-active .coloros-folder-card::after,
-.varom-ui-active .coloros17-note-card::after,
-.varom-ui-active .varom-os-note-card::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  padding: 1.5px;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(
-    135deg,
-    rgba(56, 189, 248, 0.65) 0%,
-    rgba(59, 130, 246, 0.45) 55%,
-    rgba(99, 102, 241, 0.35) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.095s ease;
-}
+  .varom-ui-active .coloros-folder-card::after,
+  .varom-ui-active .coloros17-note-card::after,
+  .varom-ui-active .varom-os-note-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    padding: 1.5px;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 2;
+    background: linear-gradient(
+      135deg,
+      rgba(56, 189, 248, 0.65) 0%,
+      rgba(59, 130, 246, 0.45) 55%,
+      rgba(99, 102, 241, 0.35) 100%
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
 
-.varom-ui-active .coloros-folder-card[data-pointer-glow="true"],
-.varom-ui-active .coloros17-note-card[data-pointer-glow="true"],
-.varom-ui-active .varom-os-note-card[data-pointer-glow="true"] {
-  transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
-  z-index: 20;
-  border-color: rgba(56, 189, 248, 0.58) !important;
-  box-shadow: 0 14px 28px -10px rgba(14, 165, 233, 0.22);
-}
-
-.varom-ui-active .coloros-folder-card[data-pointer-glow="true"]::after,
-.varom-ui-active .coloros17-note-card[data-pointer-glow="true"]::after,
-.varom-ui-active .varom-os-note-card[data-pointer-glow="true"]::after {
-  opacity: 0.9;
-}
-
-.sudharshan-ui-active .coloros-folder-card::after,
-.sudharshan-ui-active .coloros17-note-card::after,
-.sudharshan-ui-active .varom-os-note-card::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  padding: 1.5px;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(
-    135deg,
-    rgba(251, 191, 36, 0.72) 0%,
-    rgba(245, 158, 11, 0.55) 55%,
-    rgba(217, 119, 6, 0.45) 100%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.095s ease;
-}
-
-.sudharshan-ui-active .coloros-folder-card[data-pointer-glow="true"],
-.sudharshan-ui-active .coloros17-note-card[data-pointer-glow="true"],
-.sudharshan-ui-active .varom-os-note-card[data-pointer-glow="true"] {
-  transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
-  z-index: 20;
-  border-color: rgba(251, 191, 36, 0.65) !important;
-  box-shadow: 0 14px 28px -10px rgba(245, 158, 11, 0.22);
-}
-
-.sudharshan-ui-active .coloros-folder-card[data-pointer-glow="true"]::after,
-.sudharshan-ui-active .coloros17-note-card[data-pointer-glow="true"]::after,
-.sudharshan-ui-active .varom-os-note-card[data-pointer-glow="true"]::after {
-  opacity: 0.9;
-}
-
-@media (any-hover: hover) {
-  .varom-ui-active .coloros-folder-card:hover,
-  .varom-ui-active .coloros17-note-card:hover,
-  .varom-ui-active .varom-os-note-card:hover,
-  .varom-ui-active .coloros-folder-card:focus-visible,
-  .varom-ui-active .coloros17-note-card:focus-visible {
-    transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
+  .varom-ui-active .coloros-folder-card[data-pointer-glow="true"],
+  .varom-ui-active .coloros17-note-card[data-pointer-glow="true"],
+  .varom-ui-active .varom-os-note-card[data-pointer-glow="true"] {
+    translate: 0 -4px;
+    scale: 1.014;
     z-index: 20;
-    border-color: rgba(56, 189, 248, 0.58) !important;
+    border-color: rgba(56, 189, 248, 0.58);
     box-shadow: 0 14px 28px -10px rgba(14, 165, 233, 0.22);
   }
 
-  .varom-ui-active .coloros-folder-card:hover::after,
-  .varom-ui-active .coloros17-note-card:hover::after,
-  .varom-ui-active .varom-os-note-card:hover::after,
-  .varom-ui-active .coloros-folder-card:focus-visible::after,
-  .varom-ui-active .coloros17-note-card:focus-visible::after {
+  .varom-ui-active .coloros-folder-card[data-pointer-glow="true"]::after,
+  .varom-ui-active .coloros17-note-card[data-pointer-glow="true"]::after,
+  .varom-ui-active .varom-os-note-card[data-pointer-glow="true"]::after {
     opacity: 0.9;
   }
 
-  .varom-ui-active .liquid-acrylic-bar:hover,
-  .varom-ui-active .liquid-acrylic-dock:hover {
-    border-color: rgba(56, 189, 248, 0.36);
+  .sudharshan-ui-active .coloros-folder-card::after,
+  .sudharshan-ui-active .coloros17-note-card::after,
+  .sudharshan-ui-active .varom-os-note-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    padding: 1.5px;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 2;
+    background: linear-gradient(
+      135deg,
+      rgba(251, 191, 36, 0.72) 0%,
+      rgba(245, 158, 11, 0.55) 55%,
+      rgba(217, 119, 6, 0.45) 100%
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.14s ease;
   }
 
-  .sudharshan-ui-active .coloros-folder-card:hover,
-  .sudharshan-ui-active .coloros17-note-card:hover,
-  .sudharshan-ui-active .varom-os-note-card:hover,
-  .sudharshan-ui-active .coloros-folder-card:focus-visible,
-  .sudharshan-ui-active .coloros17-note-card:focus-visible {
-    transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
+  .sudharshan-ui-active .coloros-folder-card[data-pointer-glow="true"],
+  .sudharshan-ui-active .coloros17-note-card[data-pointer-glow="true"],
+  .sudharshan-ui-active .varom-os-note-card[data-pointer-glow="true"] {
+    translate: 0 -4px;
+    scale: 1.014;
     z-index: 20;
-    border-color: rgba(251, 191, 36, 0.65) !important;
+    border-color: rgba(251, 191, 36, 0.65);
     box-shadow: 0 14px 28px -10px rgba(245, 158, 11, 0.22);
   }
 
-  .sudharshan-ui-active .coloros-folder-card:hover::after,
-  .sudharshan-ui-active .coloros17-note-card:hover::after,
-  .sudharshan-ui-active .varom-os-note-card:hover::after,
-  .sudharshan-ui-active .coloros-folder-card:focus-visible::after,
-  .sudharshan-ui-active .coloros17-note-card:focus-visible::after {
+  .sudharshan-ui-active .coloros-folder-card[data-pointer-glow="true"]::after,
+  .sudharshan-ui-active .coloros17-note-card[data-pointer-glow="true"]::after,
+  .sudharshan-ui-active .varom-os-note-card[data-pointer-glow="true"]::after {
     opacity: 0.9;
   }
 
-  .sudharshan-ui-active .liquid-acrylic-bar:hover,
-  .sudharshan-ui-active .liquid-acrylic-dock:hover {
-    border-color: rgba(245, 158, 11, 0.42);
+  @media (any-hover: hover) {
+    .varom-ui-active .coloros-folder-card:hover,
+    .varom-ui-active .coloros17-note-card:hover,
+    .varom-ui-active .varom-os-note-card:hover,
+    .varom-ui-active .coloros-folder-card:focus-visible,
+    .varom-ui-active .coloros17-note-card:focus-visible {
+      translate: 0 -4px;
+      scale: 1.014;
+      z-index: 20;
+      border-color: rgba(56, 189, 248, 0.58);
+      box-shadow: 0 14px 28px -10px rgba(14, 165, 233, 0.22);
+    }
+
+    .varom-ui-active .coloros-folder-card:hover::after,
+    .varom-ui-active .coloros17-note-card:hover::after,
+    .varom-ui-active .varom-os-note-card:hover::after,
+    .varom-ui-active .coloros-folder-card:focus-visible::after,
+    .varom-ui-active .coloros17-note-card:focus-visible::after {
+      opacity: 0.9;
+    }
+
+    .varom-ui-active .liquid-acrylic-bar:hover,
+    .varom-ui-active .liquid-acrylic-dock:hover {
+      border-color: rgba(56, 189, 248, 0.36);
+    }
+
+    .sudharshan-ui-active .coloros-folder-card:hover,
+    .sudharshan-ui-active .coloros17-note-card:hover,
+    .sudharshan-ui-active .varom-os-note-card:hover,
+    .sudharshan-ui-active .coloros-folder-card:focus-visible,
+    .sudharshan-ui-active .coloros17-note-card:focus-visible {
+      translate: 0 -4px;
+      scale: 1.014;
+      z-index: 20;
+      border-color: rgba(251, 191, 36, 0.65);
+      box-shadow: 0 14px 28px -10px rgba(245, 158, 11, 0.22);
+    }
+
+    .sudharshan-ui-active .coloros-folder-card:hover::after,
+    .sudharshan-ui-active .coloros17-note-card:hover::after,
+    .sudharshan-ui-active .varom-os-note-card:hover::after,
+    .sudharshan-ui-active .coloros-folder-card:focus-visible::after,
+    .sudharshan-ui-active .coloros17-note-card:focus-visible::after {
+      opacity: 0.9;
+    }
+
+    .sudharshan-ui-active .liquid-acrylic-bar:hover,
+    .sudharshan-ui-active .liquid-acrylic-dock:hover {
+      border-color: rgba(245, 158, 11, 0.42);
+    }
   }
 }
 
@@ -778,17 +797,17 @@ html[data-ui-mode="old"] [data-pdf-canvas="true"] {
   -webkit-tap-highlight-color: transparent !important;
 }
 
-html[data-ui-mode="old"] input:not([data-bare="true"]),
-html[data-ui-mode="old"] textarea,
-html[data-ui-mode="old"] select {
+html[data-ui-mode="old"] input:not([data-bare="true"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+html[data-ui-mode="old"] textarea:not([data-bare="true"]),
+html[data-ui-mode="old"] select:not([data-bare="true"]) {
   background-color: #111111 !important;
   color: #f4f4f5 !important;
   border: 1px solid rgba(39, 39, 42, 0.85) !important;
 }
 
-html[data-ui-mode="old"] input:not([data-bare="true"]):focus,
-html[data-ui-mode="old"] textarea:focus,
-html[data-ui-mode="old"] select:focus {
+html[data-ui-mode="old"] input:not([data-bare="true"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):focus,
+html[data-ui-mode="old"] textarea:not([data-bare="true"]):focus,
+html[data-ui-mode="old"] select:not([data-bare="true"]):focus {
   border-color: rgba(16, 185, 129, 0.65) !important;
   outline: none !important;
 }
@@ -942,17 +961,20 @@ html[data-ui-mode="old"] ::-webkit-scrollbar-thumb:hover {
 /* =====================================================================
    120FPS FAST POP-UP INTERACTION (NO SLOW JIGGLE / BOUNCE ON PC HOVER)
    ===================================================================== */
-.coloros-folder-card:active,
-.coloros17-note-card:active,
-.varom-os-note-card:active {
-  transform: translate3d(0, -1px, 0) scale3d(0.975, 0.975, 1) !important;
-  transition-duration: 0.06s !important;
-}
+@layer components {
+  .coloros-folder-card:active,
+  .coloros17-note-card:active,
+  .varom-os-note-card:active {
+    translate: 0 -1px;
+    scale: 0.982;
+    transition-duration: 0.08s;
+  }
 
-button:not(:disabled):active,
-.liquid-btn:not(:disabled):active {
-  transform: translate3d(0, 0, 0) scale3d(0.96, 0.96, 1);
-  transition-duration: 0.06s;
+  .liquid-btn:not(:disabled):active,
+  .interactive-btn:not(:disabled):active {
+    scale: 0.968;
+    transition-duration: 0.08s;
+  }
 }
 
 /* =====================================================================
@@ -970,7 +992,7 @@ button:not(:disabled):active,
 }
 
 .animate-fadeIn {
-  animation: fadeInSnappy 0.18s cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+  animation: fadeInSnappy 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 /* Opacity-only fade for fixed fullscreen modal backdrops (zero transform so
@@ -1000,7 +1022,7 @@ button:not(:disabled):active,
 }
 
 .animate-blur-transition {
-  animation: blurTransition 0.18s cubic-bezier(0.22, 1.24, 0.36, 1) forwards;
+  animation: blurTransition 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes errorShake {
@@ -1245,6 +1267,19 @@ body.modal-open #root {
   overflow: hidden !important;
 }
 
+.varom-ui-active .study-modal-box[data-mode="pdf"]:not([data-pip-active="true"]):not([data-fullscreen="true"]),
+.varom-ui-active .study-modal-box[data-mode="pdf"]:not([data-pip-active="true"])[data-fullscreen="false"] {
+  background-color: #FFFFFF !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 24px 60px -16px rgba(15, 23, 42, 0.24) !important;
+}
+
+.varom-ui-active .study-modal-box .study-pdf-wrapper,
+.varom-ui-active .study-modal-box[data-fullscreen="true"] .study-pdf-wrapper,
+.varom-ui-active .study-modal-box[data-fullscreen="true"] [data-pdf-wrapper="true"] {
+  background-color: #F4F7FC !important;
+}
+
 .study-modal-box:not([data-pip-active="true"])[data-fullscreen="true"]:not([data-rotated-landscape="true"]) {
   position: fixed !important;
   top: 0 !important;
@@ -1392,29 +1427,20 @@ body.modal-open #root {
 
 /* =====================================================================
    120 FPS HIGH-REFRESH GPU COMPOSITOR LOCK (.mode-120hz)
+   Avoid resting 3D transforms & perspective on text surfaces to keep
+   sub-pixel typography razor sharp and backdrop-filter glitch-free.
    ===================================================================== */
 .mode-120hz .coloros-folder-card,
 .mode-120hz .coloros17-note-card,
-.mode-120hz .varom-os-note-card,
-.mode-120hz .liquid-acrylic-dock,
-.mode-120hz .premium-glass-header,
-.mode-120hz .liquid-acrylic-bar {
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-  perspective: 1000px;
-}
-
-.mode-120hz .coloros-folder-card,
-.mode-120hz .coloros17-note-card,
 .mode-120hz .varom-os-note-card {
-  transition-duration: 0.095s;
-  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  transition-duration: 0.12s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .mode-120hz .animate-fadeIn,
 .mode-120hz .animate-blur-transition {
-  animation-duration: 0.11s;
-  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  animation-duration: 0.14s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2191,29 +2217,36 @@ html [data-video-modal="true"] .originos-glass-popover {
   background-color: #0f1420 !important;
 }
 
-/* Fast GPU-composited folder pop-up hover & tap feel (locked 120fps, zero JS hover conflict) */
-.sapro-portrait-folder,
-.old-ui-card-sheen,
-.sapro-fast-pop-card {
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-  transition: transform 0.095s cubic-bezier(0.2, 0, 0, 1), border-color 0.095s ease, box-shadow 0.095s ease, background-color 0.095s ease;
-}
-
-@media (any-hover: hover) {
-  .sapro-portrait-folder:hover,
-  .old-ui-card-sheen:hover,
-  .sapro-fast-pop-card:hover {
-    transform: translate3d(0, -4px, 0) scale3d(1.018, 1.018, 1);
-    z-index: 20;
+/* Fast GPU-composited folder pop-up hover & tap feel (locked 120fps, zero transform conflict) */
+@layer components {
+  .sapro-portrait-folder,
+  .old-ui-card-sheen,
+  .sapro-fast-pop-card {
+    transition:
+      translate 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+      scale 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.14s ease,
+      box-shadow 0.14s ease,
+      background-color 0.14s ease;
   }
-}
 
-.sapro-portrait-folder:active,
-.old-ui-card-sheen:active,
-.sapro-fast-pop-card:active {
-  transform: translate3d(0, 0, 0) scale3d(0.978, 0.978, 1);
-  transition-duration: 0.06s;
+  @media (any-hover: hover) {
+    .sapro-portrait-folder:hover,
+    .old-ui-card-sheen:hover,
+    .sapro-fast-pop-card:hover {
+      translate: 0 -4px;
+      scale: 1.014;
+      z-index: 20;
+    }
+  }
+
+  .sapro-portrait-folder:active,
+  .old-ui-card-sheen:active,
+  .sapro-fast-pop-card:active {
+    translate: 0 0;
+    scale: 0.984;
+    transition-duration: 0.08s;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

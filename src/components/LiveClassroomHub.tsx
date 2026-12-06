@@ -829,14 +829,14 @@ export const LiveClassroomHub: React.FC = () => {
             {upcomingSessions.map((session, idx) => (
               <motion.div
                 key={session.id}
-                initial={{ opacity: 0, y: 16, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ ...FLUID_SPRING, delay: Math.min(idx * 0.04, 0.24) }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.2), ease: [0.16, 1, 0.3, 1] }}
                 onClick={() => handleOpenClassDetails(session)}
                 className={
                   isSudharshanUi
-                    ? 'coloros-folder-card cv-auto rounded-[22px] bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75 p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-visible'
-                    : 'coloros-folder-card cv-auto rounded-[22px] liquid-acrylic-card p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-visible'
+                    ? 'coloros-folder-card rounded-[22px] bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75 p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-visible'
+                    : 'coloros-folder-card rounded-[22px] liquid-acrylic-card p-4 flex flex-col justify-between gap-4 cursor-pointer overflow-visible'
                 }
               >
                 <div className="space-y-3 relative z-10">

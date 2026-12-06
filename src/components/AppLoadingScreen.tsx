@@ -16,9 +16,9 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
   isReady = true
 }) => {
   const { uiMode } = useStudy();
-  const isVaromUi = uiMode === 'sudharshan';
+  const isSudharshanUi = uiMode === 'sudharshan';
   const isGriffinOs = uiMode === 'old';
-  const [progress, setProgress] = useState(32);
+  const [progress, setProgress] = useState(55);
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
   const completedRef = useRef(false);
@@ -31,13 +31,11 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    const p1 = window.setTimeout(() => setProgress(78), 140);
-    const p2 = window.setTimeout(() => setProgress(100), 320);
-    const minTimer = window.setTimeout(() => setMinDelayDone(true), 420);
+    const p1 = window.setTimeout(() => setProgress(100), 60);
+    const minTimer = window.setTimeout(() => setMinDelayDone(true), 120);
 
     return () => {
       window.clearTimeout(p1);
-      window.clearTimeout(p2);
       window.clearTimeout(minTimer);
       if (skipTimerRef.current !== null) {
         window.clearTimeout(skipTimerRef.current);
@@ -53,7 +51,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       if (completedRef.current) return;
       completedRef.current = true;
       onCompleteRef.current();
-    }, 150);
+    }, 100);
 
     return () => window.clearTimeout(doneTimer);
   }, [minDelayDone, isReady]);
@@ -69,7 +67,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       if (completedRef.current) return;
       completedRef.current = true;
       onSkipRef.current();
-    }, 80);
+    }, 50);
   };
 
   const outerContainerStyle: React.CSSProperties = {
@@ -83,16 +81,16 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     padding: '24px',
     boxSizing: 'border-box',
     overflow: 'hidden',
-    backgroundColor: isGriffinOs ? '#020504' : isVaromUi ? '#050507' : '#ECF4FC',
-    color: isGriffinOs || isVaromUi ? '#FAFAFA' : '#14171F',
+    backgroundColor: isGriffinOs ? '#020504' : isSudharshanUi ? '#050507' : '#ECF4FC',
+    color: isGriffinOs || isSudharshanUi ? '#FAFAFA' : '#14171F',
     opacity: isDismissing ? 0 : 1,
-    transition: 'opacity 0.14s cubic-bezier(0.2, 0, 0, 1)',
+    transition: 'opacity 0.1s cubic-bezier(0.16, 1, 0.3, 1)',
     pointerEvents: isDismissing ? 'none' : 'auto'
   };
 
   const spinnerColorClass = isGriffinOs
     ? 'border-emerald-400 border-t-transparent'
-    : isVaromUi
+    : isSudharshanUi
     ? 'border-amber-400 border-t-transparent'
     : 'border-sky-600 border-t-transparent';
 
@@ -107,7 +105,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
           className={`w-16 h-16 rounded-2xl overflow-hidden p-1 ${
             isGriffinOs
               ? 'bg-[#090F0D] border border-emerald-500/35'
-              : isVaromUi
+              : isSudharshanUi
               ? 'bg-[#0E1015] border border-amber-500/30'
               : 'bg-white border border-slate-200/90 shadow-sm'
           }`}
@@ -124,7 +122,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
         <div className="space-y-1.5 w-full">
           <h1
             className={`text-xl font-extrabold tracking-tight ${
-              isGriffinOs || isVaromUi ? 'text-white' : 'text-[#14171F]'
+              isGriffinOs || isSudharshanUi ? 'text-white' : 'text-[#14171F]'
             }`}
           >
             Study Alpha{' '}
@@ -132,7 +130,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
               className={
                 isGriffinOs
                   ? 'text-emerald-400'
-                  : isVaromUi
+                  : isSudharshanUi
                   ? 'text-amber-400'
                   : 'text-[#1A73E8]'
               }
@@ -146,7 +144,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
             />
             <span
               className={`text-xs font-medium ${
-                isGriffinOs || isVaromUi ? 'text-zinc-400' : 'text-slate-500'
+                isGriffinOs || isSudharshanUi ? 'text-zinc-400' : 'text-slate-500'
               }`}
             >
               Loading...
@@ -156,18 +154,18 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
 
         <div
           className={`w-40 mx-auto h-1 rounded-full overflow-hidden ${
-            isGriffinOs || isVaromUi ? 'bg-white/10' : 'bg-slate-200/90'
+            isGriffinOs || isSudharshanUi ? 'bg-white/10' : 'bg-slate-200/90'
           }`}
         >
           <div
             style={{
               width: `${progress}%`,
-              transition: 'width 0.18s cubic-bezier(0.2, 0, 0, 1)'
+              transition: 'width 0.12s cubic-bezier(0.16, 1, 0.3, 1)'
             }}
             className={`h-full rounded-full ${
               isGriffinOs
                 ? 'bg-emerald-400'
-                : isVaromUi
+                : isSudharshanUi
                 ? 'bg-amber-400'
                 : 'bg-[#1A73E8]'
             }`}

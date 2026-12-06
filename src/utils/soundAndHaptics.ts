@@ -113,7 +113,7 @@ export function playSound(
   if (!enabled || typeof window === 'undefined') return;
   try {
     const perfNow = performance.now();
-    if ((type === 'click' || type === 'pop' || type === 'water') && perfNow - lastWaterDropAt < 28) {
+    if ((type === 'click' || type === 'pop' || type === 'water') && perfNow - lastWaterDropAt < 75) {
       return;
     }
     const ctx = getSharedAudioContext();

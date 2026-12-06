@@ -11,6 +11,11 @@ import {
 } from '../utils/cloudFileStorage';
 import { triggerDirectMaterialDownload } from '../utils/directDownloadService';
 import { useModalScrollLock } from '../utils/useModalScrollLock';
+import {
+  isSafeHttpUrl,
+  normalizeCloudStorageDirectUrl,
+  sanitizeInputUrl
+} from '../utils/driveUtils';
 
 interface StudyPhotoPreviewModalProps {
   material: StudyMaterial;
@@ -25,8 +30,11 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
   const isOldUi = uiMode === 'old';
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [useProxyFallback, setUseProxyFallback] = useState(false);
 
-  const rawUrl = material.driveUrl || material.pdfUrl || material.thumbnailUrl || '';
+  const rawUrl = normalizeCloudStorageDirectUrl(
+    sanitizeInputUrl(material.driveUrl || material.pdfUrl || material.thumbnailUrl || '')
+  );
   const isCloudPhoto = isCloudFileUrl(rawUrl);
   const [resolvedCloudUrl, setResolvedCloudUrl] = useState<string>(() =>
     isCloudPhoto ? getCloudFileObjectUrlSync(rawUrl)?.objectUrl || '' : ''
@@ -38,6 +46,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
   useEffect(() => {
     setIsLoaded(false);
     setHasError(false);
+    setUseProxyFallback(false);
     if (!isCloudPhoto) {
       setResolvedCloudUrl('');
       setIsResolvingCloud(false);
@@ -101,8 +110,12 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
     return url.replace(/\/view.*$/, '/preview').replace(/\/preview.*$/, '/preview');
   };
 
-  const resolvedPhotoUrl = isCloudPhoto ? resolvedCloudUrl : resolveDrivePreviewUrl(rawUrl);
-  const isDriveEmbed = !isCloudPhoto && resolvedPhotoUrl.includes('drive.google.com');
+  const basePhotoUrl = isCloudPhoto ? resolvedCloudUrl : resolveDrivePreviewUrl(rawUrl);
+  const isDriveEmbed = !isCloudPhoto && basePhotoUrl.includes('drive.google.com');
+  const resolvedPhotoUrl =
+    !isCloudPhoto && !isDriveEmbed && useProxyFallback && isSafeHttpUrl(basePhotoUrl)
+      ? `/api/media/proxy?url=${encodeURIComponent(basePhotoUrl)}`
+      : basePhotoUrl;
 
   return createPortal(
     <div
@@ -120,7 +133,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
         className={`relative w-full overflow-hidden flex flex-col ${
           isOldUi
             ? 'h-[100dvh] bg-[#090d16] text-white'
-            : 'max-w-4xl h-[86dvh] rounded-[22px] bg-[#0B0F19] border border-white/15 shadow-2xl text-white'
+            : 'max-w-4xl h-[86dvh] rounded-[22px] bg-white dark:bg-[#0B0F19] border border-black/[0.08] dark:border-white/15 shadow-2xl text-[#14171F] dark:text-white'
         }`}
       >
         {/* Header: Title + Download + Close */}
@@ -128,14 +141,22 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
           className={`h-13 px-4 sm:px-5 flex items-center justify-between gap-3 shrink-0 ${
             isOldUi
               ? 'bg-[#090d16] border-b border-zinc-800/90'
-              : 'bg-[#0F1523] border-b border-white/10'
+              : 'bg-white/95 dark:bg-[#0F1523] border-b border-black/[0.08] dark:border-white/10'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <ImageIcon
-              className={`w-4 h-4 shrink-0 ${isOldUi ? 'text-emerald-400' : 'text-sky-400'}`}
+              className={`w-4 h-4 shrink-0 ${
+                isOldUi ? 'text-emerald-400' : 'text-sky-600 dark:text-sky-400'
+              }`}
             />
-            <h2 className="text-xs sm:text-sm font-bold truncate text-white">{material.title}</h2>
+            <h2
+              className={`text-xs sm:text-sm font-bold truncate ${
+                isOldUi ? 'text-white' : 'text-[#14171F] dark:text-white'
+              }`}
+            >
+              {material.title}
+            </h2>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -148,7 +169,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
                 className={
                   isOldUi
                     ? 'no-liquid h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/35 text-emerald-300 hover:text-black inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors'
-                    : 'no-liquid w-8 h-8 rounded-full bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition'
+                    : 'no-liquid w-8 h-8 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-700 dark:text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition'
                 }
               >
                 <Download className="w-4 h-4" />
@@ -163,7 +184,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
               className={
                 isOldUi
                   ? 'no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-rose-600 border border-zinc-700/80 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0'
-                  : 'no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer transition shrink-0'
+                  : 'no-liquid w-9 h-9 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-rose-500 text-[#14171F] dark:text-white hover:text-white flex items-center justify-center cursor-pointer transition shrink-0'
               }
             >
               <X className="w-4 h-4" />
@@ -174,7 +195,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
         {/* Photo Canvas */}
         <div
           className={`relative flex-1 w-full overflow-auto flex items-center justify-center p-3 sm:p-5 ${
-            isOldUi ? 'bg-[#06090e]' : 'bg-[#070A12]'
+            isOldUi ? 'bg-[#06090e]' : 'bg-[#F4F7FC] dark:bg-[#070A12]'
           }`}
         >
           {isDriveEmbed ? (
@@ -191,7 +212,13 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
               alt={material.title}
               referrerPolicy="no-referrer"
               onLoad={() => setIsLoaded(true)}
-              onError={() => setHasError(true)}
+              onError={() => {
+                if (!isCloudPhoto && !useProxyFallback && isSafeHttpUrl(basePhotoUrl)) {
+                  setUseProxyFallback(true);
+                  return;
+                }
+                setHasError(true);
+              }}
               className={`max-w-full max-h-full object-contain rounded-xl transition-opacity duration-200 ${
                 isLoaded ? 'opacity-100' : 'opacity-0'
               }`}

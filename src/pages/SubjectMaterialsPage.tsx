@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { createPortal } from 'react-dom';
+import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { StudyMaterial } from '../types';
 import { SubfolderFormatDp } from '../components/FolderIcon';
@@ -30,8 +31,10 @@ import {
   Download,
   X,
   Image as ImageIcon,
-  UploadCloud
+  UploadCloud,
+  Clock
 } from 'lucide-react';
+import { useModalScrollLock } from '../utils/useModalScrollLock';
 import { DeviceAccessKeyModal } from '../components/DeviceAccessKeyModal';
 import { ExclusiveVideoUploadModal } from '../components/ExclusiveVideoUploadModal';
 import {
@@ -92,7 +95,7 @@ const MPS_GLASS_DPS: Record<string, string> = {
   sample_papers: MPS_GLASS_SOURCES.sample_papers.fallback
 };
 
-const FAST_EASE = [0.2, 0, 0, 1] as const;
+const FAST_EASE = [0.16, 1, 0.3, 1] as const;
 
 const VideoPictureDurationLabel: React.FC<{
   url?: string;
@@ -158,6 +161,18 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const [exclusiveCategory, setExclusiveCategory] = useState<'corn' | 'leaks' | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
+  const [comingSoonMaterial, setComingSoonMaterial] = useState<StudyMaterial | null>(null);
+
+  useModalScrollLock(Boolean(comingSoonMaterial));
+
+  useEffect(() => {
+    if (!comingSoonMaterial) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setComingSoonMaterial(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [comingSoonMaterial]);
 
   const [isExclusiveLocked, setIsExclusiveLocked] = useState<boolean>(() => {
     if (isAdmin) return false;
@@ -553,6 +568,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     }
   };
 
+  const handleOpenNoteComingSoon = (mat: StudyMaterial) => {
+    playSound('pop', soundEnabled);
+    triggerHaptic('light', hapticsEnabled);
+    setComingSoonMaterial(mat);
+  };
+
   const handleDownloadMaterial = (e: React.MouseEvent, mat: StudyMaterial) => {
     e.stopPropagation();
 
@@ -564,7 +585,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
     void triggerDirectMaterialDownload(mat).then((result) => {
       if (result.ok) {
-        showToast(result.message || `Saved "${result.filename}"`, 'success');
+        showToast(result.message || `Downloaded "${result.filename}"`, 'success');
       } else {
         showToast(result.message || `Could not download "${mat.title}".`, 'error');
       }
@@ -622,11 +643,121 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     return null;
   }
 
+  const isSudharshanMode = uiMode === 'sudharshan';
+  const comingSoonPopup = comingSoonMaterial
+    ? (() => {
+        const popupNode = (
+          <div
+            data-modal-root="true"
+            data-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setComingSoonMaterial(null);
+            }}
+            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 select-none overflow-hidden overscroll-none"
+          >
+            <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: FAST_EASE }}
+              data-modal-card="true"
+              className={`relative z-10 my-auto w-full max-w-sm rounded-[24px] p-6 space-y-4 text-center ${
+                isOldUi
+                  ? 'bg-[#111111] border border-emerald-500/40 text-zinc-100 shadow-[0_24px_64px_rgba(0,0,0,0.94)]'
+                  : isSudharshanMode
+                  ? 'bg-[#0E1015] border border-amber-500/35 text-white shadow-[0_24px_64px_rgba(0,0,0,0.92)]'
+                  : 'liquid-glass-modal text-[#14171F]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setComingSoonMaterial(null)}
+                aria-label="Close"
+                className={`no-liquid absolute top-3.5 right-3.5 w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  isOldUi
+                    ? 'bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white'
+                    : isSudharshanMode
+                    ? 'bg-[#161922] hover:bg-[#1E2230] border border-white/10 text-zinc-400 hover:text-white'
+                    : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[#5A6275] hover:text-[#14171F]'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div
+                className={`w-12 h-12 mx-auto rounded-2xl flex items-center justify-center border ${
+                  isOldUi
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400'
+                    : isSudharshanMode
+                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                    : 'bg-sky-50 border-sky-200 text-[#1A73E8]'
+                }`}
+              >
+                <Clock className="w-5 h-5" />
+              </div>
+
+              <div className="space-y-1.5">
+                <h3
+                  className={`text-xl font-extrabold tracking-tight ${
+                    isOldUi || isSudharshanMode ? 'text-white' : 'text-[#14171F]'
+                  }`}
+                >
+                  Coming Soon
+                </h3>
+                <p
+                  className={`text-xs leading-relaxed ${
+                    isOldUi || isSudharshanMode ? 'text-zinc-400' : 'text-[#5A6275]'
+                  }`}
+                >
+                  In-app note viewer is coming soon. You can tap Download to get{' '}
+                  <span className="font-semibold">{comingSoonMaterial.title}</span> directly on your device.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    const targetMat = comingSoonMaterial;
+                    setComingSoonMaterial(null);
+                    handleDownloadMaterial(e, targetMat);
+                  }}
+                  className={`no-liquid flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                    isOldUi
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black uppercase tracking-wide'
+                      : isSudharshanMode
+                      ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#09090B] font-extrabold'
+                      : 'bg-gradient-to-r from-sky-500 to-blue-600 text-white'
+                  }`}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setComingSoonMaterial(null)}
+                  className={`no-liquid py-2.5 px-4 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
+                    isOldUi
+                      ? 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                      : isSudharshanMode
+                      ? 'bg-[#161922] hover:bg-[#1E2230] border-white/10 text-zinc-300'
+                      : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-[#475569]'
+                  }`}
+                >
+                  Close
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        );
+        return typeof document !== 'undefined' ? createPortal(popupNode, document.body) : popupNode;
+      })()
+    : null;
+
   if (isOldUi) {
     return (
       <div
         key={selectedSubjectId}
-        style={{ willChange: 'transform, opacity' }}
         className="space-y-5 pb-12 max-w-7xl mx-auto select-none font-sans text-zinc-100"
       >
         {/* StudyPanda Cascading Directory Breadcrumb & Actions Bar */}
@@ -753,15 +884,13 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           </div>
         </div>
 
-        {/* Exclusive Category Selection / Subfolder Grid / Materials List with smooth GPU AnimatePresence */}
-        <AnimatePresence mode="wait" initial={false}>
+        {/* Exclusive Category Selection / Subfolder Grid / Materials List with instant smooth entrance */}
         {isExclusiveSubject && !exclusiveCategory ? (
           <motion.div
             key="old-exclusive-cats"
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.1, ease: FAST_EASE }}
+            transition={{ duration: 0.14, ease: FAST_EASE }}
             className="space-y-4"
           >
             <div className="flex items-center justify-between px-1">
@@ -781,9 +910,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               ].map((cat) => (
                 <motion.div
                   key={cat.id}
-                  initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.11, ease: FAST_EASE }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.14, ease: FAST_EASE }}
                   onClick={() => {
                     playSound('pop', soundEnabled);
                     setExclusiveCategory(cat.id);
@@ -825,10 +954,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           /* Subfolder Directory — Rectangle-Shaped Cards with Curved Edges (.sapro-folder-grid) */
           <motion.div
             key={`old-subfolders-${safeSubjectId}-${exclusiveCategory || 'main'}`}
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.1, ease: FAST_EASE }}
+            transition={{ duration: 0.14, ease: FAST_EASE }}
             className="space-y-4"
           >
             <div className="flex items-center justify-between px-1">
@@ -853,9 +981,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 return (
                   <motion.div
                     key={sf.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ duration: 0.11, ease: FAST_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.14, ease: FAST_EASE }}
                     onClick={() => handleSelectSubFolder(sf.id)}
                     className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer"
                   >
@@ -907,7 +1035,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               <div className="space-y-3">
                 {/* StudyPanda Animated Subfolder Quick Switcher */}
                 <ElasticScrollRow className="pb-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex isolate relative items-center gap-2">
                     {currentSubFolders.map((sf) => {
                       const isActive = sf.id === selectedSubFolderId;
                       return (
@@ -955,7 +1083,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 {/* StudyPanda Animated Chapter Filter Tabs */}
                 {chapters.length > 0 && (
                   <ElasticScrollRow className="pb-1">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex isolate relative items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setSelectedChapter('all')}
@@ -1050,16 +1178,14 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   return (
                   <motion.div
                     key={mat.id}
-                    initial={{ opacity: 0, y: 12, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ duration: 0.24, delay: Math.min(idx * 0.03, 0.22), ease: [0.16, 1, 0.36, 1] }}
-                    whileHover={{ y: -4 }}
-                    whileTap={{ scale: 0.985 }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.2, delay: Math.min(idx * 0.025, 0.18), ease: [0.16, 1, 0.3, 1] }}
                     onClick={() => handleOpenMaterial(mat)}
                     onMouseEnter={warmLecture}
                     onFocus={warmLecture}
                     onTouchStart={warmLecture}
-                    className="group old-ui-card-sheen h-full min-w-0 flex flex-col rounded-[16px] sm:rounded-[22px] bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] overflow-hidden cursor-pointer transition-all duration-200"
+                    className="group old-ui-card-sheen h-full min-w-0 flex flex-col rounded-[16px] sm:rounded-[22px] bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] overflow-hidden cursor-pointer"
                   >
                     <div className="relative aspect-video w-full overflow-hidden bg-black flex items-center justify-center border-b border-zinc-800/70">
                       <LectureThumbnail
@@ -1156,13 +1282,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 {visibleMaterials.map((mat, idx) => (
                   <motion.div
                     key={mat.id}
-                    initial={{ opacity: 0, y: 12, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ duration: 0.24, delay: Math.min(idx * 0.03, 0.22), ease: [0.16, 1, 0.36, 1] }}
-                    whileHover={{ y: -4 }}
-                    whileTap={{ scale: 0.985 }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.14, ease: FAST_EASE }}
                     onClick={() => handleOpenMaterial(mat)}
-                    className="group old-ui-card-sheen flex flex-col rounded-[18px] sm:rounded-[22px] bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] overflow-hidden cursor-pointer transition-all duration-200"
+                    className="group old-ui-card-sheen flex flex-col rounded-[18px] sm:rounded-[22px] bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] overflow-hidden cursor-pointer"
                   >
                     <div className="aspect-[4/3] w-full overflow-hidden bg-black border-b border-zinc-800/70">
                       <ProgressiveFolderImage
@@ -1170,7 +1294,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         fallbackSrc="/liquid-glass-photos-dp.jpg"
                         alt={mat.title}
                         priority={idx < 4 ? 'high' : 'auto'}
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        className="w-full h-full object-cover transition-transform duration-200 ease-out group-hover:scale-105"
                       />
                     </div>
                     <div className="p-3.5 flex flex-col justify-between flex-1 space-y-3">
@@ -1250,12 +1374,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   return (
                     <motion.div
                       key={mat.id}
-                      initial={{ opacity: 0, y: 12, scale: 0.985 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ duration: 0.24, delay: Math.min(idx * 0.028, 0.2), ease: [0.16, 1, 0.36, 1] }}
-                      whileHover={{ y: -4 }}
-                      whileTap={{ scale: 0.985 }}
-                      onClick={() => handleOpenMaterial(mat)}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.14, ease: FAST_EASE }}
+                      onClick={() => (showPdfEmojiDp ? handleOpenNoteComingSoon(mat) : handleOpenMaterial(mat))}
                       onMouseEnter={() => {
                         if (showPdfEmojiDp) {
                           prefetchPdfStream(matRawUrl);
@@ -1275,7 +1397,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           prefetchDriveVideoResolve(matRawUrl);
                         }
                       }}
-                      className="group old-ui-card-sheen flex flex-col justify-between rounded-[18px] sm:rounded-[22px] bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-4 cursor-pointer transition-all duration-200"
+                      className="group old-ui-card-sheen flex flex-col justify-between rounded-[18px] sm:rounded-[22px] bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-4 cursor-pointer"
                     >
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider text-zinc-400">
@@ -1322,12 +1444,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleOpenMaterial(mat);
+                            if (showPdfEmojiDp) {
+                              handleOpenNoteComingSoon(mat);
+                            } else {
+                              handleOpenMaterial(mat);
+                            }
                           }}
                           className="no-liquid flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wide text-black bg-emerald-500 group-hover:bg-emerald-400 py-2 px-3.5 rounded-xl cursor-pointer transition-colors shadow-[0_4px_12px_rgba(16,185,129,0.2)]"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>Study</span>
+                          <span>{showPdfEmojiDp ? 'Open Note' : 'Study'}</span>
                           <ArrowRight className="w-3.5 h-3.5 stroke-[3]" />
                         </button>
 
@@ -1335,10 +1461,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           type="button"
                           onClick={(e) => handleDownloadMaterial(e, mat)}
                           className="no-liquid inline-flex items-center justify-center gap-1.5 text-xs font-bold py-2 px-3 rounded-xl bg-zinc-900 hover:bg-emerald-500/15 border border-zinc-800 hover:border-emerald-500/45 text-zinc-300 hover:text-emerald-400 cursor-pointer transition-colors"
-                          title="Direct Download"
+                          title="Download"
                         >
                           <Download className="w-3.5 h-3.5 shrink-0" />
-                          <span>Save</span>
+                          <span>Download</span>
                         </button>
 
                         {isAdmin && (
@@ -1367,7 +1493,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => prev + 24)}
-                  className="no-liquid rounded-full bg-zinc-900 border border-emerald-500/35 hover:bg-emerald-500 hover:text-black text-emerald-400 px-6 py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer transition-all shadow-[0_0_15px_rgba(16,185,129,0.16)]"
+                  className="no-liquid rounded-full bg-zinc-900 border border-emerald-500/35 hover:bg-emerald-500 hover:text-black text-emerald-400 px-6 py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors duration-150 shadow-[0_0_15px_rgba(16,185,129,0.16)]"
                 >
                   Show More ({activeMaterials.length - visibleCount} remaining)
                 </button>
@@ -1375,7 +1501,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             )}
           </motion.div>
         )}
-        </AnimatePresence>
 
         {isAdmin && (
           <ExclusiveVideoUploadModal
@@ -1388,6 +1513,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             availableSubFolders={currentSubFolders.map((sf) => ({ id: sf.id, title: sf.title }))}
           />
         )}
+
+        {comingSoonPopup}
       </div>
     );
   }
@@ -1397,7 +1524,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   return (
     <div
       key={selectedSubjectId}
-      style={{ willChange: 'transform, opacity' }}
       className="space-y-5 pb-12 max-w-7xl mx-auto select-none px-1 sm:px-0 relative"
     >
       {/* Directory Navigation Bar */}
@@ -1622,14 +1748,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       </div>
 
       <div>
-        <AnimatePresence mode="wait" initial={false}>
         {isExclusiveSubject && !exclusiveCategory ? (
           <motion.div
             key="exclusive-categories-grid"
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.1, ease: FAST_EASE }}
+            transition={{ duration: 0.14, ease: FAST_EASE }}
             className="space-y-4"
           >
             <div className="flex items-center justify-between px-1">
@@ -1652,9 +1776,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 <motion.div
                   key={cat.id}
                   data-cursor-target="card"
-                  initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.11, ease: FAST_EASE }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.14, ease: FAST_EASE }}
                   onClick={() => {
                     playSound('pop', soundEnabled);
                     triggerHaptic('light', hapticsEnabled);
@@ -1711,10 +1835,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           /* SUBFOLDER DIRECTORY — Simple Faded Blurred Image + File Format Emoji DPs */
           <motion.div
             key={`subfolder-grid-${safeSubjectId}-${exclusiveCategory || 'main'}`}
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.1, ease: FAST_EASE }}
+            transition={{ duration: 0.14, ease: FAST_EASE }}
             className="space-y-4"
           >
             <div className="flex items-center justify-between px-1">
@@ -1743,9 +1866,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 return (
                   <motion.div
                     key={sf.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ duration: 0.11, ease: FAST_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.14, ease: FAST_EASE }}
                     data-cursor-target="card"
                     onClick={() => handleSelectSubFolder(sf.id)}
                     className={`group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${
@@ -1812,7 +1935,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               <>
                 <ElasticScrollRow className="pb-1">
                   <div
-                    className={`inline-flex items-center gap-1.5 p-1 rounded-full ${
+                    className={`inline-flex isolate relative items-center gap-1.5 p-1 rounded-full ${
                       isSudharshanUi
                         ? 'bg-[#0E1015] border border-amber-500/20'
                         : 'liquid-acrylic-bar'
@@ -1888,7 +2011,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   {chapters.length > 0 && (
                     <ElasticScrollRow className="py-0.5">
                       <div
-                        className={`inline-flex items-center gap-1.5 p-1 rounded-full ${
+                        className={`inline-flex isolate relative items-center gap-1.5 p-1 rounded-full ${
                           isSudharshanUi
                             ? 'bg-[#0E1015] border border-amber-500/20'
                             : 'liquid-acrylic-bar'
@@ -2087,9 +2210,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   return (
                     <motion.div
                       key={mat.id}
-                      initial={{ opacity: 0, y: isLowEndDevice ? 2 : 14, scale: isLowEndDevice ? 1 : 0.96 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={isLowEndDevice ? { duration: 0.12 } : { ...CARD_SPRING_DELAY(idx) }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={CARD_SPRING_DELAY(idx)}
                       data-cursor-target="card"
                       onClick={() => handleOpenMaterial(mat)}
                       onMouseEnter={warmLecture}
@@ -2102,7 +2225,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       }`}
                     >
                       <div
-                        className={`relative z-10 aspect-video w-full overflow-hidden flex items-center justify-center ${
+                        className={`relative z-10 aspect-video w-full rounded-t-2xl sm:rounded-t-[20px] overflow-hidden flex items-center justify-center ${
                           isSudharshanUi ? 'bg-[#141720]' : 'bg-slate-900'
                         }`}
                       >
@@ -2214,9 +2337,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 {visibleMaterials.map((mat, idx) => (
                   <motion.div
                     key={mat.id}
-                    initial={{ opacity: 0, y: 16, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ ...CARD_SPRING_DELAY(idx) }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={CARD_SPRING_DELAY(idx)}
                     data-cursor-target="card"
                     onClick={() => handleOpenMaterial(mat)}
                     className={`group relative flex flex-col rounded-[20px] overflow-visible cursor-pointer coloros-folder-card coloros17-note-card ${
@@ -2234,7 +2357,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         src={mat.thumbnailUrl || mat.driveUrl || mat.pdfUrl || MPS_GLASS_SOURCES.notes.fallback}
                         alt={mat.title}
                         priority={idx < 4 ? 'high' : 'auto'}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 ease-out"
                       />
                     </div>
                     <div className="relative z-10 p-4 flex flex-col justify-between flex-1 space-y-3">
@@ -2331,11 +2454,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   return (
                     <motion.div
                       key={mat.id}
-                      initial={{ opacity: 0, y: isLowEndDevice ? 2 : 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={isLowEndDevice ? { duration: 0.08 } : { ...CARD_SPRING_DELAY(idx) }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={CARD_SPRING_DELAY(idx)}
                       data-cursor-target="card"
-                      onClick={() => handleOpenMaterial(mat)}
+                      onClick={() => (showPdfEmojiDp ? handleOpenNoteComingSoon(mat) : handleOpenMaterial(mat))}
                       onMouseEnter={() => {
                         if (showPdfEmojiDp) {
                           prefetchPdfStream(matRawUrl);
@@ -2447,7 +2570,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleOpenMaterial(mat);
+                            if (showPdfEmojiDp) {
+                              handleOpenNoteComingSoon(mat);
+                            } else {
+                              handleOpenMaterial(mat);
+                            }
                           }}
                           className={`open-doc flex-1 inline-flex items-center justify-center gap-1.5 text-xs py-2.5 px-4 rounded-xl cursor-pointer ${
                             isSudharshanUi
@@ -2467,14 +2594,14 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                               ? 'bg-[#141720] border-amber-500/25 hover:border-amber-400/60 text-zinc-200 hover:text-amber-300'
                               : 'bg-white border-slate-200/90 hover:border-sky-400 text-[#14171F] hover:text-[#1A73E8]'
                           }`}
-                          title="Download / Save"
+                          title="Download"
                         >
                           <Download
                             className={`w-3.5 h-3.5 shrink-0 ${
                               isSudharshanUi ? 'text-amber-400' : 'text-[#1A73E8]'
                             }`}
                           />
-                          <span>Save</span>
+                          <span>Download</span>
                         </button>
 
                         {isAdmin && (
@@ -2520,7 +2647,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             )}
           </motion.div>
         )}
-        </AnimatePresence>
       </div>
 
       {isAdmin && (
@@ -2546,13 +2672,15 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
           targetTitle={pendingMaterial?.title}
         />
       )}
+
+      {comingSoonPopup}
     </div>
   );
 };
 
 function CARD_SPRING_DELAY(_idx: number) {
   return {
-    duration: 0.11,
-    ease: [0.2, 0, 0, 1] as const
+    duration: 0.14,
+    ease: [0.16, 1, 0.3, 1] as const
   };
 }

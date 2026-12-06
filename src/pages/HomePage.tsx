@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { EXTRA_BATCH_DPS } from '../data/initialData';
 import {
@@ -71,8 +71,8 @@ const CATEGORY_TABS = [
   'Social Science & IT'
 ];
 
-const FAST_EASE = [0.2, 0, 0, 1] as const;
-const CARD_SPRING = { duration: 0.12, ease: FAST_EASE };
+const FAST_EASE = [0.16, 1, 0.3, 1] as const;
+const CARD_SPRING = { duration: 0.14, ease: FAST_EASE };
 const GPU_VIEW_EASE = FAST_EASE;
 
 const AARAMBH_CORE_SUBJECT_IDS = new Set([
@@ -584,10 +584,9 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [batchSubjectList, searchQuery, effectiveBatchView, selectedCategory]);
 
   const gpuViewMotion = {
-    initial: { opacity: 0, y: 8 },
+    initial: { opacity: 0, y: 6 },
     animate: { opacity: 1, y: 0 },
-    exit: { opacity: 0, y: -6 },
-    transition: { duration: 0.11, ease: GPU_VIEW_EASE }
+    transition: { duration: 0.14, ease: GPU_VIEW_EASE }
   };
 
   const parentBreadcrumbInfo = useMemo(() => {
@@ -625,8 +624,8 @@ export const HomePage: React.FC<HomePageProps> = ({
       {subBatchFolders.map((sb) => (
         <motion.div
           key={sb.id}
-          initial={{ opacity: 0, y: 8, scale: 0.985 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
           transition={CARD_SPRING}
           onClick={() => handleOpenBatch(sb.id)}
           className={`sapro-fast-pop-card group relative rounded-[28px] overflow-hidden cursor-pointer flex flex-col justify-between ${
@@ -644,7 +643,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               fallbackSrc="/aarambh-batch.jpeg"
               alt={sb.title}
               priority="high"
-              className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-100"
+              className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
             />
 
             {/* Bottom-Left Hinglish Pill */}
@@ -749,12 +748,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   if (isOldUi) {
     return (
       <div className="space-y-6 pb-16 md:pb-8 max-w-7xl mx-auto select-none font-sans">
-        <AnimatePresence mode="wait" initial={false}>
           {effectiveBatchView === 'root' ? (
             <motion.div
               key="old-root-view"
               {...gpuViewMotion}
-              style={{ willChange: 'transform, opacity' }}
               className="space-y-6"
             >
               {/* Clean Direct Hero Header */}
@@ -762,7 +759,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.28, ease: GPU_VIEW_EASE }}
-                style={{ willChange: 'transform, opacity' }}
                 className="relative flex flex-col items-center justify-center text-center pt-4 pb-2 sm:pt-6 sm:pb-3 overflow-visible"
               >
                 <div
@@ -802,17 +798,17 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {rootStudyBatches.map((batch) => (
                   <motion.div
                     key={batch.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
                     transition={CARD_SPRING}
                     onClick={() => handleOpenBatch(batch.id)}
                     className="sapro-fast-pop-card group relative aspect-square w-full cursor-pointer bg-[#111111] border border-zinc-800/90 hover:border-emerald-500/60 rounded-[26px] sm:rounded-[30px] overflow-hidden shadow-[0_12px_28px_rgba(0,0,0,0.5)] hover:shadow-[0_14px_34px_rgba(16,185,129,0.18)] flex flex-col justify-between p-2.5 sm:p-3"
                   >
-                    <div className="relative flex-1 w-full rounded-[20px] sm:rounded-[22px] overflow-hidden bg-black border border-zinc-800/80">
+                    <div className="relative flex-1 min-h-0 w-full rounded-[20px] sm:rounded-[22px] overflow-hidden bg-black border border-zinc-800/80">
                       {batch.isVideo ? (
                         <MpsDpVideo
                           alt={batch.title}
-                          className="w-full h-full object-cover object-center transition-transform duration-100 group-hover:scale-[1.03]"
+                          className="w-full h-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.03]"
                         />
                       ) : (
                         <ProgressiveFolderImage
@@ -820,10 +816,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                           fallbackSrc={batch.image}
                           alt={batch.title}
                           priority="high"
-                          className="w-full h-full object-cover object-center transition-transform duration-100 group-hover:scale-[1.03]"
+                          className="w-full h-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.03]"
                         />
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-80 group-hover:opacity-95 transition-opacity duration-100" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-80 group-hover:opacity-95 transition-opacity duration-200" />
                     </div>
 
                     <div className="pt-2.5 px-1 flex items-center justify-between gap-2 shrink-0">
@@ -842,7 +838,6 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`old-subject-${selectedSubjectId}`}
               {...gpuViewMotion}
-              style={{ willChange: 'transform, opacity' }}
             >
               <SubjectMaterialsPage
                 activeBatchId={effectiveBatchView}
@@ -856,7 +851,6 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`old-batch-${effectiveBatchView}`}
               {...gpuViewMotion}
-              style={{ willChange: 'transform, opacity' }}
               className="space-y-5"
             >
               {/* Breadcrumb Top Bar */}
@@ -937,7 +931,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           effectiveBatchView === 'project_45' ||
                           effectiveBatchView === 'abhay_26') && (
                           <ElasticScrollRow className="pb-1">
-                            <div className="flex items-center gap-2">
+                            <div className="flex isolate relative items-center gap-2">
                               {CATEGORY_TABS.map((cat) => {
                                 const isActive = selectedCategory === cat;
                                 return (
@@ -986,8 +980,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                           return (
                             <motion.div
                               key={s.id}
-                              initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
                               transition={CARD_SPRING}
                               onClick={() => handleSelectSubject(s.id)}
                               className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer"
@@ -1052,7 +1046,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               )}
             </motion.div>
           )}
-        </AnimatePresence>
 
         <ExclusiveMaintenanceModal
           isOpen={isExclusiveMaintenanceOpen}
@@ -1077,12 +1070,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   return (
     <div className="space-y-6 pb-16 md:pb-8 max-w-7xl mx-auto select-none">
       <div>
-        <AnimatePresence mode="wait" initial={false}>
           {effectiveBatchView === 'root' ? (
             <motion.div
               key="root-view"
               {...gpuViewMotion}
-              style={{ willChange: 'transform, opacity' }}
               className="space-y-6"
             >
               {/* Clean & Direct Hero Header */}
@@ -1157,8 +1148,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {rootStudyBatches.map((batch) => (
                   <motion.div
                     key={batch.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
                     transition={CARD_SPRING}
                     data-cursor-target="card"
                     onClick={() => handleOpenBatch(batch.id)}
@@ -1169,7 +1160,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     }`}
                   >
                     <div
-                      className={`relative flex-1 w-full rounded-[20px] sm:rounded-[22px] overflow-hidden flex items-center justify-center border ${
+                      className={`relative flex-1 min-h-0 w-full rounded-[20px] sm:rounded-[22px] overflow-hidden flex items-center justify-center border ${
                         isSudharshanUi
                           ? 'bg-[#13161E] border-white/10'
                           : 'bg-slate-100 border-slate-200/80'
@@ -1178,7 +1169,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       {batch.isVideo ? (
                         <MpsDpVideo
                           alt={batch.title}
-                          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-100"
+                          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
                         />
                       ) : (
                         <ProgressiveFolderImage
@@ -1186,7 +1177,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           fallbackSrc={batch.image}
                           alt={batch.title}
                           priority="high"
-                          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-100"
+                          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
                         />
                       )}
                     </div>
@@ -1219,7 +1210,6 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`subject-view-${selectedSubjectId}`}
               {...gpuViewMotion}
-              style={{ willChange: 'transform, opacity' }}
             >
               <SubjectMaterialsPage
                 activeBatchId={effectiveBatchView}
@@ -1233,7 +1223,6 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`batch-view-${effectiveBatchView}`}
               {...gpuViewMotion}
-              style={{ willChange: 'transform, opacity' }}
               className="space-y-5"
             >
               {/* Breadcrumb Top Bar */}
@@ -1349,7 +1338,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         effectiveBatchView === 'abhay_26') && (
                         <ElasticScrollRow className="pb-1">
                           <div
-                            className={`inline-flex items-center gap-1.5 p-1 rounded-full ${
+                            className={`inline-flex isolate relative items-center gap-1.5 p-1 rounded-full ${
                               isSudharshanUi
                                 ? 'bg-[#0E1015] border border-amber-500/20'
                                 : 'liquid-acrylic-bar'
@@ -1409,8 +1398,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                           return (
                             <motion.div
                               key={s.id}
-                              initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
                               transition={CARD_SPRING}
                               data-cursor-target="card"
                               onClick={() => handleSelectSubject(s.id)}
@@ -1486,7 +1475,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               )}
             </motion.div>
           )}
-        </AnimatePresence>
       </div>
 
       <ExclusiveMaintenanceModal

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useStudy } from '../context/StudyContext';
 
 interface AmbientSmokeBackgroundProps {
@@ -18,7 +18,6 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
   const isOldUi = uiMode === 'old';
   const isSudharshanUi = uiMode === 'sudharshan';
   const isMediaActive = Boolean(activePreviewMaterial) || isVideoPlaying;
-  const parallaxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onVideoPlaying = (e: Event) => {
@@ -29,33 +28,6 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
     return () => window.removeEventListener('sapro:video-playing', onVideoPlaying);
   }, []);
 
-  useEffect(() => {
-    if (isOldUi || isMediaActive || typeof window === 'undefined') return;
-    let rafId: number | null = null;
-    let scrollY = 0;
-
-    const applyParallax = () => {
-      rafId = null;
-      const el = parallaxRef.current;
-      if (!el) return;
-      const offsetY = Math.max(-42, Math.min(42, -(scrollY * 0.045)));
-      el.style.transform = `translate3d(0, ${offsetY.toFixed(1)}px, 0)`;
-    };
-
-    const onScroll = () => {
-      scrollY = window.scrollY || 0;
-      if (rafId === null) {
-        rafId = window.requestAnimationFrame(applyParallax);
-      }
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', onScroll);
-    };
-  }, [isOldUi, isMediaActive]);
-
   if (isOldUi) {
     return (
       <div
@@ -64,7 +36,7 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
         style={{
           contain: 'strict',
           background:
-            'radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.12) 0%, transparent 50%), radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.05) 0%, transparent 50%), #020504'
+            'radial-gradient(ellipse 90% 55% at 50% 0%, rgba(16, 185, 129, 0.14) 0%, rgba(16, 185, 129, 0.04) 48%, rgba(2, 5, 4, 0) 100%), radial-gradient(ellipse 75% 55% at 85% 92%, rgba(16, 185, 129, 0.07) 0%, rgba(2, 5, 4, 0) 100%), #020504'
         }}
       />
     );
@@ -80,29 +52,20 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
         }`}
         style={{ contain: 'strict' }}
       >
-        {/* Subtle top warm gold atmosphere (Sudharshan UI Group) */}
-        <div
-          ref={parallaxRef}
-          className="absolute -inset-12"
-          style={{
-            transform: 'translate3d(0, 0, 0)',
-            willChange: isMediaActive ? 'auto' : 'transform'
-          }}
-        >
+        {/* Seamless obsidian & warm gold atmosphere (closest-side guarantees zero box seams) */}
+        <div className="absolute inset-0">
           <div
-            className="absolute -top-24 left-1/2 -translate-x-1/2 w-[92vw] max-w-[980px] h-[460px] rounded-full"
+            className="absolute -top-[22vmax] left-1/2 -translate-x-1/2 w-[110vmax] h-[68vmax]"
             style={{
-              opacity: 0.85,
               background:
-                'radial-gradient(ellipse at 50% 25%, rgba(234, 179, 8, 0.16) 0%, rgba(245, 158, 11, 0.06) 44%, transparent 72%)'
+                'radial-gradient(closest-side at 50% 50%, rgba(245, 158, 11, 0.16) 0%, rgba(234, 179, 8, 0.07) 48%, rgba(245, 158, 11, 0) 100%)'
             }}
           />
           <div
-            className="absolute -bottom-36 left-[12%] w-[68vw] max-w-[760px] h-[420px] rounded-full"
+            className="absolute -bottom-[24vmax] -left-[12vmax] w-[84vmax] h-[72vmax]"
             style={{
-              opacity: 0.45,
               background:
-                'radial-gradient(circle at 50% 50%, rgba(217, 119, 6, 0.10) 0%, transparent 72%)'
+                'radial-gradient(closest-side at 50% 50%, rgba(217, 119, 6, 0.11) 0%, rgba(217, 119, 6, 0.04) 52%, rgba(217, 119, 6, 0) 100%)'
             }}
           />
         </div>
@@ -110,49 +73,43 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
     );
   }
 
-  // Clean Light Liquid Glass (Varom UI — matching studyalphapro.netlify.app)
+  // Clean Light Liquid Glass (Varom UI — seamless, balanced pastel sky/indigo/aqua wash with zero hard seams)
   return (
     <div
       aria-hidden="true"
       data-animations-paused={isMediaActive ? 'true' : 'false'}
-      className={`fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-[#ECF4FC] ${
+      className={`fixed inset-0 pointer-events-none z-0 overflow-hidden select-none ${
         isMediaActive ? 'gemini-dust-paused' : ''
       }`}
-      style={{ contain: 'strict' }}
+      style={{
+        contain: 'strict',
+        background:
+          'linear-gradient(180deg, #E8F2FC 0%, #EFF5FC 48%, #F4F8FD 100%)'
+      }}
     >
-      <div
-        ref={parallaxRef}
-        className="absolute -inset-12"
-        style={{
-          transform: 'translate3d(0, 0, 0)',
-          willChange: isMediaActive ? 'auto' : 'transform'
-        }}
-      >
-        {/* Top-left Sapphire & Cyan Color Dust */}
+      <div className="absolute inset-0">
+        {/* Top-left Sky & Sapphire Glow — closest-side centered so gradient reaches 0% alpha before any box edge */}
         <div
-          className="gemini-dust-a absolute -top-28 -left-24 w-[72vw] max-w-[820px] h-[62vh] max-h-[640px] rounded-full"
+          className="gemini-dust-a absolute -top-[22vmax] -left-[20vmax] w-[78vmax] h-[78vmax]"
           style={{
-            opacity: 0.18,
             background:
-              'radial-gradient(circle at 38% 40%, rgba(29, 78, 216, 0.72) 0%, rgba(6, 182, 212, 0.42) 44%, transparent 72%)'
+              'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.24) 0%, rgba(59, 130, 246, 0.11) 46%, rgba(59, 130, 246, 0) 100%)'
           }}
         />
-        {/* Mid-right Violet & Indigo Color Dust */}
+        {/* Upper-right Soft Indigo & Lavender Glow */}
         <div
-          className="gemini-dust-b absolute top-[18%] -right-24 w-[66vw] max-w-[760px] h-[58vh] max-h-[600px] rounded-full"
+          className="gemini-dust-b absolute top-[4vmax] -right-[24vmax] w-[74vmax] h-[74vmax]"
           style={{
-            opacity: 0.15,
             background:
-              'radial-gradient(circle at 55% 45%, rgba(99, 102, 241, 0.62) 0%, rgba(168, 85, 247, 0.36) 46%, transparent 72%)'
+              'radial-gradient(closest-side at 50% 50%, rgba(99, 102, 241, 0.16) 0%, rgba(139, 92, 246, 0.07) 48%, rgba(99, 102, 241, 0) 100%)'
           }}
         />
-        {/* Lower Soft Cyan & Sky Wash */}
+        {/* Bottom-left Soft Cyan & Ice Glow */}
         <div
-          className="gemini-dust-c absolute -bottom-32 left-[22%] w-[64vw] max-w-[740px] h-[52vh] max-h-[540px] rounded-full"
+          className="gemini-dust-c absolute -bottom-[24vmax] left-[8vmax] w-[76vmax] h-[76vmax]"
           style={{
-            opacity: 0.14,
             background:
-              'radial-gradient(circle at 50% 50%, rgba(14, 165, 233, 0.58) 0%, rgba(56, 189, 248, 0.28) 48%, transparent 72%)'
+              'radial-gradient(closest-side at 50% 50%, rgba(14, 165, 233, 0.16) 0%, rgba(56, 189, 248, 0.07) 50%, rgba(14, 165, 233, 0) 100%)'
           }}
         />
       </div>
