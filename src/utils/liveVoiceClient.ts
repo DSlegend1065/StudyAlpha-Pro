@@ -402,9 +402,9 @@ export class LiveVoiceClient {
     }
   }
 
-  private async probeLiveVoiceStatus(apiBase: string): Promise<LiveVoiceStatusProbe> {
+  private async probeLiveVoiceStatusOnce(apiBase: string, timeoutMs: number): Promise<LiveVoiceStatusProbe> {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 3500);
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
       const resp = await fetch(`${apiBase}/api/ai/live-voice/status`, {
         method: 'GET',
@@ -445,6 +445,43 @@ export class LiveVoiceClient {
       };
     } finally {
       window.clearTimeout(timer);
+    }
+  }
+
+  private async probeLiveVoiceStatus(apiBase: string): Promise<LiveVoiceStatusProbe> {
+    const first = await this.probeLiveVoiceStatusOnce(apiBase, 9000);
+    if (first.isJsonBackend) {
+      return first;
+    }
+    // One quick retry handles cold-starting Netlify Edge / Cloud Run or transient mobile 5G hiccups
+    return this.probeLiveVoiceStatusOnce(apiBase, 6000);
+  }
+
+  private detachMicCaptureNodes(): void {
+    if (this.processorNode) {
+      this.processorNode.onaudioprocess = null;
+      try {
+        this.processorNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.processorNode = null;
+    }
+    if (this.sourceNode) {
+      try {
+        this.sourceNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.sourceNode = null;
+    }
+    if (this.silentGainNode) {
+      try {
+        this.silentGainNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.silentGainNode = null;
     }
   }
 
@@ -515,10 +552,16 @@ export class LiveVoiceClient {
       this.mediaStream = stream;
 
       const captureCtx = new AudioCtx({ latencyHint: 'interactive' });
-      const playbackCtx = new AudioCtx({
-        sampleRate: OUTPUT_SAMPLE_RATE,
-        latencyHint: 'interactive'
-      });
+      let playbackCtx: AudioContext;
+      try {
+        playbackCtx = new AudioCtx({
+          sampleRate: OUTPUT_SAMPLE_RATE,
+          latencyHint: 'interactive'
+        });
+      } catch {
+        // Fallback for Android/Bluetooth audio hardware that rejects fixed 24kHz AudioContext
+        playbackCtx = new AudioCtx({ latencyHint: 'interactive' });
+      }
       this.captureCtx = captureCtx;
       this.playbackCtx = playbackCtx;
 
@@ -597,7 +640,7 @@ export class LiveVoiceClient {
         return;
       }
 
-      // Full-stack Node / Cloud Run / AI Studio: connect via low-latency WebSocket, with automatic HTTP-Turn fallback if a proxy blocks WS upgrades
+      // Full-stack Node / Cloud Run / AI Studio: connect via low-latency WebSocket, with automatic HTTP-Turn failover if any proxy or network interrupts WS
       this.startWebSocketSession(seq, probe.wsPath, true);
     } catch (err: unknown) {
       if (isCancelled()) {
@@ -621,14 +664,42 @@ export class LiveVoiceClient {
     if (isCancelled()) return;
 
     this.transportMode = 'ws';
-    const wsUrl = buildWebSocketUrl(this.apiBase, wsPath);
-    const ws = new WebSocket(wsUrl);
+    let ws: WebSocket;
+    try {
+      const wsUrl = buildWebSocketUrl(this.apiBase, wsPath);
+      ws = new WebSocket(wsUrl);
+    } catch {
+      if (allowHttpFallback) {
+        this.startHttpTurnSession(seq);
+        return;
+      }
+      this.callbacks.onError?.('Live voice connection failed. Please try again.');
+      this.setStatus('error');
+      this.cleanupResources();
+      return;
+    }
+
     this.ws = ws;
     let fallbackTriggered = false;
+    let readyTimer: number | null = window.setTimeout(() => {
+      readyTimer = null;
+      if (!this.ready && !isCancelled() && this.ws === ws) {
+        triggerFallback();
+      }
+    }, 4500);
+
+    const clearReadyTimer = () => {
+      if (readyTimer !== null) {
+        window.clearTimeout(readyTimer);
+        readyTimer = null;
+      }
+    };
 
     const triggerFallback = () => {
       if (fallbackTriggered || isCancelled() || !allowHttpFallback) return false;
       fallbackTriggered = true;
+      clearReadyTimer();
+      this.detachMicCaptureNodes();
       if (this.ws === ws) {
         this.ws = null;
         ws.onopen = null;
@@ -647,6 +718,7 @@ export class LiveVoiceClient {
 
     ws.onopen = () => {
       if (isCancelled() || this.ws !== ws) {
+        clearReadyTimer();
         try {
           ws.close(1000, 'Cancelled');
         } catch {
@@ -675,6 +747,7 @@ export class LiveVoiceClient {
       const type = String(msg.type || '');
       if (type === 'ready') {
         if (isCancelled()) return;
+        clearReadyTimer();
         if (typeof msg.playbackRate === 'number' && Number.isFinite(msg.playbackRate)) {
           this.playbackRate = Math.max(0.85, Math.min(1.25, msg.playbackRate));
         }
@@ -695,6 +768,15 @@ export class LiveVoiceClient {
       } else if (type === 'turn_complete') {
         this.callbacks.onTurnComplete?.();
       } else if (type === 'error') {
+        const code = typeof msg.code === 'string' ? msg.code : '';
+        if (
+          allowHttpFallback &&
+          code !== 'VOICE_NOT_CONFIGURED' &&
+          triggerFallback()
+        ) {
+          return;
+        }
+        clearReadyTimer();
         const errText =
           typeof msg.message === 'string' && msg.message.trim()
             ? msg.message
@@ -705,6 +787,7 @@ export class LiveVoiceClient {
           this.cleanupResources();
         }
       } else if (type === 'closed') {
+        clearReadyTimer();
         if (!isCancelled()) {
           this.cleanupResources();
           this.setStatus('idle');
@@ -714,19 +797,21 @@ export class LiveVoiceClient {
 
     ws.onerror = () => {
       if (isCancelled() || this.ws !== ws) return;
-      // If WebSocket upgrade failed before becoming ready (common behind Netlify/CDN proxies),
-      // seamlessly fall back to HTTPS Edge Live Voice Turn mode!
-      if (!this.ready && triggerFallback()) {
+      clearReadyTimer();
+      // Seamlessly fail over to HTTPS Edge Live Voice Turn mode whether WS failed on upgrade OR mid-session!
+      if (triggerFallback()) {
         return;
       }
-      this.callbacks.onError?.('Could not connect to the live voice server.');
+      this.callbacks.onError?.('Live voice connection interrupted. Please tap Start Live Voice again.');
       this.setStatus('error');
       this.cleanupResources();
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      clearReadyTimer();
       if (this.ws !== ws) return;
-      if (!this.ready && !isCancelled() && triggerFallback()) {
+      // Fail over seamlessly on abnormal WS close or failed upgrade
+      if (!isCancelled() && (!this.ready || event.code !== 1000) && triggerFallback()) {
         return;
       }
       this.cleanupResources();
@@ -738,6 +823,7 @@ export class LiveVoiceClient {
 
   private startHttpTurnSession(seq: number): void {
     if (this.closedManually || seq !== this.connectSeq) return;
+    this.detachMicCaptureNodes();
     this.transportMode = 'http-turn';
     this.ready = true;
     this.startHttpVadStreaming(seq);
