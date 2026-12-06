@@ -15,6 +15,7 @@ import {
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   LiveVoiceClient,
+  resolveLiveVoiceApiBase,
   type LiveVoiceName,
   type LiveVoiceOptionItem,
   type LiveVoiceStatus
@@ -136,8 +137,12 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/ai/live-voices')
-      .then((r) => (r.ok ? r.json() : null))
+    const apiBase = resolveLiveVoiceApiBase();
+    fetch(`${apiBase}/api/ai/live-voices`)
+      .then((r) => {
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        return r.ok && ct.includes('application/json') ? r.json() : null;
+      })
       .then((data) => {
         if (!active || !data || !Array.isArray(data.voices) || data.voices.length === 0) return;
         setLiveVoices(data.voices as LiveVoiceOptionItem[]);
@@ -169,7 +174,8 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
     setIsProcessingText(true);
     setErrorMessage(null);
     try {
-      const resp = await fetch('/api/ai/admin-voice-select', {
+      const apiBase = resolveLiveVoiceApiBase();
+      const resp = await fetch(`${apiBase}/api/ai/admin-voice-select`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -18,6 +18,22 @@
   path = "/api/pdf/stream"
   function = "pdf-stream"
 
+[[edge_functions]]
+  path = "/api/ai/live-voices"
+  function = "ai-live-voices"
+
+[[edge_functions]]
+  path = "/api/ai/live-voice/status"
+  function = "ai-live-voice-status"
+
+[[edge_functions]]
+  path = "/api/ai/live-voice/turn"
+  function = "ai-live-voice-turn"
+
+[[edge_functions]]
+  path = "/api/ai/admin-voice-select"
+  function = "ai-admin-voice-select"
+
 [[redirects]]
   from = "/__/auth/*"
   to = "https://jovial-archive-442604-g0.firebaseapp.com/__/auth/:splat"

@@ -1,4 +1,4 @@
-import type { Express, Request, Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import crypto from 'node:crypto';
 import {
@@ -844,12 +844,39 @@ async function startGeminiLiveSession(
   }
 }
 
+function setVoiceCorsHeaders(res: Response): void {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+}
+
+function getTtsStyleForProfile(profile: LiveVoiceInternalProfile): string {
+  if (profile.id === 'yuki') {
+    return 'Very soft, sweet, cute, high-pitched, airy young female voice speaking smooth, gentle, polite, and warmly romantic pure Hindi without any exclamation opener or foreign accent.';
+  }
+  if (profile.id === 'hana') {
+    return 'Cute, bright, sweet, high-pitched youthful female voice speaking gentle, polite, affectionate, romantic pure Hindi smoothly without any filler starter or Japanese accent.';
+  }
+  return profile.tone;
+}
+
 export function registerLiveVoiceRoutes(app: Express): void {
+  app.options(
+    ['/api/ai/live-voice/status', '/api/ai/live-voices', '/api/ai/live-voice/turn'],
+    (_req: Request, res: Response) => {
+      setVoiceCorsHeaders(res);
+      res.status(204).end();
+    }
+  );
+
   app.get('/api/ai/live-voice/status', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
+    setVoiceCorsHeaders(res);
     res.json({
       ok: true,
       configured: isLiveVoiceConfigured(),
+      transport: 'ws',
+      httpTurnPath: '/api/ai/live-voice/turn',
       activeSessions: activeSessions.size,
       maxSessions: MAX_CONCURRENT_SESSIONS,
       wsPath: LIVE_VOICE_WS_PATH,
@@ -859,13 +886,220 @@ export function registerLiveVoiceRoutes(app: Express): void {
   });
 
   app.get('/api/ai/live-voices', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
+    setVoiceCorsHeaders(res);
     res.json({
       ok: true,
       defaultVoice: DEFAULT_VOICE_ID,
       voices: LIVE_VOICE_OPTIONS
     });
   });
+
+  app.post(
+    '/api/ai/live-voice/turn',
+    express.json({ limit: '4mb' }),
+    async (req: Request, res: Response) => {
+      setVoiceCorsHeaders(res);
+      try {
+        if (!isLiveVoiceConfigured()) {
+          res.status(503).json({
+            ok: false,
+            error: 'GEMINI_KEY_MISSING',
+            message: 'GEMINI_API_KEY is not configured on the server.'
+          });
+          return;
+        }
+
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+        const profile = resolveVoiceProfile(typeof body.voiceName === 'string' ? body.voiceName : undefined);
+        const catalogContext = sanitizeCatalogContext(
+          body.context && typeof body.context === 'object'
+            ? (body.context as { targets?: unknown; subFolders?: unknown })
+            : undefined
+        );
+
+        let userTranscript = sanitizeString(body.text, 600);
+        const ai = getLiveGenAIClient();
+
+        if (!userTranscript && typeof body.audioBase64 === 'string' && body.audioBase64.trim()) {
+          const mimeType = sanitizeString(body.mimeType, 60) || 'audio/wav';
+          try {
+            const txResp = await ai.models.generateContent({
+              model: 'gemini-3.5-transcribe',
+              contents: {
+                parts: [
+                  { inlineData: { mimeType, data: body.audioBase64.trim() } },
+                  {
+                    text: 'Transcribe the user speech accurately in Hindi, Hinglish, or English. If there is only silence or background noise with no speech, return an empty string.'
+                  }
+                ]
+              }
+            });
+            userTranscript = (txResp.text || '').replace(/^["']|["']$/g, '').trim();
+          } catch (err: unknown) {
+            res.status(502).json({
+              ok: false,
+              error: 'TRANSCRIBE_FAILED',
+              message: err instanceof Error ? err.message : 'Could not transcribe voice audio.'
+            });
+            return;
+          }
+        }
+
+        if (!userTranscript || /^(\[silence\]|\(silence\)|silence|none|\.+)$/i.test(userTranscript)) {
+          res.json({
+            ok: true,
+            empty: true,
+            inputTranscript: '',
+            outputTranscript: '',
+            playbackRate: profile.playbackRate
+          });
+          return;
+        }
+
+        const catalogLines = catalogContext.targets
+          .slice(0, 60)
+          .map(
+            (t) =>
+              `- subjectId="${t.id}" | title="${t.title}" | batchKey="${t.batchKey}" (${t.batchLabel}) | folders=[${t.allowedSubFolders.join(',')}]`
+          )
+          .join('\n');
+
+        const systemInstruction = [
+          profile.personaDirective,
+          'You are also the hands-free Study Alpha pro Admin Portal assistant.',
+          'Analyze the user message and return JSON: set shouldSelect=true if the user asks to select/open/add/upload/schedule any batch, subject, folder, material, or live class; otherwise shouldSelect=false.',
+          'ALWAYS write replyText following your exact voice persona rules above (1 short natural sentence, 5 to 11 words, NO starter/filler words, NO Japanese ending particles or accent).',
+          catalogLines ? `ADMIN CATALOG:\n${catalogLines}` : ''
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const turnSchema = {
+          type: Type.OBJECT,
+          properties: {
+            shouldSelect: { type: Type.BOOLEAN },
+            targetAction: { type: Type.STRING, enum: ['material', 'live_class', 'folder'] },
+            batchKey: { type: Type.STRING },
+            subjectId: { type: Type.STRING },
+            subFolderId: { type: Type.STRING },
+            exclusiveCategory: { type: Type.STRING, enum: ['corn', 'leaks', 'none'] },
+            suggestedTitle: { type: Type.STRING },
+            liveTeacherName: { type: Type.STRING },
+            liveScheduledTime: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            confidence: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
+            replyText: { type: Type.STRING }
+          },
+          required: ['shouldSelect', 'replyText']
+        };
+
+        let parsedTurn: Record<string, unknown> = {};
+        try {
+          const turnResp = await ai.models.generateContent({
+            model: 'gemini-3.1-flash-lite',
+            contents: userTranscript,
+            config: {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              responseSchema: turnSchema,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL }
+            }
+          });
+          parsedTurn = JSON.parse((turnResp.text || '{}').trim()) as Record<string, unknown>;
+        } catch {
+          try {
+            const fallbackResp = await ai.models.generateContent({
+              model: 'gemini-4-hydrogen',
+              contents: userTranscript,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                responseSchema: turnSchema,
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
+              }
+            });
+            parsedTurn = JSON.parse((fallbackResp.text || '{}').trim()) as Record<string, unknown>;
+          } catch (err: unknown) {
+            res.status(502).json({
+              ok: false,
+              error: 'VOICE_TURN_FAILED',
+              message: err instanceof Error ? err.message : 'Could not process voice turn.'
+            });
+            return;
+          }
+        }
+
+        let selection: LiveAutoSelectionPayload | null = null;
+        if (parsedTurn.shouldSelect && catalogContext.targets.length > 0) {
+          selection = normalizeAndValidateSelection(parsedTurn, catalogContext, userTranscript);
+        }
+
+        let replyText = sanitizeString(parsedTurn.replyText, 240);
+        if (!replyText) {
+          replyText = selection
+            ? `${selection.summary.replace(/^Selected\s+/i, '')} aapke liye select kar diya hai.`
+            : 'Aap bataiye, aapke liye kya open kar doon?';
+        }
+
+        let audioWavBase64 = '';
+        let audioMimeType = 'audio/wav';
+        try {
+          const ttsResp = await ai.models.generateContent({
+            model: 'gemini-3.8-flash-lite-tts',
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: replyText,
+                    speechMetadata: {
+                      style: getTtsStyleForProfile(profile)
+                    }
+                  }
+                ]
+              }
+            ],
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: profile.prebuiltVoiceName
+                  }
+                }
+              }
+            }
+          });
+          const inlineData = ttsResp.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+          if (inlineData?.data) {
+            audioWavBase64 = inlineData.data;
+            audioMimeType = inlineData.mimeType || 'audio/wav';
+          }
+        } catch {
+          // Return transcript & selection cleanly even if TTS transiently fails
+        }
+
+        res.json({
+          ok: true,
+          empty: false,
+          inputTranscript: userTranscript,
+          outputTranscript: replyText,
+          selection,
+          audioWavBase64,
+          audioMimeType,
+          playbackRate: profile.playbackRate
+        });
+      } catch (err: unknown) {
+        if (!res.headersSent) {
+          res.status(500).json({
+            ok: false,
+            error: 'VOICE_TURN_INTERNAL_ERROR',
+            message: err instanceof Error ? err.message : 'Unexpected voice turn failure.'
+          });
+        }
+      }
+    }
+  );
 }
 
 export function attachLiveVoiceWebSocketServer(httpServer: HttpServer): WebSocketServer {

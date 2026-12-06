@@ -156,7 +156,7 @@ app.disable('x-powered-by');
 app.set('etag', 'weak');
 const defaultJsonParser = express.json({ limit: '64kb' });
 app.use((req, res, next) => {
-  if (req.path === '/api/ai/admin-voice-select') {
+  if (req.path === '/api/ai/admin-voice-select' || req.path === '/api/ai/live-voice/turn') {
     next();
     return;
   }

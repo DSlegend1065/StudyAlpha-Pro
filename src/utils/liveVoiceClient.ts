@@ -52,6 +52,34 @@ export interface LiveVoiceCallbacks {
 
 const TARGET_INPUT_SAMPLE_RATE = 16000;
 const OUTPUT_SAMPLE_RATE = 24000;
+const HTTP_VAD_PRE_ROLL_FRAMES = 10; // ~210ms pre-roll so first syllable is never clipped
+const HTTP_VAD_SPEECH_RMS = 0.018;
+const HTTP_VAD_BARGE_IN_RMS = 0.042;
+const HTTP_VAD_MIN_SPEECH_MS = 240;
+const HTTP_VAD_SILENCE_END_MS = 620;
+const HTTP_VAD_MAX_UTTERANCE_MS = 9500;
+
+/**
+ * Resolves the API base URL for Live Voice & AI command routing.
+ * Defaults to same-origin (''), or uses optional VITE_LIVE_VOICE_BACKEND_URL / VITE_API_BASE_URL
+ * if a static deployment points to an external Node/Cloud Run backend.
+ */
+export function resolveLiveVoiceApiBase(): string {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const raw = (env?.VITE_LIVE_VOICE_BACKEND_URL || env?.VITE_API_BASE_URL || '').trim();
+  return raw.replace(/\/+$/, '');
+}
+
+function buildWebSocketUrl(apiBase: string, wsPath: string): string {
+  const normalizedPath = wsPath.startsWith('/') ? wsPath : `/${wsPath}`;
+  if (apiBase && /^https?:\/\//i.test(apiBase)) {
+    const parsed = new URL(apiBase);
+    const wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${wsProtocol}//${parsed.host}${normalizedPath}`;
+  }
+  const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${wsProtocol}//${window.location.host}${normalizedPath}`;
+}
 
 function downsampleFloat32ToInt16(
   input: Float32Array,
@@ -91,8 +119,7 @@ function downsampleFloat32ToInt16(
   return out;
 }
 
-function int16ToBase64(pcm: Int16Array): string {
-  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunkSize = 0x4000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -100,6 +127,19 @@ function int16ToBase64(pcm: Int16Array): string {
     binary += String.fromCharCode(...slice);
   }
   return btoa(binary);
+}
+
+function int16ToBase64(pcm: Int16Array): string {
+  return bytesToBase64(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+}
+
+function base64ToArrayBuffer(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
 }
 
 function base64Pcm16ToFloat32(base64: string): Float32Array<ArrayBuffer> {
@@ -118,12 +158,61 @@ function base64Pcm16ToFloat32(base64: string): Float32Array<ArrayBuffer> {
   return floats;
 }
 
+function encodeInt16ChunksToWavBase64(chunks: Int16Array[], sampleRate: number): string {
+  let totalSamples = 0;
+  for (const chunk of chunks) {
+    totalSamples += chunk.length;
+  }
+  const dataBytes = totalSamples * 2;
+  const wavBuffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(wavBuffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, dataBytes, true);
+
+  let offset = 44;
+  for (const chunk of chunks) {
+    for (let i = 0; i < chunk.length; i++) {
+      view.setInt16(offset, chunk[i], true);
+      offset += 2;
+    }
+  }
+
+  return bytesToBase64(new Uint8Array(wavBuffer));
+}
+
+interface LiveVoiceStatusProbe {
+  ok: boolean;
+  configured: boolean;
+  transport: 'ws' | 'http-turn';
+  wsPath: string;
+  httpTurnPath: string;
+  isJsonBackend: boolean;
+}
+
 export class LiveVoiceClient {
   private static activeInstances = new Set<LiveVoiceClient>();
 
   /**
    * Hard privacy kill-switch: immediately terminates EVERY active LiveVoiceClient
-   * instance, stops all microphone tracks, closes audio contexts, and closes sockets.
+   * instance, stops all microphone tracks, aborts in-flight HTTP turns, closes audio contexts, and closes sockets.
    */
   public static stopAllActive(): void {
     const snapshot = Array.from(LiveVoiceClient.activeInstances);
@@ -155,6 +244,15 @@ export class LiveVoiceClient {
   private status: LiveVoiceStatus = 'idle';
   private callbacks: LiveVoiceCallbacks;
 
+  // Dual-transport state (WebSocket on Node/Cloud Run, HTTP-Turn on Netlify Edge / WS-blocked proxies)
+  private transportMode: 'ws' | 'http-turn' = 'ws';
+  private activeVoiceName: LiveVoiceName = 'yuki';
+  private activeContext?: LiveVoiceStartContext;
+  private apiBase = '';
+  private httpTurnPath = '/api/ai/live-voice/turn';
+  private activeFetchAbort: AbortController | null = null;
+  private httpTurnInFlight = false;
+
   constructor(callbacks: LiveVoiceCallbacks = {}) {
     this.callbacks = callbacks;
   }
@@ -170,17 +268,18 @@ export class LiveVoiceClient {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    // Also toggle hardware MediaStreamTrack.enabled so browser audio capture is silenced at the track level
     if (this.mediaStream) {
       this.mediaStream.getAudioTracks().forEach((track) => {
         track.enabled = !muted;
       });
     }
-    if (muted && this.ws?.readyState === WebSocket.OPEN && this.ready) {
-      try {
-        this.ws.send(JSON.stringify({ type: 'audio_end' }));
-      } catch {
-        // ignore
+    if (muted) {
+      if (this.transportMode === 'ws' && this.ws?.readyState === WebSocket.OPEN && this.ready) {
+        try {
+          this.ws.send(JSON.stringify({ type: 'audio_end' }));
+        } catch {
+          // ignore
+        }
       }
       this.callbacks.onMicLevel?.(0);
     }
@@ -188,7 +287,15 @@ export class LiveVoiceClient {
 
   public sendText(text: string): boolean {
     const trimmed = text.trim();
-    if (!trimmed || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.ready) {
+    if (!trimmed || !this.ready || this.closedManually) {
+      return false;
+    }
+    if (this.transportMode === 'http-turn') {
+      this.clearPlaybackQueue();
+      void this.sendHttpVoiceTurn({ text: trimmed }, this.connectSeq);
+      return true;
+    }
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return false;
     }
     this.clearPlaybackQueue();
@@ -237,7 +344,6 @@ export class LiveVoiceClient {
     source.connect(this.playbackOutputNode || this.playbackCtx.destination);
 
     const now = this.playbackCtx.currentTime;
-    // Snappy 15ms burst lead with mathematically exact duration/rate chunk stitching (zero clicks/gaps)
     const isNewBurst = this.scheduledSources.size === 0 || this.nextPlaybackTime < now;
     const startAt = isNewBurst ? now + 0.015 : Math.max(now, this.nextPlaybackTime);
     this.nextPlaybackTime = startAt + buffer.duration / rate;
@@ -259,11 +365,93 @@ export class LiveVoiceClient {
     }
   }
 
+  private async playOutputWavBase64(base64Wav: string, seq: number): Promise<void> {
+    if (this.closedManually || seq !== this.connectSeq || !this.playbackCtx || !base64Wav) return;
+    if (this.playbackCtx.state === 'suspended') {
+      await this.playbackCtx.resume().catch(() => {});
+    }
+    if (this.closedManually || seq !== this.connectSeq || !this.playbackCtx) return;
+
+    try {
+      const arrayBuf = base64ToArrayBuffer(base64Wav);
+      const audioBuffer = await this.playbackCtx.decodeAudioData(arrayBuf.slice(0));
+      if (this.closedManually || seq !== this.connectSeq || !this.playbackCtx) return;
+
+      this.clearPlaybackQueue();
+      const source = this.playbackCtx.createBufferSource();
+      source.buffer = audioBuffer;
+      const rate = Math.max(0.85, Math.min(1.25, this.playbackRate || 1.0));
+      source.playbackRate.value = rate;
+      source.connect(this.playbackOutputNode || this.playbackCtx.destination);
+
+      this.scheduledSources.add(source);
+      this.callbacks.onSpeakingChange?.(true);
+
+      source.onended = () => {
+        this.scheduledSources.delete(source);
+        if (this.scheduledSources.size === 0) {
+          this.callbacks.onSpeakingChange?.(false);
+          this.callbacks.onTurnComplete?.();
+        }
+      };
+
+      source.start(this.playbackCtx.currentTime + 0.01);
+    } catch {
+      this.callbacks.onSpeakingChange?.(false);
+      this.callbacks.onTurnComplete?.();
+    }
+  }
+
+  private async probeLiveVoiceStatus(apiBase: string): Promise<LiveVoiceStatusProbe> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3500);
+    try {
+      const resp = await fetch(`${apiBase}/api/ai/live-voice/status`, {
+        method: 'GET',
+        signal: controller.signal,
+        cache: 'no-store'
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!resp.ok || !ct.includes('application/json')) {
+        return {
+          ok: false,
+          configured: false,
+          transport: 'ws',
+          wsPath: '/ws/live-voice',
+          httpTurnPath: '/api/ai/live-voice/turn',
+          isJsonBackend: false
+        };
+      }
+      const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+      return {
+        ok: Boolean(data.ok),
+        configured: data.configured !== false,
+        transport: data.transport === 'http-turn' ? 'http-turn' : 'ws',
+        wsPath: typeof data.wsPath === 'string' && data.wsPath ? data.wsPath : '/ws/live-voice',
+        httpTurnPath:
+          typeof data.httpTurnPath === 'string' && data.httpTurnPath
+            ? data.httpTurnPath
+            : '/api/ai/live-voice/turn',
+        isJsonBackend: true
+      };
+    } catch {
+      return {
+        ok: false,
+        configured: false,
+        transport: 'ws',
+        wsPath: '/ws/live-voice',
+        httpTurnPath: '/api/ai/live-voice/turn',
+        isJsonBackend: false
+      };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
   public async connect(options: {
     voiceName: LiveVoiceName;
     context?: LiveVoiceStartContext;
   }): Promise<void> {
-    // Guarantee zero zombie/orphan microphones from any previous session before opening a new one
     LiveVoiceClient.stopAllActive();
     this.disconnect();
 
@@ -271,6 +459,9 @@ export class LiveVoiceClient {
     this.closedManually = false;
     this.ready = false;
     this.muted = false;
+    this.activeVoiceName = options.voiceName;
+    this.activeContext = options.context;
+    this.apiBase = resolveLiveVoiceApiBase();
     LiveVoiceClient.activeInstances.add(this);
     this.setStatus('connecting');
 
@@ -296,6 +487,9 @@ export class LiveVoiceClient {
         throw new Error('Web Audio API is not supported in this browser.');
       }
 
+      // Start backend capability probe in parallel with microphone request so connection is instant!
+      const statusPromise = this.probeLiveVoiceStatus(this.apiBase);
+
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -305,8 +499,7 @@ export class LiveVoiceClient {
         }
       });
 
-      // CRITICAL PRIVACY GUARD: if user clicked End Live while permission prompt / getUserMedia was pending,
-      // immediately stop every hardware audio track and abort without ever opening WebSocket or AudioContext!
+      // CRITICAL PRIVACY GUARD #1
       if (isCancelled()) {
         stream.getTracks().forEach((track) => {
           track.enabled = false;
@@ -333,7 +526,7 @@ export class LiveVoiceClient {
       this.playbackRate =
         options.voiceName === 'hana' ? 1.09 : options.voiceName === 'yuki' ? 1.06 : 1.0;
 
-      // Silky vocal clarity chain: soft airy sparkle with smooth warmth for polite romantic tone
+      // Silky vocal clarity chain
       const highpass = playbackCtx.createBiquadFilter();
       highpass.type = 'highpass';
       highpass.frequency.value = isSweetAnimeVoice ? 115 : 85;
@@ -366,103 +559,46 @@ export class LiveVoiceClient {
       makeupGain.connect(playbackCtx.destination);
       this.playbackOutputNode = highpass;
 
-      await Promise.all([
+      const [probe] = await Promise.all([
+        statusPromise,
         captureCtx.state === 'suspended' ? captureCtx.resume() : Promise.resolve(),
         playbackCtx.state === 'suspended' ? playbackCtx.resume() : Promise.resolve()
       ]);
 
-      // CRITICAL PRIVACY GUARD #2: re-check cancellation after AudioContext resume await
+      // CRITICAL PRIVACY GUARD #2
       if (isCancelled()) {
         this.cleanupResources();
         return;
       }
 
-      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${wsProtocol}//${window.location.host}/ws/live-voice`;
-      const ws = new WebSocket(wsUrl);
-      this.ws = ws;
+      this.httpTurnPath = probe.httpTurnPath || '/api/ai/live-voice/turn';
 
-      ws.onopen = () => {
-        if (isCancelled() || this.ws !== ws) {
-          try {
-            ws.close(1000, 'Cancelled');
-          } catch {
-            // ignore
-          }
-          return;
-        }
-        ws.send(
-          JSON.stringify({
-            type: 'start',
-            voiceName: options.voiceName,
-            context: options.context
-          })
+      if (probe.isJsonBackend && !probe.configured) {
+        this.callbacks.onError?.(
+          'AI voice is not configured yet — set GEMINI_API_KEY in Netlify / server Environment Variables and redeploy.'
         );
-      };
-
-      ws.onmessage = (event) => {
-        if (isCancelled() || this.ws !== ws) return;
-        let msg: Record<string, unknown>;
-        try {
-          msg = JSON.parse(String(event.data || '{}')) as Record<string, unknown>;
-        } catch {
-          return;
-        }
-
-        const type = String(msg.type || '');
-        if (type === 'ready') {
-          if (isCancelled()) return;
-          if (typeof msg.playbackRate === 'number' && Number.isFinite(msg.playbackRate)) {
-            this.playbackRate = Math.max(0.85, Math.min(1.25, msg.playbackRate));
-          }
-          this.ready = true;
-          this.startMicStreaming(seq);
-          this.setStatus('live');
-        } else if (type === 'audio' && typeof msg.data === 'string') {
-          this.enqueueOutputAudio(msg.data);
-        } else if (type === 'selection' && msg.selection && typeof msg.selection === 'object') {
-          this.callbacks.onAutoSelection?.(msg.selection as LiveVoiceAutoSelection);
-        } else if (type === 'input_transcript' && typeof msg.text === 'string') {
-          this.callbacks.onInputTranscript?.(msg.text, Boolean(msg.finished));
-        } else if (type === 'output_transcript' && typeof msg.text === 'string') {
-          this.callbacks.onOutputTranscript?.(msg.text, Boolean(msg.finished));
-        } else if (type === 'interrupted') {
-          this.clearPlaybackQueue();
-          this.callbacks.onInterrupted?.();
-        } else if (type === 'turn_complete') {
-          this.callbacks.onTurnComplete?.();
-        } else if (type === 'error') {
-          const errText =
-            typeof msg.message === 'string' && msg.message.trim()
-              ? msg.message
-              : 'Live voice session encountered an error.';
-          this.callbacks.onError?.(errText);
-          if (!this.ready) {
-            this.setStatus('error');
-            this.cleanupResources();
-          }
-        } else if (type === 'closed') {
-          if (!isCancelled()) {
-            this.cleanupResources();
-            this.setStatus('idle');
-          }
-        }
-      };
-
-      ws.onerror = () => {
-        if (isCancelled() || this.ws !== ws) return;
-        this.callbacks.onError?.('Could not connect to the live voice server.');
+        this.cleanupResources();
         this.setStatus('error');
-        this.cleanupResources();
-      };
+        return;
+      }
 
-      ws.onclose = () => {
-        if (this.ws !== ws) return;
+      if (!probe.isJsonBackend) {
+        this.callbacks.onError?.(
+          'Live voice server endpoint was not found on this deployment. Redeploy with the updated Netlify Edge Functions and set GEMINI_API_KEY in Netlify Environment Variables.'
+        );
         this.cleanupResources();
-        if (!isCancelled() && this.status !== 'error') {
-          this.setStatus('idle');
-        }
-      };
+        this.setStatus('error');
+        return;
+      }
+
+      // Netlify Edge or serverless HTTPS host: connect directly via zero-WebSocket Hands-Free HTTP-Turn Live Voice!
+      if (probe.transport === 'http-turn') {
+        this.startHttpTurnSession(seq);
+        return;
+      }
+
+      // Full-stack Node / Cloud Run / AI Studio: connect via low-latency WebSocket, with automatic HTTP-Turn fallback if a proxy blocks WS upgrades
+      this.startWebSocketSession(seq, probe.wsPath, true);
     } catch (err: unknown) {
       if (isCancelled()) {
         this.cleanupResources();
@@ -480,7 +616,135 @@ export class LiveVoiceClient {
     }
   }
 
-  private startMicStreaming(seq: number): void {
+  private startWebSocketSession(seq: number, wsPath: string, allowHttpFallback: boolean): void {
+    const isCancelled = () => this.closedManually || seq !== this.connectSeq;
+    if (isCancelled()) return;
+
+    this.transportMode = 'ws';
+    const wsUrl = buildWebSocketUrl(this.apiBase, wsPath);
+    const ws = new WebSocket(wsUrl);
+    this.ws = ws;
+    let fallbackTriggered = false;
+
+    const triggerFallback = () => {
+      if (fallbackTriggered || isCancelled() || !allowHttpFallback) return false;
+      fallbackTriggered = true;
+      if (this.ws === ws) {
+        this.ws = null;
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+      this.startHttpTurnSession(seq);
+      return true;
+    };
+
+    ws.onopen = () => {
+      if (isCancelled() || this.ws !== ws) {
+        try {
+          ws.close(1000, 'Cancelled');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          voiceName: this.activeVoiceName,
+          context: this.activeContext
+        })
+      );
+    };
+
+    ws.onmessage = (event) => {
+      if (isCancelled() || this.ws !== ws) return;
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(String(event.data || '{}')) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      const type = String(msg.type || '');
+      if (type === 'ready') {
+        if (isCancelled()) return;
+        if (typeof msg.playbackRate === 'number' && Number.isFinite(msg.playbackRate)) {
+          this.playbackRate = Math.max(0.85, Math.min(1.25, msg.playbackRate));
+        }
+        this.ready = true;
+        this.startWsMicStreaming(seq);
+        this.setStatus('live');
+      } else if (type === 'audio' && typeof msg.data === 'string') {
+        this.enqueueOutputAudio(msg.data);
+      } else if (type === 'selection' && msg.selection && typeof msg.selection === 'object') {
+        this.callbacks.onAutoSelection?.(msg.selection as LiveVoiceAutoSelection);
+      } else if (type === 'input_transcript' && typeof msg.text === 'string') {
+        this.callbacks.onInputTranscript?.(msg.text, Boolean(msg.finished));
+      } else if (type === 'output_transcript' && typeof msg.text === 'string') {
+        this.callbacks.onOutputTranscript?.(msg.text, Boolean(msg.finished));
+      } else if (type === 'interrupted') {
+        this.clearPlaybackQueue();
+        this.callbacks.onInterrupted?.();
+      } else if (type === 'turn_complete') {
+        this.callbacks.onTurnComplete?.();
+      } else if (type === 'error') {
+        const errText =
+          typeof msg.message === 'string' && msg.message.trim()
+            ? msg.message
+            : 'Live voice session encountered an error.';
+        this.callbacks.onError?.(errText);
+        if (!this.ready) {
+          this.setStatus('error');
+          this.cleanupResources();
+        }
+      } else if (type === 'closed') {
+        if (!isCancelled()) {
+          this.cleanupResources();
+          this.setStatus('idle');
+        }
+      }
+    };
+
+    ws.onerror = () => {
+      if (isCancelled() || this.ws !== ws) return;
+      // If WebSocket upgrade failed before becoming ready (common behind Netlify/CDN proxies),
+      // seamlessly fall back to HTTPS Edge Live Voice Turn mode!
+      if (!this.ready && triggerFallback()) {
+        return;
+      }
+      this.callbacks.onError?.('Could not connect to the live voice server.');
+      this.setStatus('error');
+      this.cleanupResources();
+    };
+
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      if (!this.ready && !isCancelled() && triggerFallback()) {
+        return;
+      }
+      this.cleanupResources();
+      if (!isCancelled() && this.status !== 'error') {
+        this.setStatus('idle');
+      }
+    };
+  }
+
+  private startHttpTurnSession(seq: number): void {
+    if (this.closedManually || seq !== this.connectSeq) return;
+    this.transportMode = 'http-turn';
+    this.ready = true;
+    this.startHttpVadStreaming(seq);
+    this.setStatus('live');
+  }
+
+  private startWsMicStreaming(seq: number): void {
     if (
       this.closedManually ||
       seq !== this.connectSeq ||
@@ -492,7 +756,6 @@ export class LiveVoiceClient {
     }
 
     const source = this.captureCtx.createMediaStreamSource(this.mediaStream);
-    // 1024-sample buffer (~21ms at 48kHz) sends speech chunks 4x faster for instant server VAD trigger
     const processor = this.captureCtx.createScriptProcessor(1024, 1, 1);
     const silentGain = this.captureCtx.createGain();
     silentGain.gain.value = 0;
@@ -543,10 +806,213 @@ export class LiveVoiceClient {
     this.silentGainNode = silentGain;
   }
 
+  /**
+   * Hands-free client-side VAD streaming for Netlify Edge / HTTPS Turn mode.
+   * Captures natural spoken utterances, detects end-of-speech silence (~620ms),
+   * and sends crisp 16kHz WAV turns to /api/ai/live-voice/turn.
+   */
+  private startHttpVadStreaming(seq: number): void {
+    if (
+      this.closedManually ||
+      seq !== this.connectSeq ||
+      !this.captureCtx ||
+      !this.mediaStream ||
+      this.processorNode
+    ) {
+      return;
+    }
+
+    const source = this.captureCtx.createMediaStreamSource(this.mediaStream);
+    const processor = this.captureCtx.createScriptProcessor(1024, 1, 1);
+    const silentGain = this.captureCtx.createGain();
+    silentGain.gain.value = 0;
+
+    const inputRate = this.captureCtx.sampleRate;
+    const preRoll: Int16Array[] = [];
+    let speechChunks: Int16Array[] = [];
+    let isCapturingSpeech = false;
+    let speechStartAt = 0;
+    let lastSpeechAt = 0;
+    let bargeInFrames = 0;
+
+    processor.onaudioprocess = (event) => {
+      if (this.closedManually || seq !== this.connectSeq || this.muted || !this.ready) {
+        return;
+      }
+
+      const channelData = event.inputBuffer.getChannelData(0);
+      let sumSquares = 0;
+      for (let i = 0; i < channelData.length; i++) {
+        sumSquares += channelData[i] * channelData[i];
+      }
+      const rms = Math.sqrt(sumSquares / Math.max(1, channelData.length));
+      this.callbacks.onMicLevel?.(Math.min(1, rms * 5));
+
+      const pcm16 = downsampleFloat32ToInt16(channelData, inputRate, TARGET_INPUT_SAMPLE_RATE);
+      const now = performance.now();
+      const assistantTalking = this.scheduledSources.size > 0;
+
+      // Barge-in detection while assistant is speaking
+      if (assistantTalking) {
+        if (rms >= HTTP_VAD_BARGE_IN_RMS) {
+          bargeInFrames += 1;
+          if (bargeInFrames >= 3) {
+            bargeInFrames = 0;
+            this.clearPlaybackQueue();
+            this.callbacks.onInterrupted?.();
+          }
+        } else {
+          bargeInFrames = 0;
+        }
+      } else {
+        bargeInFrames = 0;
+      }
+
+      const speechThreshold = assistantTalking ? HTTP_VAD_BARGE_IN_RMS : HTTP_VAD_SPEECH_RMS;
+
+      if (!isCapturingSpeech) {
+        preRoll.push(pcm16);
+        if (preRoll.length > HTTP_VAD_PRE_ROLL_FRAMES) {
+          preRoll.shift();
+        }
+        if (rms >= speechThreshold && !this.httpTurnInFlight) {
+          isCapturingSpeech = true;
+          speechStartAt = now;
+          lastSpeechAt = now;
+          speechChunks = [...preRoll];
+          preRoll.length = 0;
+        }
+        return;
+      }
+
+      speechChunks.push(pcm16);
+      if (rms >= HTTP_VAD_SPEECH_RMS * 0.85) {
+        lastSpeechAt = now;
+      }
+
+      const elapsedMs = now - speechStartAt;
+      const silenceMs = now - lastSpeechAt;
+
+      if (silenceMs >= HTTP_VAD_SILENCE_END_MS || elapsedMs >= HTTP_VAD_MAX_UTTERANCE_MS) {
+        const captured = speechChunks;
+        speechChunks = [];
+        isCapturingSpeech = false;
+
+        if (elapsedMs >= HTTP_VAD_MIN_SPEECH_MS && captured.length > 0) {
+          const wavBase64 = encodeInt16ChunksToWavBase64(captured, TARGET_INPUT_SAMPLE_RATE);
+          void this.sendHttpVoiceTurn({ audioBase64: wavBase64, mimeType: 'audio/wav' }, seq);
+        }
+      }
+    };
+
+    source.connect(processor);
+    processor.connect(silentGain);
+    silentGain.connect(this.captureCtx.destination);
+
+    this.sourceNode = source;
+    this.processorNode = processor;
+    this.silentGainNode = silentGain;
+  }
+
+  private async sendHttpVoiceTurn(
+    payload: { audioBase64?: string; mimeType?: string; text?: string },
+    seq: number
+  ): Promise<void> {
+    const isCancelled = () => this.closedManually || seq !== this.connectSeq;
+    if (isCancelled()) return;
+
+    if (this.activeFetchAbort) {
+      try {
+        this.activeFetchAbort.abort();
+      } catch {
+        // ignore
+      }
+    }
+
+    const controller = new AbortController();
+    this.activeFetchAbort = controller;
+    this.httpTurnInFlight = true;
+
+    try {
+      const resp = await fetch(`${this.apiBase}${this.httpTurnPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          ...payload,
+          voiceName: this.activeVoiceName,
+          context: this.activeContext
+        })
+      });
+
+      if (isCancelled()) return;
+
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      const data = ct.includes('application/json')
+        ? ((await resp.json().catch(() => null)) as Record<string, unknown> | null)
+        : null;
+
+      if (!resp.ok || !data) {
+        const errMsg =
+          (data && typeof data.message === 'string' && data.message) ||
+          `Voice request failed (HTTP ${resp.status}).`;
+        this.callbacks.onError?.(errMsg);
+        return;
+      }
+
+      if (isCancelled() || data.empty) {
+        return;
+      }
+
+      if (typeof data.playbackRate === 'number' && Number.isFinite(data.playbackRate)) {
+        this.playbackRate = Math.max(0.85, Math.min(1.25, data.playbackRate));
+      }
+
+      if (typeof data.inputTranscript === 'string' && data.inputTranscript.trim()) {
+        this.callbacks.onInputTranscript?.(data.inputTranscript.trim(), true);
+      }
+
+      if (data.selection && typeof data.selection === 'object') {
+        this.callbacks.onAutoSelection?.(data.selection as LiveVoiceAutoSelection);
+      }
+
+      if (typeof data.outputTranscript === 'string' && data.outputTranscript.trim()) {
+        this.callbacks.onOutputTranscript?.(data.outputTranscript.trim(), true);
+      }
+
+      if (typeof data.audioWavBase64 === 'string' && data.audioWavBase64.length > 0) {
+        await this.playOutputWavBase64(data.audioWavBase64, seq);
+      } else {
+        this.callbacks.onTurnComplete?.();
+      }
+    } catch (err: unknown) {
+      if (isCancelled()) return;
+      const errObj = err as { name?: string; message?: string };
+      if (errObj?.name === 'AbortError') return;
+      this.callbacks.onError?.(errObj?.message || 'Voice turn failed. Please speak again.');
+    } finally {
+      if (this.activeFetchAbort === controller) {
+        this.activeFetchAbort = null;
+      }
+      this.httpTurnInFlight = false;
+    }
+  }
+
   private cleanupResources(): void {
     this.ready = false;
     this.muted = true;
+    this.httpTurnInFlight = false;
     LiveVoiceClient.activeInstances.delete(this);
+
+    if (this.activeFetchAbort) {
+      try {
+        this.activeFetchAbort.abort();
+      } catch {
+        // ignore
+      }
+      this.activeFetchAbort = null;
+    }
+
     this.clearPlaybackQueue();
 
     if (this.processorNode) {
