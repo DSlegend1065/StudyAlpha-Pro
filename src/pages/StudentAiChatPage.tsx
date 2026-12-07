@@ -1242,9 +1242,23 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           })
         });
 
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
         if (!response.ok || !response.body) {
-          const errJson = await response.json().catch(() => ({}));
-          throw new Error(errJson?.message || 'Yuki could not respond right now.');
+          const errJson = contentType.includes('application/json')
+            ? await response.json().catch(() => ({}))
+            : {};
+          throw new Error(
+            (errJson as { message?: string })?.message ||
+              (response.status === 503
+                ? 'GEMINI_API_KEY is missing in Netlify Environment Variables. Please add it and redeploy.'
+                : `Yuki could not respond right now (HTTP ${response.status}).`)
+          );
+        }
+
+        if (contentType.includes('text/html')) {
+          throw new Error(
+            'AI chat API route returned HTML instead of SSE stream. Make sure Netlify Edge Functions are enabled and redeploy.'
+          );
         }
 
         const reader = response.body.getReader();

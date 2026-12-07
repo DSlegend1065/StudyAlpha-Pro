@@ -51,6 +51,22 @@
   path = "/api/ai/student-chat"
   function = "ai-student-chat"
 
+[[edge_functions]]
+  path = "/api/ai/yuki-transcribe"
+  function = "ai-yuki-transcribe"
+
+[[edge_functions]]
+  path = "/api/ai/yuki-tts"
+  function = "ai-yuki-tts"
+
+[[edge_functions]]
+  path = "/api/ai/yuki-generate-image"
+  function = "ai-yuki-generate-image"
+
+[[edge_functions]]
+  path = "/api/ai/manager-status"
+  function = "ai-manager-status"
+
 [[redirects]]
   from = "/__/auth/*"
   to = "https://jovial-archive-442604-g0.firebaseapp.com/__/auth/:splat"

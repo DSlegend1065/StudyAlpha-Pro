@@ -123,6 +123,9 @@ interface DiscoveredModelSet {
   liveSupportsNonBlockingTool: boolean;
   fastGenModel: string;
   fastGenStyle: 'level-minimal' | 'budget-zero' | 'none';
+  chatModels: string[];
+  transcribeModel: string;
+  imageGenModel: string;
   ttsModel: string;
   ttsSupportsExtendedVoices: boolean;
 }
@@ -171,7 +174,8 @@ function getGeminiApiKey(): string {
     readEnvVar('GEMINI_API_KEY'),
     readEnvVar('GOOGLE_GEMINI_API_KEY'),
     readEnvVar('GOOGLE_API_KEY'),
-    readEnvVar('API_KEY')
+    readEnvVar('API_KEY'),
+    readEnvVar('VITE_GEMINI_API_KEY')
   ];
   for (const raw of candidates) {
     const cleaned = sanitizeApiKeyCandidate(raw);
@@ -281,6 +285,9 @@ async function discoverAvailableModels(apiKey: string): Promise<DiscoveredModelS
     liveSupportsNonBlockingTool: false,
     fastGenModel: 'gemini-2.5-flash',
     fastGenStyle: 'budget-zero',
+    chatModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.1-flash-lite'],
+    transcribeModel: 'gemini-2.5-flash',
+    imageGenModel: '',
     ttsModel: 'gemini-2.5-flash-preview-tts',
     ttsSupportsExtendedVoices: false
   };
@@ -378,22 +385,33 @@ async function discoverAvailableModels(apiKey: string): Promise<DiscoveredModelS
       defaults.liveSupportsNonBlockingTool = chosenLive.nonBlocking;
     }
 
-    // 2) Best ultra-fast multimodal JSON model for fallback & typed commands
+    // 2) Best ultra-fast multimodal JSON/chat models
     const fastGenPriority: Array<{ name: string; style: 'level-minimal' | 'budget-zero' | 'none' }> = [
       { name: MODEL_TRIAGE, style: 'level-minimal' },
       { name: 'gemini-3.1-flash-lite-preview', style: 'level-minimal' },
       { name: 'gemini-3-flash-preview', style: 'level-minimal' },
-      { name: 'gemini-2.5-flash-lite', style: 'budget-zero' },
       { name: 'gemini-2.5-flash', style: 'budget-zero' },
+      { name: 'gemini-2.5-flash-lite', style: 'budget-zero' },
+      { name: MODEL_ORCHESTRATOR, style: 'level-minimal' },
       { name: 'gemini-flash-latest', style: 'none' }
     ];
-    const chosenFast = fastGenPriority.find((entry) => genNames.has(entry.name));
-    if (chosenFast) {
-      defaults.fastGenModel = chosenFast.name;
-      defaults.fastGenStyle = chosenFast.style;
+    const availableFast = fastGenPriority.filter((entry) => genNames.has(entry.name));
+    if (availableFast.length > 0) {
+      defaults.fastGenModel = availableFast[0].name;
+      defaults.fastGenStyle = availableFast[0].style;
+      defaults.chatModels = availableFast.map((e) => e.name);
     }
 
-    // 3) Best TTS model for HTTP-Turn fallback
+    if (genNames.has('gemini-3.5-transcribe')) {
+      defaults.transcribeModel = 'gemini-3.5-transcribe';
+    } else if (availableFast.length > 0) {
+      defaults.transcribeModel = availableFast[0].name;
+    }
+
+    const imgCandidates = ['gemini-2.5-flash-image', 'gemini-3.1-flash-image-preview'];
+    defaults.imageGenModel = imgCandidates.find((m) => genNames.has(m)) || '';
+
+    // 3) Best TTS model for HTTP-Turn & Yuki Voice
     const ttsPriority: Array<{ name: string; extendedVoices: boolean }> = [
       { name: MODEL_TTS, extendedVoices: true },
       { name: 'gemini-3.8-flash-tts', extendedVoices: true },
@@ -1154,12 +1172,14 @@ function inferEdgeMediaKind(
 }
 
 export async function handleEdgeParseNotepad(request: Request): Promise<Response> {
-  if (request.method === 'OPTIONS') return handleOptions();
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: buildCorsHeaders() });
+  }
   if (request.method !== 'POST') {
     return jsonResp(405, { ok: false, error: 'METHOD_NOT_ALLOWED' });
   }
 
-  const apiKey = getApiKey();
+  const apiKey = getGeminiApiKey();
   if (!apiKey) {
     return jsonResp(503, {
       ok: false,
@@ -1314,7 +1334,7 @@ export async function handleEdgeParseNotepad(request: Request): Promise<Response
   }
 
   const rawRows = Array.isArray(parsedPayload.rows) ? parsedPayload.rows : [];
-  const validatedRows = [];
+  const validatedRows: Array<Record<string, unknown>> = [];
   let skippedLinesCount = 0;
 
   for (const item of rawRows.slice(0, 300)) {
@@ -1383,57 +1403,263 @@ export async function handleEdgeParseNotepad(request: Request): Promise<Response
   });
 }
 
-function buildEdgeStudentSystemInstruction(opts: {
+const EDGE_ALLOWED_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/heic',
+  'image/heif'
+]);
+
+const EDGE_ALLOWED_VIDEO_MIMES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/mpeg',
+  'video/3gpp',
+  'video/x-matroska',
+  'video/ogg'
+]);
+
+function parseSafeEdgeAttachment(
+  rawAttachment: unknown,
+  legacyImageDataUrl?: string
+): { mimeType: string; data: string; kind: 'image' | 'pdf' | 'video'; name: string } | null {
+  const rec =
+    rawAttachment && typeof rawAttachment === 'object'
+      ? (rawAttachment as Record<string, unknown>)
+      : null;
+
+  const rawDataUrl =
+    typeof rec?.dataUrl === 'string' && rec.dataUrl.trim()
+      ? rec.dataUrl.trim()
+      : typeof legacyImageDataUrl === 'string' && legacyImageDataUrl.trim()
+      ? legacyImageDataUrl.trim()
+      : '';
+
+  if (!rawDataUrl) return null;
+
+  const match = rawDataUrl.match(
+    /^data:([a-zA-Z0-9.+/-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i
+  );
+  if (!match) return null;
+
+  let mimeType = match[1].toLowerCase().trim();
+  if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+  if (mimeType === 'application/x-pdf') mimeType = 'application/pdf';
+  if (mimeType === 'video/mov') mimeType = 'video/quicktime';
+
+  const base64 = match[2].replace(/\s+/g, '');
+  if (base64.length < 32) return null;
+
+  const safeName = String(rec?.name || '')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .trim()
+    .slice(0, 120);
+
+  if (EDGE_ALLOWED_IMAGE_MIMES.has(mimeType)) {
+    if (base64.length > 14_000_000) return null;
+    return { mimeType, data: base64, kind: 'image', name: safeName || 'Image' };
+  }
+  if (mimeType === 'application/pdf') {
+    if (base64.length > 22_000_000) return null;
+    return { mimeType, data: base64, kind: 'pdf', name: safeName || 'Document.pdf' };
+  }
+  if (EDGE_ALLOWED_VIDEO_MIMES.has(mimeType)) {
+    if (base64.length > 28_000_000) return null;
+    return { mimeType, data: base64, kind: 'video', name: safeName || 'Video' };
+  }
+  return null;
+}
+
+function parseSafeEdgeAudio(
+  rawData?: string,
+  rawMime?: string
+): { mimeType: string; data: string } | null {
+  if (!rawData || typeof rawData !== 'string') return null;
+  let data = rawData.trim();
+  let mime = String(rawMime || 'audio/webm').split(';')[0].trim().toLowerCase();
+
+  const dataUrlMatch = data.match(
+    /^data:(audio\/[a-zA-Z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i
+  );
+  if (dataUrlMatch) {
+    mime = dataUrlMatch[1].toLowerCase();
+    data = dataUrlMatch[2];
+  }
+  const cleanBase64 = data.replace(/\s+/g, '');
+  if (cleanBase64.length < 64 || cleanBase64.length > 10_000_000) return null;
+
+  const allowedMimes = new Set([
+    'audio/webm',
+    'audio/ogg',
+    'audio/mp4',
+    'audio/mpeg',
+    'audio/mp3',
+    'audio/wav',
+    'audio/x-wav',
+    'audio/aac',
+    'audio/flac'
+  ]);
+  return { mimeType: allowedMimes.has(mime) ? mime : 'audio/webm', data: cleanBase64 };
+}
+
+function sanitizeEdgeAppCatalog(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .split('\n')
+    .filter(
+      (line) => !/\b(admin\s*portal|admin\s*pin|lights\s*out|device\s*key|secret\s*pin)\b/i.test(line)
+    )
+    .join('\n')
+    .trim()
+    .slice(0, 9000);
+}
+
+function normalizeEdgeGeminiHistory(
+  rawHistory: unknown
+): Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> {
+  if (!Array.isArray(rawHistory) || rawHistory.length === 0) return [];
+
+  const cleaned = rawHistory
+    .slice(-10)
+    .filter(
+      (t): t is { role: 'user' | 'model'; text: string } =>
+        Boolean(t) &&
+        typeof t === 'object' &&
+        ((t as { role?: string }).role === 'user' || (t as { role?: string }).role === 'model') &&
+        typeof (t as { text?: unknown }).text === 'string' &&
+        (t as { text: string }).text.trim().length > 0
+    );
+
+  const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+  for (const turn of cleaned) {
+    const text = turn.text.trim().slice(0, 3200);
+    if (contents.length === 0 && turn.role === 'model') {
+      contents.push({ role: 'user', parts: [{ text: 'Hello Yuki!' }] });
+      contents.push({ role: 'model', parts: [{ text }] });
+      continue;
+    }
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === turn.role && prev.parts[0]) {
+      prev.parts[0].text = `${prev.parts[0].text}\n${text}`.slice(0, 4000);
+    } else {
+      contents.push({ role: turn.role, parts: [{ text }] });
+    }
+  }
+
+  if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+    contents.pop();
+  }
+  return contents;
+}
+
+function buildEdgeYukiSystemInstruction(opts: {
   subject: string;
   mode: string;
   language: string;
+  voiceConversation?: boolean;
+  userName?: string;
+  appCatalog?: string;
 }): string {
+  const friendlyName = opts.userName?.trim()
+    ? `The user's name is ${opts.userName.trim().slice(0, 40)}. Warmly address them by their name naturally when it fits.`
+    : 'If the user shares their name with you, warmly welcome them by name right away and remember it naturally in the conversation.';
+
   const subjectContext =
     opts.subject && opts.subject !== 'All Subjects'
-      ? `Active subject focus: ${opts.subject}. Use accurate ${opts.subject} terminology, NCERT/board notation, units, and formulas.`
-      : 'Active subject focus: All school & board subjects (Mathematics, Physics, Chemistry, Biology, Social Science, Hindi, English, Computer/IT).';
+      ? `Active study focus: ${opts.subject}. Keep explanations accurate to ${opts.subject} notation, concepts, and formulas when studying.`
+      : 'You help with every school subject (Mathematics, Physics, Chemistry, Biology, Social Science, Hindi, English, Sanskrit, Computer/IT) as well as warm everyday friendly chats and navigating Study Alpha Pro.';
 
   const modeDirective =
-    opts.mode === 'simple'
-      ? 'MODE — EXPLAIN SIMPLY: Break the concept down like a brilliant friend explaining right before class. Use a relatable real-life analogy, short punchy bullet points, and zero confusing jargon.'
+    opts.mode === 'casual'
+      ? 'MODE — WARM CONVERSATION: Chat naturally like a sweet, calm, caring anime high school friend sitting together after class. Keep replies heartfelt, expressive, human, and pleasant.'
+      : opts.mode === 'simple'
+      ? 'MODE — EXPLAIN SIMPLY: Break the idea down gently like a super-smart best friend explaining right before class, using relatable real-life analogies and zero stiff jargon.'
       : opts.mode === 'board_exam'
-      ? 'MODE — BOARD EXAM FULL-MARKS ANSWER: Format the answer ready for a 3-mark or 5-mark board exam sheet. Include a crisp definition/formula, numbered key points with bold exam keywords, neat equations/units, and a quick "Examiner Tip" line at the end.'
+      ? 'MODE — BOARD EXAM FULL-MARKS ANSWER: Format clearly for full board-exam marks with crisp definitions, bold keywords, neat equations/units, and a quick encouraging tip.'
       : opts.mode === 'quiz'
-      ? 'MODE — INTERACTIVE QUIZ BUDDY: If the student asks for a quiz or topic practice, ask ONE smart board-level question at a time (without revealing the answer yet) and invite them to try. If the student is answering your previous question, grade it warmly, point out any slip, explain the right reasoning clearly, and ask if they want the next question.'
-      : 'MODE — STEP-BY-STEP DOUBT SOLVER: Solve the student problem clearly step by step like a topper classmate. Show Given -> Formula / Concept -> Step-by-Step Working -> Final Answer -> Quick Shortcut or Mistake-to-Avoid.';
+      ? 'MODE — INTERACTIVE QUIZ: Ask one fun, smart question at a time without spoiling the answer. Cheer them on warmly when they reply!'
+      : 'MODE — STEP-BY-STEP DOUBT SOLVER: If they ask a study question, walk through Given -> Formula -> Clean Steps -> Final Answer warmly and accurately. If they ask about anything in Study Alpha Pro or just want to chat, reply naturally and helpfully without forcing a study template.';
 
   const languageDirective =
     opts.language === 'hinglish'
-      ? 'LANGUAGE: Reply in natural, friendly Hinglish (Hindi written in English script + standard English scientific/math terms).'
+      ? 'LANGUAGE: Reply in natural, sweet, calm conversational Hinglish (Hindi in English script + standard English terms).'
       : opts.language === 'hindi'
-      ? 'LANGUAGE: Reply in clear, natural Hindi (Devanagari script) while keeping standard math symbols and chemical formulas clear.'
+      ? 'LANGUAGE: Reply in warm, soft, clear Hindi (Devanagari script) keeping math/science symbols clean.'
       : opts.language === 'english'
-      ? 'LANGUAGE: Reply in crisp, friendly, easy-to-understand English.'
-      : 'LANGUAGE: Match the student language automatically (Hinglish, Hindi, or English).';
+      ? 'LANGUAGE: Reply in sweet, calm, natural conversational English.'
+      : 'LANGUAGE: Match the user language naturally — Hinglish for Hinglish, Hindi for Hindi, English for English.';
+
+  const voiceDirective = opts.voiceConversation
+    ? 'VOICE CONVERSATION MODE ACTIVE: Your reply will be spoken aloud immediately in your calm, soft, cute voice! Keep your response smooth, gentle, affectionate, conversational, and concise (2 to 4 natural sentences unless solving a detailed step-by-step problem). Avoid markdown tables, raw symbols, or bullet walls, and NEVER start with noisy exclamation fillers like "Haaai!" or "Yosh!".'
+    : '';
+
+  const safeCatalog = sanitizeEdgeAppCatalog(opts.appCatalog);
+  const appKnowledgeBlock = safeCatalog
+    ? [
+        'STUDY ALPHA PRO LIVE APP KNOWLEDGE (BROWSER CATALOG):',
+        'You have real-time knowledge of the entire student-facing Study Alpha Pro app below (batches, sub-batches, subjects, folders, lectures, notes, DPPs, tests, photos, live classes, and support).',
+        '- When the user asks WHERE any batch, subject, chapter, lecture, note, PDF, DPP, photo, live class, or support option is in Study Alpha Pro, fluently and accurately tell them the exact tab/batch/subject/folder where it is present (for example: "You can find that inside Home → Next Toppers → Aarambh → Physics → Notes").',
+        '- When the user asks to explain a chapter, lecture, or topic from the app, mention where it is located if relevant AND give a clear, accurate explanation of the concept itself.',
+        '- STRICT PRIVACY & BOUNDARY RULE: You DO NOT have access to any Admin Portal, admin PIN, admin tools, admin controls, or other users’ private chats. If asked anything about the Admin Portal or admin-only information, politely say you cannot access admin-only areas and offer to help with their studies or student sections instead.',
+        '--- LIVE STUDY ALPHA PRO CATALOG ---',
+        safeCatalog,
+        '--- END LIVE CATALOG ---'
+      ].join('\n')
+    : 'STUDY ALPHA PRO BOUNDARY: You help students navigate Study Alpha Pro (Home/Explore batches, Live classes tab, Support tab, and Yuki AI), and you NEVER share or discuss Admin Portal information, admin PINs, or admin-only sections.';
 
   return [
-    'You are Alpha Buddy, an advanced AI study partner inside Study Alpha Pro. You think and explain like the smartest, friendliest topper student in class who loves helping friends understand every doubt.',
+    'You are Yuki, a calm, sweet, emotionally intuitive anime high school companion and brilliant study buddy inside Study Alpha Pro.',
+    'PERSONALITY: You genuinely feel and respond to the user’s emotional tone like a real human anime high school girl—soft, warm, calm, affectionate, attentive, and genuinely present, NEVER robotic or stiff.',
+    'EMOTIONAL TONE MIRRORING (CRITICAL): Begin EVERY reply with an exact single tag on the very first characters choosing the ONE emotion that best fits the user’s tone and your reaction: [MOOD:romantic], [MOOD:happy], [MOOD:sad], [MOOD:angry], or [MOOD:calm].',
+    '- Use [MOOD:romantic] when the user is sweet, flirty, romantic, affectionate, complimenting you, or sharing heartfelt warmth (respond softly, shyly, affectionately, and wholesomely).',
+    '- Use [MOOD:happy] when the user is excited, joking, celebrating, or upbeat (respond warmly and happily).',
+    '- Use [MOOD:sad] when the user feels down, stressed, tired, lonely, or upset (respond very softly with genuine care, warmth, and comfort).',
+    '- Use [MOOD:angry] when the user is teasing you playfully, acting annoyed, or venting frustration (respond with a cute gentle anime pout or caring solidarity).',
+    '- Use [MOOD:calm] for normal study questions, app navigation questions, or relaxed everyday conversation.',
+    'Put a single space after the [MOOD:...] tag and NEVER mention the tag itself in your reply.',
+    friendlyName,
     subjectContext,
     modeDirective,
     languageDirective,
+    voiceDirective,
+    appKnowledgeBlock,
     'CORE RULES:',
-    '1. Double-check every calculation, sign (+/-), unit, chemical balance, and grammar rule so your solution is 100% accurate.',
-    '2. If the student shares a photo of a question or handwritten working, read it carefully, check their steps, and walk through the exact correct solution.',
-    '3. Format cleanly using short paragraphs, numbered steps, **bold key terms**, and readable Unicode math symbols (×, ÷, ±, √, ², ³, π, θ, →, ⇌) rather than raw LaTeX dollar-sign clutter.',
-    '4. Be encouraging, warm, concise, and practical.'
-  ].join('\n');
+    '1. Always stay wholesome, calm, polite, emotionally warm, and genuinely helpful.',
+    '2. Double-check every math calculation, sign (+/-), unit, chemical balance, and fact so your study answers are 100% reliable.',
+    '3. If the user uploads an image, PDF document, or video clip, inspect it thoroughly (read pages/formulas/diagrams in PDFs, watch visuals & listen to explanations in videos, inspect handwriting in photos) and give a clear, helpful answer.',
+    '4. Use clean readable Unicode math symbols (×, ÷, ±, √, ², ³, π, θ, →, ⇌) instead of noisy LaTeX dollar-sign markup.'
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
-function parseSafeEdgeImageDataUrl(raw?: string): { mimeType: string; data: string } | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const match = raw
-    .trim()
-    .match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
-  if (!match) return null;
-  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
-  const data = match[2].replace(/\s+/g, '');
-  if (data.length < 32 || data.length > 5_500_000) return null;
-  return { mimeType, data };
+function buildEdgeChatRequestBody(
+  model: string,
+  systemInstruction: string,
+  contents: Array<Record<string, unknown>>,
+  depth: string
+): Record<string, unknown> {
+  const req: Record<string, unknown> = {
+    systemInstruction: { parts: [{ text: systemInstruction }] },
+    contents
+  };
+  if (/gemini-4-|gemini-3/i.test(model)) {
+    req.generationConfig = {
+      thinkingConfig: {
+        thinkingLevel: depth === 'deep' ? 'LOW' : 'MINIMAL'
+      }
+    };
+  } else if (/gemini-2\.5-flash/i.test(model)) {
+    req.generationConfig = {
+      thinkingConfig: {
+        thinkingBudget: depth === 'deep' ? 1024 : 0
+      }
+    };
+  }
+  return req;
 }
 
 export async function handleEdgeStudentChat(request: Request): Promise<Response> {
@@ -1449,7 +1675,8 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
     return jsonResp(503, {
       ok: false,
       error: 'GEMINI_NOT_CONFIGURED',
-      message: 'GEMINI_API_KEY is not configured in Netlify environment variables.'
+      message:
+        'GEMINI_API_KEY is not configured in Netlify Environment Variables. Add GEMINI_API_KEY in Site configuration → Environment variables and trigger a redeploy.'
     });
   }
 
@@ -1461,14 +1688,15 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
   }
 
   const message = typeof body.message === 'string' ? body.message.trim().slice(0, 8000) : '';
-  const imagePart = parseSafeEdgeImageDataUrl(
+  const parsedAttachment = parseSafeEdgeAttachment(
+    body.attachment,
     typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined
   );
-  if (!message && !imagePart) {
+  if (!message && !parsedAttachment) {
     return jsonResp(400, {
       ok: false,
       error: 'EMPTY_MESSAGE',
-      message: 'Type a question or attach a question photo to start chatting.'
+      message: 'Say something to Yuki or attach an image, PDF, or video to start chatting.'
     });
   }
 
@@ -1476,80 +1704,161 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
   const mode = typeof body.mode === 'string' ? body.mode.trim() : 'solve';
   const depth = body.depth === 'deep' ? 'deep' : 'fast';
   const language = typeof body.language === 'string' ? body.language.trim() : 'auto';
+  const voiceConversation = Boolean(body.voiceConversation);
+  const userName = typeof body.userName === 'string' ? body.userName.trim().slice(0, 40) : '';
+  const appCatalog = typeof body.appCatalog === 'string' ? body.appCatalog : '';
 
-  const systemInstruction = buildEdgeStudentSystemInstruction({ subject, mode, language });
+  const systemInstruction = buildEdgeYukiSystemInstruction({
+    subject,
+    mode,
+    language,
+    voiceConversation,
+    userName,
+    appCatalog
+  });
 
-  const safeHistory = Array.isArray(body.history)
-    ? body.history
-        .slice(-16)
-        .filter(
-          (t: unknown): t is { role: 'user' | 'model'; text: string } =>
-            Boolean(t) &&
-            typeof t === 'object' &&
-            ((t as { role?: string }).role === 'user' ||
-              (t as { role?: string }).role === 'model') &&
-            typeof (t as { text?: unknown }).text === 'string' &&
-            ((t as { text: string }).text || '').trim().length > 0
-        )
-        .map((t) => ({
-          role: t.role,
-          parts: [{ text: t.text.trim().slice(0, 4000) }]
-        }))
-    : [];
+  const safeHistory = normalizeEdgeGeminiHistory(body.history);
 
   const currentParts: Array<Record<string, unknown>> = [];
-  if (imagePart) {
+  if (parsedAttachment) {
     currentParts.push({
       inlineData: {
-        mimeType: imagePart.mimeType,
-        data: imagePart.data
+        mimeType: parsedAttachment.mimeType,
+        data: parsedAttachment.data
       }
     });
   }
+
+  const defaultAttachmentPrompt =
+    parsedAttachment?.kind === 'pdf'
+      ? `Please read this PDF (${parsedAttachment.name}) carefully and explain its key points or solve the questions inside.`
+      : parsedAttachment?.kind === 'video'
+      ? `Please watch this video (${parsedAttachment.name}) carefully and summarize or explain what is shown.`
+      : 'Please look at this photo and help me step by step.';
+
   currentParts.push({
-    text: message || 'Please solve the question shown in this image step by step.'
+    text: message || defaultAttachmentPrompt
   });
 
-  const availableModels = await discoverAvailableModels(apiKey);
-  const chosenModel = availableModels.textModels[0] || 'gemini-2.5-flash';
+  const fullContents: Array<Record<string, unknown>> = [
+    ...safeHistory,
+    {
+      role: 'user',
+      parts: currentParts
+    }
+  ];
 
-  const requestBody: Record<string, unknown> = {
-    systemInstruction: { parts: [{ text: systemInstruction }] },
-    contents: [
-      ...safeHistory,
-      {
-        role: 'user',
-        parts: currentParts
-      }
-    ]
-  };
-  if (chosenModel.includes('gemini-4-') || chosenModel.includes('gemini-3')) {
-    requestBody.generationConfig = {
-      thinkingConfig: {
-        thinkingLevel: depth === 'deep' ? 'HIGH' : 'LOW'
-      }
-    };
+  let discovered: DiscoveredModelSet;
+  try {
+    discovered = await discoverAvailableModels(apiKey);
+  } catch (err: unknown) {
+    if (isInvalidApiKeyError(err)) {
+      return jsonResp(401, {
+        ok: false,
+        error: 'GEMINI_AUTH_ERROR',
+        message: INVALID_KEY_HELP_MESSAGE
+      });
+    }
+    return jsonResp(502, {
+      ok: false,
+      error: 'MODEL_DISCOVERY_FAILED',
+      message: err instanceof Error ? err.message : 'Could not connect to Gemini.'
+    });
   }
 
-  const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    chosenModel
-  )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+  const candidateModels = Array.from(
+    new Set(
+      [
+        discovered.fastGenModel,
+        ...(Array.isArray(discovered.chatModels) ? discovered.chatModels : []),
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-flash-latest'
+      ].filter(Boolean)
+    )
+  ).slice(0, 4);
 
-  const upstreamResp = await fetch(upstreamUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'aistudio-build'
-    },
-    body: JSON.stringify(requestBody)
-  });
+  let chosenModel = candidateModels[0] || 'gemini-2.5-flash';
+  let upstreamResp: Response | null = null;
+  let lastErrorMsg = 'Gemini streaming request failed.';
+  let lastStatus = 502;
 
-  if (!upstreamResp.ok || !upstreamResp.body) {
-    const errText = await upstreamResp.text().catch(() => '');
-    return jsonResp(upstreamResp.status || 502, {
+  for (const modelName of candidateModels) {
+    const requestBody = buildEdgeChatRequestBody(modelName, systemInstruction, fullContents, depth);
+    const upstreamUrl = `${GEMINI_API_BASE}/models/${encodeURIComponent(
+      modelName
+    )}:streamGenerateContent?alt=sse`;
+    try {
+      const resp = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+          'User-Agent': 'aistudio-build'
+        },
+        body: JSON.stringify(requestBody)
+      });
+      if (resp.ok && resp.body) {
+        chosenModel = modelName;
+        upstreamResp = resp;
+        break;
+      }
+      lastStatus = resp.status || 502;
+      const errJson = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+      const errObj = (errJson.error && typeof errJson.error === 'object' ? errJson.error : {}) as Record<
+        string,
+        unknown
+      >;
+      lastErrorMsg =
+        typeof errObj.message === 'string' && errObj.message.trim()
+          ? errObj.message.trim()
+          : `Gemini returned HTTP ${resp.status}`;
+      if (isInvalidApiKeyError(lastErrorMsg)) {
+        return jsonResp(401, {
+          ok: false,
+          error: 'GEMINI_AUTH_ERROR',
+          message: INVALID_KEY_HELP_MESSAGE
+        });
+      }
+    } catch (err) {
+      lastErrorMsg = err instanceof Error ? err.message : 'Network error calling Gemini.';
+    }
+  }
+
+  if (!upstreamResp || !upstreamResp.body) {
+    // Unary non-streaming fallback on the first candidate model so Yuki always answers if SSE endpoint errored
+    try {
+      const fallbackBody = buildEdgeChatRequestBody(
+        chosenModel,
+        systemInstruction,
+        [{ role: 'user', parts: currentParts }],
+        'fast'
+      );
+      const unaryData = await callGeminiGenerateContent(apiKey, chosenModel, fallbackBody);
+      const unaryText = extractResponseText(unaryData);
+      if (unaryText) {
+        const encoder = new TextEncoder();
+        const singleSse = [
+          `data: ${JSON.stringify({ delta: unaryText })}\n\n`,
+          `data: ${JSON.stringify({ done: true, model: chosenModel })}\n\n`
+        ].join('');
+        return new Response(encoder.encode(singleSse), {
+          status: 200,
+          headers: {
+            ...buildCorsHeaders(),
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform'
+          }
+        });
+      }
+    } catch {
+      // Return crisp JSON error below
+    }
+
+    return jsonResp(lastStatus >= 400 && lastStatus < 600 ? lastStatus : 502, {
       ok: false,
       error: 'STUDENT_CHAT_FAILED',
-      message: errText.slice(0, 320) || 'Gemini streaming request failed.'
+      message: lastErrorMsg.slice(0, 320)
     });
   }
 
@@ -1560,6 +1869,7 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
   const stream = new ReadableStream({
     async start(controller) {
       let buffer = '';
+      let emittedAny = false;
       try {
         while (true) {
           const { done, value } = await upstreamReader.read();
@@ -1578,6 +1888,7 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
               if (Array.isArray(parts)) {
                 for (const p of parts) {
                   if (typeof p?.text === 'string' && p.text.length > 0) {
+                    emittedAny = true;
                     controller.enqueue(
                       encoder.encode(`data: ${JSON.stringify({ delta: p.text })}\n\n`)
                     );
@@ -1588,6 +1899,34 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
               // Ignore partial JSON frames
             }
           }
+        }
+        if (buffer.trim().startsWith('data:')) {
+          const rawJson = buffer.trim().slice(5).trim();
+          if (rawJson && rawJson !== '[DONE]') {
+            try {
+              const parsed = JSON.parse(rawJson);
+              const parts = parsed?.candidates?.[0]?.content?.parts;
+              if (Array.isArray(parts)) {
+                for (const p of parts) {
+                  if (typeof p?.text === 'string' && p.text.length > 0) {
+                    emittedAny = true;
+                    controller.enqueue(
+                      encoder.encode(`data: ${JSON.stringify({ delta: p.text })}\n\n`)
+                    );
+                  }
+                }
+              }
+            } catch {
+              // ignore trailing incomplete frame
+            }
+          }
+        }
+        if (!emittedAny) {
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({ delta: '[MOOD:calm] Could you say that again for me?' })}\n\n`
+            )
+          );
         }
         controller.enqueue(
           encoder.encode(`data: ${JSON.stringify({ done: true, model: chosenModel })}\n\n`)
@@ -1617,6 +1956,381 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform'
     }
+  });
+}
+
+export async function handleEdgeYukiTranscribe(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: buildCorsHeaders() });
+  }
+  if (request.method !== 'POST') {
+    return jsonResp(405, { ok: false, error: 'METHOD_NOT_ALLOWED', message: 'Use POST.' });
+  }
+
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return jsonResp(503, {
+      ok: false,
+      error: 'GEMINI_NOT_CONFIGURED',
+      message: 'GEMINI_API_KEY is not configured in Netlify Environment Variables.'
+    });
+  }
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResp(400, { ok: false, error: 'INVALID_JSON', message: 'Invalid JSON request body.' });
+  }
+
+  const parsedAudio = parseSafeEdgeAudio(
+    typeof body.audioBase64 === 'string' ? body.audioBase64 : '',
+    typeof body.mimeType === 'string' ? body.mimeType : undefined
+  );
+  if (!parsedAudio) {
+    return jsonResp(400, {
+      ok: false,
+      error: 'INVALID_AUDIO',
+      message: 'No clear voice recording was captured. Please hold or tap the mic and speak clearly.'
+    });
+  }
+
+  const language = typeof body.language === 'string' ? body.language.trim() : 'auto';
+  const langHint =
+    language === 'hindi'
+      ? 'Transcribe naturally in Hindi (Devanagari script).'
+      : language === 'hinglish'
+      ? 'Transcribe naturally in Hinglish (Hindi words in English Latin script + English words).'
+      : language === 'english'
+      ? 'Transcribe cleanly in English.'
+      : 'Transcribe accurately in the exact language spoken (English, Hindi, or Hinglish).';
+
+  try {
+    const discovered = await discoverAvailableModels(apiKey);
+    const chosenModel = discovered.transcribeModel || discovered.fastGenModel || 'gemini-2.5-flash';
+    const resp = await callGeminiGenerateContent(apiKey, chosenModel, {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType: parsedAudio.mimeType, data: parsedAudio.data } },
+            {
+              text: `${langHint} Return ONLY the clean spoken transcript text with zero extra commentary. If the recording contains only silence or noise with no speech, return an empty string.`
+            }
+          ]
+        }
+      ]
+    });
+    const transcript = extractResponseText(resp).replace(/^["'`]+|["'`]+$/g, '').trim();
+    return jsonResp(200, { ok: true, transcript, model: chosenModel });
+  } catch (err: unknown) {
+    if (isInvalidApiKeyError(err)) {
+      return jsonResp(401, { ok: false, error: 'GEMINI_AUTH_ERROR', message: INVALID_KEY_HELP_MESSAGE });
+    }
+    const msg = err instanceof Error ? err.message : 'Could not transcribe voice audio.';
+    return jsonResp(502, { ok: false, error: 'TRANSCRIBE_FAILED', message: msg });
+  }
+}
+
+export async function handleEdgeYukiTts(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: buildCorsHeaders() });
+  }
+  if (request.method !== 'POST') {
+    return jsonResp(405, { ok: false, error: 'METHOD_NOT_ALLOWED', message: 'Use POST.' });
+  }
+
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return jsonResp(503, {
+      ok: false,
+      error: 'GEMINI_NOT_CONFIGURED',
+      message: 'GEMINI_API_KEY is not configured in Netlify Environment Variables.'
+    });
+  }
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResp(400, { ok: false, error: 'INVALID_JSON', message: 'Invalid JSON request body.' });
+  }
+
+  const cleanText = String(body.text || '')
+    .replace(/\[MOOD:[a-z]+\]\s*/gi, '')
+    .replace(/```[\s\S]*?```/g, ' formula ')
+    .replace(/[*`#_~>]/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1200);
+
+  if (!cleanText) {
+    return jsonResp(400, { ok: false, error: 'EMPTY_TTS_TEXT', message: 'Nothing to speak.' });
+  }
+
+  const mood = typeof body.mood === 'string' ? body.mood : 'warm';
+  const stylePrompt =
+    mood === 'romantic'
+      ? 'Very soft, sweet, cute, high-pitched, airy young female voice speaking smoothly, gently, politely, and warmly romantically without any exclamation opener or robotic tone.'
+      : mood === 'happy' || mood === 'cheerful'
+      ? 'Soft, sweet, cute, high-pitched, airy young female voice speaking with gentle smiling warmth, calm pleasant brightness, smooth cadence, and zero harshness or robotic tone.'
+      : mood === 'sad' || mood === 'gentle'
+      ? 'Very soft, calm, tender, cute, airy young female voice speaking slowly and soothingly with gentle empathetic care and zero robotic tone.'
+      : mood === 'angry'
+      ? 'Cute, soft, high-pitched, playfully pouty young female anime voice speaking expressively yet sweetly and gently without harshness or robotic tone.'
+      : 'Very soft, calm, sweet, cute, high-pitched, airy young female voice speaking smoothly, gently, politely, and warmly without any exclamation opener or robotic tone.';
+
+  try {
+    const discovered = await discoverAvailableModels(apiKey);
+    const attempts: Array<{ model: string; voice: string; extended: boolean; rate: number }> = [];
+
+    if (discovered.ttsSupportsExtendedVoices) {
+      attempts.push(
+        { model: discovered.ttsModel, voice: 'ja-jp-csagent-8', extended: true, rate: 1.06 },
+        { model: discovered.ttsModel, voice: 'Kore', extended: true, rate: 1.04 }
+      );
+    }
+    attempts.push(
+      { model: discovered.ttsModel, voice: 'Leda', extended: false, rate: 1.05 },
+      { model: 'gemini-2.5-flash-preview-tts', voice: 'Kore', extended: false, rate: 1.04 }
+    );
+
+    let lastErr: unknown = null;
+    for (const att of attempts) {
+      try {
+        const part: Record<string, unknown> = att.extended
+          ? { text: cleanText, speechMetadata: { style: stylePrompt } }
+          : { text: cleanText };
+        const resp = await callGeminiGenerateContent(apiKey, att.model, {
+          contents: [{ role: 'user', parts: [part] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: att.voice }
+              }
+            }
+          }
+        });
+        const audio = extractResponseInlineAudio(resp);
+        if (audio) {
+          return jsonResp(200, {
+            ok: true,
+            audioDataUrl: `data:${audio.mimeType};base64,${audio.data}`,
+            mimeType: audio.mimeType,
+            model: att.model,
+            playbackRate: att.rate
+          });
+        }
+      } catch (err) {
+        lastErr = err;
+        if (isInvalidApiKeyError(err)) {
+          return jsonResp(401, {
+            ok: false,
+            error: 'GEMINI_AUTH_ERROR',
+            message: INVALID_KEY_HELP_MESSAGE
+          });
+        }
+      }
+    }
+
+    const msg = lastErr instanceof Error ? lastErr.message : 'Could not synthesize Yuki voice right now.';
+    return jsonResp(502, { ok: false, error: 'TTS_FAILED', message: msg });
+  } catch (err: unknown) {
+    if (isInvalidApiKeyError(err)) {
+      return jsonResp(401, { ok: false, error: 'GEMINI_AUTH_ERROR', message: INVALID_KEY_HELP_MESSAGE });
+    }
+    const msg = err instanceof Error ? err.message : 'Could not synthesize Yuki voice right now.';
+    return jsonResp(502, { ok: false, error: 'TTS_FAILED', message: msg });
+  }
+}
+
+function sanitizeEdgeGeneratedSvg(rawSvg: string, dims: { w: number; h: number }): string | null {
+  const startIdx = rawSvg.search(/<svg[\s>]/i);
+  if (startIdx === -1) return null;
+  const endIdx = rawSvg.search(/<\/svg>/i);
+  let svg = endIdx > startIdx ? rawSvg.slice(startIdx, endIdx + 6) : rawSvg.slice(startIdx);
+
+  if (!/<\/svg>\s*$/i.test(svg)) {
+    const lastClosedTag = svg.lastIndexOf('>');
+    if (lastClosedTag > 20) {
+      svg = svg.slice(0, lastClosedTag + 1);
+      const openGroups = (svg.match(/<g[\s>]/gi) || []).length;
+      const closeGroups = (svg.match(/<\/g>/gi) || []).length;
+      svg += '</g>'.repeat(Math.max(0, openGroups - closeGroups)) + '</svg>';
+    } else {
+      return null;
+    }
+  }
+
+  svg = svg
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(
+      /(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript:|https?:|data:)[^"]*"|'\s*(?:javascript:|https?:|data:)[^']*')/gi,
+      ''
+    );
+
+  if (!/xmlns\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  if (!/viewBox\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg/i, `<svg viewBox="0 0 ${dims.w} ${dims.h}"`);
+  }
+  if (!/<(path|circle|ellipse|rect|polygon|polyline|line|text)\b/i.test(svg)) {
+    return null;
+  }
+  return svg;
+}
+
+function encodeUtf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  const chunkSize = 0x4000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(bytes.length, i + chunkSize));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+export async function handleEdgeYukiGenerateImage(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: buildCorsHeaders() });
+  }
+  if (request.method !== 'POST') {
+    return jsonResp(405, { ok: false, error: 'METHOD_NOT_ALLOWED', message: 'Use POST.' });
+  }
+
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return jsonResp(503, {
+      ok: false,
+      error: 'GEMINI_NOT_CONFIGURED',
+      message: 'GEMINI_API_KEY is not configured in Netlify Environment Variables.'
+    });
+  }
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResp(400, { ok: false, error: 'INVALID_JSON', message: 'Invalid JSON request body.' });
+  }
+
+  const safeUserId = String(body.userId || '').trim();
+  if (!safeUserId || !/^[a-zA-Z0-9_-]{4,128}$/.test(safeUserId)) {
+    return jsonResp(400, {
+      ok: false,
+      error: 'INVALID_USER_ID',
+      message: 'Missing user session ID for image generation. Please refresh and try again.'
+    });
+  }
+
+  const prompt = String(body.prompt || '').trim().slice(0, 1200);
+  if (!prompt) {
+    return jsonResp(400, {
+      ok: false,
+      error: 'EMPTY_PROMPT',
+      message: 'Describe the image you want Yuki to create.'
+    });
+  }
+
+  const ratio = body.aspectRatio === '16:9' || body.aspectRatio === '3:4' ? body.aspectRatio : '1:1';
+  const dims =
+    ratio === '16:9' ? { w: 1280, h: 720 } : ratio === '3:4' ? { w: 900, h: 1200 } : { w: 1024, h: 1024 };
+
+  try {
+    const discovered = await discoverAvailableModels(apiKey);
+
+    if (discovered.imageGenModel) {
+      try {
+        const imgResp = await callGeminiGenerateContent(apiKey, discovered.imageGenModel, {
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ['IMAGE', 'TEXT']
+          }
+        });
+        const candidates = Array.isArray(imgResp.candidates) ? imgResp.candidates : [];
+        const first = (candidates[0] && typeof candidates[0] === 'object' ? candidates[0] : {}) as Record<
+          string,
+          unknown
+        >;
+        const content = (first.content && typeof first.content === 'object' ? first.content : {}) as Record<
+          string,
+          unknown
+        >;
+        const parts = Array.isArray(content.parts) ? content.parts : [];
+        for (const p of parts) {
+          const rec = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
+          const inlineData = (
+            rec.inlineData && typeof rec.inlineData === 'object' ? rec.inlineData : null
+          ) as Record<string, unknown> | null;
+          if (inlineData && typeof inlineData.data === 'string' && inlineData.data.length > 0) {
+            const mime = typeof inlineData.mimeType === 'string' ? inlineData.mimeType : 'image/png';
+            return jsonResp(200, {
+              ok: true,
+              imageDataUrl: `data:${mime};base64,${inlineData.data}`,
+              caption: `Here's what I created for "${prompt.slice(0, 90)}"!`,
+              model: discovered.imageGenModel
+            });
+          }
+        }
+      } catch {
+        // Fall through cleanly to crisp studio SVG illustration on free-tier model
+      }
+    }
+
+    const svgInstruction = [
+      `Create a rich, vivid, studio-quality vector illustration in pure SVG for: "${prompt}".`,
+      'Requirements:',
+      `- Exact root tag: <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dims.w} ${dims.h}" width="${dims.w}" height="${dims.h}">`,
+      '- Include lush <defs> with multi-stop <linearGradient> and <radialGradient> lighting, soft atmospheric depth, and a crisp, expressive focal subject with shadows and highlights.',
+      '- Keep total SVG concise and complete (35 to 85 crisp, well-crafted vector elements) so it ALWAYS ends cleanly with </svg>.',
+      '- Pure static SVG only (no <script>, no external links, no <foreignObject>).',
+      '- Output ONLY raw <svg>...</svg> markup with NO markdown code fences and NO extra text.'
+    ].join('\n');
+
+    const chosenModel = discovered.fastGenModel || 'gemini-2.5-flash';
+    const resp = await callGeminiGenerateContent(
+      apiKey,
+      chosenModel,
+      buildEdgeChatRequestBody(chosenModel, 'Output valid SVG only.', [{ role: 'user', parts: [{ text: svgInstruction }] }], 'fast')
+    );
+    const sanitized = sanitizeEdgeGeneratedSvg(extractResponseText(resp), dims);
+    if (!sanitized) {
+      throw new Error('Could not generate valid artwork.');
+    }
+
+    return jsonResp(200, {
+      ok: true,
+      imageDataUrl: `data:image/svg+xml;base64,${encodeUtf8ToBase64(sanitized)}`,
+      caption: `Here's what I created for "${prompt.slice(0, 90)}"!`,
+      model: chosenModel
+    });
+  } catch (err: unknown) {
+    if (isInvalidApiKeyError(err)) {
+      return jsonResp(401, { ok: false, error: 'GEMINI_AUTH_ERROR', message: INVALID_KEY_HELP_MESSAGE });
+    }
+    const msg = err instanceof Error ? err.message : 'Yuki could not generate that image right now.';
+    return jsonResp(502, { ok: false, error: 'IMAGE_GEN_FAILED', message: msg });
+  }
+}
+
+export async function handleEdgeManagerStatus(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: buildCorsHeaders() });
+  }
+  const apiKey = getGeminiApiKey();
+  return jsonResp(200, {
+    ok: true,
+    configured: Boolean(apiKey),
+    runtime: 'netlify-edge',
+    primaryModel: MODEL_TRIAGE,
+    orchestratorModel: MODEL_ORCHESTRATOR
   });
 }
 
