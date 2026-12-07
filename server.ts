@@ -22,6 +22,18 @@ import {
   registerLiveVoiceRoutes
 } from './server/liveVoiceBackend.ts';
 import { registerUniversalUrlRoutes } from './server/universalUrlBackend.ts';
+import { NotepadAiError, parseNotepadWithGemini } from './server/notepadAiParser.ts';
+import {
+  StudentChatAiError,
+  generateYukiArtwork,
+  streamStudentBuddyChat,
+  synthesizeYukiSpeech,
+  transcribeYukiVoiceAudio,
+  type StudentChatHistoryTurn,
+  type StudentLanguagePref,
+  type StudentReasoningDepth,
+  type StudentStudyMode
+} from './server/studentAiChat.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -156,7 +168,15 @@ app.disable('x-powered-by');
 app.set('etag', 'weak');
 const defaultJsonParser = express.json({ limit: '64kb' });
 app.use((req, res, next) => {
-  if (req.path === '/api/ai/admin-voice-select' || req.path === '/api/ai/live-voice/turn') {
+  if (
+    req.path === '/api/ai/admin-voice-select' ||
+    req.path === '/api/ai/live-voice/turn' ||
+    req.path === '/api/ai/parse-notepad' ||
+    req.path === '/api/ai/student-chat' ||
+    req.path === '/api/ai/yuki-transcribe' ||
+    req.path === '/api/ai/yuki-tts' ||
+    req.path === '/api/ai/yuki-generate-image'
+  ) {
     next();
     return;
   }
@@ -6072,6 +6092,200 @@ app.post('/api/ai/admin-voice-select', express.json({ limit: '8mb' }), async (re
       error: 'GEMINI_VOICE_SELECT_FAILED',
       message: (err as Error)?.message || 'AI voice selection failed. Please try again.',
       configured: isGeminiConfigured()
+    });
+  }
+});
+
+// Smart AI Notepad (.txt) Auto-Uploader Parser (gemini-4-hydrogen structured JSON extraction)
+app.post('/api/ai/parse-notepad', express.json({ limit: '512kb' }), async (req, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const result = await parseNotepadWithGemini({
+      text: typeof body.text === 'string' ? body.text : '',
+      targets: Array.isArray(body.targets) ? body.targets : [],
+      subFolders: Array.isArray(body.subFolders) ? body.subFolders : [],
+      defaultSubjectId:
+        typeof body.defaultSubjectId === 'string' ? body.defaultSubjectId : undefined,
+      defaultSubFolderId:
+        typeof body.defaultSubFolderId === 'string' ? body.defaultSubFolderId : undefined
+    });
+    res.status(200).json(result);
+  } catch (err) {
+    if (err instanceof NotepadAiError) {
+      res.status(err.statusCode).json({
+        ok: false,
+        error: err.code,
+        message: err.message,
+        model: err.model
+      });
+      return;
+    }
+    res.status(502).json({
+      ok: false,
+      error: 'NOTEPAD_PARSE_FAILED',
+      message: (err as Error)?.message || 'AI notepad parsing failed. Please try again.'
+    });
+  }
+});
+
+// Real-Time AI Student Study Buddy Chat (SSE token streaming + multimodal image/PDF/video solving + live app catalog awareness)
+app.post('/api/ai/student-chat', express.json({ limit: '30mb' }), async (req, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  const message = typeof body.message === 'string' ? body.message : '';
+  const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined;
+  const rawAtt =
+    body.attachment && typeof body.attachment === 'object'
+      ? (body.attachment as Record<string, unknown>)
+      : null;
+  const attachment =
+    rawAtt && typeof rawAtt.dataUrl === 'string'
+      ? {
+          dataUrl: rawAtt.dataUrl,
+          mimeType: typeof rawAtt.mimeType === 'string' ? rawAtt.mimeType : undefined,
+          name: typeof rawAtt.name === 'string' ? rawAtt.name : undefined,
+          kind:
+            rawAtt.kind === 'image' || rawAtt.kind === 'pdf' || rawAtt.kind === 'video'
+              ? rawAtt.kind
+              : undefined
+        }
+      : undefined;
+
+  if (!message.trim() && !imageDataUrl && !attachment) {
+    res.status(400).json({
+      ok: false,
+      error: 'EMPTY_MESSAGE',
+      message: 'Type a question or attach an image, PDF, or video to start chatting.'
+    });
+    return;
+  }
+
+  const abortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const sendSse = (payload: Record<string, unknown>) => {
+    if (res.writableEnded || res.destroyed) return;
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  try {
+    await streamStudentBuddyChat(
+      {
+        message,
+        history: Array.isArray(body.history) ? (body.history as StudentChatHistoryTurn[]) : [],
+        subject: typeof body.subject === 'string' ? body.subject : 'All Subjects',
+        mode: (typeof body.mode === 'string' ? body.mode : 'solve') as StudentStudyMode,
+        depth: (typeof body.depth === 'string' ? body.depth : 'fast') as StudentReasoningDepth,
+        language: (typeof body.language === 'string' ? body.language : 'auto') as StudentLanguagePref,
+        imageDataUrl,
+        attachment,
+        appCatalog: typeof body.appCatalog === 'string' ? body.appCatalog : undefined,
+        voiceConversation: Boolean(body.voiceConversation),
+        userName: typeof body.userName === 'string' ? body.userName : undefined
+      },
+      {
+        onDelta: (delta) => sendSse({ delta }),
+        onDone: (meta) => sendSse({ done: true, model: meta.model })
+      },
+      abortController.signal
+    );
+  } catch (err) {
+    if (err instanceof StudentChatAiError) {
+      sendSse({ error: err.message, code: err.code, status: err.statusCode });
+    } else {
+      sendSse({
+        error: (err as Error)?.message || 'Yuki could not respond right now.',
+        code: 'STUDENT_CHAT_FAILED',
+        status: 502
+      });
+    }
+  } finally {
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
+// Yuki Reliable Voice Transcription (MediaRecorder + Gemini 3.5 Transcribe — works reliably in mobile & iframe)
+app.post('/api/ai/yuki-transcribe', express.json({ limit: '12mb' }), async (req, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  try {
+    const result = await transcribeYukiVoiceAudio({
+      audioBase64: typeof body.audioBase64 === 'string' ? body.audioBase64 : '',
+      mimeType: typeof body.mimeType === 'string' ? body.mimeType : undefined,
+      language: (typeof body.language === 'string' ? body.language : 'auto') as StudentLanguagePref
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    if (err instanceof StudentChatAiError) {
+      res.status(err.statusCode).json({ ok: false, error: err.code, message: err.message });
+      return;
+    }
+    res.status(502).json({
+      ok: false,
+      error: 'TRANSCRIBE_FAILED',
+      message: (err as Error)?.message || 'Could not transcribe voice audio.'
+    });
+  }
+});
+
+// Yuki Sweet Human-Like Anime High School Voice Synthesis (Gemini 3.8 Flash TTS)
+app.post('/api/ai/yuki-tts', express.json({ limit: '256kb' }), async (req, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  try {
+    const allowedMoods = new Set(['warm', 'cheerful', 'gentle', 'romantic', 'happy', 'sad', 'angry', 'calm']);
+    const mood =
+      typeof body.mood === 'string' && allowedMoods.has(body.mood)
+        ? (body.mood as 'warm' | 'cheerful' | 'gentle' | 'romantic' | 'happy' | 'sad' | 'angry' | 'calm')
+        : 'warm';
+    const result = await synthesizeYukiSpeech({
+      text: typeof body.text === 'string' ? body.text : '',
+      mood
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    if (err instanceof StudentChatAiError) {
+      res.status(err.statusCode).json({ ok: false, error: err.code, message: err.message });
+      return;
+    }
+    res.status(502).json({
+      ok: false,
+      error: 'TTS_FAILED',
+      message: (err as Error)?.message || 'Could not synthesize Yuki voice right now.'
+    });
+  }
+});
+
+// Yuki AI Image / Visual Artwork Generation (Gated strictly by signed-in userId only)
+app.post('/api/ai/yuki-generate-image', express.json({ limit: '256kb' }), async (req, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  try {
+    const ratio =
+      body.aspectRatio === '16:9' || body.aspectRatio === '3:4' ? body.aspectRatio : '1:1';
+    const result = await generateYukiArtwork({
+      prompt: typeof body.prompt === 'string' ? body.prompt : '',
+      userId: typeof body.userId === 'string' ? body.userId : '',
+      aspectRatio: ratio
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    if (err instanceof StudentChatAiError) {
+      res.status(err.statusCode).json({ ok: false, error: err.code, message: err.message });
+      return;
+    }
+    res.status(502).json({
+      ok: false,
+      error: 'IMAGE_GEN_FAILED',
+      message: (err as Error)?.message || 'Yuki could not generate that image right now.'
     });
   }
 });

@@ -39,8 +39,14 @@ import {
   ChevronRight,
   Layers,
   PlayCircle,
-  BookOpen
+  BookOpen,
+  FileJson,
+  Wand2,
+  MessageSquare
 } from 'lucide-react';
+import { AdminBulkJsonImportModal } from '../components/AdminBulkJsonImportModal';
+import { AdminYukiChatsPanel } from '../components/AdminYukiChatsPanel';
+import { AdminAiNotepadUploader } from '../components/AdminAiNotepadUploader';
 import {
   AdminLiveClassesManager,
   LiveClassVoicePrefill
@@ -300,6 +306,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     subFolders,
     studyMaterials,
     createStudyMaterial,
+    bulkCreateStudyMaterials,
     updateStudyMaterial,
     deleteStudyMaterial,
     reorderStudyMaterials,
@@ -337,10 +344,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const [activeAdminTab, setActiveAdminTab] = useState<
     | 'materials'
+    | 'ai_notepad'
     | 'folders'
     | 'reorder'
     | 'live_classes'
     | 'live_sessions'
+    | 'yuki_chats'
     | 'streaming'
     | 'ai_manager'
     | 'keys'
@@ -600,6 +609,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [newUrl, setNewUrl] = useState('');
   const [newLectureDpUrl, setNewLectureDpUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
   const [materialsSearch, setMaterialsSearch] = useState('');
   const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
   const [editingStreamMatId, setEditingStreamMatId] = useState<string | null>(null);
@@ -812,6 +822,18 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const voiceCatalogSubFolders = useMemo(
     () => subFolders.map((sf) => ({ id: sf.id, title: sf.title })),
     [subFolders]
+  );
+
+  const aiNotepadTargets = useMemo(
+    () =>
+      allMaterialTargetFolders.map((t) => ({
+        id: t.id,
+        batchKey: t.batchKey,
+        batchLabel: t.batchLabel,
+        cleanTitle: t.cleanTitle,
+        allowedSubFolders: getAvailableSubFolders(t.id).map((sf) => sf.id)
+      })),
+    [allMaterialTargetFolders, subjects, subFolders, customFolders]
   );
 
   const handleApplyVoiceSelection = (result: AdminVoiceSelectionResult) => {
@@ -1327,10 +1349,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const adminTabs: {
     id:
       | 'materials'
+      | 'ai_notepad'
       | 'folders'
       | 'reorder'
       | 'live_classes'
       | 'live_sessions'
+      | 'yuki_chats'
       | 'streaming'
       | 'ai_manager'
       | 'keys'
@@ -1339,8 +1363,10 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     icon: React.ReactNode;
   }[] = [
     { id: 'materials', label: 'Add Material & DP', icon: <Plus className="w-4 h-4" /> },
+    { id: 'ai_notepad', label: 'AI Notepad (.txt)', icon: <Wand2 className="w-4 h-4" /> },
     { id: 'folders', label: 'Folders & DP Studio', icon: <FolderPlus className="w-4 h-4" /> },
     { id: 'reorder', label: 'Arrange & Sort Files', icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { id: 'yuki_chats', label: 'Yuki AI Chats', icon: <MessageSquare className="w-4 h-4" /> },
     { id: 'live_sessions', label: 'Live Devices', icon: <MonitorSmartphone className="w-4 h-4" /> },
     { id: 'streaming', label: 'Streaming Engine', icon: <CloudLightning className="w-4 h-4" /> },
     { id: 'live_classes', label: 'Live Classes', icon: <Radio className="w-4 h-4" /> },
@@ -1696,6 +1722,30 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveAdminTab('ai_notepad');
+                    playSound('pop', soundEnabled);
+                    triggerHaptic('light', hapticsEnabled);
+                  }}
+                  className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-sky-500/15 border border-sky-500/45 text-xs font-extrabold text-sky-700 dark:text-sky-300 cursor-pointer"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>AI Notepad (.txt)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsBulkImportOpen(true);
+                    playSound('pop', soundEnabled);
+                    triggerHaptic('light', hapticsEnabled);
+                  }}
+                  className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-violet-500/15 border border-violet-500/45 text-xs font-extrabold text-violet-700 dark:text-violet-300 cursor-pointer"
+                >
+                  <FileJson className="w-3.5 h-3.5" />
+                  <span>Bulk JSON Import</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2678,6 +2728,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       {/* TAB 2B: LIVE USER SESSIONS & DEVICES MONITOR */}
       {activeAdminTab === 'live_sessions' && <AdminLiveSessionsPanel />}
 
+      {/* TAB 2B2: YUKI AI USER CHATS (ADMIN ONLY) */}
+      {activeAdminTab === 'yuki_chats' && <AdminYukiChatsPanel />}
+
       {/* TAB 2C: STREAMING ENGINE */}
       {activeAdminTab === 'streaming' && <AdminStreamingSettingsPanel />}
 
@@ -2989,6 +3042,20 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB 1B: SMART AI NOTEPAD (.TXT) REAL-TIME AUTO-UPLOADER */}
+      {activeAdminTab === 'ai_notepad' && (
+        <AdminAiNotepadUploader
+          targets={aiNotepadTargets}
+          subFolders={voiceCatalogSubFolders}
+          defaultSubjectId={newSubjectId}
+          defaultSubFolderId={newSubFolderId}
+          onUploadSingleMaterial={(mat) => createStudyMaterial(mat, { silent: true })}
+          showToast={showToast}
+          soundEnabled={soundEnabled}
+          hapticsEnabled={hapticsEnabled}
+        />
       )}
 
       {/* TAB 3B: DUAL GEMINI AI MANAGER */}
@@ -3395,6 +3462,31 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           </div>
         </div>
       )}
+
+      <AdminBulkJsonImportModal
+        isOpen={isBulkImportOpen}
+        onClose={() => setIsBulkImportOpen(false)}
+        batchGroups={batchCategoryGroups}
+        initialBatchKey={selectedAddBatchKey}
+        initialSubjectId={newSubjectId}
+        initialExclusiveCategory={newCategoryFolderId}
+        onImportMaterials={async (items, destinationLabel) => {
+          const res = await bulkCreateStudyMaterials(items);
+          if (res.success) {
+            playSound('success', soundEnabled);
+            triggerHaptic('success', hapticsEnabled);
+            showToast(
+              res.syncedCloud
+                ? `Imported ${res.count} items into ${destinationLabel} and broadcasted live!`
+                : `Imported ${res.count} items locally into ${destinationLabel}; Cloud sync will resume online.`,
+              res.syncedCloud ? 'success' : 'info'
+            );
+          } else {
+            showToast('Could not import lectures. Please check your JSON and try again.', 'error');
+          }
+          return res;
+        }}
+      />
     </div>
   );
 };

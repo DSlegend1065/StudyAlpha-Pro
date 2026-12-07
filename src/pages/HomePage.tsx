@@ -754,46 +754,29 @@ export const HomePage: React.FC<HomePageProps> = ({
               {...gpuViewMotion}
               className="space-y-6"
             >
-              {/* Clean Direct Hero Header */}
+              {/* Clean Simple Hero */}
               <motion.div
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.28, ease: GPU_VIEW_EASE }}
-                className="relative flex flex-col items-center justify-center text-center pt-4 pb-2 sm:pt-6 sm:pb-3 overflow-visible"
+                transition={{ duration: 0.24, ease: GPU_VIEW_EASE }}
+                className="flex flex-col items-center justify-center text-center pt-5 pb-2 space-y-2"
               >
-                <div
-                  aria-hidden="true"
-                  className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[260px] sm:w-[340px] h-[72px] bg-emerald-500/14 blur-[52px] rounded-full pointer-events-none"
-                />
-
-                <h1 className="relative z-10 text-3xl sm:text-5xl font-black tracking-tighter text-center leading-none text-balance">
-                  <span className="text-transparent bg-clip-text bg-gradient-to-b from-white to-zinc-400">
-                    Welcome to{' '}
-                  </span>
-                  <span className="text-transparent bg-clip-text bg-gradient-to-br from-emerald-300 to-emerald-600 drop-shadow-[0_0_20px_rgba(16,185,129,0.45)]">
-                    Study Alpha PRO
-                  </span>
+                <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white text-balance">
+                  Study Alpha Pro
                 </h1>
-
-                <p className="relative z-10 mt-2.5 text-sm sm:text-base text-emerald-400 font-bold tracking-tight">
-                  Study is the Key to success.
+                <p className="text-sm text-zinc-400 font-medium">
+                  Choose a batch to start studying
                 </p>
               </motion.div>
 
-
               {/* Simple Section Title */}
               <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-900 border border-emerald-500/30 text-emerald-400">
-                    <Folder className="w-4 h-4" />
-                  </div>
-                  <h2 className="text-base sm:text-lg font-black tracking-tight text-white">
-                    Study Batches
-                  </h2>
-                </div>
+                <h2 className="text-sm font-semibold text-zinc-300">
+                  Study Batches
+                </h2>
               </div>
 
-              {/* Square-Shaped Root Study Batches Only with Curved Edges */}
+              {/* Simple Solid Liquid Glass Batch Tiles */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
                 {rootStudyBatches.map((batch) => (
                   <motion.div
@@ -802,9 +785,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                     animate={{ opacity: 1 }}
                     transition={CARD_SPRING}
                     onClick={() => handleOpenBatch(batch.id)}
-                    className="sapro-fast-pop-card group relative aspect-square w-full cursor-pointer bg-[#111111] border border-zinc-800/90 hover:border-emerald-500/60 rounded-[26px] sm:rounded-[30px] overflow-hidden shadow-[0_12px_28px_rgba(0,0,0,0.5)] hover:shadow-[0_14px_34px_rgba(16,185,129,0.18)] flex flex-col justify-between p-2.5 sm:p-3"
+                    className="solid-liquid-glass-card group relative aspect-square w-full cursor-pointer rounded-[26px] sm:rounded-[28px] overflow-hidden flex flex-col justify-between p-2.5 sm:p-3"
                   >
-                    <div className="relative flex-1 min-h-0 w-full rounded-[20px] sm:rounded-[22px] overflow-hidden bg-black border border-zinc-800/80">
+                    <div className="relative flex-1 min-h-0 w-full rounded-[18px] sm:rounded-[20px] overflow-hidden bg-black/60 border border-white/[0.08]">
                       {batch.isVideo ? (
                         <MpsDpVideo
                           alt={batch.title}
@@ -819,15 +802,15 @@ export const HomePage: React.FC<HomePageProps> = ({
                           className="w-full h-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.03]"
                         />
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-80 group-hover:opacity-95 transition-opacity duration-200" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
                     </div>
 
                     <div className="pt-2.5 px-1 flex items-center justify-between gap-2 shrink-0">
-                      <h3 className="text-sm sm:text-base font-bold text-white group-hover:text-emerald-400 transition-colors truncate">
+                      <h3 className="text-sm sm:text-[15px] font-semibold text-zinc-100 group-hover:text-white transition-colors truncate">
                         {batch.title}
                       </h3>
-                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-500 group-hover:bg-emerald-400 text-black flex items-center justify-center shrink-0 shadow-[0_4px_12px_rgba(16,185,129,0.3)] transition-transform group-hover:translate-x-0.5">
-                        <ArrowRight className="w-3.5 h-3.5 stroke-[3]" />
+                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/10 border border-white/15 group-hover:bg-white/20 text-zinc-100 flex items-center justify-center shrink-0 transition-transform group-hover:translate-x-0.5">
+                        <ArrowRight className="w-3.5 h-3.5" />
                       </span>
                     </div>
                   </motion.div>
@@ -1076,74 +1059,36 @@ export const HomePage: React.FC<HomePageProps> = ({
               {...gpuViewMotion}
               className="space-y-6"
             >
-              {/* Clean & Direct Hero Header */}
-              <div className="pt-2 sm:pt-4 flex flex-col items-center text-center space-y-3">
-                <div
-                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-[24px] p-1.5 overflow-hidden ${
-                    isSudharshanUi
-                      ? 'bg-[#0E1015] border border-amber-500/35 shadow-[0_14px_34px_-8px_rgba(245,158,11,0.22)]'
-                      : 'bg-white border border-slate-200/90 shadow-[0_14px_34px_-8px_rgba(15,23,42,0.14)]'
-                  }`}
-                >
+              {/* Simple Clean Light Solid Hero */}
+              <div className="pt-4 sm:pt-6 pb-1 flex flex-col items-center text-center space-y-2.5">
+                <div className="solid-liquid-glass-card w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-[22px] p-1.5 overflow-hidden">
                   <ProgressiveFolderImage
                     src="/a_polished_high_contrast_futuristic_neon_gaming.png"
-                    alt="Study Alpha pro"
+                    alt="Study Alpha Pro"
                     priority="high"
-                    wrapperClassName="w-full h-full overflow-hidden rounded-[18px]"
-                    className="w-full h-full object-cover rounded-[18px]"
+                    wrapperClassName="w-full h-full overflow-hidden rounded-[16px]"
+                    className="w-full h-full object-cover rounded-[16px]"
                   />
                 </div>
 
-                <div className="space-y-1.5 max-w-2xl">
-                  <h1
-                    className={`text-3xl xs:text-4xl sm:text-5xl font-extrabold tracking-tight leading-[1.12] text-balance ${
-                      isSudharshanUi ? 'text-white' : 'text-[#14171F]'
-                    }`}
-                  >
-                    Welcome to{' '}
-                    <span
-                      className={`bg-clip-text text-transparent ${
-                        isSudharshanUi
-                          ? 'bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500'
-                          : 'bg-gradient-to-r from-sky-500 to-blue-600'
-                      }`}
-                    >
-                      Study Alpha pro
-                    </span>
+                <div className="space-y-1 max-w-xl">
+                  <h1 className="text-2xl xs:text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 text-balance">
+                    Study Alpha Pro
                   </h1>
-                  <p
-                    className={`text-sm sm:text-base font-bold ${
-                      isSudharshanUi ? 'text-amber-400' : 'text-[#1A73E8]'
-                    }`}
-                  >
-                    Study is the Key to success.
+                  <p className="text-xs sm:text-sm text-slate-500 font-medium">
+                    Study is the key to success
                   </p>
                 </div>
               </div>
 
-              {/* Simple Section Title */}
+              {/* Clean Section Label */}
               <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`flex h-8 w-8 items-center justify-center rounded-xl border shadow-xs ${
-                      isSudharshanUi
-                        ? 'bg-[#12151E] border-amber-500/30 text-amber-400'
-                        : 'bg-white/90 border-slate-200/90 text-[#1A73E8]'
-                    }`}
-                  >
-                    <Folder className="w-4 h-4" />
-                  </div>
-                  <h2
-                    className={`text-base sm:text-lg font-bold tracking-tight ${
-                      isSudharshanUi ? 'text-white' : 'text-[#14171F]'
-                    }`}
-                  >
-                    Study Batches
-                  </h2>
-                </div>
+                <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-800">
+                  Study Batches
+                </h2>
               </div>
 
-              {/* Square-Shaped Root Study Batches Only with Curved Edges */}
+              {/* Clean Light Solid Batch Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
                 {rootStudyBatches.map((batch) => (
                   <motion.div
@@ -1153,19 +1098,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                     transition={CARD_SPRING}
                     data-cursor-target="card"
                     onClick={() => handleOpenBatch(batch.id)}
-                    className={`group relative aspect-square w-full coloros-folder-card rounded-[26px] sm:rounded-[30px] p-2.5 sm:p-3 flex flex-col justify-between cursor-pointer overflow-hidden ${
-                      isSudharshanUi
-                        ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75 shadow-[0_14px_32px_rgba(0,0,0,0.6)]'
-                        : 'liquid-acrylic-card hover:border-sky-400/75 shadow-[0_12px_28px_rgba(15,23,42,0.08)]'
-                    }`}
+                    className="solid-liquid-glass-card group relative aspect-square w-full rounded-[26px] sm:rounded-[28px] p-2.5 sm:p-3 flex flex-col justify-between cursor-pointer overflow-hidden"
                   >
-                    <div
-                      className={`relative flex-1 min-h-0 w-full rounded-[20px] sm:rounded-[22px] overflow-hidden flex items-center justify-center border ${
-                        isSudharshanUi
-                          ? 'bg-[#13161E] border-white/10'
-                          : 'bg-slate-100 border-slate-200/80'
-                      }`}
-                    >
+                    <div className="relative flex-1 min-h-0 w-full rounded-[18px] sm:rounded-[20px] overflow-hidden flex items-center justify-center bg-slate-100 border border-slate-200/80">
                       {batch.isVideo ? (
                         <MpsDpVideo
                           alt={batch.title}
@@ -1183,23 +1118,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
 
                     <div className="pt-2.5 px-1 flex items-center justify-between gap-2 shrink-0">
-                      <h3
-                        className={`text-sm sm:text-base font-bold tracking-tight truncate transition-colors ${
-                          isSudharshanUi
-                            ? 'text-white group-hover:text-amber-300'
-                            : 'text-[#14171F] group-hover:text-[#1A73E8]'
-                        }`}
-                      >
+                      <h3 className="text-sm sm:text-[15px] font-semibold tracking-tight text-slate-900 group-hover:text-blue-700 truncate transition-colors">
                         {batch.title}
                       </h3>
-                      <span
-                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:translate-x-0.5 ${
-                          isSudharshanUi
-                            ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-[#09090B] shadow-[0_4px_12px_rgba(245,158,11,0.3)]'
-                            : 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-[0_4px_12px_rgba(26,115,232,0.3)]'
-                        }`}
-                      >
-                        <ArrowUpRight className="w-4 h-4 stroke-[2.5]" />
+                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-100 border border-slate-200 group-hover:bg-blue-50 group-hover:border-blue-200 text-slate-700 group-hover:text-blue-700 flex items-center justify-center shrink-0 transition-transform group-hover:translate-x-0.5">
+                        <ArrowUpRight className="w-3.5 h-3.5" />
                       </span>
                     </div>
                   </motion.div>

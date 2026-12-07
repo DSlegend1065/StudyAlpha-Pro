@@ -10,14 +10,17 @@ import {
   Headphones,
   Radio,
   Bell,
-  BellRing
+  BellRing,
+  BrainCircuit
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { getNotificationPermissionStatus } from '../utils/liveClassroomService';
 
+export type MainNavTab = 'explore' | 'live' | 'support' | 'ai_chat';
+
 interface HeaderProps {
-  activeNavTab: 'explore' | 'live' | 'support';
-  setActiveNavTab: (tab: 'explore' | 'live' | 'support') => void;
+  activeNavTab: MainNavTab;
+  setActiveNavTab: (tab: MainNavTab) => void;
   onOpenAdminPinModal: () => void;
 }
 
@@ -35,45 +38,68 @@ const TelegramLogoIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5
 );
 
 const NAV_ITEMS: Array<{
-  id: 'explore' | 'live' | 'support';
+  id: MainNavTab;
   label: string;
   varomGrad: string;
   sudharshanGrad: string;
+  oldUiPill: string;
   varomIconColor: string;
   sudharshanIconColor: string;
+  sudharshanActiveText: string;
+  hoverText: string;
 }> = [
   {
     id: 'explore',
-    label: 'Class 10th',
+    label: 'Batches',
     varomGrad: 'from-sky-500 to-blue-600 shadow-[0_6px_16px_rgba(26,115,232,0.32)]',
     sudharshanGrad: 'from-amber-400 via-amber-500 to-yellow-500 shadow-[0_6px_18px_rgba(245,158,11,0.34)]',
+    oldUiPill: 'bg-zinc-900 border border-zinc-700/80 shadow-[0_0_20px_rgba(0,0,0,0.65)]',
     varomIconColor: 'text-sky-600',
-    sudharshanIconColor: 'text-amber-400'
+    sudharshanIconColor: 'text-amber-400',
+    sudharshanActiveText: 'text-[#09090B]',
+    hoverText: 'hover:text-amber-200'
   },
   {
     id: 'live',
     label: 'Live',
-    varomGrad: 'from-emerald-500 to-teal-500 shadow-[0_6px_16px_rgba(16,185,129,0.30)]',
-    sudharshanGrad: 'from-amber-400 via-amber-500 to-yellow-500 shadow-[0_6px_18px_rgba(245,158,11,0.34)]',
-    varomIconColor: 'text-emerald-600',
-    sudharshanIconColor: 'text-amber-400'
+    varomGrad: 'from-emerald-500 via-green-500 to-emerald-600 shadow-[0_6px_18px_rgba(16,185,129,0.42)]',
+    sudharshanGrad: 'from-emerald-500 via-green-500 to-emerald-600 shadow-[0_6px_18px_rgba(16,185,129,0.44)]',
+    oldUiPill: 'bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-700 border border-emerald-400/50 shadow-[0_6px_18px_rgba(16,185,129,0.42)]',
+    varomIconColor: 'text-emerald-500',
+    sudharshanIconColor: 'text-emerald-400',
+    sudharshanActiveText: 'text-white',
+    hoverText: 'hover:text-emerald-300'
   },
   {
     id: 'support',
     label: 'Support',
-    varomGrad: 'from-blue-500 to-indigo-600 shadow-[0_6px_16px_rgba(59,130,246,0.30)]',
-    sudharshanGrad: 'from-amber-400 via-amber-500 to-yellow-500 shadow-[0_6px_18px_rgba(245,158,11,0.34)]',
-    varomIconColor: 'text-indigo-600',
-    sudharshanIconColor: 'text-amber-400'
+    varomGrad: 'from-blue-800 via-blue-900 to-indigo-950 shadow-[0_6px_18px_rgba(30,58,138,0.48)]',
+    sudharshanGrad: 'from-blue-800 via-blue-900 to-indigo-950 shadow-[0_6px_18px_rgba(30,58,138,0.52)]',
+    oldUiPill: 'bg-gradient-to-r from-blue-800 via-blue-900 to-indigo-950 border border-blue-500/45 shadow-[0_6px_18px_rgba(30,58,138,0.5)]',
+    varomIconColor: 'text-blue-500',
+    sudharshanIconColor: 'text-blue-400',
+    sudharshanActiveText: 'text-white',
+    hoverText: 'hover:text-blue-300'
+  },
+  {
+    id: 'ai_chat',
+    label: 'Yuki',
+    varomGrad: 'from-indigo-500 via-violet-500 to-sky-500 shadow-[0_6px_18px_rgba(99,102,241,0.38)]',
+    sudharshanGrad: 'from-indigo-500 via-violet-500 to-sky-500 shadow-[0_6px_18px_rgba(99,102,241,0.38)]',
+    oldUiPill: 'bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-500 border border-indigo-400/45 shadow-[0_6px_18px_rgba(99,102,241,0.4)]',
+    varomIconColor: 'text-indigo-400',
+    sudharshanIconColor: 'text-indigo-400',
+    sudharshanActiveText: 'text-white',
+    hoverText: 'hover:text-indigo-300'
   }
 ];
 
 interface NavDropletPillProps {
   layoutGroup: string;
   compact?: boolean;
-  activeNavTab: 'explore' | 'live' | 'support';
+  activeNavTab: MainNavTab;
   isSudharshanUi: boolean;
-  onSelectTab: (tab: 'explore' | 'live' | 'support') => void;
+  onSelectTab: (tab: MainNavTab) => void;
 }
 
 const NavDropletPill: React.FC<NavDropletPillProps> = ({
@@ -84,31 +110,28 @@ const NavDropletPill: React.FC<NavDropletPillProps> = ({
   onSelectTab
 }) => (
   <nav
-    className={`liquid-acrylic-bar isolate relative grid grid-cols-3 p-1 rounded-full select-none ${
-      isSudharshanUi
-        ? 'bg-[#141720] border border-amber-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_4px_16px_-4px_rgba(0,0,0,0.55)]'
-        : 'bg-slate-100/85 border border-slate-200/80 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05)]'
-    } ${compact ? 'w-full max-w-[380px] mx-auto' : 'w-[285px] lg:w-[320px]'}`}
+    className={`solid-liquid-glass-dock isolate relative grid grid-cols-4 p-1 rounded-full select-none ${
+      compact ? 'w-full max-w-[440px] mx-auto' : 'w-[360px] lg:w-[410px]'
+    }`}
   >
     {NAV_ITEMS.map((item) => {
       const isActive = activeNavTab === item.id;
       const grad = isSudharshanUi ? item.sudharshanGrad : item.varomGrad;
       const iconColor = isSudharshanUi ? item.sudharshanIconColor : item.varomIconColor;
-      const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
-        isActive ? (isSudharshanUi ? 'text-[#09090B]' : 'text-white') : iconColor
+      const activeText = isSudharshanUi ? item.sudharshanActiveText : 'text-white';
+      const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors duration-200 ${
+        isActive ? activeText : iconColor
       }`;
       return (
         <button
           key={item.id}
           type="button"
           onClick={() => onSelectTab(item.id)}
-          className={`nav-segment-btn relative z-10 flex items-center justify-center gap-1 xs:gap-1.5 py-1.5 px-1.5 xs:px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+          className={`nav-segment-btn relative z-10 flex items-center justify-center gap-1 xs:gap-1.5 py-1.5 px-1.5 xs:px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 ${
             isActive
-              ? isSudharshanUi
-                ? 'text-[#09090B] font-extrabold'
-                : 'text-white font-bold'
+              ? `${activeText} font-extrabold`
               : isSudharshanUi
-              ? 'text-zinc-400 hover:text-amber-200 font-semibold'
+              ? `text-zinc-400 ${item.hoverText} font-semibold`
               : 'text-[#5A6275] hover:text-[#14171F] font-semibold'
           }`}
         >
@@ -116,17 +139,19 @@ const NavDropletPill: React.FC<NavDropletPillProps> = ({
             <motion.span
               layoutId={layoutGroup}
               transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
-              className={`absolute inset-0 rounded-full bg-gradient-to-r ${grad} -z-10`}
+              className={`absolute inset-0 rounded-full bg-gradient-to-r ${grad} -z-10 transition-[background,box-shadow] duration-300`}
             />
           )}
           {item.id === 'explore' ? (
             <GraduationCap className={iconCls} />
           ) : item.id === 'live' ? (
             <Radio className={iconCls} />
-          ) : (
+          ) : item.id === 'support' ? (
             <Headphones className={iconCls} />
+          ) : (
+            <BrainCircuit className={iconCls} />
           )}
-          <span className="text-[11px] sm:text-xs">{item.label}</span>
+          <span className="text-[10.5px] sm:text-xs">{item.label}</span>
         </button>
       );
     })}
@@ -185,7 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
     triggerHaptic('light', hapticsEnabled);
   };
 
-  const handleSelectNavTab = (tab: 'explore' | 'live' | 'support') => {
+  const handleSelectNavTab = (tab: MainNavTab) => {
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
     setActiveNavTab(tab);
@@ -232,11 +257,19 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Desktop Center Nav */}
-            <nav className="hidden md:grid isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[300px] lg:w-[316px] shadow-inner">
+            <nav className="hidden md:grid isolate relative grid-cols-4 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[372px] lg:w-[408px] shadow-inner">
               {NAV_ITEMS.map((item) => {
                 const isActive = activeNavTab === item.id;
                 const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
-                  isActive ? 'text-emerald-400' : 'text-zinc-500 group-hover:text-zinc-300'
+                  isActive
+                    ? item.id === 'explore'
+                      ? 'text-emerald-400'
+                      : 'text-white'
+                    : item.id === 'live'
+                    ? 'text-emerald-400'
+                    : item.id === 'support'
+                    ? 'text-blue-400'
+                    : 'text-zinc-500 group-hover:text-zinc-300'
                 }`;
                 return (
                   <button
@@ -249,7 +282,7 @@ export const Header: React.FC<HeaderProps> = ({
                       playSound('click', soundEnabled);
                       triggerHaptic('light', hapticsEnabled);
                     }}
-                    className={`group no-liquid relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-[12px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`group no-liquid relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-[12px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
@@ -257,15 +290,17 @@ export const Header: React.FC<HeaderProps> = ({
                       <motion.span
                         layoutId="old-ui-desktop-nav-tab"
                         transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
-                        className="absolute inset-0 rounded-[12px] bg-zinc-900 border border-zinc-700/80 shadow-[0_0_20px_rgba(0,0,0,0.65)] -z-10"
+                        className={`absolute inset-0 rounded-[12px] ${item.oldUiPill} -z-10 transition-[background,border-color,box-shadow] duration-300`}
                       />
                     )}
                     {item.id === 'explore' ? (
                       <GraduationCap className={iconCls} />
                     ) : item.id === 'live' ? (
                       <Radio className={iconCls} />
-                    ) : (
+                    ) : item.id === 'support' ? (
                       <Headphones className={iconCls} />
+                    ) : (
+                      <BrainCircuit className={iconCls} />
                     )}
                     <span>{item.label}</span>
                   </button>
@@ -336,11 +371,19 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Mobile Nav Tabs */}
-          <nav className="grid md:hidden isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
+          <nav className="grid md:hidden isolate relative grid-cols-4 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
             {NAV_ITEMS.map((item) => {
               const isActive = activeNavTab === item.id;
               const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
-                isActive ? 'text-emerald-400' : 'text-zinc-500'
+                isActive
+                  ? item.id === 'explore'
+                    ? 'text-emerald-400'
+                    : 'text-white'
+                  : item.id === 'live'
+                  ? 'text-emerald-400'
+                  : item.id === 'support'
+                  ? 'text-blue-400'
+                  : 'text-zinc-500'
               }`;
               return (
                 <button
@@ -353,7 +396,7 @@ export const Header: React.FC<HeaderProps> = ({
                     playSound('click', soundEnabled);
                     triggerHaptic('light', hapticsEnabled);
                   }}
-                  className={`no-liquid relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-[12px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`no-liquid relative z-10 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-[12px] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
@@ -361,15 +404,17 @@ export const Header: React.FC<HeaderProps> = ({
                     <motion.span
                       layoutId="old-ui-mobile-nav-tab"
                       transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
-                      className="absolute inset-0 rounded-[12px] bg-zinc-900 border border-zinc-700/80 shadow-[0_0_18px_rgba(0,0,0,0.65)] -z-10"
+                      className={`absolute inset-0 rounded-[12px] ${item.oldUiPill} -z-10 transition-[background,border-color,box-shadow] duration-300`}
                     />
                   )}
                   {item.id === 'explore' ? (
                     <GraduationCap className={iconCls} />
                   ) : item.id === 'live' ? (
                     <Radio className={iconCls} />
-                  ) : (
+                  ) : item.id === 'support' ? (
                     <Headphones className={iconCls} />
+                  ) : (
+                    <BrainCircuit className={iconCls} />
                   )}
                   <span>{item.label}</span>
                 </button>
@@ -385,10 +430,10 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="sticky top-0 z-50 w-full pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none pointer-events-none">
       <div className="mx-auto max-w-7xl pointer-events-auto">
         <div
-          className={`liquid-acrylic-dock rounded-[24px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-200 ${
+          className={`rounded-[24px] md:rounded-full px-3 sm:px-5 py-2 transition-colors duration-200 ${
             isSudharshanUi
-              ? 'bg-[#0E1015]/92 border border-amber-500/25 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.85)]'
-              : ''
+              ? 'bg-white border border-slate-200 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)]'
+              : 'bg-white border border-slate-200 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)]'
           }`}
         >
           {/* Desktop Single-Row */}

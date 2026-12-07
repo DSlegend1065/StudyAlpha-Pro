@@ -2260,3 +2260,42 @@ html [data-video-modal="true"] .originos-glass-popover {
     transition: none !important;
   }
 }
+
+/* =====================================================================
+   LIGHT SOLID MODE — CLEAN CRISP ELEVATED SURFACES
+   ===================================================================== */
+.solid-liquid-glass-card {
+  position: relative;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.05);
+  transition:
+    transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.solid-liquid-glass-card::before {
+  display: none;
+  content: none;
+}
+
+@media (any-hover: hover) {
+  .solid-liquid-glass-card:hover {
+    transform: translateY(-2px);
+    border-color: #cbd5e1;
+    box-shadow: 0 16px 32px -14px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+  }
+}
+
+.solid-liquid-glass-card:active {
+  transform: scale(0.988);
+}
+
+.solid-liquid-glass-dock {
+  background: #eef2f6;
+  border: 1px solid #dce3ec;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+

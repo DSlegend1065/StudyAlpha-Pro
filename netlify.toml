@@ -43,6 +43,14 @@
   path = "/api/ai/admin-voice-select"
   function = "ai-admin-voice-select"
 
+[[edge_functions]]
+  path = "/api/ai/parse-notepad"
+  function = "ai-parse-notepad"
+
+[[edge_functions]]
+  path = "/api/ai/student-chat"
+  function = "ai-student-chat"
+
 [[redirects]]
   from = "/__/auth/*"
   to = "https://jovial-archive-442604-g0.firebaseapp.com/__/auth/:splat"

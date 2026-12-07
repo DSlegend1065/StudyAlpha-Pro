@@ -1107,3 +1107,516 @@ export async function handleEdgeLiveVoiceTurn(request: Request): Promise<Respons
     playbackRate: profile.playbackRate
   });
 }
+
+function isSafeHttpUrlEdge(raw: string): string {
+  const trimmed = String(raw || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^["'<(\s]+|["'>)\s,.;]+$/g, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function inferEdgeMediaKind(
+  subFolderId: string,
+  url: string,
+  aiHint?: string
+): 'video' | 'pdf' | 'notes' | 'questions' | 'photo' {
+  const hint = (aiHint || '').toLowerCase().trim();
+  const sub = (subFolderId || '').toLowerCase().trim();
+  const lowerUrl = (url || '').toLowerCase();
+
+  if (sub === 'photos' || hint === 'photo' || /\.(jpg|jpeg|png|webp|gif|avif)(?:$|[?#])/i.test(lowerUrl)) {
+    return 'photo';
+  }
+  if (
+    sub === 'lecture' ||
+    sub === 'corn' ||
+    sub === 'leaks' ||
+    hint === 'video' ||
+    /(youtube\.com|youtu\.be|vimeo\.com|\.m3u8|\.mp4|\.webm|\.mkv)/i.test(lowerUrl)
+  ) {
+    return 'video';
+  }
+  if (['dpp', 'test', 'qna', 'sample_papers'].includes(sub) || hint === 'questions') {
+    return 'questions';
+  }
+  if (hint === 'pdf' || /\.pdf(?:$|[?#&%])/i.test(lowerUrl)) {
+    return sub === 'notes' || sub === 'module' || sub === 'acp' ? 'notes' : 'pdf';
+  }
+  return 'notes';
+}
+
+export async function handleEdgeParseNotepad(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') return handleOptions();
+  if (request.method !== 'POST') {
+    return jsonResp(405, { ok: false, error: 'METHOD_NOT_ALLOWED' });
+  }
+
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    return jsonResp(503, {
+      ok: false,
+      error: 'GEMINI_NOT_CONFIGURED',
+      message: 'GEMINI_API_KEY is not configured in Netlify Environment Variables.'
+    });
+  }
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResp(400, { ok: false, error: 'INVALID_JSON', message: 'Invalid request body.' });
+  }
+
+  const rawText = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!rawText) {
+    return jsonResp(400, {
+      ok: false,
+      error: 'EMPTY_NOTEPAD',
+      message: 'Please enter or upload notepad (.txt) content first.'
+    });
+  }
+  if (rawText.length > 120_000) {
+    return jsonResp(400, {
+      ok: false,
+      error: 'NOTEPAD_TOO_LARGE',
+      message: 'Notepad text exceeds 120,000 characters. Split into smaller .txt files.'
+    });
+  }
+
+  const rawTargets = Array.isArray(body.targets) ? body.targets : [];
+  const rawSubFolders = Array.isArray(body.subFolders) ? body.subFolders : [];
+  const targets = rawTargets
+    .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object' && typeof (t as { id?: unknown }).id === 'string'))
+    .slice(0, 300)
+    .map((t) => ({
+      id: String(t.id).trim(),
+      batchKey: String(t.batchKey || 'aarambh').trim(),
+      batchLabel: String(t.batchLabel || 'Batch').trim(),
+      cleanTitle: String(t.cleanTitle || t.id).trim()
+    }));
+
+  const subFolders = rawSubFolders
+    .filter((sf): sf is Record<string, unknown> => Boolean(sf && typeof sf === 'object' && typeof (sf as { id?: unknown }).id === 'string'))
+    .slice(0, 60)
+    .map((sf) => ({
+      id: String(sf.id).trim(),
+      title: String(sf.title || sf.id).trim()
+    }));
+
+  if (targets.length === 0) {
+    return jsonResp(400, { ok: false, error: 'MISSING_CATALOG', message: 'No batch/subject targets provided.' });
+  }
+
+  const targetById = new Map(targets.map((t) => [t.id, t]));
+  const subFolderById = new Map(subFolders.map((sf) => [sf.id, sf]));
+  const defaultSubjectId = typeof body.defaultSubjectId === 'string' ? body.defaultSubjectId.trim() : '';
+  const defaultSubFolderId = typeof body.defaultSubFolderId === 'string' ? body.defaultSubFolderId.trim() : '';
+  const fallbackTarget = (defaultSubjectId && targetById.get(defaultSubjectId)) || targets[0];
+  const fallbackSubFolder =
+    (defaultSubFolderId && subFolderById.get(defaultSubFolderId)) ||
+    subFolderById.get('lecture') ||
+    subFolders[0] || { id: 'lecture', title: 'Lectures' };
+
+  const catalogLines = targets
+    .map((t) => `- subjectId="${t.id}" | batch="${t.batchLabel}" (batchKey="${t.batchKey}") | subject="${t.cleanTitle}"`)
+    .join('\n');
+  const folderLines = subFolders
+    .map((sf) => `- subFolderId="${sf.id}" | name="${sf.title}"`)
+    .join('\n');
+
+  const systemInstruction = [
+    'You are the Study Alpha Pro Smart AI Notepad Auto-Uploader Engine.',
+    'The admin uploads a raw .txt notepad file or pasted lines describing educational study materials (lectures, notes, PDFs, DPPs, modules, tests, books, etc.) with URLs.',
+    'Extract EVERY uploadable row that contains a valid http/https URL in exact top-to-bottom order.',
+    '1. Carry section headers (Batch, Subject, Format/Folder) forward to all URL rows underneath until overridden.',
+    '2. Pick subjectId strictly from ALLOWED TARGETS and subFolderId strictly from ALLOWED FOLDERS.',
+    '3. If unspecified, use DEFAULT FALLBACK.',
+    '4. If a row has both video and note/PDF URL, set url to video URL, subFolderId="lecture", and noteUrl to PDF URL.',
+    '5. Never alter or invent URLs. Return strict JSON matching the schema.'
+  ].join('\n');
+
+  const prompt = [
+    'ALLOWED TARGETS:',
+    catalogLines,
+    '',
+    'ALLOWED FOLDERS:',
+    folderLines,
+    '',
+    `DEFAULT FALLBACK: subjectId="${fallbackTarget.id}" (${fallbackTarget.batchLabel} > ${fallbackTarget.cleanTitle}), subFolderId="${fallbackSubFolder.id}" (${fallbackSubFolder.title}).`,
+    '',
+    'RAW NOTEPAD (.TXT) CONTENT:',
+    '---START_NOTEPAD---',
+    rawText,
+    '---END_NOTEPAD---'
+  ].join('\n');
+
+  const models = await discoverAvailableModels(apiKey);
+  const chosenModel = models.fastGenModel || MODEL_ORCHESTRATOR;
+
+  let parsedPayload: { detectedSummary?: string; rows?: Array<Record<string, unknown>> } = {};
+  try {
+    const resp = await callGeminiGenerateContent(apiKey, chosenModel, {
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            detectedSummary: { type: 'STRING' },
+            rows: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  title: { type: 'STRING' },
+                  url: { type: 'STRING' },
+                  noteUrl: { type: 'STRING' },
+                  subjectId: { type: 'STRING' },
+                  subFolderId: { type: 'STRING' },
+                  exclusiveCategory: { type: 'STRING' },
+                  topic: { type: 'STRING' },
+                  mediaKind: { type: 'STRING' },
+                  confidence: { type: 'NUMBER' },
+                  aiReason: { type: 'STRING' }
+                },
+                required: ['title', 'url', 'subjectId', 'subFolderId']
+              }
+            }
+          },
+          required: ['detectedSummary', 'rows']
+        }
+      }
+    });
+    const textOut = extractResponseText(resp);
+    parsedPayload = JSON.parse(textOut || '{}');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'AI notepad parsing failed.';
+    const status = /API_KEY_INVALID|API key not valid|403/i.test(msg)
+      ? 403
+      : /RESOURCE_EXHAUSTED|429/i.test(msg)
+      ? 429
+      : 502;
+    return jsonResp(status, {
+      ok: false,
+      error: 'NOTEPAD_PARSE_FAILED',
+      message: msg,
+      model: chosenModel
+    });
+  }
+
+  const rawRows = Array.isArray(parsedPayload.rows) ? parsedPayload.rows : [];
+  const validatedRows = [];
+  let skippedLinesCount = 0;
+
+  for (const item of rawRows.slice(0, 300)) {
+    const safeUrl = isSafeHttpUrlEdge(String(item?.url || ''));
+    if (!safeUrl) {
+      skippedLinesCount += 1;
+      continue;
+    }
+    const safeNoteUrl = item?.noteUrl ? isSafeHttpUrlEdge(String(item.noteUrl)) : '';
+    const requestedSubjectId = String(item?.subjectId || '').trim();
+    const matchedTarget = targetById.get(requestedSubjectId) || fallbackTarget;
+    const requestedSubFolderId = String(item?.subFolderId || '').trim().toLowerCase();
+    const matchedSubFolder = subFolderById.get(requestedSubFolderId) || fallbackSubFolder;
+    const cleanTitle =
+      String(item?.title || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 180) || `Item ${validatedRows.length + 1}`;
+    const cleanTopic = String(item?.topic || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 140);
+    const rawExcl = String(item?.exclusiveCategory || '').trim().toLowerCase();
+    const exclusiveCategory =
+      matchedTarget.id === 'exclusive_content'
+        ? rawExcl === 'leaks'
+          ? 'leaks'
+          : 'corn'
+        : undefined;
+    const rawConf = Number(item?.confidence);
+
+    validatedRows.push({
+      rowNumber: validatedRows.length + 1,
+      title: cleanTitle,
+      url: safeUrl,
+      noteUrl: safeNoteUrl || undefined,
+      batchKey: matchedTarget.batchKey,
+      batchLabel: matchedTarget.batchLabel,
+      subjectId: matchedTarget.id,
+      subjectLabel: matchedTarget.cleanTitle,
+      subFolderId: matchedSubFolder.id,
+      subFolderLabel: matchedSubFolder.title,
+      exclusiveCategory,
+      topic: cleanTopic,
+      mediaKind: inferEdgeMediaKind(
+        matchedSubFolder.id,
+        safeUrl,
+        typeof item?.mediaKind === 'string' ? item.mediaKind : undefined
+      ),
+      confidence: Number.isFinite(rawConf) ? Math.max(0.1, Math.min(1, rawConf)) : 0.92,
+      aiReason: String(
+        item?.aiReason ||
+          `${matchedTarget.batchLabel} › ${matchedTarget.cleanTitle} › ${matchedSubFolder.title}`
+      ).slice(0, 160)
+    });
+  }
+
+  return jsonResp(200, {
+    ok: true,
+    model: chosenModel,
+    detectedSummary:
+      String(parsedPayload.detectedSummary || '').trim() ||
+      `Detected ${validatedRows.length} uploadable row${validatedRows.length === 1 ? '' : 's'} ready for real-time upload.`,
+    rows: validatedRows,
+    skippedLinesCount
+  });
+}
+
+function buildEdgeStudentSystemInstruction(opts: {
+  subject: string;
+  mode: string;
+  language: string;
+}): string {
+  const subjectContext =
+    opts.subject && opts.subject !== 'All Subjects'
+      ? `Active subject focus: ${opts.subject}. Use accurate ${opts.subject} terminology, NCERT/board notation, units, and formulas.`
+      : 'Active subject focus: All school & board subjects (Mathematics, Physics, Chemistry, Biology, Social Science, Hindi, English, Computer/IT).';
+
+  const modeDirective =
+    opts.mode === 'simple'
+      ? 'MODE — EXPLAIN SIMPLY: Break the concept down like a brilliant friend explaining right before class. Use a relatable real-life analogy, short punchy bullet points, and zero confusing jargon.'
+      : opts.mode === 'board_exam'
+      ? 'MODE — BOARD EXAM FULL-MARKS ANSWER: Format the answer ready for a 3-mark or 5-mark board exam sheet. Include a crisp definition/formula, numbered key points with bold exam keywords, neat equations/units, and a quick "Examiner Tip" line at the end.'
+      : opts.mode === 'quiz'
+      ? 'MODE — INTERACTIVE QUIZ BUDDY: If the student asks for a quiz or topic practice, ask ONE smart board-level question at a time (without revealing the answer yet) and invite them to try. If the student is answering your previous question, grade it warmly, point out any slip, explain the right reasoning clearly, and ask if they want the next question.'
+      : 'MODE — STEP-BY-STEP DOUBT SOLVER: Solve the student problem clearly step by step like a topper classmate. Show Given -> Formula / Concept -> Step-by-Step Working -> Final Answer -> Quick Shortcut or Mistake-to-Avoid.';
+
+  const languageDirective =
+    opts.language === 'hinglish'
+      ? 'LANGUAGE: Reply in natural, friendly Hinglish (Hindi written in English script + standard English scientific/math terms).'
+      : opts.language === 'hindi'
+      ? 'LANGUAGE: Reply in clear, natural Hindi (Devanagari script) while keeping standard math symbols and chemical formulas clear.'
+      : opts.language === 'english'
+      ? 'LANGUAGE: Reply in crisp, friendly, easy-to-understand English.'
+      : 'LANGUAGE: Match the student language automatically (Hinglish, Hindi, or English).';
+
+  return [
+    'You are Alpha Buddy, an advanced AI study partner inside Study Alpha Pro. You think and explain like the smartest, friendliest topper student in class who loves helping friends understand every doubt.',
+    subjectContext,
+    modeDirective,
+    languageDirective,
+    'CORE RULES:',
+    '1. Double-check every calculation, sign (+/-), unit, chemical balance, and grammar rule so your solution is 100% accurate.',
+    '2. If the student shares a photo of a question or handwritten working, read it carefully, check their steps, and walk through the exact correct solution.',
+    '3. Format cleanly using short paragraphs, numbered steps, **bold key terms**, and readable Unicode math symbols (×, ÷, ±, √, ², ³, π, θ, →, ⇌) rather than raw LaTeX dollar-sign clutter.',
+    '4. Be encouraging, warm, concise, and practical.'
+  ].join('\n');
+}
+
+function parseSafeEdgeImageDataUrl(raw?: string): { mimeType: string; data: string } | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const match = raw
+    .trim()
+    .match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  const data = match[2].replace(/\s+/g, '');
+  if (data.length < 32 || data.length > 5_500_000) return null;
+  return { mimeType, data };
+}
+
+export async function handleEdgeStudentChat(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: buildCorsHeaders() });
+  }
+  if (request.method !== 'POST') {
+    return jsonResp(405, { ok: false, error: 'METHOD_NOT_ALLOWED', message: 'Use POST.' });
+  }
+
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return jsonResp(503, {
+      ok: false,
+      error: 'GEMINI_NOT_CONFIGURED',
+      message: 'GEMINI_API_KEY is not configured in Netlify environment variables.'
+    });
+  }
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResp(400, { ok: false, error: 'INVALID_JSON', message: 'Invalid JSON body.' });
+  }
+
+  const message = typeof body.message === 'string' ? body.message.trim().slice(0, 8000) : '';
+  const imagePart = parseSafeEdgeImageDataUrl(
+    typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined
+  );
+  if (!message && !imagePart) {
+    return jsonResp(400, {
+      ok: false,
+      error: 'EMPTY_MESSAGE',
+      message: 'Type a question or attach a question photo to start chatting.'
+    });
+  }
+
+  const subject = typeof body.subject === 'string' ? body.subject.trim().slice(0, 60) : 'All Subjects';
+  const mode = typeof body.mode === 'string' ? body.mode.trim() : 'solve';
+  const depth = body.depth === 'deep' ? 'deep' : 'fast';
+  const language = typeof body.language === 'string' ? body.language.trim() : 'auto';
+
+  const systemInstruction = buildEdgeStudentSystemInstruction({ subject, mode, language });
+
+  const safeHistory = Array.isArray(body.history)
+    ? body.history
+        .slice(-16)
+        .filter(
+          (t: unknown): t is { role: 'user' | 'model'; text: string } =>
+            Boolean(t) &&
+            typeof t === 'object' &&
+            ((t as { role?: string }).role === 'user' ||
+              (t as { role?: string }).role === 'model') &&
+            typeof (t as { text?: unknown }).text === 'string' &&
+            ((t as { text: string }).text || '').trim().length > 0
+        )
+        .map((t) => ({
+          role: t.role,
+          parts: [{ text: t.text.trim().slice(0, 4000) }]
+        }))
+    : [];
+
+  const currentParts: Array<Record<string, unknown>> = [];
+  if (imagePart) {
+    currentParts.push({
+      inlineData: {
+        mimeType: imagePart.mimeType,
+        data: imagePart.data
+      }
+    });
+  }
+  currentParts.push({
+    text: message || 'Please solve the question shown in this image step by step.'
+  });
+
+  const availableModels = await discoverAvailableModels(apiKey);
+  const chosenModel = availableModels.textModels[0] || 'gemini-2.5-flash';
+
+  const requestBody: Record<string, unknown> = {
+    systemInstruction: { parts: [{ text: systemInstruction }] },
+    contents: [
+      ...safeHistory,
+      {
+        role: 'user',
+        parts: currentParts
+      }
+    ]
+  };
+  if (chosenModel.includes('gemini-4-') || chosenModel.includes('gemini-3')) {
+    requestBody.generationConfig = {
+      thinkingConfig: {
+        thinkingLevel: depth === 'deep' ? 'HIGH' : 'LOW'
+      }
+    };
+  }
+
+  const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    chosenModel
+  )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+
+  const upstreamResp = await fetch(upstreamUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': 'aistudio-build'
+    },
+    body: JSON.stringify(requestBody)
+  });
+
+  if (!upstreamResp.ok || !upstreamResp.body) {
+    const errText = await upstreamResp.text().catch(() => '');
+    return jsonResp(upstreamResp.status || 502, {
+      ok: false,
+      error: 'STUDENT_CHAT_FAILED',
+      message: errText.slice(0, 320) || 'Gemini streaming request failed.'
+    });
+  }
+
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const upstreamReader = upstreamResp.body.getReader();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      let buffer = '';
+      try {
+        while (true) {
+          const { done, value } = await upstreamReader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const rawJson = trimmed.slice(5).trim();
+            if (!rawJson || rawJson === '[DONE]') continue;
+            try {
+              const parsed = JSON.parse(rawJson);
+              const parts = parsed?.candidates?.[0]?.content?.parts;
+              if (Array.isArray(parts)) {
+                for (const p of parts) {
+                  if (typeof p?.text === 'string' && p.text.length > 0) {
+                    controller.enqueue(
+                      encoder.encode(`data: ${JSON.stringify({ delta: p.text })}\n\n`)
+                    );
+                  }
+                }
+              }
+            } catch {
+              // Ignore partial JSON frames
+            }
+          }
+        }
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ done: true, model: chosenModel })}\n\n`)
+        );
+      } catch (err) {
+        controller.enqueue(
+          encoder.encode(
+            `data: ${JSON.stringify({
+              error: err instanceof Error ? err.message : 'Stream interrupted',
+              code: 'STREAM_ERROR'
+            })}\n\n`
+          )
+        );
+      } finally {
+        controller.close();
+      }
+    },
+    cancel() {
+      void upstreamReader.cancel();
+    }
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      ...buildCorsHeaders(),
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform'
+    }
+  });
+}
+

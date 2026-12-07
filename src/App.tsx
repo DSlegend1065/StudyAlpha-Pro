@@ -10,10 +10,11 @@ import {
   hasCourseProgressHistory,
   schedulePredictiveVideoPreload
 } from './services/predictiveVideoPreloader';
-import { Header } from './components/Header';
+import { Header, MainNavTab } from './components/Header';
 import { HomePage, BatchViewId } from './pages/HomePage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
 import { SupportPage } from './pages/SupportPage';
+import { StudentAiChatPage } from './pages/StudentAiChatPage';
 import { LiveClassroomHub } from './components/LiveClassroomHub';
 import { LiveNotificationPermissionPrompt } from './components/LiveNotificationPermissionPrompt';
 import { LecturePlayerModal } from './components/LecturePlayerModal';
@@ -44,7 +45,7 @@ const NAV_TREE_STORAGE_KEY = 'sapro_nav_tree_state_v1';
 const NAV_SCROLL_STORAGE_KEY = 'sapro_nav_scroll_positions_v1';
 
 interface CachedNavTreeState {
-  activeNavTab?: 'explore' | 'live' | 'support';
+  activeNavTab?: MainNavTab;
   homeView?: BatchViewId;
   selectedSubjectId?: string | null;
   selectedSubFolderId?: string | null;
@@ -114,7 +115,7 @@ const MainAppContent: React.FC = () => {
   } = useStudy();
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [activeNavTab, setActiveNavTab] = useState<'explore' | 'live' | 'support'>(() => {
+  const [activeNavTab, setActiveNavTab] = useState<MainNavTab>(() => {
     const cached = readCachedNavTree();
     return cached.activeNavTab || 'explore';
   });
@@ -233,7 +234,7 @@ const MainAppContent: React.FC = () => {
     }
   }, [isAdminPortalOpen, activeNavTab]);
 
-  const handleNavTabChange = (tab: 'explore' | 'live' | 'support') => {
+  const handleNavTabChange = (tab: MainNavTab) => {
     setActiveNavTab(tab);
     setHomeView('root');
     setIsAdminPortalOpen(false);
@@ -373,18 +374,15 @@ const MainAppContent: React.FC = () => {
     return <WelcomeBootOnboarding />;
   }
 
-  const isOldUi = uiMode === 'old';
-  const isSudharshanUi = uiMode === 'sudharshan';
+  const isOldUi = false;
 
   return (
     <div
       data-ui-mode={uiMode}
       className={`min-h-screen w-full antialiased flex flex-col relative ${
         isOldUi
-          ? 'old-ui-active font-sans bg-[#020504] text-white selection:bg-emerald-500/30 selection:text-emerald-200'
-          : isSudharshanUi
-          ? 'sudharshan-ui-active font-sans bg-[#050507] text-[#FAFAFA] selection:bg-amber-500/30 selection:text-amber-200 transition-colors duration-300'
-          : 'varom-ui-active font-sans bg-[#ECF4FC] text-[#14171F] selection:bg-sky-500 selection:text-white transition-colors duration-300'
+          ? 'old-ui-active font-sans bg-[#F5F7FA] text-[#111827]'
+          : 'varom-ui-active font-sans bg-[#F5F7FA] text-[#111827] selection:bg-blue-500/20 selection:text-blue-900 transition-colors duration-300'
       }`}
     >
       {/* Static Backdrop */}
@@ -407,11 +405,13 @@ const MainAppContent: React.FC = () => {
         id="coloros-spring-viewport"
         className="relative z-10 flex-1 flex flex-col w-full min-h-screen"
       >
-        <Header
-          activeNavTab={activeNavTab}
-          setActiveNavTab={handleNavTabChange}
-          onOpenAdminPinModal={handleOpenAdmin}
-        />
+        {!(activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) && (
+          <Header
+            activeNavTab={activeNavTab}
+            setActiveNavTab={handleNavTabChange}
+            onOpenAdminPinModal={handleOpenAdmin}
+          />
+        )}
 
         {lightsOutEnabled && isAdmin && !isAdminPortalOpen && (
           <div className="relative z-20 w-full bg-rose-600/95 text-white border-b border-rose-400/35 px-3 py-2 shadow-md">
@@ -451,9 +451,16 @@ const MainAppContent: React.FC = () => {
         <main
           id="main-content-area"
           style={{
-            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2.5rem)'
+            paddingBottom:
+              activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)
+                ? '0px'
+                : 'calc(env(safe-area-inset-bottom, 0px) + 2.5rem)'
           }}
-          className="relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0"
+          className={
+            activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)
+              ? 'relative z-10 flex-1 flex flex-col w-full min-h-0 min-w-0 px-0 pt-0'
+              : 'relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-3 min-w-0'
+          }
         >
           <motion.div
             key={`${uiMode}-${viewKey}`}
@@ -463,7 +470,11 @@ const MainAppContent: React.FC = () => {
               duration: 0.14,
               ease: [0.16, 1, 0.3, 1]
             }}
-            className="w-full"
+            className={
+              activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)
+                ? 'w-full flex-1 flex flex-col min-h-0'
+                : 'w-full'
+            }
           >
             {isAdminPortalOpen && isAdmin ? (
               <AdminPortalPage
@@ -475,6 +486,8 @@ const MainAppContent: React.FC = () => {
               <LiveClassroomHub />
             ) : activeNavTab === 'support' ? (
               <SupportPage />
+            ) : activeNavTab === 'ai_chat' ? (
+              <StudentAiChatPage onExitAiMode={() => handleNavTabChange('explore')} />
             ) : (
               <HomePage
                 currentView={homeView}
@@ -490,11 +503,15 @@ const MainAppContent: React.FC = () => {
           </motion.div>
         </main>
 
-        <Footer />
+        {!(activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) && <Footer />}
       </div>
 
-      <LivingBottomBubble />
-      <StudyMaterialMemeWidget />
+      {!(activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) && (
+        <>
+          <LivingBottomBubble />
+          <StudyMaterialMemeWidget />
+        </>
+      )}
 
       {activePreviewMaterial &&
       (activePreviewMaterial.type === 'photo' || activePreviewMaterial.subFolderId === 'photos') ? (
@@ -549,9 +566,7 @@ const MainAppContent: React.FC = () => {
               className={
                 isOldUi
                   ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#111111] border border-emerald-500/45 text-xs font-bold text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.85)] cursor-pointer'
-                  : isSudharshanUi
-                  ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#0E1015] border border-amber-500/35 shadow-2xl text-xs font-semibold text-[#FAFAFA] cursor-pointer'
-                  : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full liquid-acrylic-strong text-xs font-semibold text-[#14171F] shadow-lg cursor-pointer'
+                  : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-900 shadow-[0_8px_24px_rgba(15,23,42,0.10)] cursor-pointer'
               }
             >
               {isOldUi ? (

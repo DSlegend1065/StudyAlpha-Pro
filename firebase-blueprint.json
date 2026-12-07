@@ -338,6 +338,107 @@
         }
       },
       "required": ["requireSaProKeyCode", "updatedBy", "updatedAt"]
+    },
+    "YukiChatSession": {
+      "title": "YukiChatSession",
+      "description": "Private per-user Yuki AI conversation thread strictly isolated by owner UID and visible only to the owner and verified admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "userPhotoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["solve", "simple", "board_exam", "quiz", "casual"]
+        },
+        "messageCount": {
+          "type": "integer"
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "userEmail", "userName", "title", "subject", "mode", "messageCount", "createdAt", "updatedAt"]
+    },
+    "YukiChatMessage": {
+      "title": "YukiChatMessage",
+      "description": "Individual message turn inside a user's private Yuki AI chat session.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "model"]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "generatedImageUrl": {
+          "type": "string",
+          "maxLength": 220000
+        },
+        "generatedImagePrompt": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "chatId", "userId", "role", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -368,6 +469,14 @@
     "/liveSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/LiveClientSession" },
       "description": "Real-time connected user sessions, device info, UI mode, and Admin Reset-to-Start commands."
+    },
+    "/yukiChats/{chatId}": {
+      "schema": { "$ref": "#/entities/YukiChatSession" },
+      "description": "Private per-user Yuki AI conversation threads isolated by owner UID with admin-only global read access."
+    },
+    "/yukiChats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/YukiChatMessage" },
+      "description": "Immutable message history inside a private Yuki AI conversation thread."
     }
   }
 }

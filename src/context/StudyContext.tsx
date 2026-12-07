@@ -20,7 +20,8 @@ import {
   deleteDoc,
   getDocs,
   query,
-  limit
+  limit,
+  writeBatch
 } from 'firebase/firestore';
 import {
   UiExperienceMode,
@@ -116,7 +117,13 @@ interface StudyContextType {
   setHapticsEnabled: (val: boolean) => void;
   theme: 'amoled' | 'dark' | 'light';
   setTheme: (t: 'amoled' | 'dark' | 'light') => void;
-  createStudyMaterial: (mat: Omit<StudyMaterial, 'id' | 'createdAt'>) => Promise<void>;
+  createStudyMaterial: (
+    mat: Omit<StudyMaterial, 'id' | 'createdAt'>,
+    options?: { silent?: boolean }
+  ) => Promise<void>;
+  bulkCreateStudyMaterials: (
+    items: Array<Omit<StudyMaterial, 'id' | 'createdAt'>>
+  ) => Promise<{ success: boolean; count: number; syncedCloud: boolean }>;
   updateStudyMaterial: (id: string, updates: Partial<StudyMaterial>) => Promise<void>;
   deleteStudyMaterial: (id: string) => Promise<void>;
   restoreStudyMaterial: (id: string) => Promise<void>;
@@ -819,11 +826,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [recognizedDeviceName, setRecognizedDeviceName] = useState<string>('Recognizing Device...');
   const [uniqueDeviceKey, setUniqueDeviceKey] = useState<string>(() => getOrCreateUniqueDeviceKey());
   const [deviceKeyMismatch, setDeviceKeyMismatch] = useState<DeviceKeyMismatchDetails | null>(null);
-  const [uiMode, setUiModeState] = useState<UiExperienceMode>(() => getCachedLockedUiMode() || 'varom');
+  const [uiMode, setUiModeState] = useState<UiExperienceMode>('varom');
   const [modeSwitchTransition, setModeSwitchTransition] = useState<UiExperienceMode | null>(null);
   const modeSwitchTimerRef = useRef<number | null>(null);
 
-  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>('dark');
+  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>('light');
 
   const pendingEpochSignOutRef = useRef<boolean>(DID_EPOCH_RESET_ON_BOOT);
   const authSeqRef = useRef<number>(0);
@@ -866,45 +873,31 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
   }, []);
 
-  const applyThemeToDom = useCallback((_nextTheme: 'amoled' | 'dark' | 'light', mode: UiExperienceMode = uiMode) => {
+  const applyThemeToDom = useCallback((_nextTheme: 'amoled' | 'dark' | 'light', _mode: UiExperienceMode = uiMode) => {
     try {
       const root = document.documentElement;
-      root.setAttribute('data-ui-mode', mode);
-      root.classList.toggle('varom-ui-active', mode === 'varom');
-      root.classList.toggle('sudharshan-ui-active', mode === 'sudharshan');
-      root.classList.toggle('old-ui-active', mode === 'old');
-      // Clean up any legacy attributes/classes from previously removed themes
-      root.classList.remove('studyos-ui-active');
+      root.setAttribute('data-ui-mode', 'varom');
+      root.classList.add('varom-ui-active');
+      root.classList.remove('sudharshan-ui-active', 'old-ui-active', 'studyos-ui-active', 'dark', 'amoled');
       root.removeAttribute('data-studyos-tone');
       root.removeAttribute('data-sos-wobble');
       root.removeAttribute('data-sos-jiggle');
       const metaTheme = document.querySelector('meta[name="theme-color"]');
-      const isLightCleanMode = mode === 'varom';
-      if (isLightCleanMode) {
-        root.classList.remove('dark');
-        root.classList.remove('amoled');
-        root.style.colorScheme = 'light';
-        if (metaTheme) metaTheme.setAttribute('content', '#ECF4FC');
-      } else {
-        root.classList.add('dark');
-        root.classList.remove('amoled');
-        root.style.colorScheme = 'dark';
-        if (metaTheme) metaTheme.setAttribute('content', mode === 'old' ? '#020504' : '#050507');
-      }
+      root.style.colorScheme = 'light';
+      if (metaTheme) metaTheme.setAttribute('content', '#F5F7FA');
     } catch {}
   }, [uiMode]);
 
-  const setTheme = useCallback((nextTheme: 'amoled' | 'dark' | 'light') => {
-    const resolvedTheme = uiMode === 'varom' ? 'light' : nextTheme === 'light' ? 'dark' : nextTheme;
-    setThemeState(resolvedTheme);
+  const setTheme = useCallback((_nextTheme: 'amoled' | 'dark' | 'light') => {
+    setThemeState('light');
     try {
-      localStorage.setItem(THEME_KEY, resolvedTheme);
+      localStorage.setItem(THEME_KEY, 'light');
     } catch {}
-    applyThemeToDom(resolvedTheme, uiMode);
-  }, [applyThemeToDom, uiMode]);
+    applyThemeToDom('light', 'varom');
+  }, [applyThemeToDom]);
 
   useLayoutEffect(() => {
-    applyThemeToDom(theme, uiMode);
+    applyThemeToDom('light', 'varom');
   }, [theme, uiMode, applyThemeToDom]);
 
   // Real Firebase Auth Listener + Atomic Initial Boot & Device Resolution
@@ -918,13 +911,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (active && name) setRecognizedDeviceName(name);
     }).catch(() => {});
 
-    const applyResolvedMode = (mode: UiExperienceMode) => {
+    const applyResolvedMode = (_mode: UiExperienceMode) => {
       hasCompletedSessionIntroRef.current = true;
-      setUiModeState(mode);
+      setUiModeState('varom');
       setOnboardingRequired(false);
-      const modeTheme = mode === 'varom' ? 'light' : 'dark';
-      setThemeState(modeTheme);
-      applyThemeToDom(modeTheme, mode);
+      setThemeState('light');
+      applyThemeToDom('light', 'varom');
     };
 
     const resolveFallbackWithoutUser = () => {
@@ -1125,12 +1117,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsSignInDeferred(true);
     setAuthError(null);
 
-    const cached = getCachedLockedUiMode() || 'varom';
-    const nextTheme = cached === 'varom' ? 'light' : 'dark';
-    setUiModeState(cached);
+    setUiModeState('varom');
     setOnboardingRequired(false);
-    setThemeState(nextTheme);
-    applyThemeToDom(nextTheme, cached);
+    setThemeState('light');
+    applyThemeToDom('light', 'varom');
 
     playSound('pop', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
@@ -1675,7 +1665,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Create Material
   const createStudyMaterial = useCallback(
-    async (matData: Omit<StudyMaterial, 'id' | 'createdAt'>) => {
+    async (
+      matData: Omit<StudyMaterial, 'id' | 'createdAt'>,
+      options?: { silent?: boolean }
+    ) => {
       const cleanSub = (matData.subFolderId || '').trim().toLowerCase();
       const sanitizedDriveUrl = matData.driveUrl ? sanitizeInputUrl(matData.driveUrl) : undefined;
       const sanitizedPdfUrl = matData.pdfUrl ? sanitizeInputUrl(matData.pdfUrl) : undefined;
@@ -1764,16 +1757,143 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           { merge: true }
         ).catch(() => {});
         setIsFirebaseConnected(true);
-        showToast(`Material "${newMat.title}" broadcasted live to all devices!`, 'success');
-        playSound('success', soundEnabled);
-        triggerHaptic('success', hapticsEnabled);
+        if (!options?.silent) {
+          showToast(`Material "${newMat.title}" broadcasted live to all devices!`, 'success');
+          playSound('success', soundEnabled);
+          triggerHaptic('success', hapticsEnabled);
+        }
       } catch (err) {
         console.warn('Broadcasting notice (stored locally):', err);
         autoSyncedIdsRef.current.delete(newMat.id);
-        showToast('Saved locally in vault; Cloud sync will resume online.', 'info');
+        if (!options?.silent) {
+          showToast('Saved locally in vault; Cloud sync will resume online.', 'info');
+        }
       }
     },
     [materials.length, showToast, soundEnabled, hapticsEnabled]
+  );
+
+  // Bulk Create Materials (atomic batch insert + live cloud sync)
+  const bulkCreateStudyMaterials = useCallback(
+    async (items: Array<Omit<StudyMaterial, 'id' | 'createdAt'>>) => {
+      if (!Array.isArray(items) || items.length === 0) {
+        return { success: false, count: 0, syncedCloud: false };
+      }
+
+      const baseTime = Date.now();
+      const createdList: StudyMaterial[] = items.map((matData, idx) => {
+        const cleanSub = (matData.subFolderId || '').trim().toLowerCase();
+        const sanitizedDriveUrl = matData.driveUrl ? sanitizeInputUrl(matData.driveUrl) : undefined;
+        const sanitizedPdfUrl = matData.pdfUrl ? sanitizeInputUrl(matData.pdfUrl) : undefined;
+        const primaryMediaUrl = sanitizedDriveUrl || sanitizedPdfUrl || '';
+        const isPhoto = cleanSub === 'photos' || matData.type === 'photo';
+        const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryMediaUrl));
+        const isLectureSub =
+          !isPhoto &&
+          (cleanSub === 'lecture' ||
+            cleanSub === 'corn' ||
+            cleanSub === 'leaks' ||
+            (matData.subjectId || '').trim().toLowerCase() === 'marathon');
+
+        const sub = cleanSub || matData.subFolderId || (isPhoto ? 'photos' : isYouTube ? 'lecture' : 'notes');
+        const type = isPhoto
+          ? 'photo'
+          : isYouTube
+          ? 'video'
+          : isLectureSub
+          ? matData.type === 'pdf'
+            ? 'pdf'
+            : 'video'
+          : ['notes', 'acp', 'module'].includes(sub || '')
+          ? 'notes'
+          : ['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')
+          ? 'questions'
+          : matData.type || 'notes';
+
+        const autoThumb = !isPhoto
+          ? getAutoLectureThumbnail(primaryMediaUrl) || getYouTubeThumbnail(primaryMediaUrl, 'hq')
+          : undefined;
+        const itemIso = new Date(baseTime + idx).toISOString();
+
+        return sanitizeMaterialForFirestore({
+          ...matData,
+          subFolderId: sub,
+          type,
+          driveUrl: sanitizedDriveUrl || matData.driveUrl,
+          pdfUrl: sanitizedPdfUrl || (!isPhoto ? sanitizedDriveUrl || matData.driveUrl : undefined),
+          size: isYouTube && (!matData.size || matData.size === 'PDF') ? 'YouTube Video' : matData.size,
+          thumbnailUrl: matData.thumbnailUrl || autoThumb || undefined,
+          id: `mat_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+          createdAt: itemIso,
+          updatedAt: itemIso
+        });
+      });
+
+      for (const m of createdList) {
+        autoSyncedIdsRef.current.add(m.id);
+      }
+
+      const nextCountRef = { total: materials.length + createdList.length };
+      setMaterials((curr) => {
+        const existingIdSet = new Set(createdList.map((m) => m.id));
+        const next = [...createdList, ...curr.filter((m) => !existingIdSet.has(m.id))];
+        nextCountRef.total = next.length;
+        lastMaterialsSigRef.current = getMaterialsSignature(next);
+        saveVault(next);
+        try {
+          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+            const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
+            bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
+            bc.close();
+          }
+        } catch {}
+        return next;
+      });
+
+      let syncedCloud = false;
+      try {
+        const CHUNK_SIZE = 150;
+        for (let i = 0; i < createdList.length; i += CHUNK_SIZE) {
+          const chunk = createdList.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const item of chunk) {
+            batch.set(doc(db, 'studyMaterials', item.id), item, { merge: true });
+            batch.set(doc(db, 'permanentCloudVault', item.id), item, { merge: true });
+          }
+          await batch.commit();
+        }
+
+        const lastItem = createdList[createdList.length - 1];
+        const lightLastAdded = cleanObject({
+          ...lastItem,
+          thumbnailUrl:
+            lastItem.thumbnailUrl && !lastItem.thumbnailUrl.startsWith('data:')
+              ? lastItem.thumbnailUrl
+              : undefined
+        });
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          cleanObject({
+            lastAdded: lightLastAdded,
+            materialsCount: nextCountRef.total,
+            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        ).catch(() => {});
+
+        setIsFirebaseConnected(true);
+        syncedCloud = true;
+      } catch (err) {
+        console.warn('Bulk broadcast notice (stored locally):', err);
+        for (const item of createdList) {
+          autoSyncedIdsRef.current.delete(item.id);
+        }
+      }
+
+      return { success: true, count: createdList.length, syncedCloud };
+    },
+    [materials.length]
   );
 
   // Update Material
@@ -2674,6 +2794,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       theme,
       setTheme,
       createStudyMaterial,
+      bulkCreateStudyMaterials,
       updateStudyMaterial,
       deleteStudyMaterial,
       restoreStudyMaterial,
@@ -2750,6 +2871,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       theme,
       setTheme,
       createStudyMaterial,
+      bulkCreateStudyMaterials,
       updateStudyMaterial,
       deleteStudyMaterial,
       restoreStudyMaterial,

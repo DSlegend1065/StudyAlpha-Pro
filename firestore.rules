@@ -308,6 +308,45 @@ service cloud.firestore {
       allow delete: if isValidId(chunkId);
     }
 
+    function isValidYukiChat(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userEmail', 'userName', 'title',
+          'subject', 'mode', 'messageCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'userName', 'userPhotoURL',
+          'title', 'subject', 'mode', 'messageCount', 'lastMessagePreview',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userEmail is string && data.userEmail.size() > 3 && data.userEmail.size() <= 254 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        (!('userPhotoURL' in data) || data.userPhotoURL == null || (data.userPhotoURL is string && data.userPhotoURL.size() <= 512)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 64 &&
+        data.mode in ['solve', 'simple', 'board_exam', 'quiz', 'casual'] &&
+        data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 5000 &&
+        (!('lastMessagePreview' in data) || data.lastMessagePreview == null || (data.lastMessagePreview is string && data.lastMessagePreview.size() <= 260));
+    }
+
+    function isValidYukiMessage(data) {
+      return data.keys().hasAll([
+          'id', 'chatId', 'userId', 'role', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'chatId', 'userId', 'role', 'text',
+          'generatedImageUrl', 'generatedImagePrompt', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.chatId) &&
+        isValidId(data.userId) &&
+        data.role in ['user', 'model'] &&
+        data.text is string && data.text.size() <= 12000 &&
+        (!('generatedImageUrl' in data) || data.generatedImageUrl == null || (data.generatedImageUrl is string && data.generatedImageUrl.size() <= 220000)) &&
+        (!('generatedImagePrompt' in data) || data.generatedImagePrompt == null || (data.generatedImagePrompt is string && data.generatedImagePrompt.size() <= 500));
+    }
+
     // Real-Time Active Client Sessions & Admin Reset-to-Start Remote Control
     match /liveSessions/{sessionId} {
       allow get: if isValidId(sessionId);
@@ -319,6 +358,66 @@ service cloud.firestore {
         isValidLiveClientSession(incoming()) &&
         incoming().sessionId == sessionId;
       allow delete: if isValidId(sessionId);
+    }
+
+    // Private Per-User Yuki AI Chats (Zero cross-user visibility; Admins can inspect all in Admin Portal)
+    match /yukiChats/{chatId} {
+      allow get: if isValidId(chatId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(chatId) &&
+        isVerifiedUser() &&
+        isValidYukiChat(incoming()) &&
+        incoming().id == chatId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(chatId) &&
+        isVerifiedUser() &&
+        isValidYukiChat(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subject', 'mode', 'messageCount',
+              'lastMessagePreview', 'updatedAt', 'userName', 'userPhotoURL'
+            ])
+          )
+        );
+      allow delete: if isValidId(chatId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      match /messages/{messageId} {
+        allow get: if isValidId(chatId) && isValidId(messageId) && isVerifiedUser() && (
+          get(/databases/$(database)/documents/yukiChats/$(chatId)).data.userId == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isValidId(chatId) && isVerifiedUser() && (
+          resource.data.userId == request.auth.uid || isAdmin()
+        );
+        allow create: if isValidId(chatId) &&
+          isValidId(messageId) &&
+          isVerifiedUser() &&
+          isValidYukiMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().chatId == chatId &&
+          incoming().userId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          get(/databases/$(database)/documents/yukiChats/$(chatId)).data.userId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(chatId) && isValidId(messageId) && isVerifiedUser() && (
+          existing().userId == request.auth.uid || isAdmin()
+        );
+      }
     }
   }
 }
