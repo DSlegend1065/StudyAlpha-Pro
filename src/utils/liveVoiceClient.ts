@@ -53,11 +53,11 @@ export interface LiveVoiceCallbacks {
 const TARGET_INPUT_SAMPLE_RATE = 16000;
 const OUTPUT_SAMPLE_RATE = 24000;
 const HTTP_VAD_PRE_ROLL_FRAMES = 8; // ~170ms pre-roll so first syllable is never clipped
-const HTTP_VAD_SPEECH_RMS = 0.017;
+const HTTP_VAD_SPEECH_RMS = 0.013;
 const HTTP_VAD_BARGE_IN_RMS = 0.04;
 const HTTP_VAD_MIN_SPEECH_MS = 180;
-const HTTP_VAD_SILENCE_END_MS = 380;
-const HTTP_VAD_MAX_UTTERANCE_MS = 9000;
+const HTTP_VAD_SILENCE_END_MS = 650;
+const HTTP_VAD_MAX_UTTERANCE_MS = 9500;
 
 /**
  * Resolves the API base URL for Live Voice & AI command routing.
@@ -85,6 +85,112 @@ function sanitizeField(value: unknown, maxLen: number): string {
   return typeof value === 'string' ? value.trim().slice(0, maxLen) : '';
 }
 
+function normalizeClientHindiTerms(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/(आरंभ|आरम्भ|arambh)/g, ' aarambh ')
+    .replace(/(उड़ान|उडान)/g, ' udaan ')
+    .replace(/(अभय)/g, ' abhay ')
+    .replace(/(प्रोजेक्ट\s*45|प्रोजेक्ट\s*पैंतालीस)/g, ' project 45 p45 ')
+    .replace(/(फिजिक्स|भौतिक\s*विज्ञान|भौतिकी)/g, ' physics ')
+    .replace(/(केमिस्ट्री|रसायन\s*विज्ञान|रसायन)/g, ' chemistry ')
+    .replace(/(मैथ्स|मैथ|गणित)/g, ' maths mathematics ')
+    .replace(/(बायोलॉजी|बायो|जीव\s*विज्ञान)/g, ' biology ')
+    .replace(/(सोशल\s*साइंस|सामाजिक\s*विज्ञान|एसएसटी)/g, ' sst social science ')
+    .replace(/(अंग्रेजी|अंग्रेज़ी|इंग्लिश)/g, ' english ')
+    .replace(/(हिंदी|हिन्दी)/g, ' hindi ')
+    .replace(/(संस्कृत)/g, ' sanskrit ')
+    .replace(/(कंप्यूटर|आईटी)/g, ' it computer ')
+    .replace(/(नोट्स|नोट|पीडीएफ)/g, ' notes pdf ')
+    .replace(/(लेक्चर|लेक्चर्स|क्लास|वीडियो)/g, ' lecture video ')
+    .replace(/(डीपीपी|प्रैक्टिस\s*शीट|वर्कशीट)/g, ' dpp ')
+    .replace(/(सैंपल\s*पेपर|सैम्पल\s*पेपर)/g, ' sample paper ')
+    .replace(/(टेस्ट|एग्जाम|परीक्षा)/g, ' test ')
+    .replace(/(फोटो|फोटोज|इमेज|तस्वीर)/g, ' photos ')
+    .replace(/(मॉड्यूल|मॉड्यूल्स)/g, ' modules ')
+    .replace(/(एसीपी)/g, ' acp ')
+    .replace(/(प्रश्न|सवाल|क्यू\s*एंड\s*ए)/g, ' qna ');
+}
+
+function detectClientBatchHint(text: string): string {
+  const lower = text.toLowerCase();
+  if (/(udaan|उड़ान|उडान)/i.test(lower)) return 'udaan';
+  if (/(abhay|अभय)/i.test(lower)) return 'abhay';
+  if (/(project\s*45|p45|प्रोजेक्ट\s*45)/i.test(lower)) return 'p45';
+  if (/(aarambh|arambh|आरंभ|आरम्भ)/i.test(lower)) return 'aarambh';
+  if (/(exclusive|एक्सक्लूसिव)/i.test(lower)) return 'exclusive';
+  if (/(science\s*(and|&)\s*fun|साइंस\s*एंड\s*फन)/i.test(lower)) return 'scienceandfun';
+  if (/(marathon|मैराथन)/i.test(lower)) return 'marathon';
+  if (/(mps|एमपीएस)/i.test(lower)) return 'mps';
+  return '';
+}
+
+function detectClientSubFolderFromText(
+  rawText: string,
+  allowedIds: string[],
+  subFolders: Array<{ id: string; title: string }>
+): string | null {
+  const normalized = normalizeClientHindiTerms(rawText).trim();
+  if (!normalized) return null;
+
+  const exact = allowedIds.find((id) => id.toLowerCase() === normalized);
+  if (exact) return exact;
+
+  const findAllowed = (pattern: RegExp): string | null => {
+    const byId = allowedIds.find((id) => pattern.test(id));
+    if (byId) return byId;
+    const byMeta = subFolders.find(
+      (f) => allowedIds.includes(f.id) && (pattern.test(f.id) || pattern.test(f.title))
+    );
+    return byMeta ? byMeta.id : null;
+  };
+
+  if (/\b(sample\s*paper|sample\s*papers|sample)\b/i.test(normalized)) {
+    const hit = findAllowed(/sample/i);
+    if (hit) return hit;
+  }
+  if (/\b(dpp|dpps|daily\s*practice|practice\s*sheet|worksheet)\b/i.test(normalized)) {
+    const hit = findAllowed(/dpp/i);
+    if (hit) return hit;
+  }
+  if (/\b(acp)\b/i.test(normalized)) {
+    const hit = findAllowed(/acp/i);
+    if (hit) return hit;
+  }
+  if (/\b(module|modules)\b/i.test(normalized)) {
+    const hit = findAllowed(/module/i);
+    if (hit) return hit;
+  }
+  if (/\b(q&a|qna|question\s*answer|important\s*question|questions)\b/i.test(normalized)) {
+    const hit = findAllowed(/qna|q&a|question/i);
+    if (hit) return hit;
+  }
+  if (/\b(test|tests|exam|paper|mock|quiz)\b/i.test(normalized)) {
+    const hit = findAllowed(/test|exam/i);
+    if (hit) return hit;
+  }
+  if (/\b(photo|photos|pic|pics|image|images|img)\b/i.test(normalized)) {
+    const hit = findAllowed(/photo|img|pic/i);
+    if (hit) return hit;
+  }
+  if (/\b(notes|note|pdf|pdfs|slide|slides|handwritten|summary)\b/i.test(normalized)) {
+    const hit = findAllowed(/note/i);
+    if (hit) return hit;
+  }
+  if (/\b(lecture|lectures|video|videos|class|classes|lec|recording)\b/i.test(normalized)) {
+    const hit = findAllowed(/lecture|video/i);
+    if (hit) return hit;
+  }
+
+  const fuzzy = subFolders.find(
+    (f) =>
+      allowedIds.includes(f.id) &&
+      (normalized.includes(f.id.toLowerCase()) ||
+        (f.title.length >= 3 && normalized.includes(f.title.toLowerCase())))
+  );
+  return fuzzy ? fuzzy.id : null;
+}
+
 function normalizeClientToolSelection(
   rawArgs: Record<string, unknown>,
   context: LiveVoiceStartContext | undefined,
@@ -106,26 +212,69 @@ function normalizeClientToolSelection(
   const transcript =
     sanitizeField(rawArgs.spokenTranscript, 240) || sanitizeField(fallbackTranscript, 240);
 
-  let matchedTarget =
-    targets.find((t) => t.id.toLowerCase() === rawSubjectId) ||
-    targets.find(
-      (t) =>
-        rawSubjectId &&
-        (t.id.toLowerCase().includes(rawSubjectId) ||
-          t.title.toLowerCase() === rawSubjectId ||
-          `${t.batchKey} ${t.title}`.toLowerCase().includes(rawSubjectId))
-    );
+  const normalizedTranscript = normalizeClientHindiTerms(transcript);
+  const explicitBatchHint =
+    detectClientBatchHint(rawBatchKey) || detectClientBatchHint(transcript) || rawBatchKey;
 
-  if (!matchedTarget && (rawBatchKey || transcript)) {
-    const combinedQuery = `${rawBatchKey} ${rawSubjectId} ${transcript}`.toLowerCase();
+  let matchedTarget: (typeof targets)[number] | undefined;
+
+  if (explicitBatchHint) {
+    const batchTargets = targets.filter((t) => {
+      const cleanBatch = `${t.batchKey} ${t.batchLabel}`.toLowerCase();
+      return cleanBatch.includes(explicitBatchHint) || t.id.toLowerCase().startsWith(`${explicitBatchHint}_`);
+    });
+    if (batchTargets.length > 0) {
+      if (rawSubjectId) {
+        matchedTarget =
+          batchTargets.find((t) => t.id.toLowerCase() === rawSubjectId) ||
+          batchTargets.find(
+            (t) =>
+              t.id.toLowerCase().endsWith(`_${rawSubjectId}`) ||
+              t.id.toLowerCase().includes(rawSubjectId) ||
+              t.title.toLowerCase() === rawSubjectId ||
+              t.title.toLowerCase().includes(rawSubjectId)
+          );
+      }
+      if (!matchedTarget) {
+        const batchQuery = `${rawSubjectId} ${normalizedTranscript}`.toLowerCase();
+        let bestBatchScore = 0;
+        for (const t of batchTargets) {
+          let score = 0;
+          const cleanTitle = t.title.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+          for (const word of cleanTitle.split(/\s+/).filter((w) => w.length >= 3)) {
+            if (batchQuery.includes(word)) score += 5;
+          }
+          if (score > bestBatchScore) {
+            bestBatchScore = score;
+            matchedTarget = t;
+          }
+        }
+        if (bestBatchScore < 4) matchedTarget = undefined;
+      }
+    }
+  }
+
+  if (!matchedTarget && rawSubjectId) {
+    matchedTarget =
+      targets.find((t) => t.id.toLowerCase() === rawSubjectId) ||
+      targets.find(
+        (t) =>
+          t.id.toLowerCase().includes(rawSubjectId) ||
+          t.title.toLowerCase() === rawSubjectId ||
+          `${t.batchKey} ${t.title}`.toLowerCase().includes(rawSubjectId)
+      );
+  }
+
+  if (!matchedTarget && (explicitBatchHint || normalizedTranscript)) {
+    const combinedQuery = `${explicitBatchHint} ${rawSubjectId} ${normalizedTranscript}`.toLowerCase();
     let bestScore = 0;
     for (const t of targets) {
       let score = 0;
       const cleanTitle = t.title.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
       const cleanBatch = `${t.batchKey} ${t.batchLabel}`.toLowerCase();
-      if (rawBatchKey && cleanBatch.includes(rawBatchKey)) score += 3;
+      if (explicitBatchHint && cleanBatch.includes(explicitBatchHint)) score += 4;
       for (const word of cleanTitle.split(/\s+/).filter((w) => w.length >= 3)) {
-        if (combinedQuery.includes(word)) score += 4;
+        if (combinedQuery.includes(word)) score += 5;
       }
       if (t.batchKey && combinedQuery.includes(t.batchKey.toLowerCase())) score += 3;
       if (score > bestScore) {
@@ -133,7 +282,7 @@ function normalizeClientToolSelection(
         matchedTarget = t;
       }
     }
-    if (bestScore < 3) matchedTarget = undefined;
+    if (bestScore < 4) matchedTarget = undefined;
   }
 
   if (!matchedTarget) return null;
@@ -143,39 +292,34 @@ function normalizeClientToolSelection(
       ? matchedTarget.allowedSubFolders
       : subFolders.map((f) => f.id);
 
-  let subFolderId =
-    allowedIds.find((id) => id.toLowerCase() === rawSubFolderId) ||
-    subFolders.find(
-      (f) =>
-        allowedIds.includes(f.id) &&
-        rawSubFolderId &&
-        (f.id.toLowerCase().includes(rawSubFolderId) || f.title.toLowerCase().includes(rawSubFolderId))
-    )?.id ||
+  const fromRawSubFolder = rawSubFolderId
+    ? detectClientSubFolderFromText(rawSubFolderId, allowedIds, subFolders)
+    : null;
+  const fromTranscript = transcript
+    ? detectClientSubFolderFromText(transcript, allowedIds, subFolders)
+    : null;
+
+  const subFolderId =
+    (fromTranscript && (!fromRawSubFolder || fromRawSubFolder === 'lecture')
+      ? fromTranscript
+      : fromRawSubFolder || fromTranscript) ||
     allowedIds[0] ||
     'lecture';
 
-  if (rawSubFolderId) {
-    if (/video|lec|class|recording/i.test(rawSubFolderId) && allowedIds.includes('lecture')) {
-      subFolderId = 'lecture';
-    } else if (/note|pdf|slide|handwritten/i.test(rawSubFolderId) && allowedIds.includes('notes')) {
-      subFolderId = 'notes';
-    } else if (/photo|img|pic|image/i.test(rawSubFolderId) && allowedIds.includes('photos')) {
-      subFolderId = 'photos';
-    } else if (/q&a|qna|question|important/i.test(rawSubFolderId) && allowedIds.includes('qna')) {
-      subFolderId = 'qna';
-    } else if (/dpp|practice|sheet/i.test(rawSubFolderId) && allowedIds.includes('dpp')) {
-      subFolderId = 'dpp';
-    }
-  }
-
   const targetAction: LiveVoiceAutoSelection['targetAction'] =
-    rawAction === 'live_class' || rawAction === 'folder' ? rawAction : 'material';
+    rawAction === 'live_class' ||
+    rawAction === 'folder' ||
+    /\b(live\s*class|schedule\s*live|लाइव\s*क्लास)\b/i.test(normalizedTranscript)
+      ? rawAction === 'folder'
+        ? 'folder'
+        : 'live_class'
+      : 'material';
 
   const exclusiveCategory: LiveVoiceAutoSelection['exclusiveCategory'] =
     matchedTarget.id === 'exclusive_content'
-      ? rawExclusive === 'leaks'
+      ? rawExclusive === 'leaks' || /\bleak/i.test(normalizedTranscript)
         ? 'leaks'
-        : rawExclusive === 'corn' || rawExclusive === 'porn'
+        : rawExclusive === 'corn' || rawExclusive === 'porn' || /\b(corn|porn)\b/i.test(normalizedTranscript)
         ? 'corn'
         : ''
       : '';
@@ -628,11 +772,11 @@ export class LiveVoiceClient {
   }
 
   private async probeLiveVoiceStatus(apiBase: string): Promise<LiveVoiceStatusProbe> {
-    const first = await this.probeLiveVoiceStatusOnce(apiBase, 9000);
+    const first = await this.probeLiveVoiceStatusOnce(apiBase, 4500);
     if (first.isJsonBackend) {
       return first;
     }
-    return this.probeLiveVoiceStatusOnce(apiBase, 6000);
+    return this.probeLiveVoiceStatusOnce(apiBase, 3500);
   }
 
   private detachMicCaptureNodes(): void {
@@ -923,7 +1067,7 @@ export class LiveVoiceClient {
       if (!this.ready && !isCancelled() && this.ws === ws) {
         triggerFallback();
       }
-    }, 6000);
+    }, 8000);
 
     const clearReadyTimer = () => {
       if (readyTimer !== null) {
@@ -1273,7 +1417,7 @@ export class LiveVoiceClient {
       if (!this.ready && !isCancelled() && this.ws === ws) {
         triggerFallback();
       }
-    }, 4500);
+    }, 8000);
 
     const clearReadyTimer = () => {
       if (readyTimer !== null) {
@@ -1596,6 +1740,11 @@ export class LiveVoiceClient {
     const controller = new AbortController();
     this.activeFetchAbort = controller;
     this.httpTurnInFlight = true;
+    let turnTimedOut = false;
+    const fetchTimeoutId = window.setTimeout(() => {
+      turnTimedOut = true;
+      controller.abort();
+    }, 14000);
 
     try {
       const resp = await fetch(`${this.apiBase}${this.httpTurnPath}`, {
@@ -1608,6 +1757,7 @@ export class LiveVoiceClient {
           context: this.activeContext
         })
       });
+      window.clearTimeout(fetchTimeoutId);
 
       if (isCancelled()) return;
 
@@ -1660,11 +1810,17 @@ export class LiveVoiceClient {
         this.callbacks.onTurnComplete?.();
       }
     } catch (err: unknown) {
+      window.clearTimeout(fetchTimeoutId);
       if (isCancelled()) return;
       const errObj = err as { name?: string; message?: string };
-      if (errObj?.name === 'AbortError') return;
-      this.callbacks.onError?.(errObj?.message || 'Voice turn failed. Please speak again.');
+      if (errObj?.name === 'AbortError' && !turnTimedOut) return;
+      this.callbacks.onError?.(
+        turnTimedOut
+          ? 'Voice response timed out. Please speak again.'
+          : errObj?.message || 'Voice turn failed. Please speak again.'
+      );
     } finally {
+      window.clearTimeout(fetchTimeoutId);
       if (this.activeFetchAbort === controller) {
         this.activeFetchAbort = null;
       }

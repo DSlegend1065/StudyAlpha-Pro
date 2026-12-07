@@ -8,8 +8,9 @@ export const EXTRA_BATCH_DPS = {
   next_toppers: nextToppersDp,
   pw: pwBatchDp,
   science_and_fun: scienceAndFunDp,
+  aarambh: '/aarambh-2-batch-hd.jpg',
   abhay_26: '/abhay-26-batch.png',
-  udaan_10: '/assets/aistudio/images_77bc966b.jpeg',
+  udaan_10: '/udaan-2027-hd.png',
   project_45: '/project-45-batch.png'
 } as const;
 

@@ -108,8 +108,8 @@ html[data-ui-mode="old"] {
     background-color: var(--cos-bg);
     color: var(--cos-ink);
     overflow-x: clip;
+    scrollbar-gutter: stable;
     overscroll-behavior-y: none;
-    scroll-behavior: smooth;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -849,6 +849,7 @@ html[data-ui-mode="old"] ::-webkit-scrollbar-thumb:hover {
       transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
       background-color 0.14s ease,
       border-color 0.14s ease,
+      color 0.14s ease,
       opacity 0.14s ease;
     -webkit-tap-highlight-color: transparent;
   }
@@ -2235,7 +2236,6 @@ html [data-video-modal="true"] .originos-glass-popover {
     .old-ui-card-sheen:hover,
     .sapro-fast-pop-card:hover {
       translate: 0 -4px;
-      scale: 1.014;
       z-index: 20;
     }
   }

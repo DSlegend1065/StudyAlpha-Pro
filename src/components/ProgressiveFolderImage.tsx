@@ -153,7 +153,7 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
           alt={alt}
           draggable={false}
           loading="eager"
-          decoding="async"
+          decoding={priority === 'high' ? 'sync' : 'async'}
           {...({
             fetchpriority: 'high'
           } as React.ImgHTMLAttributes<HTMLImageElement>)}
@@ -179,7 +179,7 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
             alt={alt}
             draggable={false}
             loading={isEager ? 'eager' : 'lazy'}
-            decoding="async"
+            decoding={priority === 'high' ? 'sync' : 'async'}
             {...({
               fetchpriority: priority === 'high' || isWarm ? 'high' : priority
             } as React.ImgHTMLAttributes<HTMLImageElement>)}
@@ -203,7 +203,7 @@ const ProgressiveFolderImageInner: React.FC<ProgressiveFolderImageProps> = ({
           alt={alt}
           draggable={false}
           loading={isEager ? 'eager' : 'lazy'}
-          decoding="async"
+          decoding={priority === 'high' ? 'sync' : 'async'}
           {...({
             fetchpriority: priority === 'high' || isWarm ? 'high' : priority
           } as React.ImgHTMLAttributes<HTMLImageElement>)}

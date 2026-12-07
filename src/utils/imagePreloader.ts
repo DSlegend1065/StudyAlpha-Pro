@@ -10,7 +10,7 @@ import { isSlowConnection } from './networkAdaptation';
 
 const FOLDER_DP_IDB_NAME = 'sapro_folder_dp_cache_v1';
 const FOLDER_DP_IDB_STORE = 'images';
-const FOLDER_DP_CACHE_VERSION = 'v1';
+const FOLDER_DP_CACHE_VERSION = 'v5';
 const FOLDER_DP_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const FOLDER_DP_MAX_ENTRIES = 80;
 const FOLDER_DP_MAX_BLOB_BYTES = 2 * 1024 * 1024; // 2 MB cap per DP
@@ -28,7 +28,7 @@ interface CachedFolderDpRecord {
 // Tier 0: Root home-screen main folder DPs (warmed immediately on frame 0 with fetchPriority=high)
 const ROOT_MAIN_FOLDER_DPS = [
   '/a_polished_high_contrast_futuristic_neon_gaming.png',
-  '/aarambh-batch.jpeg',
+  EXTRA_BATCH_DPS.aarambh,
   '/mps-poster.jpg',
   '/exclusive-content-dp.jpg',
   EXTRA_BATCH_DPS.next_toppers,

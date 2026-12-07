@@ -110,6 +110,9 @@ const SKIP_PUBLIC_OPTIMIZATION = new Set([
   '/favicon.png',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
+  '/aarambh-batch.jpeg',
+  '/aarambh-2-batch-hd.jpg',
+  '/udaan-2027-hd.png',
   '/abhay-26-batch.png',
   '/project-45-batch.png'
 ]);
@@ -121,13 +124,13 @@ export function resolveOptimizedImageSources(src: string): OptimizedImageSource 
   if (bundled) return bundled;
 
   // Local public directory asset (/name.jpg, /name.jpeg, /name.png)
+  const clean = src.split('?')[0];
   if (
     src.startsWith('/') &&
     !src.startsWith('/assets/') &&
     !src.startsWith('/src/') &&
-    !SKIP_PUBLIC_OPTIMIZATION.has(src)
+    !SKIP_PUBLIC_OPTIMIZATION.has(clean)
   ) {
-    const clean = src.split('?')[0];
     if (/\.(jpe?g|png)$/i.test(clean)) {
       const base = clean.replace(/\.(jpe?g|png)$/i, '');
       return {

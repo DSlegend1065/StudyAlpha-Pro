@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { EXTRA_BATCH_DPS } from '../data/initialData';
@@ -75,6 +75,9 @@ const FAST_EASE = [0.16, 1, 0.3, 1] as const;
 const CARD_SPRING = { duration: 0.14, ease: FAST_EASE };
 const GPU_VIEW_EASE = FAST_EASE;
 
+// Plays the root folder pop-up animation ONCE per app open (not on subsequent back/forth visits)
+let hasPlayedFirstOpenFolderPop = false;
+
 const AARAMBH_CORE_SUBJECT_IDS = new Set([
   'math',
   'physics',
@@ -143,8 +146,8 @@ export const HomePage: React.FC<HomePageProps> = ({
     folderDpOverrides
   } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
-  const isOldUi = uiMode === 'old';
-  const isSudharshanUi = uiMode === 'sudharshan';
+  const isOldUi = false;
+  const isSudharshanUi = false;
 
   const cardTransition = isLowEndDevice
     ? { duration: 0.14, ease: [0.2, 0, 0, 1] as const }
@@ -155,10 +158,44 @@ export const HomePage: React.FC<HomePageProps> = ({
     setInternalView(next);
     onViewChange?.(next);
   };
+  const [playInitialFolderPop] = useState<boolean>(() => !hasPlayedFirstOpenFolderPop);
   const [selectedCategory, setSelectedCategory] = useState<string>('All (Class 10th)');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isExclusiveSecretModalOpen, setIsExclusiveSecretModalOpen] = useState<boolean>(false);
   const [isExclusiveMaintenanceOpen, setIsExclusiveMaintenanceOpen] = useState<boolean>(false);
+
+  const getFolderPopMotion = (idx: number) => {
+    const cappedIdx = Math.min(idx, 7);
+    if (isLowEndDevice) {
+      return {
+        initial: { opacity: 0, scale: 0.86, y: 14 },
+        animate: { opacity: 1, scale: 1, y: 0 },
+        transition: { duration: 0.25, ease: FAST_EASE, delay: 0.03 + cappedIdx * 0.045 }
+      };
+    }
+    return {
+      initial: { opacity: 0, scale: 0.74, y: 26 },
+      animate: { opacity: 1, scale: 1, y: 0 },
+      transition: {
+        type: 'spring' as const,
+        stiffness: 430,
+        damping: 17,
+        mass: 0.7,
+        delay: 0.04 + cappedIdx * 0.06
+      }
+    };
+  };
+
+  const getRootFolderPopMotion = (idx: number) => {
+    if (!playInitialFolderPop) {
+      return {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        transition: cardTransition
+      };
+    }
+    return getFolderPopMotion(idx);
+  };
 
   const rootStudyBatches = useMemo(() => {
     const builtIn = BASE_ROOT_STUDY_BATCHES.map((b) => {
@@ -184,7 +221,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     const customRootBatches = customFolders
       .filter((f) => f.kind === 'batch' && (!f.parentId || f.parentId === 'root'))
       .map((f) => {
-        const dp = folderDpOverrides[f.id] || f.avatarUrl || '/aarambh-batch.jpeg';
+        const dp = folderDpOverrides[f.id] || f.avatarUrl || EXTRA_BATCH_DPS.aarambh;
         return {
           id: f.id,
           title: f.title,
@@ -225,6 +262,14 @@ export const HomePage: React.FC<HomePageProps> = ({
     return 'aarambh';
   }, [currentView, selectedSubjectId, customFolders]);
 
+  useEffect(() => {
+    if (!playInitialFolderPop || effectiveBatchView !== 'root') return;
+    const timer = window.setTimeout(() => {
+      hasPlayedFirstOpenFolderPop = true;
+    }, 1100);
+    return () => window.clearTimeout(timer);
+  }, [playInitialFolderPop, effectiveBatchView]);
+
   const activeParentBatchMeta = useMemo(() => {
     const getDp = (id: string, fallback: string) => folderDpOverrides[id] || fallback;
     switch (effectiveBatchView) {
@@ -235,13 +280,23 @@ export const HomePage: React.FC<HomePageProps> = ({
           image: getDp('next_toppers', EXTRA_BATCH_DPS.next_toppers),
           isVideo: false
         };
-      case 'aarambh':
+      case 'aarambh': {
+        const customAarambhDp = folderDpOverrides['aarambh'];
+        const normalizedAarambhDp =
+          customAarambhDp &&
+          !customAarambhDp.includes('aarambh-batch') &&
+          !customAarambhDp.includes('aarambh-2027-batch') &&
+          !customAarambhDp.includes('/assets/aistudio/') &&
+          !customAarambhDp.includes('ytimg.com')
+            ? customAarambhDp
+            : EXTRA_BATCH_DPS.aarambh;
         return {
           id: 'aarambh',
           title: '10TH AARAMBH BATCH 2.0',
-          image: getDp('aarambh', '/aarambh-batch.jpeg'),
+          image: normalizedAarambhDp,
           isVideo: false
         };
+      }
       case 'abhay_26':
         return {
           id: 'abhay_26',
@@ -256,13 +311,22 @@ export const HomePage: React.FC<HomePageProps> = ({
           image: getDp('pw', EXTRA_BATCH_DPS.pw),
           isVideo: false
         };
-      case 'udaan_10':
+      case 'udaan_10': {
+        const customUdaanDp = folderDpOverrides['udaan_10'];
+        const normalizedUdaanDp =
+          customUdaanDp &&
+          !customUdaanDp.includes('udaan-10th-batch') &&
+          !customUdaanDp.includes('/assets/aistudio/') &&
+          !customUdaanDp.includes('ytimg.com')
+            ? customUdaanDp
+            : EXTRA_BATCH_DPS.udaan_10;
         return {
           id: 'udaan_10',
           title: '10TH UDAAN BATCH 2027',
-          image: getDp('udaan_10', EXTRA_BATCH_DPS.udaan_10),
+          image: normalizedUdaanDp,
           isVideo: false
         };
+      }
       case 'project_45':
         return {
           id: 'project_45',
@@ -300,7 +364,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       default: {
         const customBatch = customFolders.find((f) => f.id === effectiveBatchView);
         if (customBatch) {
-          const dp = folderDpOverrides[customBatch.id] || customBatch.avatarUrl || '/aarambh-batch.jpeg';
+          const dp = folderDpOverrides[customBatch.id] || customBatch.avatarUrl || EXTRA_BATCH_DPS.aarambh;
           return {
             id: customBatch.id,
             title: customBatch.title,
@@ -319,18 +383,27 @@ export const HomePage: React.FC<HomePageProps> = ({
       .map((f) => ({
         id: f.id,
         title: f.title,
-        image: folderDpOverrides[f.id] || f.avatarUrl || '/aarambh-batch.jpeg',
+        image: folderDpOverrides[f.id] || f.avatarUrl || EXTRA_BATCH_DPS.aarambh,
         languageTag: 'Hinglish',
         subtitleLine1: 'Complete Batch Lectures & Notes',
         subtitleLine2: 'Full Access • Watch Anytime'
       }));
 
     if (effectiveBatchView === 'next_toppers') {
+      const aarambhOverride = folderDpOverrides['aarambh'];
+      const aarambhImage =
+        aarambhOverride &&
+        !aarambhOverride.includes('aarambh-batch') &&
+        !aarambhOverride.includes('aarambh-2027-batch') &&
+        !aarambhOverride.includes('/assets/aistudio/') &&
+        !aarambhOverride.includes('ytimg.com')
+          ? aarambhOverride
+          : EXTRA_BATCH_DPS.aarambh;
       return [
         {
           id: 'aarambh',
           title: '10TH AARAMBH BATCH 2.0',
-          image: folderDpOverrides['aarambh'] || '/aarambh-batch.jpeg',
+          image: aarambhImage,
           languageTag: 'Hinglish',
           subtitleLine1: 'Complete Batch Lectures & Notes',
           subtitleLine2: 'Full Access • Watch Anytime'
@@ -347,11 +420,19 @@ export const HomePage: React.FC<HomePageProps> = ({
       ];
     }
     if (effectiveBatchView === 'pw') {
+      const udaanOverride = folderDpOverrides['udaan_10'];
+      const udaanImage =
+        udaanOverride &&
+        !udaanOverride.includes('udaan-10th-batch') &&
+        !udaanOverride.includes('/assets/aistudio/') &&
+        !udaanOverride.includes('ytimg.com')
+          ? udaanOverride
+          : EXTRA_BATCH_DPS.udaan_10;
       return [
         {
           id: 'udaan_10',
           title: '10TH UDAAN BATCH 2027',
-          image: folderDpOverrides['udaan_10'] || EXTRA_BATCH_DPS.udaan_10,
+          image: udaanImage,
           languageTag: 'Hinglish',
           subtitleLine1: 'Complete Batch Lectures & Notes',
           subtitleLine2: 'Full Access • Watch Anytime'
@@ -378,7 +459,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         title: f.title,
         code: f.code || 'SUBJ',
         description: f.description || `${f.title} Directory`,
-        avatarUrl: folderDpOverrides[f.id] || f.avatarUrl || '/aarambh-batch.jpeg'
+        avatarUrl: folderDpOverrides[f.id] || f.avatarUrl || EXTRA_BATCH_DPS.aarambh
       }));
 
     const batchPrefixMap: Record<string, string> = {
@@ -459,6 +540,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         setSelectedSubjectId(null);
         setSelectedSubFolderId(null);
       }
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     });
   };
 
@@ -584,9 +666,9 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [batchSubjectList, searchQuery, effectiveBatchView, selectedCategory]);
 
   const gpuViewMotion = {
-    initial: { opacity: 0, y: 6 },
-    animate: { opacity: 1, y: 0 },
-    transition: { duration: 0.14, ease: GPU_VIEW_EASE }
+    initial: { opacity: 0 },
+    animate: { opacity: 1 },
+    transition: { duration: 0.12, ease: GPU_VIEW_EASE }
   };
 
   const parentBreadcrumbInfo = useMemo(() => {
@@ -621,12 +703,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   // in the exact shape & layout of the provided screenshot
   const renderScreenshotStyledBatchCards = () => (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto">
-      {subBatchFolders.map((sb) => (
+      {subBatchFolders.map((sb, idx) => (
         <motion.div
           key={sb.id}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={CARD_SPRING}
+          {...getFolderPopMotion(idx)}
           onClick={() => handleOpenBatch(sb.id)}
           className={`sapro-fast-pop-card group relative rounded-[28px] overflow-hidden cursor-pointer flex flex-col justify-between ${
             isOldUi
@@ -637,10 +717,10 @@ export const HomePage: React.FC<HomePageProps> = ({
           }`}
         >
           {/* Top 16:9 Banner Media */}
-          <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-950">
+          <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100">
             <ProgressiveFolderImage
               src={sb.image}
-              fallbackSrc="/aarambh-batch.jpeg"
+              fallbackSrc={EXTRA_BATCH_DPS.aarambh}
               alt={sb.title}
               priority="high"
               className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
@@ -778,12 +858,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               {/* Simple Solid Liquid Glass Batch Tiles */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
-                {rootStudyBatches.map((batch) => (
+                {rootStudyBatches.map((batch, idx) => (
                   <motion.div
                     key={batch.id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={CARD_SPRING}
+                    {...getRootFolderPopMotion(idx)}
                     onClick={() => handleOpenBatch(batch.id)}
                     className="solid-liquid-glass-card group relative aspect-square w-full cursor-pointer rounded-[26px] sm:rounded-[28px] overflow-hidden flex flex-col justify-between p-2.5 sm:p-3"
                   >
@@ -796,7 +874,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       ) : (
                         <ProgressiveFolderImage
                           src={batch.image}
-                          fallbackSrc={batch.image}
+                          fallbackSrc={EXTRA_BATCH_DPS.aarambh}
                           alt={batch.title}
                           priority="high"
                           className="w-full h-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.03]"
@@ -949,7 +1027,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                       {/* Subject Folders Grid inside Batch — Rectangle-shaped with curved edges */}
                       <div className="sapro-folder-grid">
-                        {filteredSubjects.map((s) => {
+                        {filteredSubjects.map((s, idx) => {
                           const isVideoUrl = Boolean(
                             s.avatarUrl?.endsWith('.mp4') ||
                               s.avatarUrl?.endsWith('.webm') ||
@@ -963,9 +1041,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           return (
                             <motion.div
                               key={s.id}
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              transition={CARD_SPRING}
+                              {...getFolderPopMotion(idx)}
                               onClick={() => handleSelectSubject(s.id)}
                               className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer"
                             >
@@ -1090,12 +1166,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               {/* Clean Light Solid Batch Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
-                {rootStudyBatches.map((batch) => (
+                {rootStudyBatches.map((batch, idx) => (
                   <motion.div
                     key={batch.id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={CARD_SPRING}
+                    {...getRootFolderPopMotion(idx)}
                     data-cursor-target="card"
                     onClick={() => handleOpenBatch(batch.id)}
                     className="solid-liquid-glass-card group relative aspect-square w-full rounded-[26px] sm:rounded-[28px] p-2.5 sm:p-3 flex flex-col justify-between cursor-pointer overflow-hidden"
@@ -1109,7 +1183,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       ) : (
                         <ProgressiveFolderImage
                           src={batch.image}
-                          fallbackSrc={batch.image}
+                          fallbackSrc={EXTRA_BATCH_DPS.aarambh}
                           alt={batch.title}
                           priority="high"
                           className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
@@ -1291,6 +1365,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                                   {isActive && (
                                     <motion.span
                                       layoutId="category-droplet-pill"
+                                      layoutDependency={selectedCategory}
+                                      initial={false}
                                       transition={{ type: 'spring', stiffness: 450, damping: 28, mass: 0.85 }}
                                       className={`absolute inset-0 rounded-full -z-10 ${
                                         isSudharshanUi
@@ -1309,7 +1385,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                       {/* Subject Folders Grid inside Batch — Rectangle-shaped with curved edges */}
                       <div className="sapro-folder-grid">
-                        {filteredSubjects.map((s) => {
+                        {filteredSubjects.map((s, idx) => {
                           const isVideoUrl = Boolean(
                             s.avatarUrl?.endsWith('.mp4') ||
                               s.avatarUrl?.endsWith('.webm') ||
@@ -1321,9 +1397,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           return (
                             <motion.div
                               key={s.id}
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              transition={CARD_SPRING}
+                              {...getFolderPopMotion(idx)}
                               data-cursor-target="card"
                               onClick={() => handleSelectSubject(s.id)}
                               className={`group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${

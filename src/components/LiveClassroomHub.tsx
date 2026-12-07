@@ -842,12 +842,12 @@ export const LiveClassroomHub: React.FC = () => {
                 <div className="space-y-3 relative z-10">
                   <div className="relative aspect-video w-full rounded-[14px] overflow-hidden bg-slate-200 dark:bg-[#141720] border border-black/10 dark:border-white/10">
                     <img
-                      src={session.customImageUrl || '/aarambh-batch.jpeg'}
+                      src={session.customImageUrl || '/aarambh-2-batch-hd.jpg'}
                       alt={session.title}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = '/aarambh-batch.jpeg';
+                        (e.target as HTMLImageElement).src = '/aarambh-2-batch-hd.jpg';
                       }}
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />

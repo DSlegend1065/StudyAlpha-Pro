@@ -46,7 +46,7 @@ export class StudentChatAiError extends Error {
   code: string;
   model: string;
 
-  constructor(code: string, message: string, statusCode = 502, model = MODEL_YUKI_CHAT) {
+  constructor(code: string, message: string, statusCode = 502, model = MODEL_YUKI_FAST) {
     super(message);
     this.name = 'StudentChatAiError';
     this.code = code;
@@ -98,6 +98,24 @@ function getTtsAiClient(apiKey: string): GoogleGenAI {
     });
   }
   return cachedTtsAi;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 interface ParsedAttachment {
@@ -214,7 +232,50 @@ function sanitizeAppCatalog(raw?: string): string {
     .filter((line) => !/\b(admin\s*portal|admin\s*pin|lights\s*out|device\s*key|secret\s*pin)\b/i.test(line))
     .join('\n')
     .trim();
-  return safeLines.slice(0, 18000);
+  return safeLines.slice(0, 9000);
+}
+
+/**
+ * Ensures multi-turn conversation history strictly starts with 'user' and alternates user/model,
+ * preventing Gemini 400 INVALID_ARGUMENT errors when Yuki initiates the first greeting turn.
+ */
+function normalizeGeminiHistory(rawHistory?: StudentChatHistoryTurn[]): Content[] {
+  if (!Array.isArray(rawHistory) || rawHistory.length === 0) return [];
+
+  const cleaned = rawHistory
+    .slice(-10)
+    .filter(
+      (t): t is StudentChatHistoryTurn =>
+        Boolean(t) &&
+        (t.role === 'user' || t.role === 'model') &&
+        typeof t.text === 'string' &&
+        t.text.trim().length > 0
+    );
+
+  if (cleaned.length === 0) return [];
+
+  const contents: Content[] = [];
+  for (const turn of cleaned) {
+    const text = turn.text.trim().slice(0, 3200);
+    if (contents.length === 0 && turn.role === 'model') {
+      // Pair Yuki's automatic opening greeting with a neutral opener so role alternation stays valid
+      contents.push({ role: 'user', parts: [{ text: 'Hello Yuki!' }] });
+      contents.push({ role: 'model', parts: [{ text }] });
+      continue;
+    }
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === turn.role && prev.parts?.[0] && 'text' in prev.parts[0]) {
+      prev.parts[0].text = `${prev.parts[0].text}\n${text}`.slice(0, 4000);
+    } else {
+      contents.push({ role: turn.role, parts: [{ text }] });
+    }
+  }
+
+  // Ensure the history ends with 'model' so the upcoming new 'user' turn alternates cleanly
+  if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+    contents.pop();
+  }
+  return contents;
 }
 
 export function buildYukiSystemInstruction(opts: {
@@ -298,7 +359,7 @@ export function buildYukiSystemInstruction(opts: {
     .join('\n');
 }
 
-function mapGeminiError(err: unknown, model = MODEL_YUKI_CHAT): StudentChatAiError {
+function mapGeminiError(err: unknown, model = MODEL_YUKI_FAST): StudentChatAiError {
   const msg = err instanceof Error ? err.message : String(err || 'AI request failed.');
   if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED|403/i.test(msg)) {
     return new StudentChatAiError(
@@ -372,21 +433,7 @@ export async function streamStudentBuddyChat(
     appCatalog: payload.appCatalog
   });
 
-  const safeHistory = Array.isArray(payload.history)
-    ? payload.history
-        .slice(-10)
-        .filter(
-          (t): t is StudentChatHistoryTurn =>
-            Boolean(t) &&
-            (t.role === 'user' || t.role === 'model') &&
-            typeof t.text === 'string' &&
-            t.text.trim().length > 0
-        )
-        .map((t) => ({
-          role: t.role,
-          parts: [{ text: t.text.trim().slice(0, 4000) }]
-        }))
-    : [];
+  const safeHistory = normalizeGeminiHistory(payload.history);
 
   const currentParts: Part[] = [];
   if (parsedAttachment) {
@@ -418,41 +465,100 @@ export async function streamStudentBuddyChat(
   ];
 
   const ai = getDefaultAiClient(apiKey);
-  // Use gemini-4-hydrogen for deep mode or rich PDF/video understanding; ultra-fast lite for instant chat
-  const needsRichMultimodal =
-    parsedAttachment?.kind === 'pdf' || parsedAttachment?.kind === 'video';
-  const selectedModel =
-    depth === 'deep' || needsRichMultimodal ? MODEL_YUKI_CHAT : MODEL_YUKI_FAST;
-  const thinkingLevel =
-    selectedModel === MODEL_YUKI_CHAT ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
 
-  try {
-    const stream = await ai.models.generateContentStream({
-      model: selectedModel,
-      contents,
-      config: {
-        systemInstruction,
-        thinkingConfig: {
-          thinkingLevel
+  // Fast, never-hang model ladder: gemini-3.1-flash-lite is ultra-fast & reliable;
+  // deep mode uses ThinkingLevel.LOW on lite first or falls back smoothly without stalling >10s.
+  const candidates: Array<{ model: string; thinkingLevel: ThinkingLevel; startTimeoutMs: number }> =
+    depth === 'deep'
+      ? [
+          { model: MODEL_YUKI_FAST, thinkingLevel: ThinkingLevel.LOW, startTimeoutMs: 11000 },
+          { model: MODEL_YUKI_CHAT, thinkingLevel: ThinkingLevel.LOW, startTimeoutMs: 14000 }
+        ]
+      : [
+          { model: MODEL_YUKI_FAST, thinkingLevel: ThinkingLevel.MINIMAL, startTimeoutMs: 10000 },
+          { model: MODEL_YUKI_FAST, thinkingLevel: ThinkingLevel.LOW, startTimeoutMs: 12000 }
+        ];
+
+  let lastErr: unknown = null;
+
+  for (const candidate of candidates) {
+    if (signal?.aborted) return;
+    let emittedAny = false;
+    try {
+      const stream = await withTimeout(
+        ai.models.generateContentStream({
+          model: candidate.model,
+          contents,
+          config: {
+            systemInstruction,
+            thinkingConfig: {
+              thinkingLevel: candidate.thinkingLevel
+            }
+          }
+        }),
+        candidate.startTimeoutMs,
+        candidate.model
+      );
+
+      const iterator = stream[Symbol.asyncIterator]();
+      while (true) {
+        if (signal?.aborted) break;
+        const nextStep = await withTimeout(
+          iterator.next(),
+          emittedAny ? 18000 : candidate.startTimeoutMs,
+          `${candidate.model} stream chunk`
+        );
+        if (nextStep.done) break;
+        const text = nextStep.value?.text;
+        if (text) {
+          emittedAny = true;
+          callbacks.onDelta(text);
         }
       }
-    });
 
-    for await (const chunk of stream) {
-      if (signal?.aborted) break;
-      const text = chunk.text;
-      if (text) {
-        callbacks.onDelta(text);
+      if (signal?.aborted) return;
+      if (emittedAny) {
+        callbacks.onDone({ model: candidate.model });
+        return;
+      }
+      lastErr = new Error(`${candidate.model} returned empty stream.`);
+    } catch (err) {
+      if (signal?.aborted) return;
+      lastErr = err;
+      // If tokens were already streamed to client, finalize cleanly rather than throwing mid-sentence
+      if (emittedAny) {
+        callbacks.onDone({ model: candidate.model });
+        return;
       }
     }
-
-    if (!signal?.aborted) {
-      callbacks.onDone({ model: selectedModel });
-    }
-  } catch (err) {
-    if (signal?.aborted) return;
-    throw mapGeminiError(err, selectedModel);
   }
+
+  // Final non-streaming unary safety fallback on gemini-3.1-flash-lite so Yuki ALWAYS responds
+  try {
+    if (signal?.aborted) return;
+    const unaryResp = await withTimeout(
+      ai.models.generateContent({
+        model: MODEL_YUKI_FAST,
+        contents: [{ role: 'user', parts: currentParts }],
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL }
+        }
+      }),
+      12000,
+      'unary fallback'
+    );
+    const unaryText = (unaryResp.text || '').trim();
+    if (unaryText) {
+      callbacks.onDelta(unaryText);
+      callbacks.onDone({ model: MODEL_YUKI_FAST });
+      return;
+    }
+  } catch (fallbackErr) {
+    lastErr = fallbackErr;
+  }
+
+  throw mapGeminiError(lastErr, MODEL_YUKI_FAST);
 }
 
 /**
@@ -495,22 +601,26 @@ export async function transcribeYukiVoiceAudio(params: {
 
   const ai = getDefaultAiClient(apiKey);
   try {
-    const response = await ai.models.generateContent({
-      model: MODEL_YUKI_TRANSCRIBE,
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType: parsed.mimeType,
-              data: parsed.data
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: MODEL_YUKI_TRANSCRIBE,
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: parsed.mimeType,
+                data: parsed.data
+              }
+            },
+            {
+              text: `${langHint} Return ONLY the clean spoken transcript text with zero extra commentary. If the recording contains only silence or noise with no speech, return an empty string.`
             }
-          },
-          {
-            text: `${langHint} Return ONLY the clean spoken transcript text with zero extra commentary. If the recording contains only silence or noise with no speech, return an empty string.`
-          }
-        ]
-      }
-    });
+          ]
+        }
+      }),
+      12000,
+      MODEL_YUKI_TRANSCRIBE
+    );
 
     const transcript = (response.text || '')
       .replace(/^["'`]+|["'`]+$/g, '')
@@ -572,30 +682,34 @@ export async function synthesizeYukiSpeech(params: {
   const ttsAi = getTtsAiClient(apiKey);
 
   const attemptSynthesis = async (model: string, voiceName: string, playbackRate: number) => {
-    const response = await ttsAi.models.generateContent({
-      model,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: cleanText,
-              speechMetadata: {
-                style: stylePrompt
-              }
-            } as unknown as Part
-          ]
-        }
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName }
+    const response = await withTimeout(
+      ttsAi.models.generateContent({
+        model,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: cleanText,
+                speechMetadata: {
+                  style: stylePrompt
+                }
+              } as unknown as Part
+            ]
+          }
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
           }
         }
-      }
-    });
+      }),
+      11000,
+      model
+    );
 
     const audioPart = response.candidates?.[0]?.content?.parts?.find(
       (p) => p.inlineData?.data
@@ -674,8 +788,8 @@ function sanitizeGeneratedSvg(rawSvg: string, dims: { w: number; h: number }): s
 }
 
 /**
- * Generates vivid studio-grade visual artwork using free-tier Gemini models
- * with automatic fallback so image generation always succeeds cleanly.
+ * Generates vivid studio-grade visual artwork using fast free-tier Gemini models
+ * with timeout guards so image generation responds quickly and reliably.
  */
 export async function generateYukiArtwork(params: {
   prompt: string;
@@ -688,7 +802,7 @@ export async function generateYukiArtwork(params: {
       'INVALID_USER_ID',
       'Missing user session ID for image generation. Please refresh and try again.',
       400,
-      MODEL_YUKI_CHAT
+      MODEL_YUKI_FAST
     );
   }
 
@@ -698,7 +812,7 @@ export async function generateYukiArtwork(params: {
       'EMPTY_PROMPT',
       'Describe the image you want Yuki to create.',
       400,
-      MODEL_YUKI_CHAT
+      MODEL_YUKI_FAST
     );
   }
 
@@ -708,7 +822,7 @@ export async function generateYukiArtwork(params: {
       'GEMINI_NOT_CONFIGURED',
       'GEMINI_API_KEY is not configured on the server.',
       503,
-      MODEL_YUKI_CHAT
+      MODEL_YUKI_FAST
     );
   }
 
@@ -724,26 +838,30 @@ export async function generateYukiArtwork(params: {
     `Requirements:`,
     `- Exact root tag: <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dims.w} ${dims.h}" width="${dims.w}" height="${dims.h}">`,
     `- Include lush <defs> with multi-stop <linearGradient> and <radialGradient> lighting, soft atmospheric depth, and a crisp, expressive focal subject with shadows and highlights.`,
-    `- Keep total SVG concise and complete (35 to 90 crisp, well-crafted vector elements) so it ALWAYS ends cleanly with </svg>.`,
+    `- Keep total SVG concise and complete (35 to 85 crisp, well-crafted vector elements) so it ALWAYS ends cleanly with </svg>.`,
     `- Pure static SVG only (no <script>, no external links, no <foreignObject>).`,
     `- Output ONLY raw <svg>...</svg> markup with NO markdown code fences and NO extra text.`
   ].join('\n');
 
   const ai = getDefaultAiClient(apiKey);
 
-  const tryModel = async (model: string, thinkingLevel: ThinkingLevel) => {
-    const response = await ai.models.generateContent({
-      model,
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: svgInstruction }]
+  const tryModel = async (model: string, thinkingLevel: ThinkingLevel, timeoutMs: number) => {
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model,
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: svgInstruction }]
+          }
+        ],
+        config: {
+          thinkingConfig: { thinkingLevel }
         }
-      ],
-      config: {
-        thinkingConfig: { thinkingLevel }
-      }
-    });
+      }),
+      timeoutMs,
+      model
+    );
     const sanitized = sanitizeGeneratedSvg(response.text || '', dims);
     if (!sanitized) {
       throw new Error(`Model ${model} did not return valid SVG.`);
@@ -757,13 +875,13 @@ export async function generateYukiArtwork(params: {
   };
 
   try {
-    return await tryModel(MODEL_YUKI_CHAT, ThinkingLevel.LOW);
+    return await tryModel(MODEL_YUKI_FAST, ThinkingLevel.MINIMAL, 14000);
   } catch (primaryErr) {
     try {
-      return await tryModel(MODEL_YUKI_FAST, ThinkingLevel.MINIMAL);
+      return await tryModel(MODEL_YUKI_CHAT, ThinkingLevel.LOW, 16000);
     } catch {
       if (primaryErr instanceof StudentChatAiError) throw primaryErr;
-      throw mapGeminiError(primaryErr, MODEL_YUKI_CHAT);
+      throw mapGeminiError(primaryErr, MODEL_YUKI_FAST);
     }
   }
 }

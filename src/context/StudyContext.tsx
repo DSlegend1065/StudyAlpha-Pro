@@ -202,15 +202,36 @@ const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v8';
 const CUSTOM_FOLDERS_STORAGE_KEY = 'study_alpha_custom_folders_v1';
 const FOLDER_DP_OVERRIDES_STORAGE_KEY = 'study_alpha_folder_dp_overrides_v1';
 
-const DEPRECATED_UDAAN_DP_URLS = new Set([
-  '/udaan-10th-batch.jpg',
-  '/assets/aistudio/images__1__a878896b.jpeg'
-]);
+function isDeprecatedUdaanOverride(url: string): boolean {
+  const val = url.trim();
+  if (!val) return true;
+  return (
+    val.includes('udaan-10th-batch') ||
+    val.includes('/assets/aistudio/') ||
+    val.includes('ytimg.com') ||
+    val === '/udaan-2027-hd.png'
+  );
+}
+
+function isDeprecatedAarambhOverride(url: string): boolean {
+  const val = url.trim();
+  if (!val) return true;
+  return (
+    val.includes('aarambh-batch') ||
+    val.includes('aarambh-2027-batch') ||
+    val.includes('/assets/aistudio/') ||
+    val.includes('ytimg.com') ||
+    val === '/aarambh-2-batch-hd.jpg'
+  );
+}
 
 function sanitizeFolderDpOverrides(raw: Record<string, string>): Record<string, string> {
   const next = { ...raw };
-  if (next.udaan_10 && DEPRECATED_UDAAN_DP_URLS.has(next.udaan_10.trim())) {
+  if (next.udaan_10 && isDeprecatedUdaanOverride(next.udaan_10)) {
     delete next.udaan_10;
+  }
+  if (next.aarambh && isDeprecatedAarambhOverride(next.aarambh)) {
+    delete next.aarambh;
   }
   return next;
 }
@@ -1160,50 +1181,34 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const res = authUser
         ? await lockPermanentUiDecision(authUser, choice)
         : lockLocalUiDecisionDeferred(choice, recognizedDeviceName);
-      saveActiveUiOverride(res.uiMode, authUser?.uid);
+      saveActiveUiOverride('varom', authUser?.uid);
       hasCompletedSessionIntroRef.current = true;
-      setUiModeState(res.uiMode);
+      setUiModeState('varom');
       setOnboardingRequired(false);
       setModeSwitchTransition(null);
       if (modeSwitchTimerRef.current) {
         window.clearTimeout(modeSwitchTimerRef.current);
         modeSwitchTimerRef.current = null;
       }
-      const nextTheme = res.uiMode === 'varom' ? 'light' : 'dark';
-      setThemeState(nextTheme);
-      applyThemeToDom(nextTheme, res.uiMode);
+      setThemeState('light');
+      applyThemeToDom('light', 'varom');
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
-      showToast(
-        res.uiMode === 'old'
-          ? 'Locked & Entered Griffin OS'
-          : res.uiMode === 'sudharshan'
-          ? 'Locked & Entered Varom UI'
-          : 'Locked & Entered Clean UI',
-        'success'
-      );
+      showToast('Locked & Entered Light Solid UI', 'success');
     },
     [authUser, recognizedDeviceName, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
   );
 
   const switchUiMode = useCallback(
-    (mode: UiExperienceMode) => {
-      saveActiveUiOverride(mode, authUser?.uid);
-      setUiModeState(mode);
+    (_mode: UiExperienceMode) => {
+      saveActiveUiOverride('varom', authUser?.uid);
+      setUiModeState('varom');
       setOnboardingRequired(false);
-      const nextTheme = mode === 'varom' ? 'light' : 'dark';
-      setThemeState(nextTheme);
-      applyThemeToDom(nextTheme, mode);
+      setThemeState('light');
+      applyThemeToDom('light', 'varom');
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
-      showToast(
-        mode === 'old'
-          ? 'Switched to Griffin OS'
-          : mode === 'sudharshan'
-          ? 'Switched to Varom UI'
-          : 'Switched to Clean UI',
-        'success'
-      );
+      showToast('Switched to Light Solid UI', 'success');
     },
     [authUser?.uid, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
   );

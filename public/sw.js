@@ -1,11 +1,12 @@
 // Service Worker for Persistent Live Class Push Notifications & Instant DP Caching
-const CACHE_NAME = 'study-alpha-v12';
+const CACHE_NAME = 'study-alpha-v16';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/thunder-logo.svg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
-  '/aarambh-batch.avif',
+  '/aarambh-2-batch-hd.jpg',
+  '/udaan-2027-hd.png',
   '/mps-poster.avif',
   '/exclusive-content-dp.avif',
   '/study-material-dp.avif',
@@ -75,13 +76,15 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req).then((networkRes) => {
-          if (networkRes && networkRes.ok && networkRes.status === 200) {
-            cache.put(req, networkRes.clone()).catch(() => {});
-          }
-          return networkRes;
-        });
+        const networkFetch = fetch(req)
+          .then((networkRes) => {
+            if (networkRes && networkRes.ok && networkRes.status === 200) {
+              cache.put(req, networkRes.clone()).catch(() => {});
+            }
+            return networkRes;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
       })
     )
   );

@@ -138,7 +138,9 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
   useEffect(() => {
     let active = true;
     const apiBase = resolveLiveVoiceApiBase();
-    fetch(`${apiBase}/api/ai/live-voices`)
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 6000);
+    fetch(`${apiBase}/api/ai/live-voices`, { signal: controller.signal })
       .then((r) => {
         const ct = (r.headers.get('content-type') || '').toLowerCase();
         return r.ok && ct.includes('application/json') ? r.json() : null;
@@ -149,9 +151,14 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
       })
       .catch(() => {
         // fallback to default catalog
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
       });
     return () => {
       active = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, []);
 
@@ -173,17 +180,23 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
   const sendTypedCommandToRouter = async (commandText: string) => {
     setIsProcessingText(true);
     setErrorMessage(null);
+    let timer: number | null = null;
     try {
       const apiBase = resolveLiveVoiceApiBase();
+      const controller = new AbortController();
+      timer = window.setTimeout(() => controller.abort(), 14000);
       const resp = await fetch(`${apiBase}/api/ai/admin-voice-select`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           textCommand: commandText,
           targets,
           subFolders
         })
       });
+      window.clearTimeout(timer);
+      timer = null;
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       const data = ct.includes('application/json') ? await resp.json().catch(() => null) : null;
       if (!resp.ok || !data) {
@@ -203,10 +216,15 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
       playSound('success', soundEnabledRef.current);
       triggerHaptic('success', hapticsEnabledRef.current);
     } catch (err: any) {
-      const msg = err?.message || 'Could not reach AI voice assistant.';
+      if (timer !== null) window.clearTimeout(timer);
+      const msg =
+        err?.name === 'AbortError'
+          ? 'AI folder selection timed out. Please try your command again.'
+          : err?.message || 'Could not reach AI voice assistant.';
       setErrorMessage(msg);
       showToast(msg, 'error');
     } finally {
+      if (timer !== null) window.clearTimeout(timer);
       setIsProcessingText(false);
     }
   };

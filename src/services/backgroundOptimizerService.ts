@@ -5,6 +5,7 @@ import {
   getCachedDeviceProfile
 } from '../utils/deviceAdapter';
 import { isAnyModalScrollLocked } from '../utils/useModalScrollLock';
+import { resolveLiveVoiceApiBase } from '../utils/liveVoiceClient';
 
 export interface RuntimeOptimizationState {
   animationTier: AnimationTier;
@@ -22,9 +23,17 @@ const recentErrorBuffer: string[] = [];
 const diagnosedSignatures = new Map<string, number>();
 
 let initialized = false;
-let bgApiUnavailable = false;
+let bgApiBackoffUntil = 0;
 let lastOptimizeKey = '';
 let state: RuntimeOptimizationState = buildInitialState();
+
+function isBgApiCoolingDown(): boolean {
+  return Date.now() < bgApiBackoffUntil;
+}
+
+function triggerBgApiBackoff(): void {
+  bgApiBackoffUntil = Date.now() + 30_000;
+}
 
 function buildInitialState(): RuntimeOptimizationState {
   const profile = getCachedDeviceProfile();
@@ -94,7 +103,7 @@ export async function runSilentRuntimeOptimization(context?: {
   activeMaterialType?: string | null;
   notesCount?: number;
 }): Promise<void> {
-  if (typeof window === 'undefined' || bgApiUnavailable) return;
+  if (typeof window === 'undefined' || isBgApiCoolingDown()) return;
 
   const profile = getCachedDeviceProfile();
   const key = JSON.stringify({
@@ -109,11 +118,13 @@ export async function runSilentRuntimeOptimization(context?: {
   if (key === lastOptimizeKey && recentErrorBuffer.length === 0) return;
   lastOptimizeKey = key;
 
+  let timeoutId: number | null = null;
   try {
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+    timeoutId = window.setTimeout(() => controller.abort(), 5500);
+    const apiBase = resolveLiveVoiceApiBase();
 
-    const res = await fetch('/api/bg/optimize-runtime', {
+    const res = await fetch(`${apiBase}/api/bg/optimize-runtime`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
@@ -136,10 +147,10 @@ export async function runSilentRuntimeOptimization(context?: {
       })
     });
 
-    window.clearTimeout(timeoutId);
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok || !ct.includes('application/json')) {
-      bgApiUnavailable = true;
+      triggerBgApiBackoff();
       return;
     }
 
@@ -199,7 +210,7 @@ export async function reportSilentGlitch(
   shouldDowngradeEffects?: boolean;
   retryDelayMs?: number;
 } | null> {
-  if (typeof window === 'undefined' || !message || bgApiUnavailable) return null;
+  if (typeof window === 'undefined' || !message || isBgApiCoolingDown()) return null;
 
   const signature = `${category}:${message.slice(0, 120)}`;
   const lastSeen = diagnosedSignatures.get(signature) || 0;
@@ -210,15 +221,21 @@ export async function reportSilentGlitch(
   recentErrorBuffer.push(signature);
   if (recentErrorBuffer.length > 10) recentErrorBuffer.shift();
 
+  let timeoutId: number | null = null;
   try {
-    const res = await fetch('/api/bg/diagnose-glitch', {
+    const controller = new AbortController();
+    timeoutId = window.setTimeout(() => controller.abort(), 6000);
+    const apiBase = resolveLiveVoiceApiBase();
+    const res = await fetch(`${apiBase}/api/bg/diagnose-glitch`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
       body: JSON.stringify({ category, message: message.slice(0, 400), metadata: metadata || {} })
     });
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok || !ct.includes('application/json')) {
-      bgApiUnavailable = true;
+      triggerBgApiBackoff();
       return null;
     }
     const diagnosis = await res.json();
@@ -241,6 +258,7 @@ export async function reportSilentGlitch(
     }
     return diagnosis;
   } catch {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
     return null;
   }
 }

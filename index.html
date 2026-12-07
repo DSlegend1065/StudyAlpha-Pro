@@ -7,29 +7,11 @@
       window.__vite_plugin_react_preamble_installed__ = true;
       (function () {
         try {
-          var isEpoch8Done = localStorage.getItem('sapro_epoch_reset_v8_done') === 'true';
-          var mode = isEpoch8Done
-            ? (localStorage.getItem('sapro_active_ui_override_v8') ||
-               localStorage.getItem('sapro_permanent_ui_mode_v8') ||
-               'varom')
-            : 'varom';
           var root = document.documentElement;
-          if (mode !== 'old' && mode !== 'varom' && mode !== 'sudharshan') {
-            mode = 'varom';
-          }
-          root.setAttribute('data-ui-mode', mode);
-          root.classList.toggle('old-ui-active', mode === 'old');
-          root.classList.toggle('varom-ui-active', mode === 'varom');
-          root.classList.toggle('sudharshan-ui-active', mode === 'sudharshan');
-          root.classList.remove('studyos-ui-active');
-          root.classList.remove('amoled');
-          if (mode === 'varom') {
-            root.classList.remove('dark');
-            root.style.colorScheme = 'light';
-          } else {
-            root.classList.add('dark');
-            root.style.colorScheme = 'dark';
-          }
+          root.setAttribute('data-ui-mode', 'varom');
+          root.classList.add('varom-ui-active');
+          root.classList.remove('old-ui-active', 'sudharshan-ui-active', 'studyos-ui-active', 'amoled', 'dark');
+          root.style.colorScheme = 'light';
           var cores = navigator.hardwareConcurrency || 4;
           var mem = navigator.deviceMemory || 4;
           if (cores <= 2 || mem <= 2) {
@@ -38,7 +20,7 @@
           if ('caches' in window) {
             caches.keys().then(function (keys) {
               keys.forEach(function (k) {
-                if (k !== 'study-alpha-v9') caches.delete(k);
+                if (k !== 'study-alpha-v16') caches.delete(k);
               });
             }).catch(function () {});
           }
@@ -59,7 +41,8 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" href="/a_polished_high_contrast_futuristic_neon_gaming.png" />
     <link rel="apple-touch-icon" href="/a_polished_high_contrast_futuristic_neon_gaming.png" />
-    <link rel="preload" as="image" href="/aarambh-batch.avif" type="image/avif" fetchpriority="high" />
+    <link rel="preload" as="image" href="/aarambh-2-batch-hd.jpg" type="image/jpeg" fetchpriority="high" />
+    <link rel="preload" as="image" href="/udaan-2027-hd.png" type="image/png" fetchpriority="high" />
     <link rel="preload" as="image" href="/mps-poster.avif" type="image/avif" fetchpriority="high" />
     <link rel="preload" as="image" href="/exclusive-content-dp.avif" type="image/avif" fetchpriority="high" />
     <link rel="preload" as="image" href="/study-material-dp.avif" type="image/avif" fetchpriority="high" />
@@ -95,7 +78,7 @@
     <meta name="twitter:title" content="Study Alpha pro" />
     <meta name="twitter:description" content="Real-time study notes, Q&A, sample papers, and live classes on Study Alpha pro." />
   </head>
-  <body class="bg-[#ECF4FC] dark:bg-[#050507] text-[#14171F] dark:text-[#FAFAFA] selection:bg-sky-500 selection:text-white antialiased">
+  <body class="bg-[#F5F7FA] text-[#111827] selection:bg-sky-500 selection:text-white antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

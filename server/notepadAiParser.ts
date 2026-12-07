@@ -1,6 +1,24 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
-const MODEL_NOTEPAD_PARSER = 'gemini-4-hydrogen';
+const MODEL_NOTEPAD_PRIMARY = 'gemini-3.1-flash-lite';
+const MODEL_NOTEPAD_FALLBACK = 'gemini-4-hydrogen';
+
+function withNotepadTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
 
 export interface NotepadCatalogTarget {
   id: string;
@@ -45,7 +63,7 @@ export class NotepadAiError extends Error {
   code: string;
   model: string;
 
-  constructor(code: string, message: string, statusCode = 502, model = MODEL_NOTEPAD_PARSER) {
+  constructor(code: string, message: string, statusCode = 502, model = MODEL_NOTEPAD_PRIMARY) {
     super(message);
     this.name = 'NotepadAiError';
     this.code = code;
@@ -180,12 +198,12 @@ export async function parseNotepadWithGemini(params: {
     throw new NotepadAiError('MISSING_CATALOG', 'No batch/subject targets provided.', 400);
   }
 
-  const targetById = new Map(targets.map((t) => [t.id, t]));
-  const subFolderById = new Map(subFolders.map((sf) => [sf.id, sf]));
+  const targetById = new Map(targets.map((t) => [t.id.toLowerCase(), t]));
+  const subFolderById = new Map(subFolders.map((sf) => [sf.id.toLowerCase(), sf]));
   const fallbackTarget =
-    (params.defaultSubjectId && targetById.get(params.defaultSubjectId)) || targets[0];
+    (params.defaultSubjectId && targetById.get(params.defaultSubjectId.toLowerCase())) || targets[0];
   const fallbackSubFolder =
-    (params.defaultSubFolderId && subFolderById.get(params.defaultSubFolderId)) ||
+    (params.defaultSubFolderId && subFolderById.get(params.defaultSubFolderId.toLowerCase())) ||
     subFolderById.get('lecture') ||
     subFolders[0] || { id: 'lecture', title: 'Lectures' };
 
@@ -236,50 +254,77 @@ export async function parseNotepadWithGemini(params: {
     }
   });
 
-  let responseText = '';
-  try {
-    const response = await ai.models.generateContent({
-      model: MODEL_NOTEPAD_PARSER,
-      contents: prompt,
-      config: {
-        systemInstruction,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        responseMimeType: 'application/json',
-        responseSchema: {
+  const schemaConfig = {
+    type: Type.OBJECT,
+    properties: {
+      detectedSummary: {
+        type: Type.STRING,
+        description: 'Short 1-sentence summary of what batches, subjects, and row count were detected.'
+      },
+      rows: {
+        type: Type.ARRAY,
+        items: {
           type: Type.OBJECT,
           properties: {
-            detectedSummary: {
-              type: Type.STRING,
-              description: 'Short 1-sentence summary of what batches, subjects, and row count were detected.'
-            },
-            rows: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING },
-                  url: { type: Type.STRING },
-                  noteUrl: { type: Type.STRING },
-                  subjectId: { type: Type.STRING },
-                  subFolderId: { type: Type.STRING },
-                  exclusiveCategory: { type: Type.STRING },
-                  topic: { type: Type.STRING },
-                  mediaKind: { type: Type.STRING },
-                  confidence: { type: Type.NUMBER },
-                  aiReason: { type: Type.STRING }
-                },
-                required: ['title', 'url', 'subjectId', 'subFolderId']
-              }
-            }
+            title: { type: Type.STRING },
+            url: { type: Type.STRING },
+            noteUrl: { type: Type.STRING },
+            subjectId: { type: Type.STRING },
+            subFolderId: { type: Type.STRING },
+            exclusiveCategory: { type: Type.STRING },
+            topic: { type: Type.STRING },
+            mediaKind: { type: Type.STRING },
+            confidence: { type: Type.NUMBER },
+            aiReason: { type: Type.STRING }
           },
-          required: ['detectedSummary', 'rows']
+          required: ['title', 'url', 'subjectId', 'subFolderId']
         }
       }
-    });
-    responseText = (response.text || '').trim();
-  } catch (err) {
-    const details = extractRetryErrorDetails(err);
-    throw new NotepadAiError(details.code, details.message, details.status, MODEL_NOTEPAD_PARSER);
+    },
+    required: ['detectedSummary', 'rows']
+  };
+
+  let responseText = '';
+  let modelUsed = MODEL_NOTEPAD_PRIMARY;
+  let lastErr: unknown = null;
+
+  const modelAttempts: Array<{ model: string; level: ThinkingLevel; timeoutMs: number }> = [
+    { model: MODEL_NOTEPAD_PRIMARY, level: ThinkingLevel.LOW, timeoutMs: 14_000 },
+    { model: MODEL_NOTEPAD_FALLBACK, level: ThinkingLevel.LOW, timeoutMs: 16_000 }
+  ];
+
+  for (const attempt of modelAttempts) {
+    try {
+      const response = await withNotepadTimeout(
+        ai.models.generateContent({
+          model: attempt.model,
+          contents: prompt,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: attempt.level },
+            responseMimeType: 'application/json',
+            responseSchema: schemaConfig
+          }
+        }),
+        attempt.timeoutMs,
+        `notepad-parse:${attempt.model}`
+      );
+      const text = (response.text || '').trim();
+      if (!text) {
+        throw new Error('Gemini returned empty notepad output.');
+      }
+      responseText = text;
+      modelUsed = attempt.model;
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (lastErr || !responseText) {
+    const details = extractRetryErrorDetails(lastErr);
+    throw new NotepadAiError(details.code, details.message, details.status, modelUsed);
   }
 
   let parsedPayload: {
@@ -293,7 +338,7 @@ export async function parseNotepadWithGemini(params: {
       'INVALID_AI_JSON',
       'Gemini returned an unreadable response. Please try analyzing your notepad again.',
       502,
-      MODEL_NOTEPAD_PARSER
+      modelUsed
     );
   }
 
@@ -309,7 +354,7 @@ export async function parseNotepadWithGemini(params: {
     }
 
     const safeNoteUrl = item?.noteUrl ? isSafeHttpUrl(String(item.noteUrl)) : '';
-    const requestedSubjectId = String(item?.subjectId || '').trim();
+    const requestedSubjectId = String(item?.subjectId || '').trim().toLowerCase();
     const matchedTarget = targetById.get(requestedSubjectId) || fallbackTarget;
 
     const requestedSubFolderId = String(item?.subFolderId || '').trim().toLowerCase();
@@ -361,7 +406,7 @@ export async function parseNotepadWithGemini(params: {
 
   return {
     ok: true,
-    model: MODEL_NOTEPAD_PARSER,
+    model: modelUsed,
     detectedSummary:
       String(parsedPayload.detectedSummary || '').trim() ||
       `Detected ${validatedRows.length} uploadable row${validatedRows.length === 1 ? '' : 's'} ready for real-time upload.`,

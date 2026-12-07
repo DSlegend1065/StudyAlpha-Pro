@@ -159,5 +159,5 @@ export function buildYukiStudyAlphaProCatalog(input: YukiAppCatalogInput): strin
     );
   }
 
-  return lines.join('\n').slice(0, 17000);
+  return lines.join('\n').slice(0, 6500);
 }

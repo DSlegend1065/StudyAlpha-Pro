@@ -68,6 +68,7 @@ import {
   AdminAvatarVariant
 } from '../components/AdminCustomAvatar';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { resolveLiveVoiceApiBase } from '../utils/liveVoiceClient';
 import {
   extractDriveFileId,
   extractYouTubeId,
@@ -470,15 +471,24 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const fetchAiManagerStatus = async () => {
     setIsLoadingAiStatus(true);
+    let timer: number | null = null;
     try {
-      const resp = await fetch('/api/ai/manager-status');
+      const controller = new AbortController();
+      timer = window.setTimeout(() => controller.abort(), 8000);
+      const resp = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/manager-status`, {
+        signal: controller.signal
+      });
+      window.clearTimeout(timer);
+      timer = null;
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       if (resp.ok && ct.includes('application/json')) {
         const data = await resp.json();
         setAiStatusData(data);
       }
-    } catch {}
-    finally {
+    } catch {
+      if (timer !== null) window.clearTimeout(timer);
+    } finally {
+      if (timer !== null) window.clearTimeout(timer);
       setIsLoadingAiStatus(false);
     }
   };
@@ -493,19 +503,25 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     setIsRunningAiAudit(true);
     setAiAuditError(null);
     playSound('click', soundEnabled);
+    let timer: number | null = null;
     try {
       const driveCount = studyMaterials.filter((m) =>
         (m.driveUrl || '').toLowerCase().includes('drive.google.com')
       ).length;
-      const resp = await fetch('/api/ai/admin-analyze', {
+      const controller = new AbortController();
+      timer = window.setTimeout(() => controller.abort(), 20000);
+      const resp = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/admin-analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           totalMaterials: studyMaterials.length,
           driveMaterialsCount: driveCount,
           nonDriveMaterialsCount: Math.max(0, studyMaterials.length - driveCount)
         })
       });
+      window.clearTimeout(timer);
+      timer = null;
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       const data = ct.includes('application/json') ? await resp.json().catch(() => null) : null;
       if (!resp.ok || !data) {
@@ -523,8 +539,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       triggerHaptic('success', hapticsEnabled);
       void fetchAiManagerStatus();
     } catch (err: any) {
-      setAiAuditError(err?.message || 'Failed to contact backend.');
+      if (timer !== null) window.clearTimeout(timer);
+      const msg =
+        err?.name === 'AbortError'
+          ? 'AI audit timed out. Please try again.'
+          : err?.message || 'Failed to contact backend.';
+      setAiAuditError(msg);
     } finally {
+      if (timer !== null) window.clearTimeout(timer);
       setIsRunningAiAudit(false);
     }
   };
@@ -859,15 +881,33 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       return;
     }
 
-    const matchedTarget = allMaterialTargetFolders.find((t) => t.id === result.subjectId);
+    const rawSubId = (result.subjectId || '').toLowerCase();
+    const matchedTarget =
+      allMaterialTargetFolders.find((t) => t.id.toLowerCase() === rawSubId) ||
+      (result.batchKey
+        ? allMaterialTargetFolders.find(
+            (t) =>
+              t.batchKey.toLowerCase() === result.batchKey.toLowerCase() &&
+              (t.id.toLowerCase().includes(rawSubId) || t.cleanTitle.toLowerCase().includes(rawSubId))
+          )
+        : undefined);
     if (matchedTarget) {
       setSelectedAddBatchKey(matchedTarget.batchKey);
       setNewSubjectId(matchedTarget.id);
-    }
-    if (result.subFolderId) {
+      if (result.subFolderId) {
+        const targetFolders = getAvailableSubFolders(matchedTarget.id);
+        const exactFolder = targetFolders.find(
+          (sf) => sf.id.toLowerCase() === result.subFolderId.toLowerCase()
+        );
+        setNewSubFolderId(exactFolder ? exactFolder.id : result.subFolderId);
+      }
+    } else if (result.subFolderId) {
       setNewSubFolderId(result.subFolderId);
     }
-    if (result.subjectId === 'exclusive_content' && (result.exclusiveCategory === 'corn' || result.exclusiveCategory === 'leaks')) {
+    if (
+      (matchedTarget?.id || result.subjectId) === 'exclusive_content' &&
+      (result.exclusiveCategory === 'corn' || result.exclusiveCategory === 'leaks')
+    ) {
       setNewCategoryFolderId(result.exclusiveCategory);
     }
     if (result.suggestedTitle) {
@@ -1014,7 +1054,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         title: folderTitle.trim(),
         kind: folderKind,
         parentId: effectiveParent,
-        avatarUrl: folderDpUrl.trim() || '/aarambh-batch.jpeg',
+        avatarUrl: folderDpUrl.trim() || EXTRA_BATCH_DPS.aarambh,
         description: `${folderTitle.trim()} Folder`
       });
       setFolderTitle('');
@@ -1284,7 +1324,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       { id: 'science_and_fun', title: 'Science and Fun', kindLabel: 'Root Batch', defaultDp: EXTRA_BATCH_DPS.science_and_fun, isCustom: false },
       { id: 'exclusive', title: 'Exclusive Content', kindLabel: 'Root Batch', defaultDp: '/exclusive-content-dp.jpg', isCustom: false },
       { id: 'mps', title: 'MPS Works', kindLabel: 'Root Batch', defaultDp: '/mps-poster.jpg', isCustom: false },
-      { id: 'aarambh', title: '10th Aarambh Batch 2.0', kindLabel: 'Sub-Batch', defaultDp: '/aarambh-batch.jpeg', isCustom: false },
+      { id: 'aarambh', title: '10th Aarambh Batch 2.0', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.aarambh, isCustom: false },
       { id: 'abhay_26', title: '10th Abhay Batch 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.abhay_26, isCustom: false },
       { id: 'udaan_10', title: '10th Udaan Batch 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.udaan_10, isCustom: false },
       { id: 'project_45', title: 'Project 45 Class 10th', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.project_45, isCustom: false }
@@ -1301,7 +1341,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           : f.kind === 'subject'
           ? 'Custom Subject'
           : 'Custom Sub-Folder',
-      defaultDp: f.avatarUrl || '/aarambh-batch.jpeg',
+      defaultDp: f.avatarUrl || EXTRA_BATCH_DPS.aarambh,
       isCustom: true
     }));
 
@@ -1337,7 +1377,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           id: s.id,
           title: s.title,
           kindLabel,
-          defaultDp: s.avatarUrl || '/aarambh-batch.jpeg',
+          defaultDp: s.avatarUrl || EXTRA_BATCH_DPS.aarambh,
           isCustom: false
         });
       }
@@ -2606,7 +2646,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 <div className="flex items-center gap-3.5">
                   <div className="w-16 h-16 aspect-square rounded-[16px] overflow-hidden bg-black/40 border border-amber-500/35 shrink-0 flex items-center justify-center">
                     <img
-                      src={folderDpUrl || '/aarambh-batch.jpeg'}
+                      src={folderDpUrl || EXTRA_BATCH_DPS.aarambh}
                       alt="Folder DP Preview"
                       className="w-full h-full object-cover"
                     />

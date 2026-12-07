@@ -211,6 +211,23 @@ async function callWithRetry<T>(
   }
 }
 
+function withGeminiTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new GeminiManagerError(`${label} timed out after ${ms}ms`, 504, 'GEMINI_TIMEOUT'));
+    }, ms);
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 async function runTriageModel<T>(
   pipelineName: string,
   systemInstruction: string,
@@ -219,17 +236,24 @@ async function runTriageModel<T>(
 ): Promise<T> {
   const ai = createGenAIClient();
   const started = Date.now();
-  const res = await callWithRetry(GEMINI_TRIAGE_MODEL, () =>
-    ai.models.generateContent({
-      model: GEMINI_TRIAGE_MODEL,
-      contents: prompt,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-      },
-    })
+  const res = await callWithRetry(
+    GEMINI_TRIAGE_MODEL,
+    () =>
+      withGeminiTimeout(
+        ai.models.generateContent({
+          model: GEMINI_TRIAGE_MODEL,
+          contents: prompt,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          },
+        }),
+        9_000,
+        `triage:${pipelineName}`
+      ),
+    1
   );
   const elapsed = Date.now() - started;
   stats.triageCalls += 1;
@@ -251,28 +275,53 @@ async function runOrchestratorModel<T>(
 ): Promise<T> {
   const ai = createGenAIClient();
   const started = Date.now();
-  const res = await callWithRetry(GEMINI_ORCHESTRATOR_MODEL, () =>
-    ai.models.generateContent({
-      model: GEMINI_ORCHESTRATOR_MODEL,
-      contents: prompt,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    })
-  );
-  const elapsed = Date.now() - started;
-  stats.orchestratorCalls += 1;
-  stats.orchestratorTotalMs += elapsed;
-  stats.lastSuccessAt = Date.now();
-  const text = (res.text ?? '').trim();
-  if (!text) {
-    throw new GeminiManagerError('Orchestrator model returned empty JSON.', 502, 'EMPTY_RESPONSE', GEMINI_ORCHESTRATOR_MODEL);
+  // Try fast flash-lite first on tight deadline, or hydrogen with clean automatic failover so no admin/background pipeline ever hangs
+  const candidates: Array<{ model: string; level: ThinkingLevel; timeoutMs: number }> = [
+    { model: GEMINI_TRIAGE_MODEL, level: ThinkingLevel.LOW, timeoutMs: 9_000 },
+    { model: GEMINI_ORCHESTRATOR_MODEL, level: ThinkingLevel.LOW, timeoutMs: 11_000 },
+  ];
+
+  let lastErr: unknown = null;
+  for (const cand of candidates) {
+    try {
+      const res = await withGeminiTimeout(
+        ai.models.generateContent({
+          model: cand.model,
+          contents: prompt,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema,
+            thinkingConfig: { thinkingLevel: cand.level },
+          },
+        }),
+        cand.timeoutMs,
+        `orchestrator:${pipelineName}:${cand.model}`
+      );
+      const elapsed = Date.now() - started;
+      stats.orchestratorCalls += 1;
+      stats.orchestratorTotalMs += elapsed;
+      stats.lastSuccessAt = Date.now();
+      const text = (res.text ?? '').trim();
+      if (!text) {
+        throw new GeminiManagerError('Orchestrator model returned empty JSON.', 502, 'EMPTY_RESPONSE', cand.model);
+      }
+      recordEvent(pipelineName, `Orchestrator (${cand.model}) completed in ${elapsed}ms`, true);
+      return JSON.parse(text) as T;
+    } catch (err) {
+      lastErr = err;
+    }
   }
-  recordEvent(pipelineName, `Orchestrator (${GEMINI_ORCHESTRATOR_MODEL}) completed in ${elapsed}ms`, true);
-  return JSON.parse(text) as T;
+
+  const classified = classifyGeminiUpstreamError(lastErr, GEMINI_ORCHESTRATOR_MODEL);
+  stats.totalFailures += 1;
+  stats.lastError = {
+    code: classified.code,
+    message: classified.message,
+    statusCode: classified.statusCode,
+    at: Date.now(),
+  };
+  throw classified;
 }
 
 export function getDualGeminiManagerStatus(): DualGeminiTelemetry {
@@ -722,29 +771,33 @@ export async function resolveAdminVoiceSelection(
     const mimeType = normalizeAudioMimeType(input.mimeType || 'audio/webm');
     const transcribeStart = Date.now();
     try {
-      const transcribeResp = await ai.models.generateContent({
-        model: GEMINI_TRANSCRIBE_MODEL,
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: cleanBase64,
+      const transcribeResp = await withGeminiTimeout(
+        ai.models.generateContent({
+          model: GEMINI_TRANSCRIBE_MODEL,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType,
+                  data: cleanBase64,
+                },
               },
-            },
-            {
-              text: [
-                'Transcribe this spoken admin command accurately in English, Hindi, or Hinglish.',
-                'Preserve batch names (Aarambh, Udaan, Project 45, Abhay, Next Toppers, PW, Science and Fun, MPS works, Exclusive),',
-                'subject names (Mathematics/Maths, Physics, Chemistry, Biology, English, Hindi A, Hindi B, Sanskrit, SST, IT, Marathon),',
-                'folder types (Lecture, Notes, DPP, Module, ACP, Test, Q&A, Sample papers, Photos, Live Class),',
-                'and any chapter, lecture number, teacher name, or schedule time mentioned.',
-                'Return ONLY the plain transcript text with no extra commentary.',
-              ].join(' '),
-            },
-          ],
-        },
-      });
+              {
+                text: [
+                  'Transcribe this spoken admin command accurately in English, Hindi, or Hinglish.',
+                  'Preserve batch names (Aarambh, Udaan, Project 45, Abhay, Next Toppers, PW, Science and Fun, MPS works, Exclusive),',
+                  'subject names (Mathematics/Maths, Physics, Chemistry, Biology, English, Hindi A, Hindi B, Sanskrit, SST, IT, Marathon),',
+                  'folder types (Lecture, Notes, DPP, Module, ACP, Test, Q&A, Sample papers, Photos, Live Class),',
+                  'and any chapter, lecture number, teacher name, or schedule time mentioned.',
+                  'Return ONLY the plain transcript text with no extra commentary.',
+                ].join(' '),
+              },
+            ],
+          },
+        }),
+        11_000,
+        'admin-voice-transcribe'
+      );
       const heard = (transcribeResp.text || '').trim();
       modelsUsed.push(GEMINI_TRANSCRIBE_MODEL);
       recordEvent(
@@ -844,24 +897,39 @@ export async function resolveAdminVoiceSelection(
     const candidateModel = intentModelsToTry[i];
     const perModelThinkingLevel =
       candidateModel === GEMINI_TRIAGE_MODEL ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
+    const perModelTimeoutMs = candidateModel === GEMINI_TRIAGE_MODEL ? 9_000 : 11_000;
     try {
-      const response = await ai.models.generateContent({
-        model: candidateModel,
-        contents: intentContents,
-        config: {
-          ...intentConfig,
-          thinkingConfig: { thinkingLevel: perModelThinkingLevel },
-        },
-      });
+      const response = await withGeminiTimeout(
+        ai.models.generateContent({
+          model: candidateModel,
+          contents: intentContents,
+          config: {
+            ...intentConfig,
+            thinkingConfig: { thinkingLevel: perModelThinkingLevel },
+          },
+        }),
+        perModelTimeoutMs,
+        `admin-voice-select:${candidateModel}`
+      );
       rawText = (response.text || '').trim();
+      if (!rawText) {
+        throw new GeminiManagerError('Empty response from voice router.', 502, 'EMPTY_RESPONSE', candidateModel);
+      }
       activeModelUsed = candidateModel;
       lastMappedError = null;
       break;
     } catch (err) {
       const mapped = classifyGeminiUpstreamError(err, candidateModel);
       lastMappedError = mapped;
-      const isTransient = mapped.statusCode === 503 || mapped.statusCode === 504 || mapped.statusCode === 429;
-      if (!isTransient || i === intentModelsToTry.length - 1) {
+      const isRetryableOnFallback =
+        mapped.statusCode === 429 ||
+        mapped.statusCode === 500 ||
+        mapped.statusCode === 502 ||
+        mapped.statusCode === 503 ||
+        mapped.statusCode === 504 ||
+        mapped.code === 'GEMINI_TIMEOUT' ||
+        mapped.code === 'EMPTY_RESPONSE';
+      if (!isRetryableOnFallback || i === intentModelsToTry.length - 1) {
         stats.totalFailures += 1;
         stats.lastError = {
           code: mapped.code,
@@ -896,17 +964,52 @@ export async function resolveAdminVoiceSelection(
 
     const parsed = JSON.parse(rawText) as Omit<AdminVoiceSelectResult, 'transcript' | 'modelsUsed'>;
 
-    // Strictly snap returned IDs to valid catalog entries so the UI never breaks
+    // Strictly snap returned IDs to valid catalog entries with batch-aware & case-insensitive matching
+    const rawSubLower = String(parsed.subjectId || '').trim().toLowerCase();
+    const rawBatchLower = String(parsed.batchKey || '').trim().toLowerCase();
+    const batchScopedTargets = rawBatchLower
+      ? cleanTargets.filter(
+          (t) =>
+            t.batchKey.toLowerCase() === rawBatchLower ||
+            t.batchLabel.toLowerCase().includes(rawBatchLower)
+        )
+      : [];
+
     const matchedTarget =
+      (batchScopedTargets.length > 0
+        ? batchScopedTargets.find((t) => t.id.toLowerCase() === rawSubLower) ||
+          batchScopedTargets.find(
+            (t) =>
+              rawSubLower &&
+              (t.id.toLowerCase().endsWith(`_${rawSubLower}`) ||
+                t.id.toLowerCase().includes(rawSubLower) ||
+                t.title.toLowerCase().includes(rawSubLower))
+          )
+        : undefined) ||
       cleanTargets.find((t) => t.id === parsed.subjectId) ||
-      cleanTargets.find((t) => t.id.toLowerCase() === String(parsed.subjectId || '').toLowerCase()) ||
-      cleanTargets.find((t) => t.batchKey === parsed.batchKey) ||
+      cleanTargets.find((t) => t.id.toLowerCase() === rawSubLower) ||
+      batchScopedTargets[0] ||
       cleanTargets[0];
 
     const allowed = matchedTarget.allowedSubFolders;
-    let resolvedSubFolder = String(parsed.subFolderId || '').trim();
-    if (allowed.length > 0 && !allowed.includes(resolvedSubFolder)) {
-      resolvedSubFolder = allowed.includes('lecture') ? 'lecture' : allowed[0];
+    const rawSubFolderLower = String(parsed.subFolderId || '').trim().toLowerCase();
+    const transcriptLower = transcript.toLowerCase();
+    let resolvedSubFolder =
+      allowed.find((id) => id.toLowerCase() === rawSubFolderLower) || rawSubFolderLower;
+    if (!resolvedSubFolder || (allowed.length > 0 && !allowed.includes(resolvedSubFolder))) {
+      if (/(notes|note|pdf|नोट्स)/i.test(transcriptLower) && allowed.includes('notes')) {
+        resolvedSubFolder = 'notes';
+      } else if (/(dpp|डीपीपी|practice)/i.test(transcriptLower) && allowed.includes('dpp')) {
+        resolvedSubFolder = 'dpp';
+      } else if (/(test|exam|टेस्ट)/i.test(transcriptLower) && allowed.includes('test')) {
+        resolvedSubFolder = 'test';
+      } else if (/(qna|q&a|question|प्रश्न)/i.test(transcriptLower) && allowed.includes('qna')) {
+        resolvedSubFolder = 'qna';
+      } else if (/(photo|image|फोटो)/i.test(transcriptLower) && allowed.includes('photos')) {
+        resolvedSubFolder = 'photos';
+      } else if (allowed.length > 0) {
+        resolvedSubFolder = allowed.includes('lecture') ? 'lecture' : allowed[0];
+      }
     }
 
     const resolvedAction: 'material' | 'live_class' | 'folder' =

@@ -29,6 +29,7 @@ import { useStudy } from '../context/StudyContext';
 import type { LiveClass } from '../types';
 import { subscribeToLiveClasses } from '../utils/liveClassroomService';
 import { buildYukiStudyAlphaProCatalog } from '../utils/yukiAppContextBuilder';
+import { resolveLiveVoiceApiBase } from '../utils/liveVoiceClient';
 import { YukiLiveAvatar, type YukiAvatarState, type YukiEmotion } from '../components/YukiLiveAvatar';
 import { YukiLiveBlurBackdrop } from '../components/YukiLiveBlurBackdrop';
 import { YukiBottomVoiceWave } from '../components/YukiBottomVoiceWave';
@@ -260,6 +261,52 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
     }
     return <React.Fragment key={idx}>{token}</React.Fragment>;
   });
+}
+
+function YukiTypingDots({
+  size = 'md',
+  tone = 'slate'
+}: {
+  size?: 'xs' | 'md';
+  tone?: 'slate' | 'emerald' | 'indigo';
+}) {
+  const dotClass =
+    size === 'xs'
+      ? 'w-1 h-1 rounded-full'
+      : 'w-2 h-2 rounded-full';
+  const toneClass =
+    tone === 'emerald'
+      ? 'bg-emerald-600'
+      : tone === 'indigo'
+      ? 'bg-indigo-500'
+      : 'bg-slate-400';
+  const gapClass = size === 'xs' ? 'gap-[3px]' : 'gap-1.5';
+  const peakY = size === 'xs' ? -2.5 : -4.5;
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex items-center ${gapClass} ${size === 'md' ? 'h-5 px-0.5' : 'h-3'}`}
+    >
+      {[0, 1, 2].map((idx) => (
+        <motion.span
+          key={idx}
+          animate={{
+            y: [0, peakY, 0],
+            opacity: [0.42, 1, 0.42],
+            scale: [0.9, 1.14, 0.9]
+          }}
+          transition={{
+            duration: 0.88,
+            repeat: Infinity,
+            ease: 'easeInOut',
+            delay: idx * 0.15
+          }}
+          className={`${dotClass} ${toneClass} block will-change-transform`}
+        />
+      ))}
+    </span>
+  );
 }
 
 function FormattedYukiText({ text }: { text: string }) {
@@ -781,12 +828,18 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       setVoiceStatusText('Yuki is speaking...');
       setLiveCaption(cleaned.slice(0, 160));
 
+      let ttsTimer: number | null = null;
       try {
-        const res = await fetch('/api/ai/yuki-tts', {
+        const ttsController = new AbortController();
+        ttsTimer = window.setTimeout(() => ttsController.abort(), 10000);
+        const res = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/yuki-tts`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: ttsController.signal,
           body: JSON.stringify({ text: cleaned, mood })
         });
+        window.clearTimeout(ttsTimer);
+        ttsTimer = null;
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.ok || typeof data.audioDataUrl !== 'string') {
           throw new Error(data?.message || 'TTS unavailable');
@@ -852,8 +905,10 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           });
         });
       } catch {
+        if (ttsTimer !== null) window.clearTimeout(ttsTimer);
         await speakWithBrowserFallback(cleaned, mood);
       } finally {
+        if (ttsTimer !== null) window.clearTimeout(ttsTimer);
         setVoiceStatusText('');
       }
     },
@@ -940,16 +995,22 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       setIsGeneratingImage(true);
       setYukiEmotion('happy');
 
+      let imgTimer: number | null = null;
       try {
-        const res = await fetch('/api/ai/yuki-generate-image', {
+        const imgController = new AbortController();
+        imgTimer = window.setTimeout(() => imgController.abort(), 25000);
+        const res = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/yuki-generate-image`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: imgController.signal,
           body: JSON.stringify({
             prompt: cleanPrompt,
             userId: effectiveUserId,
             aspectRatio: '1:1'
           })
         });
+        window.clearTimeout(imgTimer);
+        imgTimer = null;
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.ok || typeof data.imageDataUrl !== 'string') {
           throw new Error(data?.message || 'Could not generate that image right now.');
@@ -974,13 +1035,18 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           void speakAsYuki(`Here is ${cleanPrompt.slice(0, 60)} for you!`, 'happy');
         }
       } catch (err) {
-        const errMsg = (err as Error)?.message || 'Yuki could not create that image.';
+        if (imgTimer !== null) window.clearTimeout(imgTimer);
+        const errMsg =
+          (err as Error)?.name === 'AbortError'
+            ? 'Image generation timed out. Please try again with a shorter prompt.'
+            : (err as Error)?.message || 'Yuki could not create that image.';
         setMessages((prev) =>
           prev.map((m) =>
             m.id === placeholderId ? { ...m, text: errMsg, isError: true } : m
           )
         );
       } finally {
+        if (imgTimer !== null) window.clearTimeout(imgTimer);
         setIsGeneratingImage(false);
       }
     },
@@ -1077,6 +1143,24 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
 
       const controller = new AbortController();
       abortRef.current = controller;
+      let stalledOut = false;
+      let stallTimer: number | null = null;
+      const resetStallWatchdog = () => {
+        if (stallTimer !== null) {
+          window.clearTimeout(stallTimer);
+        }
+        stallTimer = window.setTimeout(() => {
+          stalledOut = true;
+          controller.abort();
+        }, 26000);
+      };
+      const clearStallWatchdog = () => {
+        if (stallTimer !== null) {
+          window.clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      };
+      resetStallWatchdog();
 
       let rawAccumulated = '';
       let resolvedEmotion: YukiEmotion = immediateEmotion || 'calm';
@@ -1091,8 +1175,49 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
         userQuery: userMsg.text
       });
 
+      const processSseFrame = (frame: string) => {
+        const lines = frame.split('\n');
+        let dataLine = '';
+        for (const ln of lines) {
+          if (ln.startsWith('data:')) dataLine += ln.slice(5).trim();
+        }
+        if (!dataLine) return;
+        let parsed: Record<string, unknown> = {};
+        try {
+          parsed = JSON.parse(dataLine);
+        } catch {
+          return;
+        }
+
+        const chunkText =
+          typeof parsed.delta === 'string'
+            ? parsed.delta
+            : typeof parsed.text === 'string'
+            ? parsed.text
+            : '';
+
+        if (chunkText) {
+          rawAccumulated += chunkText;
+          const { emotion: parsedEmo, cleanText } = parseMoodAndCleanText(rawAccumulated);
+          if (parsedEmo) {
+            resolvedEmotion = parsedEmo;
+            setYukiEmotion(parsedEmo);
+          }
+          if (isVoiceTurn && cleanText) {
+            setLiveCaption(cleanText.slice(0, 160));
+          }
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === yukiMsgId ? { ...m, text: cleanText, emotion: resolvedEmotion } : m
+            )
+          );
+        } else if (typeof parsed.error === 'string' && parsed.error) {
+          throw new Error(parsed.error);
+        }
+      };
+
       try {
-        const response = await fetch('/api/ai/student-chat', {
+        const response = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/student-chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
@@ -1129,51 +1254,26 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
+          resetStallWatchdog();
           buffer += decoder.decode(value, { stream: true });
           const frames = buffer.split('\n\n');
           buffer = frames.pop() || '';
 
           for (const frame of frames) {
-            const lines = frame.split('\n');
-            let dataLine = '';
-            for (const ln of lines) {
-              if (ln.startsWith('data:')) dataLine += ln.slice(5).trim();
-            }
-            if (!dataLine) continue;
-            let parsed: Record<string, unknown> = {};
-            try {
-              parsed = JSON.parse(dataLine);
-            } catch {
-              continue;
-            }
+            processSseFrame(frame);
+          }
+        }
 
-            const chunkText =
-              typeof parsed.delta === 'string'
-                ? parsed.delta
-                : typeof parsed.text === 'string'
-                ? parsed.text
-                : '';
-
-            if (chunkText) {
-              rawAccumulated += chunkText;
-              const { emotion: parsedEmo, cleanText } = parseMoodAndCleanText(rawAccumulated);
-              if (parsedEmo) {
-                resolvedEmotion = parsedEmo;
-                setYukiEmotion(parsedEmo);
-              }
-              if (isVoiceTurn && cleanText) {
-                setLiveCaption(cleanText.slice(0, 160));
-              }
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === yukiMsgId ? { ...m, text: cleanText, emotion: resolvedEmotion } : m
-                )
-              );
-            } else if (typeof parsed.error === 'string' && parsed.error) {
-              throw new Error(parsed.error);
+        // Flush any remaining buffered SSE bytes when stream ends without trailing double newline
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const frame of buffer.split('\n\n')) {
+            if (frame.trim()) {
+              processSseFrame(frame);
             }
           }
         }
+        clearStallWatchdog();
 
         const { emotion: finalEmo, cleanText } = parseMoodAndCleanText(rawAccumulated);
         if (finalEmo) {
@@ -1208,12 +1308,15 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           return;
         }
       } catch (err) {
-        if ((err as Error)?.name === 'AbortError') {
+        clearStallWatchdog();
+        if ((err as Error)?.name === 'AbortError' && !stalledOut) {
           if (!rawAccumulated.trim()) {
             setMessages((prev) => prev.filter((m) => m.id !== yukiMsgId));
           }
         } else {
-          const msg = (err as Error)?.message || 'Yuki could not connect right now.';
+          const msg = stalledOut
+            ? 'Yuki took too long to answer. Please tap send to try again.'
+            : (err as Error)?.message || 'Yuki could not connect right now.';
           setMessages((prev) =>
             prev.map((m) =>
               m.id === yukiMsgId ? { ...m, text: msg, isError: true } : m
@@ -1221,6 +1324,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           );
         }
       } finally {
+        clearStallWatchdog();
         setIsStreaming(false);
         abortRef.current = null;
       }
@@ -1470,19 +1574,25 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           }
 
           setIsTranscribing(true);
-          setVoiceStatusText('Understanding...');
+          setVoiceStatusText('Yuki is typing');
 
+          let transcribeTimer: number | null = null;
           try {
             const base64DataUrl = await blobToBase64DataUrl(audioBlob);
-            const res = await fetch('/api/ai/yuki-transcribe', {
+            const transcribeController = new AbortController();
+            transcribeTimer = window.setTimeout(() => transcribeController.abort(), 14000);
+            const res = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/yuki-transcribe`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              signal: transcribeController.signal,
               body: JSON.stringify({
                 audioBase64: base64DataUrl,
                 mimeType,
                 language
               })
             });
+            window.clearTimeout(transcribeTimer);
+            transcribeTimer = null;
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data?.ok) {
               throw new Error(data?.message || 'Could not understand that recording.');
@@ -1511,9 +1621,13 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
               textareaRef.current?.focus();
             }
           } catch (err) {
+            if (transcribeTimer !== null) window.clearTimeout(transcribeTimer);
             setIsTranscribing(false);
             setVoiceStatusText('');
-            const message = (err as Error)?.message || 'Voice transcription failed.';
+            const message =
+              (err as Error)?.name === 'AbortError'
+                ? 'Voice transcription timed out. Tap Mic and try again.'
+                : (err as Error)?.message || 'Voice transcription failed.';
             setMicError(message);
             if (forVoiceCall) setVoiceCallActive(false);
           }
@@ -1814,7 +1928,25 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
               audioLevel={voiceLevel}
               size="compact"
             />
-            <span className="text-[17px] font-semibold tracking-tight text-slate-900">Yuki</span>
+            <div className="flex flex-col justify-center">
+              <span className="text-[17px] font-semibold tracking-tight text-slate-900 leading-tight">
+                Yuki
+              </span>
+              <AnimatePresence initial={false}>
+                {!voiceCallActive && (isStreaming || isGeneratingImage || isTranscribing) && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 15 }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                    className="overflow-hidden flex items-center gap-1 text-[11px] font-medium text-emerald-600 leading-none"
+                  >
+                    <span>typing</span>
+                    <YukiTypingDots size="xs" tone="emerald" />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </div>
 
@@ -1982,14 +2114,18 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                         : 'bg-indigo-500 animate-pulse'
                     }`}
                   />
-                  <span>
-                    {voiceStatusText ||
-                      (isYukiSpeaking
-                        ? 'Yuki is speaking'
-                        : isRecording
-                        ? 'Listening to you'
-                        : 'Thinking...')}
-                  </span>
+                  {voiceStatusText && voiceStatusText !== 'Yuki is typing' ? (
+                    <span>{voiceStatusText}</span>
+                  ) : isYukiSpeaking ? (
+                    <span>Yuki is speaking</span>
+                  ) : isRecording ? (
+                    <span>Listening to you</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-slate-700">
+                      <span>Yuki is typing</span>
+                      <YukiTypingDots size="xs" tone="indigo" />
+                    </span>
+                  )}
                 </div>
 
                 {liveCaption && (
@@ -2070,6 +2206,13 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             <div className="max-w-2xl mx-auto space-y-6">
               {messages.map((msg) => {
                 const isUser = msg.role === 'user';
+                const isTypingPlaceholder =
+                  !isUser && !msg.text && !msg.generatedImageUrl && !msg.isError;
+                const isCreatingImagePlaceholder =
+                  !isUser &&
+                  isGeneratingImage &&
+                  msg.text === 'Creating your image...' &&
+                  !msg.generatedImageUrl;
                 return (
                   <div
                     key={msg.id}
@@ -2096,6 +2239,8 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                       className={
                         isUser
                           ? 'max-w-[85%] rounded-[24px] rounded-br-md bg-blue-600 text-white px-4 py-3 text-[15px] leading-relaxed shadow-xs'
+                          : isTypingPlaceholder || isCreatingImagePlaceholder
+                          ? 'w-fit rounded-[22px] rounded-tl-md bg-white border border-slate-200/90 px-4 py-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)]'
                           : 'flex-1 min-w-0 space-y-2.5 bg-white border border-slate-200/90 rounded-[24px] rounded-tl-md px-4 py-3.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)]'
                       }
                     >
@@ -2133,15 +2278,30 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
 
                       {isUser ? (
                         <p className="whitespace-pre-wrap">{msg.text}</p>
+                      ) : isCreatingImagePlaceholder ? (
+                        <div
+                          role="status"
+                          aria-label="Yuki is creating an image"
+                          className="inline-flex items-center gap-2 text-xs font-medium text-slate-600"
+                        >
+                          <span>Creating image</span>
+                          <YukiTypingDots size="md" tone="indigo" />
+                        </div>
                       ) : msg.text ? (
                         <div className={msg.isError ? 'text-rose-600 text-sm' : ''}>
                           <FormattedYukiText text={msg.text} />
                         </div>
                       ) : (
-                        <div className="flex items-center gap-2 py-1 text-xs text-slate-500">
-                          <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                          <span>Yuki is replying...</span>
-                        </div>
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.92 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ duration: 0.18, ease: 'easeOut' }}
+                          role="status"
+                          aria-label="Yuki is typing"
+                          className="inline-flex items-center"
+                        >
+                          <YukiTypingDots size="md" tone="slate" />
+                        </motion.div>
                       )}
 
                       {msg.generatedImageUrl && (

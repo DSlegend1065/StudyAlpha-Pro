@@ -97,7 +97,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
 
       const reg = await navigator.serviceWorker.register('/sw.js', {
         scope: '/',
-        updateViaCache: 'all'
+        updateViaCache: 'none'
       });
       swRegistration = reg;
       return reg;

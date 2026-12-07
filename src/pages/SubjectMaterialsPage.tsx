@@ -151,7 +151,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     uiMode
   } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
-  const isOldUi = uiMode === 'old';
+  const isOldUi = false;
 
   const [localSearch, setLocalSearch] = useState('');
   const [selectedChapter, setSelectedChapter] = useState<string>('all');
@@ -906,12 +906,16 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               {[
                 { id: 'corn' as const, title: 'Porn', subtitle: 'Exclusive Videos & Photos Archive', dp: EXCLUSIVE_VAULT_DPS.corn },
                 { id: 'leaks' as const, title: 'Leaks', subtitle: 'Top Secret Exam Paper Leaks & Notes', dp: EXCLUSIVE_VAULT_DPS.leaks }
-              ].map((cat) => (
+              ].map((cat, idx) => (
                 <motion.div
                   key={cat.id}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.14, ease: FAST_EASE }}
+                  initial={{ opacity: 0, scale: isLowEndDevice ? 0.86 : 0.74, y: isLowEndDevice ? 14 : 26 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={
+                    isLowEndDevice
+                      ? { duration: 0.25, ease: FAST_EASE, delay: 0.03 + idx * 0.05 }
+                      : { type: 'spring', stiffness: 430, damping: 17, mass: 0.7, delay: 0.04 + idx * 0.06 }
+                  }
                   onClick={() => {
                     playSound('pop', soundEnabled);
                     setExclusiveCategory(cat.id);
@@ -973,16 +977,21 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </div>
 
             <div className="sapro-folder-grid">
-              {currentSubFolders.map((sf) => {
+              {currentSubFolders.map((sf, idx) => {
                 const displayTitle = isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title;
                 const standardDpImage = resolveSubFolderDpImage(sf);
+                const cappedIdx = Math.min(idx, 7);
 
                 return (
                   <motion.div
                     key={sf.id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.14, ease: FAST_EASE }}
+                    initial={{ opacity: 0, scale: isLowEndDevice ? 0.86 : 0.74, y: isLowEndDevice ? 14 : 26 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    transition={
+                      isLowEndDevice
+                        ? { duration: 0.25, ease: FAST_EASE, delay: 0.03 + cappedIdx * 0.045 }
+                        : { type: 'spring', stiffness: 430, damping: 17, mass: 0.7, delay: 0.04 + cappedIdx * 0.06 }
+                    }
                     onClick={() => handleSelectSubFolder(sf.id)}
                     className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer"
                   >
@@ -1518,7 +1527,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     );
   }
 
-  const isSudharshanUi = uiMode === 'sudharshan';
+  const isSudharshanUi = false;
 
   return (
     <div
@@ -1771,13 +1780,17 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               {[
                 { id: 'corn' as const, title: 'Porn', subtitle: 'Videos & Photos Archive', dp: EXCLUSIVE_VAULT_DPS.corn },
                 { id: 'leaks' as const, title: 'Leaks', subtitle: 'Exam Paper Leaks & Notes', dp: EXCLUSIVE_VAULT_DPS.leaks }
-              ].map((cat) => (
+              ].map((cat, idx) => (
                 <motion.div
                   key={cat.id}
                   data-cursor-target="card"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.14, ease: FAST_EASE }}
+                  initial={{ opacity: 0, scale: isLowEndDevice ? 0.86 : 0.74, y: isLowEndDevice ? 14 : 26 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={
+                    isLowEndDevice
+                      ? { duration: 0.25, ease: FAST_EASE, delay: 0.03 + idx * 0.05 }
+                      : { type: 'spring', stiffness: 430, damping: 17, mass: 0.7, delay: 0.04 + idx * 0.06 }
+                  }
                   onClick={() => {
                     playSound('pop', soundEnabled);
                     triggerHaptic('light', hapticsEnabled);
@@ -1858,16 +1871,21 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             </div>
 
             <div className="sapro-folder-grid">
-              {currentSubFolders.map((sf) => {
+              {currentSubFolders.map((sf, idx) => {
                 const displayTitle = isExclusiveSubject && sf.id === 'lecture' ? 'Videos' : sf.title;
                 const standardDpImage = resolveSubFolderDpImage(sf);
+                const cappedIdx = Math.min(idx, 7);
 
                 return (
                   <motion.div
                     key={sf.id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.14, ease: FAST_EASE }}
+                    initial={{ opacity: 0, scale: isLowEndDevice ? 0.86 : 0.74, y: isLowEndDevice ? 14 : 26 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    transition={
+                      isLowEndDevice
+                        ? { duration: 0.25, ease: FAST_EASE, delay: 0.03 + cappedIdx * 0.045 }
+                        : { type: 'spring', stiffness: 430, damping: 17, mass: 0.7, delay: 0.04 + cappedIdx * 0.06 }
+                    }
                     data-cursor-target="card"
                     onClick={() => handleSelectSubFolder(sf.id)}
                     className={`group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${

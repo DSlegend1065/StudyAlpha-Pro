@@ -26,6 +26,7 @@ import {
   getYouTubeThumbnail,
   resolveMediaUrl
 } from '../utils/driveUtils';
+import { resolveLiveVoiceApiBase } from '../utils/liveVoiceClient';
 
 export interface AiNotepadTargetOption {
   id: string;
@@ -473,10 +474,14 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
     setAnalysisSummary(null);
     playSound('pop', soundEnabled);
 
+    let parseTimer: number | null = null;
     try {
-      const response = await fetch('/api/ai/parse-notepad', {
+      const controller = new AbortController();
+      parseTimer = window.setTimeout(() => controller.abort(), 26000);
+      const response = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/parse-notepad`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           text: sourceText,
           targets: targets.map((t) => ({
@@ -493,6 +498,8 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
           defaultSubFolderId
         })
       });
+      window.clearTimeout(parseTimer);
+      parseTimer = null;
 
       const payload = (await response.json().catch(() => ({}))) as ParseApiResponse;
       if (!response.ok || !payload.ok) {
@@ -502,7 +509,7 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
       }
 
       const parsedRows = Array.isArray(payload.rows) ? payload.rows : [];
-      setAnalysisModel(payload.model || 'gemini-4-hydrogen');
+      setAnalysisModel(payload.model || 'gemini-3.1-flash-lite');
       setAnalysisSummary(
         payload.detectedSummary ||
           `AI prepared ${parsedRows.length} upload row${parsedRows.length === 1 ? '' : 's'}.`
@@ -546,10 +553,17 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
         );
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'AI notepad analysis failed.';
+      if (parseTimer !== null) window.clearTimeout(parseTimer);
+      const msg =
+        (err as Error)?.name === 'AbortError'
+          ? 'AI notepad scan timed out. Try scanning a smaller chunk or tap Analyze again.'
+          : err instanceof Error
+          ? err.message
+          : 'AI notepad analysis failed.';
       setErrorBanner(msg);
       showToast(msg, 'error');
     } finally {
+      if (parseTimer !== null) window.clearTimeout(parseTimer);
       setIsAnalyzing(false);
     }
   };
