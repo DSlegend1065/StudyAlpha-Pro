@@ -59,15 +59,240 @@ const HTTP_VAD_MIN_SPEECH_MS = 180;
 const HTTP_VAD_SILENCE_END_MS = 650;
 const HTTP_VAD_MAX_UTTERANCE_MS = 9500;
 
-/**
- * Resolves the API base URL for Live Voice & AI command routing.
- * Defaults to same-origin (''), or uses optional VITE_LIVE_VOICE_BACKEND_URL / VITE_API_BASE_URL
- * if a static deployment points to an external Node/Cloud Run backend.
- */
-export function resolveLiveVoiceApiBase(): string {
+const DEFAULT_FALLBACK_API_ORIGINS = [
+  'https://studyalphapro.netlify.app',
+  'https://studyalphapro1065.netlify.app',
+  'https://ais-pre-jcm5j7yfiwqrbp37btgim3-484179140346.asia-southeast1.run.app'
+];
+
+let cachedWorkingApiOrigin: string | null = null;
+let sameOriginApiUnavailableUntil = 0;
+
+function getExplicitConfiguredApiBase(): string {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
   const raw = (env?.VITE_LIVE_VOICE_BACKEND_URL || env?.VITE_API_BASE_URL || '').trim();
   return raw.replace(/\/+$/, '');
+}
+
+/**
+ * Returns true when running on a static-only host (like Wasmer static site, GitHub Pages, Firebase Hosting)
+ * that serves GET/HEAD static files only and returns HTTP 405/404/HTML for POST /api/* routes.
+ */
+export function isStaticOnlyHostingOrigin(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location.hostname || '').toLowerCase();
+  return (
+    host.endsWith('.wasmer.app') ||
+    host.endsWith('.wasmer.io') ||
+    host.endsWith('.github.io') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.web.app') ||
+    host.endsWith('.firebaseapp.com')
+  );
+}
+
+export function markSameOriginApiUnavailable(durationMs = 10 * 60 * 1000): void {
+  sameOriginApiUnavailableUntil = Date.now() + durationMs;
+  if (cachedWorkingApiOrigin === '') {
+    cachedWorkingApiOrigin = null;
+  }
+}
+
+export function getFallbackApiOrigins(): string[] {
+  const currentOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin.replace(/\/+$/, '').toLowerCase()
+      : '';
+  const explicit = getExplicitConfiguredApiBase();
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  const addOrigin = (raw: string) => {
+    const clean = raw.trim().replace(/\/+$/, '');
+    if (!clean) return;
+    const lower = clean.toLowerCase();
+    if (lower === currentOrigin || seen.has(lower)) return;
+    seen.add(lower);
+    out.push(clean);
+  };
+
+  if (explicit) addOrigin(explicit);
+  for (const fallback of DEFAULT_FALLBACK_API_ORIGINS) {
+    addOrigin(fallback);
+  }
+  return out;
+}
+
+export function getApiOriginCandidates(): string[] {
+  const explicit = getExplicitConfiguredApiBase();
+  const currentOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin.replace(/\/+$/, '').toLowerCase()
+      : '';
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+
+  const pushCandidate = (origin: string) => {
+    const normalized = origin.trim().replace(/\/+$/, '');
+    const key = normalized ? normalized.toLowerCase() : '__same_origin__';
+    if (normalized && normalized.toLowerCase() === currentOrigin) return;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push(normalized);
+  };
+
+  if (explicit) {
+    pushCandidate(explicit);
+  }
+  if (cachedWorkingApiOrigin !== null) {
+    if (cachedWorkingApiOrigin !== '' || Date.now() >= sameOriginApiUnavailableUntil) {
+      pushCandidate(cachedWorkingApiOrigin);
+    }
+  }
+  if (!isStaticOnlyHostingOrigin() && Date.now() >= sameOriginApiUnavailableUntil) {
+    pushCandidate('');
+  }
+  for (const fallback of DEFAULT_FALLBACK_API_ORIGINS) {
+    pushCandidate(fallback);
+  }
+  // Last-resort same-origin fallback if somehow all external candidates are unreachable
+  if (!seen.has('__same_origin__')) {
+    candidates.push('');
+  }
+
+  return candidates;
+}
+
+/**
+ * Resolves the active API base URL for Live Voice & AI command routing.
+ * Uses explicit VITE_LIVE_VOICE_BACKEND_URL / VITE_API_BASE_URL if set,
+ * caches the last verified working backend origin, uses same-origin ('') on live backends,
+ * and automatically routes static hosts (such as Wasmer) to a CORS-enabled Study Alpha Pro API origin.
+ */
+export function resolveLiveVoiceApiBase(): string {
+  const explicit = getExplicitConfiguredApiBase();
+  if (explicit) return explicit;
+  if (cachedWorkingApiOrigin !== null) {
+    if (cachedWorkingApiOrigin !== '' || Date.now() >= sameOriginApiUnavailableUntil) {
+      return cachedWorkingApiOrigin;
+    }
+  }
+  if (isStaticOnlyHostingOrigin() || Date.now() < sameOriginApiUnavailableUntil) {
+    return getFallbackApiOrigins()[0] || '';
+  }
+  return '';
+}
+
+/**
+ * Resilient API fetch helper that automatically recovers from HTTP 405 Method Not Allowed,
+ * HTTP 404, SPA text/html rewrites, and gateway errors on static hosts (e.g. Wasmer)
+ * by failing over across configured CORS-enabled API backends.
+ */
+export async function fetchApiWithFallback(
+  path: string,
+  init?: RequestInit,
+  options?: {
+    perOriginTimeoutMs?: number;
+  }
+): Promise<Response> {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const candidates = getApiOriginCandidates();
+  const callerSignal = init?.signal;
+  const perOriginTimeoutMs = options?.perOriginTimeoutMs ?? 0;
+
+  let bestFallbackResponse: Response | null = null;
+  let lastError: unknown = null;
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    if (callerSignal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+
+    const origin = candidates[i];
+    const url = origin ? `${origin}${normalizedPath}` : normalizedPath;
+    const isLast = i === candidates.length - 1;
+
+    let attemptCtrl: AbortController | null = null;
+    let attemptTimer: number | null = null;
+    let onCallerAbort: (() => void) | null = null;
+    let signalToUse: AbortSignal | undefined = callerSignal ?? undefined;
+
+    if (perOriginTimeoutMs > 0 && !isLast) {
+      attemptCtrl = new AbortController();
+      if (callerSignal) {
+        onCallerAbort = () => attemptCtrl?.abort();
+        callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+      if (typeof window !== 'undefined') {
+        attemptTimer = window.setTimeout(() => attemptCtrl?.abort(), perOriginTimeoutMs);
+      }
+      signalToUse = attemptCtrl.signal;
+    }
+
+    try {
+      const resp = await fetch(url, {
+        ...init,
+        mode: origin ? 'cors' : init?.mode,
+        signal: signalToUse
+      });
+
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      const isHtmlRewrite = ct.includes('text/html');
+      const isStaticHostRejection =
+        resp.status === 405 || resp.status === 404 || isHtmlRewrite;
+      const isRetryableBackendDown =
+        resp.status === 502 || resp.status === 503 || resp.status === 504;
+
+      if (origin === '' && isStaticHostRejection) {
+        markSameOriginApiUnavailable();
+      }
+
+      if (resp.ok && !isHtmlRewrite) {
+        cachedWorkingApiOrigin = origin;
+        return resp;
+      }
+
+      // A real non-retryable JSON API response (e.g. 400 validation or 429 rate-limit)
+      if (!isStaticHostRejection && !isRetryableBackendDown && !isHtmlRewrite) {
+        cachedWorkingApiOrigin = origin;
+        return resp;
+      }
+
+      // Preserve the most informative response (prefer JSON 503/500 over raw 405/404/HTML)
+      if (
+        !bestFallbackResponse ||
+        ((bestFallbackResponse.status === 405 ||
+          bestFallbackResponse.status === 404 ||
+          (bestFallbackResponse.headers.get('content-type') || '').toLowerCase().includes('text/html')) &&
+          !isStaticHostRejection)
+      ) {
+        bestFallbackResponse = resp;
+      }
+
+      if (isLast) {
+        return bestFallbackResponse || resp;
+      }
+    } catch (err) {
+      if (callerSignal?.aborted) {
+        throw err;
+      }
+      lastError = err;
+      if (isLast) {
+        if (bestFallbackResponse) return bestFallbackResponse;
+        throw err;
+      }
+    } finally {
+      if (attemptTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(attemptTimer);
+      }
+      if (callerSignal && onCallerAbort) {
+        callerSignal.removeEventListener('abort', onCallerAbort);
+      }
+    }
+  }
+
+  if (bestFallbackResponse) return bestFallbackResponse;
+  throw lastError instanceof Error ? lastError : new Error('AI backend is currently unreachable.');
 }
 
 function buildWebSocketUrl(apiBase: string, wsPath: string): string {
@@ -774,7 +999,19 @@ export class LiveVoiceClient {
   private async probeLiveVoiceStatus(apiBase: string): Promise<LiveVoiceStatusProbe> {
     const first = await this.probeLiveVoiceStatusOnce(apiBase, 4500);
     if (first.isJsonBackend) {
+      cachedWorkingApiOrigin = apiBase;
       return first;
+    }
+    if (apiBase === '') {
+      markSameOriginApiUnavailable();
+    }
+    for (const fallbackOrigin of getFallbackApiOrigins()) {
+      if (fallbackOrigin === apiBase) continue;
+      const probe = await this.probeLiveVoiceStatusOnce(fallbackOrigin, 4000);
+      if (probe.isJsonBackend) {
+        cachedWorkingApiOrigin = fallbackOrigin;
+        return probe;
+      }
     }
     return this.probeLiveVoiceStatusOnce(apiBase, 3500);
   }

@@ -68,7 +68,7 @@ import {
   AdminAvatarVariant
 } from '../components/AdminCustomAvatar';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
-import { resolveLiveVoiceApiBase } from '../utils/liveVoiceClient';
+import { fetchApiWithFallback } from '../utils/liveVoiceClient';
 import {
   extractDriveFileId,
   extractYouTubeId,
@@ -475,9 +475,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     try {
       const controller = new AbortController();
       timer = window.setTimeout(() => controller.abort(), 8000);
-      const resp = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/manager-status`, {
+      const resp = await fetchApiWithFallback('/api/ai/manager-status', {
         signal: controller.signal
-      });
+      }, { perOriginTimeoutMs: 4500 });
       window.clearTimeout(timer);
       timer = null;
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
@@ -510,7 +510,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       ).length;
       const controller = new AbortController();
       timer = window.setTimeout(() => controller.abort(), 20000);
-      const resp = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/admin-analyze`, {
+      const resp = await fetchApiWithFallback('/api/ai/admin-analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -519,7 +519,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
           driveMaterialsCount: driveCount,
           nonDriveMaterialsCount: Math.max(0, studyMaterials.length - driveCount)
         })
-      });
+      }, { perOriginTimeoutMs: 9000 });
       window.clearTimeout(timer);
       timer = null;
       const ct = (resp.headers.get('content-type') || '').toLowerCase();

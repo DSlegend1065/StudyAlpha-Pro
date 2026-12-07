@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth';
 import { auth, defaultAuthDomain, sameOriginAuthProxyVerified } from '../firebase/config';
 import { getStoredWorkerBaseUrl } from './streamingConfigService';
+import { getFallbackApiOrigins, isStaticOnlyHostingOrigin } from '../utils/liveVoiceClient';
 
 export const DEFAULT_DRIVE_GMAIL = 'naikkabita40@gmail.com';
 
@@ -885,35 +886,52 @@ export async function resolveTsSeekPoint(
   if (options?.resourceKey) params.set('rk', options.resourceKey);
   if (options?.ticket) params.set('ticket', options.ticket);
 
-  try {
-    const resp = await fetch(`/api/drive/ts-seek?${params.toString()}`, {
-      signal: options?.signal
-    });
-    const ct = (resp.headers.get('content-type') || '').toLowerCase();
-    if (resp.ok && ct.includes('application/json')) {
-      const data = (await resp.json()) as TsSeekPointResult;
-      if (data?.ok) return data;
+  const shouldTrySameOriginTs =
+    !isStaticOnlyHostingOrigin() && Date.now() >= sameOriginDriveResolveUnavailableUntil;
+
+  if (shouldTrySameOriginTs) {
+    try {
+      const resp = await fetch(`/api/drive/ts-seek?${params.toString()}`, {
+        signal: options?.signal
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.ok && ct.includes('application/json')) {
+        const data = (await resp.json()) as TsSeekPointResult;
+        if (data?.ok) return data;
+      } else if (resp.status === 404 || resp.status === 405 || ct.includes('text/html')) {
+        markSameOriginDriveBackendUnavailable();
+      }
+    } catch {
+      if (options?.signal?.aborted) return null;
+      // Fall through to configured Worker / fallback API endpoint if available
     }
-  } catch {
-    if (options?.signal?.aborted) return null;
-    // Fall through to configured Worker endpoint if available
   }
 
   if (options?.signal?.aborted) return null;
 
   const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
-  if (workerBase) {
+  const remoteBases: string[] = [];
+  if (workerBase) remoteBases.push(workerBase);
+  if (cachedWorkingDriveApiOrigin && !remoteBases.includes(cachedWorkingDriveApiOrigin)) {
+    remoteBases.push(cachedWorkingDriveApiOrigin);
+  }
+  for (const origin of getFallbackApiOrigins()) {
+    if (!remoteBases.includes(origin)) remoteBases.push(origin);
+  }
+
+  for (const remoteBase of remoteBases) {
+    if (options?.signal?.aborted) return null;
     try {
-      const workerParams = new URLSearchParams({
+      const remoteParams = new URLSearchParams({
         id: cleanId,
         targetSec: String(Math.max(0, targetSec))
       });
-      if (options?.resourceKey) workerParams.set('rk', options.resourceKey);
+      if (options?.resourceKey) remoteParams.set('rk', options.resourceKey);
       const token = await getAccessToken();
       if (options?.signal?.aborted) return null;
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
-      const resp = await fetch(`${workerBase}/api/drive/ts-seek?${workerParams.toString()}`, {
+      const resp = await fetch(`${remoteBase}/api/drive/ts-seek?${remoteParams.toString()}`, {
         mode: 'cors',
         headers,
         signal: options?.signal
@@ -921,10 +939,10 @@ export async function resolveTsSeekPoint(
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       if (resp.ok && ct.includes('application/json')) {
         const data = (await resp.json()) as TsSeekPointResult;
-        return data?.ok ? data : null;
+        if (data?.ok) return data;
       }
     } catch {
-      return null;
+      if (options?.signal?.aborted) return null;
     }
   }
 
@@ -937,12 +955,19 @@ export async function fetchTsSeekResultMeta(
 ): Promise<TsSeekPointResult | null> {
   const cleanId = (seekId || '').trim();
   if (!cleanId || signal?.aborted) return null;
+  const baseOrigin =
+    cachedWorkingDriveApiOrigin ||
+    (isStaticOnlyHostingOrigin() || Date.now() < sameOriginDriveResolveUnavailableUntil
+      ? getFallbackApiOrigins()[0] || ''
+      : '');
+  const metaUrl = `${baseOrigin}/api/drive/ts-seek-meta?seekId=${encodeURIComponent(cleanId)}`;
   try {
-    const resp = await fetch(
-      `/api/drive/ts-seek-meta?seekId=${encodeURIComponent(cleanId)}`,
-      { signal }
-    );
-    if (!resp.ok) return null;
+    const resp = await fetch(metaUrl, {
+      mode: baseOrigin ? 'cors' : undefined,
+      signal
+    });
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!resp.ok || !ct.includes('application/json')) return null;
     const data = (await resp.json()) as TsSeekPointResult;
     return data?.ok ? data : null;
   } catch {
@@ -1051,17 +1076,18 @@ export function prefetchDriveVideoResolve(
 
 let sameOriginDriveResolveUnavailableUntil = 0;
 let sameOriginDriveResolveConfirmedAvailable = false;
+let cachedWorkingDriveApiOrigin: string | null = null;
 
 function isLikelyStaticClientHost(): boolean {
   if (typeof window === 'undefined') return false;
+  if (isStaticOnlyHostingOrigin()) return true;
   const host = (window.location.hostname || '').toLowerCase();
-  return (
-    host.endsWith('.netlify.app') ||
-    host.endsWith('.github.io') ||
-    host.endsWith('.pages.dev') ||
-    host.endsWith('.web.app') ||
-    host.endsWith('.firebaseapp.com')
-  );
+  return host.endsWith('.netlify.app');
+}
+
+export function markSameOriginDriveBackendUnavailable(durationMs = 5 * 60 * 1000): void {
+  sameOriginDriveResolveConfirmedAvailable = false;
+  sameOriginDriveResolveUnavailableUntil = Date.now() + durationMs;
 }
 
 export function isSameOriginDriveBackendLikelyAvailable(): boolean {
@@ -1073,7 +1099,7 @@ export function isSameOriginDriveBackendLikelyAvailable(): boolean {
 /**
  * Backend API pipeline:
  * 1. Sends clicked link (any Drive format) + optional in-memory Google Drive OAuth Bearer token
- * 2. Backend (or configured Cloudflare Worker fallback) extracts fileId/resourceKey and verifies video
+ * 2. Backend (or configured Cloudflare Worker / CORS fallback API) extracts fileId/resourceKey and verifies video
  * 3. Returns ready HTTP 206 byte-range streamUrl + OnlinePlayer embed URLs (with 0ms cache & inflight deduplication)
  */
 export async function resolveDriveVideoViaBackend(
@@ -1101,11 +1127,12 @@ export async function resolveDriveVideoViaBackend(
     }
 
     const workerBase = (options?.workerBaseUrl || getStoredWorkerBaseUrl() || '').replace(/\/+$/, '');
-    const skipSameOriginForWorker = Boolean(
-      workerBase && isLikelyStaticClientHost() && !sameOriginDriveResolveConfirmedAvailable
+    const skipSameOriginForStatic = Boolean(
+      (isStaticOnlyHostingOrigin() || (workerBase && isLikelyStaticClientHost())) &&
+        !sameOriginDriveResolveConfirmedAvailable
     );
     const shouldTrySameOrigin =
-      !skipSameOriginForWorker && Date.now() >= sameOriginDriveResolveUnavailableUntil;
+      !skipSameOriginForStatic && Date.now() >= sameOriginDriveResolveUnavailableUntil;
     if (shouldTrySameOrigin) {
       const sameOriginCtrl = new AbortController();
       const sameOriginTimer =
@@ -1140,50 +1167,69 @@ export async function resolveDriveVideoViaBackend(
             return data;
           }
         } else if (resp.status === 404 || resp.status === 405 || ct.includes('text/html')) {
-          // Static host (e.g. Netlify) without Node Express backend -> skip same-origin for 5 minutes
-          sameOriginDriveResolveUnavailableUntil = Date.now() + 5 * 60 * 1000;
+          // Static host (e.g. Wasmer) without Node Express backend -> skip same-origin for 5 minutes
+          markSameOriginDriveBackendUnavailable();
         }
       } catch {
         if (sameOriginTimer !== null) window.clearTimeout(sameOriginTimer);
-        // Fall through cleanly to configured Cloudflare Worker resolver if available
+        // Fall through cleanly to configured Cloudflare Worker / fallback API resolver
       }
     }
 
-    if (workerBase) {
-      const workerCtrl = new AbortController();
-      const workerTimer =
+    const remoteOrigins: Array<{ base: string; isWorker: boolean }> = [];
+    const seenOrigins = new Set<string>();
+    const addRemoteOrigin = (rawOrigin: string, isWorker: boolean) => {
+      const normalized = rawOrigin.trim().replace(/\/+$/, '');
+      if (!normalized) return;
+      const lower = normalized.toLowerCase();
+      if (seenOrigins.has(lower)) return;
+      seenOrigins.add(lower);
+      remoteOrigins.push({ base: normalized, isWorker });
+    };
+
+    if (workerBase) addRemoteOrigin(workerBase, true);
+    if (cachedWorkingDriveApiOrigin) addRemoteOrigin(cachedWorkingDriveApiOrigin, false);
+    for (const fallbackOrigin of getFallbackApiOrigins()) {
+      addRemoteOrigin(fallbackOrigin, false);
+    }
+
+    for (const { base, isWorker } of remoteOrigins) {
+      const remoteCtrl = new AbortController();
+      const remoteTimer =
         typeof window !== 'undefined'
-          ? window.setTimeout(() => workerCtrl.abort(), 5000)
+          ? window.setTimeout(() => remoteCtrl.abort(), 5500)
           : null;
       try {
-        const resp = await fetch(`${workerBase}/api/drive/resolve`, {
+        const resp = await fetch(`${base}/api/drive/resolve`, {
           method: 'POST',
           mode: 'cors',
           headers,
           body: JSON.stringify({ url: cleanUrl }),
-          signal: workerCtrl.signal
+          signal: remoteCtrl.signal
         });
-        if (workerTimer !== null) window.clearTimeout(workerTimer);
+        if (remoteTimer !== null) window.clearTimeout(remoteTimer);
         const ct = (resp.headers.get('content-type') || '').toLowerCase();
-        if (!ct.includes('application/json')) return null;
+        if (!ct.includes('application/json')) continue;
         const data = (await resp.json()) as BackendDriveResolveResult;
-        if (!resp.ok || !data?.ok) return null;
+        if (!resp.ok || !data?.ok) continue;
         const resolvedStream =
           data.streamUrl && data.streamUrl.startsWith('/')
-            ? `${workerBase}${data.streamUrl}`
+            ? `${base}${data.streamUrl}`
             : data.absoluteStreamUrl || data.streamUrl;
-        if (!resolvedStream) return null;
+        if (!resolvedStream) continue;
+        if (!isWorker) {
+          cachedWorkingDriveApiOrigin = base;
+        }
         const normalized: BackendDriveResolveResult = {
           ...data,
-          supportsTranscode: false,
+          supportsTranscode: isWorker ? false : Boolean(data.supportsTranscode),
           streamUrl: resolvedStream,
           absoluteStreamUrl: data.absoluteStreamUrl || resolvedStream
         };
         storeDriveResolveCache(cacheKey, normalized);
         return normalized;
       } catch {
-        if (workerTimer !== null) window.clearTimeout(workerTimer);
-        return null;
+        if (remoteTimer !== null) window.clearTimeout(remoteTimer);
       }
     }
 

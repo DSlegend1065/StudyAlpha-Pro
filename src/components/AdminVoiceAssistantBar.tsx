@@ -15,7 +15,7 @@ import {
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   LiveVoiceClient,
-  resolveLiveVoiceApiBase,
+  fetchApiWithFallback,
   type LiveVoiceName,
   type LiveVoiceOptionItem,
   type LiveVoiceStatus
@@ -137,10 +137,9 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
 
   useEffect(() => {
     let active = true;
-    const apiBase = resolveLiveVoiceApiBase();
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 6000);
-    fetch(`${apiBase}/api/ai/live-voices`, { signal: controller.signal })
+    fetchApiWithFallback('/api/ai/live-voices', { signal: controller.signal }, { perOriginTimeoutMs: 4000 })
       .then((r) => {
         const ct = (r.headers.get('content-type') || '').toLowerCase();
         return r.ok && ct.includes('application/json') ? r.json() : null;
@@ -182,10 +181,9 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
     setErrorMessage(null);
     let timer: number | null = null;
     try {
-      const apiBase = resolveLiveVoiceApiBase();
       const controller = new AbortController();
       timer = window.setTimeout(() => controller.abort(), 14000);
-      const resp = await fetch(`${apiBase}/api/ai/admin-voice-select`, {
+      const resp = await fetchApiWithFallback('/api/ai/admin-voice-select', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -194,7 +192,7 @@ export const AdminVoiceAssistantBar: React.FC<AdminVoiceAssistantBarProps> = ({
           targets,
           subFolders
         })
-      });
+      }, { perOriginTimeoutMs: 8000 });
       window.clearTimeout(timer);
       timer = null;
       const ct = (resp.headers.get('content-type') || '').toLowerCase();

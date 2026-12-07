@@ -166,6 +166,72 @@ function computeDeterministicGlitchDiagnosis(category: string, message: string) 
 const app = express();
 app.disable('x-powered-by');
 app.set('etag', 'weak');
+
+const EXTRA_ALLOWED_CORS_ORIGINS = new Set(
+  String(process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+function isTrustedCrossOrigin(origin: string): boolean {
+  const clean = (origin || '').trim().toLowerCase();
+  if (!clean) return false;
+  if (EXTRA_ALLOWED_CORS_ORIGINS.has(clean)) return true;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.wasmer.app') ||
+      host.endsWith('.wasmer.io') ||
+      host.endsWith('.netlify.app') ||
+      host.endsWith('.run.app') ||
+      host.endsWith('.pages.dev') ||
+      host.endsWith('.github.io') ||
+      host.endsWith('.web.app') ||
+      host.endsWith('.firebaseapp.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+app.use('/api', (req, res, next) => {
+  const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  const hasAuthHeader = Boolean(req.headers.authorization);
+  const isAuthSessionRoute = req.path === '/drive/stream-session';
+
+  if (reqOrigin) {
+    if (isAuthSessionRoute || hasAuthHeader) {
+      if (isTrustedCrossOrigin(reqOrigin)) {
+        res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+        res.setHeader('Vary', 'Origin');
+      }
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, Range, X-Requested-With'
+    );
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Drive-File-Name, X-Drive-Total-Bytes, X-Drive-Is-Ts, X-Ts-Seek-Start-Sec, X-Ts-Seek-Start-Byte'
+    );
+    res.setHeader('Access-Control-Max-Age', '86400');
+  }
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 const defaultJsonParser = express.json({ limit: '64kb' });
 app.use((req, res, next) => {
   if (

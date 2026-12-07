@@ -26,7 +26,7 @@ import {
   getYouTubeThumbnail,
   resolveMediaUrl
 } from '../utils/driveUtils';
-import { resolveLiveVoiceApiBase } from '../utils/liveVoiceClient';
+import { fetchApiWithFallback } from '../utils/liveVoiceClient';
 
 export interface AiNotepadTargetOption {
   id: string;
@@ -478,7 +478,7 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
     try {
       const controller = new AbortController();
       parseTimer = window.setTimeout(() => controller.abort(), 26000);
-      const response = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/parse-notepad`, {
+      const response = await fetchApiWithFallback('/api/ai/parse-notepad', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -497,7 +497,7 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
           defaultSubjectId,
           defaultSubFolderId
         })
-      });
+      }, { perOriginTimeoutMs: 12000 });
       window.clearTimeout(parseTimer);
       parseTimer = null;
 

@@ -1,5 +1,6 @@
 import { isCloudFileUrl } from './cloudFileStorage';
 import { extractDriveFileId, extractGoogleDriveResourceKey } from './driveUtils';
+import { resolveLiveVoiceApiBase } from './liveVoiceClient';
 
 // Remember whether the host provides the /api/pdf/stream proxy (static hosts serve index.html)
 let backendPdfProxyState: boolean | null = null;
@@ -81,6 +82,7 @@ export function buildPdfStreamProxyUrl(
   const clean = (rawUrl || '').trim();
   if (!clean || isCloudFileUrl(clean) || /\/folders\//i.test(clean)) return '';
 
+  const apiBase = resolveLiveVoiceApiBase();
   const driveId = (options?.fileId || extractDriveFileId(clean) || '').trim();
   if (driveId) {
     const docType = extractGoogleDocKind(clean);
@@ -90,14 +92,14 @@ export function buildPdfStreamProxyUrl(
     if (options?.ticket?.trim()) params.set('ticket', options.ticket.trim());
     if (options?.download) params.set('download', '1');
     if (options?.filename?.trim()) params.set('filename', options.filename.trim());
-    return `/api/pdf/stream?${params.toString()}`;
+    return `${apiBase}/api/pdf/stream?${params.toString()}`;
   }
 
   if (/^https?:\/\//i.test(clean)) {
     const params = new URLSearchParams({ url: clean });
     if (options?.download) params.set('download', '1');
     if (options?.filename?.trim()) params.set('filename', options.filename.trim());
-    return `/api/pdf/stream?${params.toString()}`;
+    return `${apiBase}/api/pdf/stream?${params.toString()}`;
   }
 
   return '';
@@ -115,6 +117,7 @@ export function buildPdfMetaProxyUrl(
   const clean = (rawUrl || '').trim();
   if (!clean || isCloudFileUrl(clean) || /\/folders\//i.test(clean)) return '';
 
+  const apiBase = resolveLiveVoiceApiBase();
   const driveId = (options?.fileId || extractDriveFileId(clean) || '').trim();
   if (driveId) {
     const docType = extractGoogleDocKind(clean);
@@ -122,12 +125,12 @@ export function buildPdfMetaProxyUrl(
     const params = new URLSearchParams({ id: driveId, docType });
     if (rk) params.set('rk', rk);
     if (options?.ticket?.trim()) params.set('ticket', options.ticket.trim());
-    return `/api/pdf/meta?${params.toString()}`;
+    return `${apiBase}/api/pdf/meta?${params.toString()}`;
   }
 
   if (/^https?:\/\//i.test(clean)) {
     const params = new URLSearchParams({ url: clean });
-    return `/api/pdf/meta?${params.toString()}`;
+    return `${apiBase}/api/pdf/meta?${params.toString()}`;
   }
 
   return '';

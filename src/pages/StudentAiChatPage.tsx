@@ -29,7 +29,7 @@ import { useStudy } from '../context/StudyContext';
 import type { LiveClass } from '../types';
 import { subscribeToLiveClasses } from '../utils/liveClassroomService';
 import { buildYukiStudyAlphaProCatalog } from '../utils/yukiAppContextBuilder';
-import { resolveLiveVoiceApiBase } from '../utils/liveVoiceClient';
+import { fetchApiWithFallback } from '../utils/liveVoiceClient';
 import { YukiLiveAvatar, type YukiAvatarState, type YukiEmotion } from '../components/YukiLiveAvatar';
 import { YukiLiveBlurBackdrop } from '../components/YukiLiveBlurBackdrop';
 import { YukiBottomVoiceWave } from '../components/YukiBottomVoiceWave';
@@ -832,12 +832,12 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       try {
         const ttsController = new AbortController();
         ttsTimer = window.setTimeout(() => ttsController.abort(), 10000);
-        const res = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/yuki-tts`, {
+        const res = await fetchApiWithFallback('/api/ai/yuki-tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: ttsController.signal,
           body: JSON.stringify({ text: cleaned, mood })
-        });
+        }, { perOriginTimeoutMs: 7000 });
         window.clearTimeout(ttsTimer);
         ttsTimer = null;
         const data = await res.json().catch(() => ({}));
@@ -999,7 +999,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       try {
         const imgController = new AbortController();
         imgTimer = window.setTimeout(() => imgController.abort(), 25000);
-        const res = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/yuki-generate-image`, {
+        const res = await fetchApiWithFallback('/api/ai/yuki-generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: imgController.signal,
@@ -1008,7 +1008,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             userId: effectiveUserId,
             aspectRatio: '1:1'
           })
-        });
+        }, { perOriginTimeoutMs: 14000 });
         window.clearTimeout(imgTimer);
         imgTimer = null;
         const data = await res.json().catch(() => ({}));
@@ -1217,7 +1217,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       };
 
       try {
-        const response = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/student-chat`, {
+        const response = await fetchApiWithFallback('/api/ai/student-chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
@@ -1240,7 +1240,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             voiceConversation: isVoiceTurn,
             userName: activeUserName || authUser?.displayName?.split(' ')[0] || undefined
           })
-        });
+        }, { perOriginTimeoutMs: 12000 });
 
         const contentType = (response.headers.get('content-type') || '').toLowerCase();
         if (!response.ok || !response.body) {
@@ -1250,14 +1250,16 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           throw new Error(
             (errJson as { message?: string })?.message ||
               (response.status === 503
-                ? 'GEMINI_API_KEY is missing in Netlify Environment Variables. Please add it and redeploy.'
+                ? 'AI backend API key is not configured on the active server.'
+                : response.status === 405
+                ? 'Static hosting blocked POST /api/ai/student-chat and fallback AI servers were unreachable.'
                 : `Yuki could not respond right now (HTTP ${response.status}).`)
           );
         }
 
         if (contentType.includes('text/html')) {
           throw new Error(
-            'AI chat API route returned HTML instead of SSE stream. Make sure Netlify Edge Functions are enabled and redeploy.'
+            'AI chat API route returned HTML instead of a live AI stream. Please retry in a moment.'
           );
         }
 
@@ -1595,7 +1597,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             const base64DataUrl = await blobToBase64DataUrl(audioBlob);
             const transcribeController = new AbortController();
             transcribeTimer = window.setTimeout(() => transcribeController.abort(), 14000);
-            const res = await fetch(`${resolveLiveVoiceApiBase()}/api/ai/yuki-transcribe`, {
+            const res = await fetchApiWithFallback('/api/ai/yuki-transcribe', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               signal: transcribeController.signal,
@@ -1604,7 +1606,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                 mimeType,
                 language
               })
-            });
+            }, { perOriginTimeoutMs: 9000 });
             window.clearTimeout(transcribeTimer);
             transcribeTimer = null;
             const data = await res.json().catch(() => ({}));
