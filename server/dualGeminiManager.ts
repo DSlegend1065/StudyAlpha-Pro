@@ -108,15 +108,28 @@ function recordEvent(pipeline: string, detail: string, ok: boolean): void {
   }
 }
 
+function resolveConfiguredGeminiKey(): string {
+  const raw = String(
+    process.env.GEMINI_API_KEY ||
+      process.env.GOOGLE_GEMINI_API_KEY ||
+      process.env.GOOGLE_API_KEY ||
+      process.env.API_KEY ||
+      ''
+  ).trim();
+  const cleaned = raw.replace(/^["'`\s]+|["'`\s]+$/g, '');
+  if (!cleaned || cleaned.toLowerCase().includes('placeholder')) return '';
+  return cleaned;
+}
+
 export function isGeminiConfigured(): boolean {
-  return Boolean((process.env.GEMINI_API_KEY || '').trim());
+  return Boolean(resolveConfiguredGeminiKey());
 }
 
 let cachedGenAIClient: GoogleGenAI | null = null;
 let cachedGenAIApiKey = '';
 
 function createGenAIClient(): GoogleGenAI {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = resolveConfiguredGeminiKey();
   if (!apiKey) {
     throw new GeminiManagerError(
       'GEMINI_API_KEY is not configured. Add a valid key in Settings > Secrets.',

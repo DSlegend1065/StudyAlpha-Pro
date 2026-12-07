@@ -59,12 +59,6 @@ const HTTP_VAD_MIN_SPEECH_MS = 180;
 const HTTP_VAD_SILENCE_END_MS = 650;
 const HTTP_VAD_MAX_UTTERANCE_MS = 9500;
 
-const DEFAULT_FALLBACK_API_ORIGINS = [
-  'https://studyalphapro.netlify.app',
-  'https://studyalphapro1065.netlify.app',
-  'https://ais-pre-jcm5j7yfiwqrbp37btgim3-484179140346.asia-southeast1.run.app'
-];
-
 let cachedWorkingApiOrigin: string | null = null;
 let sameOriginApiUnavailableUntil = 0;
 
@@ -75,15 +69,13 @@ function getExplicitConfiguredApiBase(): string {
 }
 
 /**
- * Returns true when running on a static-only host (like Wasmer static site, GitHub Pages, Firebase Hosting)
- * that serves GET/HEAD static files only and returns HTTP 405/404/HTML for POST /api/* routes.
+ * Returns true only for pure static-file hosts (GitHub Pages, Cloudflare Pages, Firebase Hosting)
+ * that cannot execute server.ts. Wasmer Edge runs the full Node.js Express server via Anybuild.
  */
 export function isStaticOnlyHostingOrigin(): boolean {
   if (typeof window === 'undefined') return false;
   const host = (window.location.hostname || '').toLowerCase();
   return (
-    host.endsWith('.wasmer.app') ||
-    host.endsWith('.wasmer.io') ||
     host.endsWith('.github.io') ||
     host.endsWith('.pages.dev') ||
     host.endsWith('.web.app') ||
@@ -91,7 +83,7 @@ export function isStaticOnlyHostingOrigin(): boolean {
   );
 }
 
-export function markSameOriginApiUnavailable(durationMs = 10 * 60 * 1000): void {
+export function markSameOriginApiUnavailable(durationMs = 60 * 1000): void {
   sameOriginApiUnavailableUntil = Date.now() + durationMs;
   if (cachedWorkingApiOrigin === '') {
     cachedWorkingApiOrigin = null;
@@ -104,23 +96,9 @@ export function getFallbackApiOrigins(): string[] {
       ? window.location.origin.replace(/\/+$/, '').toLowerCase()
       : '';
   const explicit = getExplicitConfiguredApiBase();
-  const seen = new Set<string>();
-  const out: string[] = [];
-
-  const addOrigin = (raw: string) => {
-    const clean = raw.trim().replace(/\/+$/, '');
-    if (!clean) return;
-    const lower = clean.toLowerCase();
-    if (lower === currentOrigin || seen.has(lower)) return;
-    seen.add(lower);
-    out.push(clean);
-  };
-
-  if (explicit) addOrigin(explicit);
-  for (const fallback of DEFAULT_FALLBACK_API_ORIGINS) {
-    addOrigin(fallback);
-  }
-  return out;
+  if (!explicit) return [];
+  if (explicit.toLowerCase() === currentOrigin) return [];
+  return [explicit];
 }
 
 export function getApiOriginCandidates(): string[] {
@@ -149,13 +127,9 @@ export function getApiOriginCandidates(): string[] {
       pushCandidate(cachedWorkingApiOrigin);
     }
   }
-  if (!isStaticOnlyHostingOrigin() && Date.now() >= sameOriginApiUnavailableUntil) {
+  if (!isStaticOnlyHostingOrigin()) {
     pushCandidate('');
   }
-  for (const fallback of DEFAULT_FALLBACK_API_ORIGINS) {
-    pushCandidate(fallback);
-  }
-  // Last-resort same-origin fallback if somehow all external candidates are unreachable
   if (!seen.has('__same_origin__')) {
     candidates.push('');
   }
@@ -166,19 +140,14 @@ export function getApiOriginCandidates(): string[] {
 /**
  * Resolves the active API base URL for Live Voice & AI command routing.
  * Uses explicit VITE_LIVE_VOICE_BACKEND_URL / VITE_API_BASE_URL if set,
- * caches the last verified working backend origin, uses same-origin ('') on live backends,
- * and automatically routes static hosts (such as Wasmer) to a CORS-enabled Study Alpha Pro API origin.
+ * otherwise uses same-origin ('') so Wasmer Node Express, Netlify Edge, and AI Studio
+ * all hit their own live backend directly with zero CORS overhead.
  */
 export function resolveLiveVoiceApiBase(): string {
   const explicit = getExplicitConfiguredApiBase();
   if (explicit) return explicit;
   if (cachedWorkingApiOrigin !== null) {
-    if (cachedWorkingApiOrigin !== '' || Date.now() >= sameOriginApiUnavailableUntil) {
-      return cachedWorkingApiOrigin;
-    }
-  }
-  if (isStaticOnlyHostingOrigin() || Date.now() < sameOriginApiUnavailableUntil) {
-    return getFallbackApiOrigins()[0] || '';
+    return cachedWorkingApiOrigin;
   }
   return '';
 }

@@ -22,6 +22,7 @@ const INSPECT_CACHE_MAX_ITEMS = 200;
 const MAX_REDIRECT_HOPS = 6;
 const MAX_HLS_PLAYLIST_BYTES = 512 * 1024;
 const MAX_HTML_PEEK_BYTES = 48 * 1024;
+const UPSTREAM_HEADER_TIMEOUT_MS = 14_000;
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -51,17 +52,35 @@ async function fetchWithValidatedRedirects(
     method: 'GET' | 'HEAD';
     headers: Record<string, string>;
     signal: AbortSignal;
+    headerTimeoutMs?: number;
   }
 ): Promise<{ response: globalThis.Response; finalUrl: URL } | null> {
   let currentUrl = initialUrl;
+  const timeoutMs = options.headerTimeoutMs ?? UPSTREAM_HEADER_TIMEOUT_MS;
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
-    const resp = await fetch(currentUrl.toString(), {
-      method: options.method,
-      redirect: 'manual',
-      headers: options.headers,
-      signal: options.signal
-    });
+    const hopCtrl = new AbortController();
+    const onParentAbort = () => hopCtrl.abort();
+    if (options.signal.aborted) return null;
+    options.signal.addEventListener('abort', onParentAbort, { once: true });
+    const headerTimer = setTimeout(() => hopCtrl.abort(), timeoutMs);
+
+    let resp: globalThis.Response;
+    try {
+      resp = await fetch(currentUrl.toString(), {
+        method: options.method,
+        redirect: 'manual',
+        headers: options.headers,
+        signal: hopCtrl.signal
+      });
+    } catch {
+      clearTimeout(headerTimer);
+      options.signal.removeEventListener('abort', onParentAbort);
+      return null;
+    }
+    clearTimeout(headerTimer);
+
     if (resp.status >= 300 && resp.status < 400) {
+      options.signal.removeEventListener('abort', onParentAbort);
       const location = resp.headers.get('location');
       try {
         await resp.body?.cancel();
@@ -81,6 +100,107 @@ async function fetchWithValidatedRedirects(
     return { response: resp, finalUrl: currentUrl };
   }
   return null;
+}
+
+async function fetchWithHotlinkRetry(
+  initialUrl: URL,
+  assertSafePublicHttpUrl: SafeUrlValidator,
+  options: {
+    method: 'GET' | 'HEAD';
+    headers: Record<string, string>;
+    signal: AbortSignal;
+    headerTimeoutMs?: number;
+  }
+): Promise<{ response: globalThis.Response; finalUrl: URL } | null> {
+  const primary = await fetchWithValidatedRedirects(initialUrl, assertSafePublicHttpUrl, options);
+  if (!primary) return null;
+
+  // Many external video CDNs block direct hotlinks with 403/401 unless same-origin Referer is sent
+  if (
+    (primary.response.status === 403 || primary.response.status === 401) &&
+    !options.headers.Referer &&
+    !options.signal.aborted
+  ) {
+    try {
+      await primary.response.body?.cancel();
+    } catch {}
+    const retryTarget = primary.finalUrl || initialUrl;
+    const retryHeaders: Record<string, string> = {
+      ...options.headers,
+      Referer: `${retryTarget.origin}/`,
+      Origin: retryTarget.origin
+    };
+    const retried = await fetchWithValidatedRedirects(initialUrl, assertSafePublicHttpUrl, {
+      ...options,
+      headers: retryHeaders
+    });
+    if (retried) return retried;
+  }
+
+  return primary;
+}
+
+function sniffMediaKindFromBytes(bytes: Uint8Array): {
+  kind: UrlInspectResult['detectedKind'] | null;
+  contentType?: string;
+} {
+  if (!bytes || bytes.byteLength < 8) return { kind: null };
+  // #EXTM3U HLS playlist
+  const headAscii = Buffer.from(bytes.subarray(0, Math.min(64, bytes.byteLength)))
+    .toString('utf8')
+    .trimStart();
+  if (headAscii.startsWith('#EXTM3U')) {
+    return { kind: 'hls', contentType: 'application/vnd.apple.mpegurl' };
+  }
+  // PDF (%PDF-)
+  if (headAscii.startsWith('%PDF-')) {
+    return { kind: 'pdf', contentType: 'application/pdf' };
+  }
+  // MP4 / MOV ISO BMFF ('ftyp' at bytes 4..7)
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return { kind: 'video', contentType: 'video/mp4' };
+  }
+  // WebM / Matroska EBML header (1A 45 DF A3)
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    return { kind: 'video', contentType: 'video/webm' };
+  }
+  // MPEG-TS sync bytes (0x47 every 188 bytes)
+  const maxTsOff = Math.min(564, bytes.byteLength - 377);
+  for (let off = 0; off <= maxTsOff; off++) {
+    if (bytes[off] === 0x47 && bytes[off + 188] === 0x47 && bytes[off + 376] === 0x47) {
+      return { kind: 'video', contentType: 'video/mp2t' };
+    }
+  }
+  return { kind: null };
+}
+
+function normalizeProxyContentType(
+  rawCt: string,
+  finalUrl: URL,
+  mediaHint?: string
+): string {
+  const clean = (rawCt || '').trim();
+  const lower = clean.split(';')[0].trim().toLowerCase();
+  if (lower && lower !== 'application/octet-stream' && lower !== 'binary/octet-stream') {
+    return clean;
+  }
+  const pathAndQuery = (finalUrl.pathname + finalUrl.search).toLowerCase();
+  if (/\.mp4(?:$|[?#&%])|\.m4v(?:$|[?#&%])/i.test(pathAndQuery)) return 'video/mp4';
+  if (/\.webm(?:$|[?#&%])/i.test(pathAndQuery)) return 'video/webm';
+  if (/\.mov(?:$|[?#&%])/i.test(pathAndQuery)) return 'video/quicktime';
+  if (/\.mkv(?:$|[?#&%])/i.test(pathAndQuery)) return 'video/x-matroska';
+  if (/\.ts(?:$|[?#&%])/i.test(pathAndQuery)) return 'video/mp2t';
+  if (/\.mp3(?:$|[?#&%])/i.test(pathAndQuery)) return 'audio/mpeg';
+  if (/\.m4a(?:$|[?#&%])/i.test(pathAndQuery)) return 'audio/mp4';
+  if (/\.pdf(?:$|[?#&%])/i.test(pathAndQuery)) return 'application/pdf';
+  if (mediaHint === 'video') return 'video/mp4';
+  return clean || 'application/octet-stream';
 }
 
 function parseFrameEmbedAllowed(headers: Headers): boolean {
@@ -184,7 +304,8 @@ function extractMetaFromHtmlSnippet(
     )?.[1] ||
     html.match(
       /<meta[^>]+content=["']([^"']{1,800})["'][^>]+property=["']og:video(?::secure_url|:url)?["']/i
-    )?.[1];
+    )?.[1] ||
+    html.match(/<(?:video|source)[^>]+src=["']([^"']{1,800}\.(?:mp4|webm|m3u8)(?:[?#][^"']*)?)["']/i)?.[1];
   if (ogVideo) {
     try {
       const resolvedVid = new URL(decodeHtmlEntities(ogVideo), baseUrl);
@@ -200,11 +321,11 @@ function extractMetaFromHtmlSnippet(
   return result;
 }
 
-async function readBoundedText(
+async function readBoundedBytes(
   body: ReadableStream<Uint8Array> | null,
   maxBytes: number
-): Promise<string> {
-  if (!body) return '';
+): Promise<Uint8Array> {
+  if (!body) return new Uint8Array(0);
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -225,7 +346,15 @@ async function readBoundedText(
       await reader.cancel();
     } catch {}
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+async function readBoundedText(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number
+): Promise<string> {
+  const buf = await readBoundedBytes(body, maxBytes);
+  return Buffer.from(buf).toString('utf8');
 }
 
 function rewriteHlsPlaylistUrls(playlistText: string, playlistUrl: URL): string {
@@ -293,11 +422,12 @@ export function registerUniversalUrlRoutes(
     req.on('close', () => abortCtrl.abort());
 
     try {
-      // Try fast HEAD first; fall back to small ranged GET if server blocks HEAD (405/403/501) or returns HTML
-      let fetched = await fetchWithValidatedRedirects(safeInitial, assertSafePublicHttpUrl, {
+      // Try fast HEAD first; fall back to small ranged GET if server blocks HEAD (405/403/501) or returns HTML/octet-stream
+      let fetched = await fetchWithHotlinkRetry(safeInitial, assertSafePublicHttpUrl, {
         method: 'HEAD',
         headers: { 'User-Agent': BROWSER_UA, Accept: '*/*' },
-        signal: abortCtrl.signal
+        signal: abortCtrl.signal,
+        headerTimeoutMs: 6500
       });
 
       let needsBodyPeek = false;
@@ -305,14 +435,17 @@ export function registerUniversalUrlRoutes(
         needsBodyPeek = true;
       } else {
         const headCt = (fetched.response.headers.get('content-type') || '').toLowerCase();
-        if (!headCt || headCt.includes('text/html') || headCt.includes('application/octet-stream')) {
+        if (!headCt || headCt.includes('text/html') || headCt.includes('application/octet-stream') || headCt.includes('binary/octet-stream')) {
           needsBodyPeek = true;
         }
       }
 
       let meta: { title?: string; thumbnailUrl?: string; mediaUrl?: string } = {};
+      let sniffedKind: UrlInspectResult['detectedKind'] | null = null;
+      let sniffedCt: string | undefined;
+
       if (needsBodyPeek) {
-        const getFetched = await fetchWithValidatedRedirects(
+        const getFetched = await fetchWithHotlinkRetry(
           fetched?.finalUrl || safeInitial,
           assertSafePublicHttpUrl,
           {
@@ -322,7 +455,8 @@ export function registerUniversalUrlRoutes(
               Accept: 'text/html,application/xhtml+xml,application/pdf,video/*,audio/*,image/*,*/*;q=0.8',
               Range: `bytes=0-${MAX_HTML_PEEK_BYTES - 1}`
             },
-            signal: abortCtrl.signal
+            signal: abortCtrl.signal,
+            headerTimeoutMs: 7000
           }
         );
         if (getFetched) {
@@ -345,6 +479,11 @@ export function registerUniversalUrlRoutes(
               return;
             }
             meta = extractMetaFromHtmlSnippet(snippet, getFetched.finalUrl);
+          } else if (!ct || ct.includes('application/octet-stream') || ct.includes('binary/octet-stream')) {
+            const peekBytes = await readBoundedBytes(getFetched.response.body, 4096);
+            const sniffed = sniffMediaKindFromBytes(peekBytes);
+            sniffedKind = sniffed.kind;
+            sniffedCt = sniffed.contentType;
           } else {
             try {
               await getFetched.response.body?.cancel();
@@ -358,11 +497,14 @@ export function registerUniversalUrlRoutes(
         return;
       }
 
-      const contentType = (fetched.response.headers.get('content-type') || '').trim();
+      const contentType = sniffedCt || (fetched.response.headers.get('content-type') || '').trim();
       const clHeader = fetched.response.headers.get('content-length');
       const contentLength = clHeader && /^\d+$/.test(clHeader) ? Number(clHeader) : null;
       const finalUrlStr = fetched.finalUrl.toString();
-      const detectedKind = classifyMimeAndUrl(contentType, finalUrlStr);
+      let detectedKind = sniffedKind || classifyMimeAndUrl(contentType, finalUrlStr);
+      if (detectedKind === 'html' && meta.mediaUrl) {
+        detectedKind = /\.m3u8(?:$|[?#&%])/i.test(meta.mediaUrl) ? 'hls' : 'video';
+      }
       const canEmbed =
         detectedKind !== 'html' ? true : parseFrameEmbedAllowed(fetched.response.headers);
 
@@ -408,7 +550,9 @@ export function registerUniversalUrlRoutes(
 
     const abortCtrl = new AbortController();
     req.on('close', () => abortCtrl.abort());
+    req.socket?.setNoDelay?.(true);
 
+    const mediaHint = String(req.query.hint || '').trim().toLowerCase();
     const forwardHeaders: Record<string, string> = {
       'User-Agent': BROWSER_UA,
       Accept: '*/*'
@@ -418,7 +562,7 @@ export function registerUniversalUrlRoutes(
     }
 
     try {
-      const fetched = await fetchWithValidatedRedirects(safeUrl, assertSafePublicHttpUrl, {
+      const fetched = await fetchWithHotlinkRetry(safeUrl, assertSafePublicHttpUrl, {
         method: req.method === 'HEAD' ? 'HEAD' : 'GET',
         headers: forwardHeaders,
         signal: abortCtrl.signal
@@ -447,8 +591,14 @@ export function registerUniversalUrlRoutes(
         return;
       }
 
+      const finalContentType = normalizeProxyContentType(
+        upstream.headers.get('content-type') || 'application/octet-stream',
+        fetched.finalUrl,
+        mediaHint
+      );
+
       res.status(upstream.status);
-      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
+      res.setHeader('Content-Type', finalContentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
       res.setHeader('Cache-Control', 'public, max-age=300');
@@ -465,6 +615,10 @@ export function registerUniversalUrlRoutes(
       if (req.method === 'HEAD' || !upstream.body) {
         res.end();
         return;
+      }
+
+      if (typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
       }
 
       const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
@@ -506,14 +660,20 @@ export function registerUniversalUrlRoutes(
 
     const abortCtrl = new AbortController();
     req.on('close', () => abortCtrl.abort());
+    req.socket?.setNoDelay?.(true);
+
+    const hlsHeaders: Record<string, string> = {
+      'User-Agent': BROWSER_UA,
+      Accept: '*/*'
+    };
+    if (typeof req.headers.range === 'string' && /^bytes=\d*-\d*(?:,\s*\d*-\d*)*$/i.test(req.headers.range)) {
+      hlsHeaders.Range = req.headers.range;
+    }
 
     try {
-      const fetched = await fetchWithValidatedRedirects(safeUrl, assertSafePublicHttpUrl, {
+      const fetched = await fetchWithHotlinkRetry(safeUrl, assertSafePublicHttpUrl, {
         method: 'GET',
-        headers: {
-          'User-Agent': BROWSER_UA,
-          Accept: '*/*'
-        },
+        headers: hlsHeaders,
         signal: abortCtrl.signal
       });
 
@@ -557,13 +717,20 @@ export function registerUniversalUrlRoutes(
       res.status(upstream.status);
       res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp2t');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
       res.setHeader('Cache-Control', 'public, max-age=120');
       const cl = upstream.headers.get('content-length');
       if (cl) res.setHeader('Content-Length', cl);
+      const cr = upstream.headers.get('content-range');
+      if (cr) res.setHeader('Content-Range', cr);
 
       if (!upstream.body) {
         res.end();
         return;
+      }
+
+      if (typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
       }
 
       const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);

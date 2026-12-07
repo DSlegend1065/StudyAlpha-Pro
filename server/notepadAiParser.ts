@@ -73,7 +73,13 @@ export class NotepadAiError extends Error {
 }
 
 function getSanitizedGeminiApiKey(): string {
-  const raw = String(process.env.GEMINI_API_KEY || '').trim();
+  const raw = String(
+    process.env.GEMINI_API_KEY ||
+      process.env.GOOGLE_GEMINI_API_KEY ||
+      process.env.GOOGLE_API_KEY ||
+      process.env.API_KEY ||
+      ''
+  ).trim();
   if (!raw) return '';
   const cleaned = raw.replace(/^["'`\s]+|["'`\s]+$/g, '');
   if (!cleaned || cleaned.toLowerCase().includes('placeholder')) return '';

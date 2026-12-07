@@ -1250,9 +1250,9 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           throw new Error(
             (errJson as { message?: string })?.message ||
               (response.status === 503
-                ? 'AI backend API key is not configured on the active server.'
+                ? 'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in your Wasmer app environment variables and redeploy.'
                 : response.status === 405
-                ? 'Static hosting blocked POST /api/ai/student-chat and fallback AI servers were unreachable.'
+                ? 'This site is still running in static-only mode (POST /api/ai/student-chat returned HTTP 405). Push the latest Anybuild config and redeploy on Wasmer so the Node.js server runs.'
                 : `Yuki could not respond right now (HTTP ${response.status}).`)
           );
         }

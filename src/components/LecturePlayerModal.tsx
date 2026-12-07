@@ -842,6 +842,17 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       ? media.openInNativeUrl || effectiveMaterialUrl
       : '';
 
+  const isConfirmedNonVideoHtml =
+    inspectedUrlMeta?.detectedKind === 'html' && !inspectedUrlMeta?.mediaUrl;
+
+  const isVideoIntentMaterial =
+    material.type === 'video' ||
+    isExclusiveFolderVideo ||
+    subFolderLower === 'lecture' ||
+    subFolderLower === 'corn' ||
+    subFolderLower === 'leaks' ||
+    subjectLower === 'marathon';
+
   const isExternalLinkMaterial =
     !isPhotoMaterial &&
     !isAudioMaterial &&
@@ -852,7 +863,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     !isHlsMedia &&
     media.type === 'external' &&
     !isDirectVideoFileUrl(effectiveMaterialUrl) &&
-    !isDirectDocumentFileUrl(effectiveMaterialUrl);
+    !isDirectDocumentFileUrl(effectiveMaterialUrl) &&
+    (!isVideoIntentMaterial || isConfirmedNonVideoHtml);
 
   const isDeclaredDocument =
     !isPhotoMaterial &&
@@ -1479,7 +1491,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           useExternalMediaProxy &&
           isSameOriginDriveBackendLikelyAvailable() &&
           /^https?:\/\//i.test(media.directStreamUrl)
-            ? `/api/media/proxy?url=${encodeURIComponent(media.directStreamUrl)}`
+            ? `/api/media/proxy?url=${encodeURIComponent(media.directStreamUrl)}&hint=video`
             : media.directStreamUrl;
       }
     } else if (media.type === 'gdrive' && extractedDriveFileId) {
@@ -1640,7 +1652,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       } else {
         nextSrc =
           useExternalMediaProxy && isSameOriginDriveBackendLikelyAvailable()
-            ? `/api/media/proxy?url=${encodeURIComponent(effectiveMaterialUrl)}`
+            ? `/api/media/proxy?url=${encodeURIComponent(effectiveMaterialUrl)}&hint=video`
             : effectiveMaterialUrl;
       }
     }
@@ -1834,20 +1846,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         },
         {
           enableWorker: false,
-          // Compact stash buffer flushes the first IDR frame immediately for all qualities (240p-1080p)
+          // Larger steady-state stash & lazyLoad windows prevent mid-lecture Drive connection churn and rebuffering
           enableStashBuffer: true,
           stashInitialSize: isQualityTranscodeStream
             ? 64 * 1024
             : slowNet
-            ? 64 * 1024
-            : 128 * 1024,
+            ? 96 * 1024
+            : 192 * 1024,
           // Never enable lazyLoad on live transcoded quality streams or offset seeks (non-rangeable continuous TS)
           lazyLoad: !isOffsetTsStream && !isQualityTranscodeStream,
-          lazyLoadMaxDuration: slowNet ? 28 : 95,
-          lazyLoadRecoverDuration: slowNet ? 10 : 35,
+          lazyLoadMaxDuration: slowNet ? 120 : 240,
+          lazyLoadRecoverDuration: slowNet ? 40 : 80,
           autoCleanupSourceBuffer: true,
-          autoCleanupMaxBackwardDuration: slowNet ? 24 : 60,
-          autoCleanupMinBackwardDuration: slowNet ? 10 : 20,
+          autoCleanupMaxBackwardDuration: slowNet ? 60 : 120,
+          autoCleanupMinBackwardDuration: slowNet ? 20 : 45,
           fixAudioTimestampGap: true,
           rangeLoadZeroStart: false
         }
@@ -2184,7 +2196,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        backBufferLength: 30
+        maxBufferLength: 60,
+        maxMaxBufferLength: 180,
+        maxBufferHole: 0.8,
+        backBufferLength: 45,
+        fragLoadingTimeOut: 20000,
+        manifestLoadingTimeOut: 15000,
+        fragLoadingMaxRetry: 4,
+        levelLoadingMaxRetry: 4
       });
       hlsPlayerRef.current = hls;
       hls.loadSource(directVideoSrc);
@@ -2529,8 +2548,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         setIsBuffering(false);
         return;
       }
-      // Allow at most 1 patience extension when buffer grows without playhead advancing (prevents infinite spinner!)
-      if (currentBufferedEnd > armedBufferedEnd + 0.25 && watchdogPatienceCountRef.current < 1) {
+      // Allow up to 3 patience extensions while buffer is actively downloading so brief dips don't nuke the stream
+      if (currentBufferedEnd > armedBufferedEnd + 0.25 && watchdogPatienceCountRef.current < 3) {
         watchdogPatienceCountRef.current += 1;
         armStallWatchdog();
         return;

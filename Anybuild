@@ -1,0 +1,27 @@
+# Wasmer Edge full-stack Node.js + Express + Vite configuration (https://anybuild.run)
+# Runs Vite production build (dist/) and serves the app + all /api/* routes via Express (server.ts).
+load("//anybuild/tools:node.bzl", "node_build", "node_config", "node_serve")
+
+config = node_config(
+    schema = 1,
+    commands = {
+        "build": "npm run build",
+        "start": "node server.ts",
+    },
+    node_build_command = "npm run build",
+    node_package_manager = "npm",
+    node_server = "express",
+    node_version = "24",
+    npm_version = "11",
+)
+
+build = node_build(config)
+
+node_serve(
+    config,
+    build,
+    name = "studyalpha",
+    env = {
+        "NODE_ENV": "production",
+    },
+)

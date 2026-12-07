@@ -56,7 +56,9 @@ export class StudentChatAiError extends Error {
 }
 
 function getSanitizedGeminiApiKey(): string {
-  const raw = String(process.env.GEMINI_API_KEY || '').trim();
+  const raw = String(
+    process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY || ''
+  ).trim();
   if (!raw) return '';
   const cleaned = raw.replace(/^["'`\s]+|["'`\s]+$/g, '');
   if (!cleaned || cleaned.toLowerCase().includes('placeholder')) return '';
@@ -533,29 +535,34 @@ export async function streamStudentBuddyChat(
     }
   }
 
-  // Final non-streaming unary safety fallback on gemini-3.1-flash-lite so Yuki ALWAYS responds
-  try {
-    if (signal?.aborted) return;
-    const unaryResp = await withTimeout(
-      ai.models.generateContent({
-        model: MODEL_YUKI_FAST,
-        contents: [{ role: 'user', parts: currentParts }],
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL }
-        }
-      }),
-      12000,
-      'unary fallback'
-    );
-    const unaryText = (unaryResp.text || '').trim();
-    if (unaryText) {
-      callbacks.onDelta(unaryText);
-      callbacks.onDone({ model: MODEL_YUKI_FAST });
-      return;
+  // Final non-streaming unary safety fallback so Yuki ALWAYS responds even across different key tiers
+  const unaryFallbackModels = [MODEL_YUKI_FAST, 'gemini-2.5-flash'];
+  for (const fallbackModel of unaryFallbackModels) {
+    try {
+      if (signal?.aborted) return;
+      const unaryResp = await withTimeout(
+        ai.models.generateContent({
+          model: fallbackModel,
+          contents: [{ role: 'user', parts: currentParts }],
+          config: {
+            systemInstruction,
+            ...(fallbackModel === MODEL_YUKI_FAST
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+              : {})
+          }
+        }),
+        12000,
+        `${fallbackModel} unary fallback`
+      );
+      const unaryText = (unaryResp.text || '').trim();
+      if (unaryText) {
+        callbacks.onDelta(unaryText);
+        callbacks.onDone({ model: fallbackModel });
+        return;
+      }
+    } catch (fallbackErr) {
+      lastErr = fallbackErr;
     }
-  } catch (fallbackErr) {
-    lastErr = fallbackErr;
   }
 
   throw mapGeminiError(lastErr, MODEL_YUKI_FAST);

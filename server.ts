@@ -372,10 +372,10 @@ const SAFE_CONFIRM_TOKEN_REGEX = /^[a-zA-Z0-9_.:\-+=~\/]{1,512}$/;
 const DRIVE_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_CONFIRM_HTML_BYTES = 256 * 1024;
-const INITIAL_DRIVE_CHUNK_SIZE_BYTES = 1 * 1024 * 1024; // 1 MB ultra-fast initial startup chunk
-const DRIVE_CHUNK_SIZE_BYTES = Math.floor(2.5 * 1024 * 1024); // 2.5 MB responsive chunk cap for fast far-away scrubbing
-const LOW_NET_INITIAL_CHUNK_SIZE_BYTES = 512 * 1024; // 512 KB instant startup on 2G/3G/Save-Data
-const LOW_NET_DRIVE_CHUNK_SIZE_BYTES = 1024 * 1024; // 1 MB range slices on low-connection devices
+const INITIAL_DRIVE_CHUNK_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB fast initial startup + moov atom
+const DRIVE_CHUNK_SIZE_BYTES = 8 * 1024 * 1024; // 8 MB steady-state chunks to cut Drive round-trips >3x and prevent rebuffering
+const LOW_NET_INITIAL_CHUNK_SIZE_BYTES = 1024 * 1024; // 1 MB startup on slow connections
+const LOW_NET_DRIVE_CHUNK_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB steady-state slices on low-connection devices
 const STREAM_TICKET_TTL_MS = 30 * 60 * 1000;
 const MAX_STREAM_TICKETS = 200;
 
@@ -2484,6 +2484,7 @@ app.options('/api/drive/stream', (req, res) => {
 
 const handleDriveStreamRequest = async (req: express.Request, res: express.Response) => {
   const abortCtrl = new AbortController();
+  req.socket?.setNoDelay?.(true);
   try {
   const fileId = String(req.query.id || '').trim();
   const resourceKey = String(req.query.rk || '').trim();
@@ -6510,14 +6511,21 @@ async function startServer() {
     app.use('/memes', express.static(publicMemesDir, { maxAge: '7d' }));
   }
 
-  if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa'
-    });
-    app.use(vite.middlewares);
-  } else {
+  let serveBuiltDist = isProd;
+  if (!serveBuiltDist) {
+    try {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa'
+      });
+      app.use(vite.middlewares);
+    } catch {
+      serveBuiltDist = true;
+    }
+  }
+
+  if (serveBuiltDist) {
     // Proxy Firebase Auth & Hosting helpers in production
     app.use(['/__/auth', '/__/firebase'], async (req, res) => {
       try {
