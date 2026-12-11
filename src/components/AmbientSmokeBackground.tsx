@@ -3,16 +3,20 @@ import { useStudy } from '../context/StudyContext';
 
 interface AmbientSmokeBackgroundProps {
   subjectId?: string | null;
+  isNextToppersActive?: boolean;
 }
 
 /**
  * Adaptive Ambient Background Layer:
  * - Varom UI (Clean Light Liquid Glass): Airy #ECF4FC canvas with subtle pastel Gemini color-dust
  *   radial washes matching studyalphapro.netlify.app.
+ * - Next Toppers Active: Neo-Brutalist lavender #EDE9FE canvas with crisp 22px dot-like structures.
  * - Sudharshan UI (Obsidian & Gold): Deep #050507 canvas with warm amber/gold top & bottom aura.
  * - Old UI: Classic calm deep obsidian & emerald backdrop (#020504).
  */
-export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () => {
+export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = ({
+  isNextToppersActive = false
+}) => {
   const { uiMode, activePreviewMaterial } = useStudy();
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const isOldUi = uiMode === 'old';
@@ -70,6 +74,16 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = () 
           />
         </div>
       </div>
+    );
+  }
+
+  if (isNextToppersActive) {
+    return (
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none nt-viewport-dotted-bg"
+        style={{ contain: 'strict' }}
+      />
     );
   }
 

@@ -40,7 +40,6 @@ export interface AdminVoiceSelectionResult {
   batchKey: string;
   subjectId: string;
   subFolderId: string;
-  exclusiveCategory: 'corn' | 'leaks' | '';
   suggestedTitle: string;
   liveTeacherName: string;
   liveScheduledTime: string;

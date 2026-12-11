@@ -20,7 +20,6 @@ import {
   formatFileBytes
 } from '../utils/cloudFileStorage';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
-import { extractMidframeFromFile } from '../utils/videoMidframeExtractor';
 import {
   probeFileVideoDuration,
   detectVideoDuration,
@@ -32,7 +31,6 @@ interface ExclusiveVideoUploadModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentSubFolderId?: string | null;
-  categoryFolderId?: 'corn' | 'leaks' | null;
   targetSubjectId?: string;
   targetSubjectTitle?: string;
   availableSubFolders?: Array<{ id: string; title: string }>;
@@ -42,7 +40,6 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   isOpen,
   onClose,
   currentSubFolderId,
-  categoryFolderId: initialCategoryFolderId,
   targetSubjectId,
   targetSubjectTitle,
   availableSubFolders
@@ -53,18 +50,14 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     soundEnabled,
     hapticsEnabled
   } = useStudy();
-  const effectiveSubjectId = targetSubjectId || 'exclusive_content';
-  const isExclusive = effectiveSubjectId.startsWith('exclusive_');
+  const effectiveSubjectId = targetSubjectId || 'math';
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [resourceUrlInput, setResourceUrlInput] = useState<string>('');
   const [uploadMode, setUploadMode] = useState<'file' | 'link'>('link');
 
   const [title, setTitle] = useState<string>('');
-  const [chapter, setChapter] = useState<string>(isExclusive ? 'Exclusive Pack' : '');
-  const [targetCategoryFolderId, setTargetCategoryFolderId] = useState<'corn' | 'leaks'>(
-    initialCategoryFolderId || 'corn'
-  );
+  const [chapter, setChapter] = useState<string>('');
   const [subFolderId, setSubFolderId] = useState<string>(
     currentSubFolderId || 'notes'
   );
@@ -95,20 +88,11 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       setIsRecognizing(false);
       setUploadProgressPct(0);
       setUploadStatusText('');
-      setSubFolderId(
-        isExclusive
-          ? currentSubFolderId === 'photos'
-            ? 'photos'
-            : 'lecture'
-          : currentSubFolderId || 'notes'
-      );
-      setChapter(isExclusive ? 'Exclusive Pack' : '');
-      if (initialCategoryFolderId) {
-        setTargetCategoryFolderId(initialCategoryFolderId);
-      }
+      setSubFolderId(currentSubFolderId || 'notes');
+      setChapter('');
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, currentSubFolderId, initialCategoryFolderId, isExclusive]);
+  }, [isOpen, currentSubFolderId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -170,25 +154,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
           setCustomSize(formatVideoDuration(durSec));
         }
       });
-      if (isExclusive) {
-        setIsRecognizing(true);
-        setRecognitionStatus('Capturing exact 50% middle frame DP...');
-        try {
-          const midFrame = await extractMidframeFromFile(file);
-          if (midFrame) {
-            setRecognizedThumbnail(midFrame);
-            setRecognitionStatus('Exact 50% middle frame DP ready.');
-          } else {
-            setRecognitionStatus('Video ready for direct HTML5 playback & live cloud sync.');
-          }
-        } catch {
-          setRecognitionStatus('Video ready for direct HTML5 playback & live cloud sync.');
-        } finally {
-          setIsRecognizing(false);
-        }
-      } else {
-        setRecognitionStatus('Video ready for direct HTML5 playback & live cloud sync.');
-      }
+      setRecognitionStatus('Video ready for direct HTML5 playback & live cloud sync.');
       return;
     }
 
@@ -209,7 +175,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     }
 
     if (
-      (subFolderId === 'lecture' || isExclusive) &&
+      subFolderId === 'lecture' &&
       trimmed &&
       /^https?:\/\//i.test(trimmed) &&
       trimmed !== lastDurationProbeUrlRef.current
@@ -280,15 +246,12 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         title: title.trim(),
         subjectId: effectiveSubjectId,
         subFolderId: finalSubFolder,
-        categoryFolderId: isExclusive ? targetCategoryFolderId : undefined,
         driveUrl: finalDriveUrl,
         thumbnailUrl: recognizedThumbnail || undefined,
         type: detectedType,
-        chapter: chapter.trim() || (isExclusive ? 'Exclusive Pack' : ''),
+        chapter: chapter.trim(),
         size: sizeString,
-        description: isExclusive
-          ? `Exclusive resource in ${targetCategoryFolderId === 'leaks' ? 'Leaks' : 'Vault'}.`
-          : `${targetSubjectTitle || effectiveSubjectId} study resource.`
+        description: `${targetSubjectTitle || effectiveSubjectId} study resource.`
       });
 
       showToast(`Uploaded "${title}" live to all devices!`, 'success');
@@ -319,49 +282,23 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         aria-hidden="true"
         className="fixed inset-0 pointer-events-none animate-backdropFade"
         style={{
-          backgroundColor: isExclusive ? 'rgba(13, 6, 24, 0.76)' : 'rgba(6, 13, 28, 0.72)',
+          backgroundColor: 'rgba(6, 13, 28, 0.72)',
           backdropFilter: 'blur(10px) saturate(135%)',
           WebkitBackdropFilter: 'blur(10px) saturate(135%)'
         }}
       />
       <div
         data-modal-card="true"
-        className={`relative z-10 w-full max-w-2xl rounded-3xl text-slate-100 overflow-hidden flex flex-col my-auto max-h-[92dvh] border ${
-          isExclusive
-            ? 'border-purple-400/45 bg-[#120820] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(168,85,247,0.22)]'
-            : 'border-sky-400/45 bg-[#081226] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(14,165,233,0.22)]'
-        }`}
+        className="relative z-10 w-full max-w-2xl rounded-3xl text-slate-100 overflow-hidden flex flex-col my-auto max-h-[92dvh] border border-sky-400/45 bg-[#081226] shadow-[0_25px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(14,165,233,0.22)]"
       >
-        <div
-          className={`relative z-10 px-6 py-5 border-b flex items-center justify-between ${
-            isExclusive
-              ? 'border-purple-500/30 bg-[#190b2c]'
-              : 'border-sky-500/30 bg-[#0c1a36]'
-          }`}
-        >
+        <div className="relative z-10 px-6 py-5 border-b border-sky-500/30 bg-[#0c1a36] flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div
-              className={`w-10 h-10 rounded-2xl border flex items-center justify-center ${
-                isExclusive
-                  ? 'bg-purple-500/20 border-purple-400/40 text-purple-300'
-                  : 'bg-sky-500/20 border-sky-400/40 text-sky-400'
-              }`}
-            >
+            <div className="w-10 h-10 rounded-2xl border bg-sky-500/20 border-sky-400/40 text-sky-400 flex items-center justify-center">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <div
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wider ${
-                  isExclusive
-                    ? 'bg-purple-950/75 border-purple-500/40 text-purple-300'
-                    : 'bg-sky-950/70 border-sky-500/40 text-sky-300'
-                }`}
-              >
-                <span>
-                  {isExclusive
-                    ? 'Live Cloud Sync • All Devices'
-                    : `${targetSubjectTitle || 'Aarambh Batch'} • Cloud Library`}
-                </span>
+              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border bg-sky-950/70 border-sky-500/40 text-sky-300 text-[10px] font-black uppercase tracking-wider">
+                <span>{targetSubjectTitle || 'Aarambh Batch'} • Cloud Library</span>
               </div>
               <h2 className="text-lg sm:text-xl font-black text-white tracking-tight mt-0.5">
                 Add Study Material (PDF / Photo / Link)
@@ -381,19 +318,13 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto relative z-10">
-          <div
-            className={`flex rounded-xl bg-slate-950/70 p-1 border ${
-              isExclusive ? 'border-purple-500/30' : 'border-sky-500/30'
-            }`}
-          >
+          <div className="flex rounded-xl bg-slate-950/70 p-1 border border-sky-500/30">
             <button
               type="button"
               onClick={() => setUploadMode('file')}
               className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
                 uploadMode === 'file'
-                  ? isExclusive
-                    ? 'bg-gradient-to-r from-purple-600 to-violet-600 text-white shadow-md'
-                    : 'bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-md'
+                  ? 'bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-md'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -405,9 +336,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               onClick={() => setUploadMode('link')}
               className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
                 uploadMode === 'link'
-                  ? isExclusive
-                    ? 'bg-gradient-to-r from-purple-600 to-violet-600 text-white shadow-md'
-                    : 'bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-md'
+                  ? 'bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-md'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -427,25 +356,15 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               />
               <div
                 onClick={() => !isSubmitting && fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-5 sm:p-6 text-center cursor-pointer bg-slate-950/50 transition group ${
-                  isExclusive
-                    ? 'border-purple-500/40 hover:border-purple-400 hover:bg-purple-950/20'
-                    : 'border-sky-500/40 hover:border-sky-400 hover:bg-sky-950/20'
-                }`}
+                className="border-2 border-dashed rounded-2xl p-5 sm:p-6 text-center cursor-pointer bg-slate-950/50 transition group border-sky-500/40 hover:border-sky-400 hover:bg-sky-950/20"
               >
-                <div
-                  className={`mx-auto w-12 h-12 rounded-2xl border flex items-center justify-center group-hover:scale-105 transition-transform mb-3 ${
-                    isExclusive
-                      ? 'bg-purple-500/15 border-purple-500/30 text-purple-300'
-                      : 'bg-sky-500/15 border-sky-500/30 text-sky-400'
-                  }`}
-                >
+                <div className="mx-auto w-12 h-12 rounded-2xl border flex items-center justify-center group-hover:scale-105 transition-transform mb-3 bg-sky-500/15 border-sky-500/30 text-sky-400">
                   <UploadCloud className="w-6 h-6" />
                 </div>
                 <div className="text-sm font-bold text-white">
                   {selectedFile ? selectedFile.name : 'Click to select Video, PDF, or Photo from Device'}
                 </div>
-                <p className={`text-xs mt-1 ${isExclusive ? 'text-purple-200/65' : 'text-sky-200/65'}`}>
+                <p className="text-xs mt-1 text-sky-200/65">
                   MP4, WebM, PDF, JPG, PNG • Uploads to App Cloud &amp; syncs live across devices
                 </p>
                 {selectedFile && (
@@ -468,30 +387,16 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                   value={resourceUrlInput}
                   onChange={(e) => handleUrlInputChange(e.target.value)}
                   placeholder="Paste video, PDF, or image URL"
-                  className={`w-full rounded-xl border bg-slate-950/80 px-4 py-3 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none font-mono ${
-                    isExclusive
-                      ? 'border-purple-500/35 focus:border-purple-400'
-                      : 'border-sky-500/35 focus:border-sky-400'
-                  }`}
+                  className="w-full rounded-xl border bg-slate-950/80 px-4 py-3 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none font-mono border-sky-500/35 focus:border-sky-400"
                 />
               </div>
             </div>
           )}
 
           {(recognizedThumbnail || isRecognizing) && (
-            <div
-              className={`rounded-2xl border p-4 space-y-3 ${
-                isExclusive
-                  ? 'border-purple-500/40 bg-gradient-to-br from-[#1b0c2e] to-[#11061f]'
-                  : 'border-sky-500/40 bg-gradient-to-br from-[#0b1b36] to-[#061124]'
-              }`}
-            >
+            <div className="rounded-2xl border p-4 space-y-3 border-sky-500/40 bg-gradient-to-br from-[#0b1b36] to-[#061124]">
               <div className="flex items-center justify-between">
-                <span
-                  className={`text-xs font-black uppercase tracking-wider ${
-                    isExclusive ? 'text-purple-300' : 'text-sky-300'
-                  }`}
-                >
+                <span className="text-xs font-black uppercase tracking-wider text-sky-300">
                   Cover Preview
                 </span>
                 {recognitionStatus && (
@@ -521,29 +426,9 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Chapter 1 Notes"
-                className={`w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none ${
-                  isExclusive
-                    ? 'border-purple-500/35 focus:border-purple-400'
-                    : 'border-sky-500/35 focus:border-sky-400'
-                }`}
+                className="w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none border-sky-500/35 focus:border-sky-400"
               />
             </div>
-
-            {isExclusive && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-300 uppercase tracking-wide">
-                  Main Category Folder
-                </label>
-                <select
-                  value={targetCategoryFolderId}
-                  onChange={(e) => setTargetCategoryFolderId(e.target.value as 'corn' | 'leaks')}
-                  className="w-full rounded-xl border border-purple-500/35 bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:border-purple-400 focus:outline-none"
-                >
-                  <option value="corn">Vault</option>
-                  <option value="leaks">Leaks</option>
-                </select>
-              </div>
-            )}
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-300 uppercase tracking-wide">
@@ -552,18 +437,9 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               <select
                 value={subFolderId}
                 onChange={(e) => setSubFolderId(e.target.value)}
-                className={`w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:outline-none ${
-                  isExclusive
-                    ? 'border-purple-500/35 focus:border-purple-400'
-                    : 'border-sky-500/35 focus:border-sky-400'
-                }`}
+                className="w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white focus:outline-none border-sky-500/35 focus:border-sky-400"
               >
-                {isExclusive ? (
-                  <>
-                    <option value="lecture">Documents</option>
-                    <option value="photos">Photos</option>
-                  </>
-                ) : availableSubFolders && availableSubFolders.length > 0 ? (
+                {availableSubFolders && availableSubFolders.length > 0 ? (
                   availableSubFolders.map((sf) => (
                     <option key={sf.id} value={sf.id}>
                       {sf.title}
@@ -589,38 +465,20 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 value={chapter}
                 onChange={(e) => setChapter(e.target.value)}
                 placeholder="e.g. Chapter 1"
-                className={`w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none ${
-                  isExclusive
-                    ? 'border-purple-500/35 focus:border-purple-400'
-                    : 'border-sky-500/35 focus:border-sky-400'
-                }`}
+                className="w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none border-sky-500/35 focus:border-sky-400"
               />
             </div>
           </div>
 
           {isSubmitting && uploadStatusText && (
-            <div
-              className={`rounded-xl border p-3 space-y-2 ${
-                isExclusive
-                  ? 'bg-purple-950/70 border-purple-500/40'
-                  : 'bg-sky-950/70 border-sky-500/40'
-              }`}
-            >
-              <div
-                className={`flex items-center justify-between text-xs font-mono ${
-                  isExclusive ? 'text-purple-200' : 'text-sky-200'
-                }`}
-              >
+            <div className="rounded-xl border p-3 space-y-2 bg-sky-950/70 border-sky-500/40">
+              <div className="flex items-center justify-between text-xs font-mono text-sky-200">
                 <span>{uploadStatusText}</span>
                 <span>{uploadProgressPct}%</span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-900 overflow-hidden">
                 <div
-                  className={`h-full transition-all duration-200 ${
-                    isExclusive
-                      ? 'bg-gradient-to-r from-purple-500 to-fuchsia-400'
-                      : 'bg-gradient-to-r from-sky-500 to-cyan-400'
-                  }`}
+                  className="h-full transition-all duration-200 bg-gradient-to-r from-sky-500 to-cyan-400"
                   style={{ width: `${Math.max(5, uploadProgressPct)}%` }}
                 />
               </div>
@@ -631,11 +489,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
             <button
               type="submit"
               disabled={isSubmitting || (uploadMode === 'file' ? !selectedFile : !resourceUrlInput)}
-              className={`w-full py-3.5 rounded-xl text-white font-black text-sm uppercase tracking-wider shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 ${
-                isExclusive
-                  ? 'bg-gradient-to-r from-purple-600 via-violet-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 shadow-purple-600/30'
-                  : 'bg-gradient-to-r from-sky-500 via-cyan-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 shadow-sky-600/30'
-              }`}
+              className="w-full py-3.5 rounded-xl text-white font-black text-sm uppercase tracking-wider shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 bg-gradient-to-r from-sky-500 via-cyan-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 shadow-sky-600/30"
             >
               <span>
                 {isSubmitting

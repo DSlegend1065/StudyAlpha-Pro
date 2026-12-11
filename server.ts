@@ -37,6 +37,8 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const IS_COMPILED_DIST_SERVER = path.basename(__dirname) === 'dist';
+const PROJECT_ROOT = IS_COMPILED_DIST_SERVER ? path.resolve(__dirname, '..') : __dirname;
 const PORT = Number(process.env.PORT || 3000);
 const FIREBASE_AUTH_TARGET = 'https://jovial-archive-442604-g0.firebaseapp.com';
 
@@ -4828,7 +4830,7 @@ app.get('/api/video/duration', async (req, res) => {
 // + Static PDF.js v6 WASM / CMap / Standard Fonts / ICC Assets (/pdfjs/*)
 // ============================================================================
 
-const PDFJS_DIST_ROOT = path.resolve(__dirname, 'node_modules', 'pdfjs-dist');
+const PDFJS_DIST_ROOT = path.resolve(PROJECT_ROOT, 'node_modules', 'pdfjs-dist');
 for (const assetSubdir of ['cmaps', 'standard_fonts', 'wasm', 'iccs'] as const) {
   const targetDir = path.resolve(PDFJS_DIST_ROOT, assetSubdir);
   if (targetDir.startsWith(PDFJS_DIST_ROOT + path.sep) && fs.existsSync(targetDir)) {
@@ -5303,11 +5305,43 @@ function resolvePublicDrivePdfUpstream(
 }
 
 const handlePdfStreamRequest = async (req: express.Request, res: express.Response) => {
-  const fileId = String(req.query.id || '').trim();
-  const externalRawUrl = String(req.query.url || '').trim();
-  const resourceKey = String(req.query.rk || '').trim();
-  const docType = String(req.query.docType || 'file').trim().toLowerCase();
+  let fileId = String(req.query.id || '').trim();
+  let externalRawUrl = String(req.query.url || '').trim();
+  let resourceKey = String(req.query.rk || '').trim();
+  let docType = String(req.query.docType || 'file').trim().toLowerCase();
   const ticket = String(req.query.ticket || '').trim();
+
+  // Unwrap legacy Netlify proxy links so old saved DB entries stream natively from Wasmer
+  if (externalRawUrl && /^https?:\/\//i.test(externalRawUrl)) {
+    try {
+      const parsedExt = new URL(externalRawUrl);
+      const extHost = parsedExt.hostname.toLowerCase();
+      const isLegacyProxy =
+        (extHost.endsWith('.netlify.app') || extHost.endsWith('.netlify.com')) &&
+        (parsedExt.pathname.endsWith('/api/pdf/stream') ||
+          parsedExt.pathname.endsWith('/api/drive/stream'));
+      if (isLegacyProxy) {
+        const innerUrl = String(parsedExt.searchParams.get('url') || '').trim();
+        const innerId = String(parsedExt.searchParams.get('id') || '').trim();
+        if (innerUrl && /^https?:\/\//i.test(innerUrl)) {
+          externalRawUrl = innerUrl;
+        } else if (innerId) {
+          fileId = innerId;
+          if (!resourceKey) {
+            resourceKey = String(parsedExt.searchParams.get('rk') || '').trim();
+          }
+          const innerDocType = String(parsedExt.searchParams.get('docType') || '').trim().toLowerCase();
+          if (innerDocType) {
+            docType = innerDocType;
+          }
+          externalRawUrl = '';
+        }
+      }
+    } catch {
+      // Fall through to normal validation
+    }
+  }
+
   const hasAuthAttempt = Boolean(ticket || getBearerTokenFromReq(req));
   setStreamCorsHeaders(res, req, hasAuthAttempt);
 
@@ -5357,7 +5391,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
 
     try {
       const extHeaders: Record<string, string> = {
-        'User-Agent': 'StudyAlphaPRO-PDFStream/1.0',
+        'User-Agent': DRIVE_USER_AGENT,
         Accept: isDownloadMode ? '*/*' : 'application/pdf,*/*'
       };
       if (hasClientRange || method === 'HEAD') {
@@ -6467,11 +6501,15 @@ registerLiveVoiceRoutes(app);
 registerUniversalUrlRoutes(app, assertSafePublicHttpUrl);
 
 async function startServer() {
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    IS_COMPILED_DIST_SERVER ||
+    Boolean(process.env.WASMER_EDGE) ||
+    process.env.WASMER === '1';
 
   // Serve static folder DP images & looping MP4/WebM media directly with immutable caching
   // before Vite middleware so dev/preview never forces slow Cache-Control: no-cache revalidations.
-  const publicRootDir = path.resolve(__dirname, 'public');
+  const publicRootDir = path.resolve(PROJECT_ROOT, 'public');
   if (fs.existsSync(publicRootDir)) {
     const fastPublicMediaStatic = express.static(publicRootDir, {
       acceptRanges: true,
@@ -6502,11 +6540,11 @@ async function startServer() {
   }
 
   // Always serve /audio and /memes with full HTTP 206 Range support (required by Safari/iOS <audio>)
-  const publicAudioDir = path.resolve(__dirname, 'public/audio');
+  const publicAudioDir = path.resolve(PROJECT_ROOT, 'public/audio');
   if (fs.existsSync(publicAudioDir)) {
     app.use('/audio', express.static(publicAudioDir, { acceptRanges: true, maxAge: '7d' }));
   }
-  const publicMemesDir = path.resolve(__dirname, 'public/memes');
+  const publicMemesDir = path.resolve(PROJECT_ROOT, 'public/memes');
   if (fs.existsSync(publicMemesDir)) {
     app.use('/memes', express.static(publicMemesDir, { maxAge: '7d' }));
   }
@@ -6549,12 +6587,24 @@ async function startServer() {
       }
     });
 
-    const distPath = path.resolve(__dirname, 'dist');
+    // Never expose the compiled server bundle via static file serving
+    app.use((req, res, next) => {
+      if (/^\/server\.m?js(?:\.map)?$/i.test(req.path)) {
+        res.status(404).end();
+        return;
+      }
+      next();
+    });
+
+    const distPath = path.resolve(PROJECT_ROOT, 'dist');
     app.use(
       express.static(distPath, {
         maxAge: '30d',
         setHeaders(res, filePath) {
-          if (filePath.endsWith('sw.js')) {
+          if (filePath.endsWith('.mjs')) {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.endsWith('sw.js')) {
             res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
           } else if (/\.(avif|webp|png|jpe?g|svg|woff2|js|css)$/i.test(filePath)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -6564,6 +6614,14 @@ async function startServer() {
         }
       })
     );
+
+    app.all('/api/{*splat}', (req, res) => {
+      res.status(404).json({
+        ok: false,
+        error: 'API_ROUTE_NOT_FOUND',
+        message: `API endpoint ${req.method} ${req.path} was not found.`
+      });
+    });
 
     app.get('/{*splat}', (_req, res) => {
       const indexHtml = path.join(distPath, 'index.html');

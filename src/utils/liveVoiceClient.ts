@@ -29,7 +29,6 @@ export interface LiveVoiceAutoSelection {
   batchKey: string;
   subjectId: string;
   subFolderId: string;
-  exclusiveCategory: 'corn' | 'leaks' | '';
   suggestedTitle: string;
   liveTeacherName: string;
   liveScheduledTime: string;
@@ -62,10 +61,31 @@ const HTTP_VAD_MAX_UTTERANCE_MS = 9500;
 let cachedWorkingApiOrigin: string | null = null;
 let sameOriginApiUnavailableUntil = 0;
 
+function isLegacyNetlifyOrigin(urlStr: string): boolean {
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    return host.endsWith('.netlify.app') || host.endsWith('.netlify.com');
+  } catch {
+    return false;
+  }
+}
+
+function isCurrentHostNetlify(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location.hostname || '').toLowerCase();
+  return host.endsWith('.netlify.app') || host.endsWith('.netlify.com');
+}
+
 function getExplicitConfiguredApiBase(): string {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
   const raw = (env?.VITE_LIVE_VOICE_BACKEND_URL || env?.VITE_API_BASE_URL || '').trim();
-  return raw.replace(/\/+$/, '');
+  const normalized = raw.replace(/\/+$/, '');
+  if (!normalized) return '';
+  // When running on Wasmer or another non-Netlify host, never route API/PDF traffic back to a retired Netlify site
+  if (!isCurrentHostNetlify() && isLegacyNetlifyOrigin(normalized)) {
+    return '';
+  }
+  return normalized;
 }
 
 /**
@@ -312,7 +332,6 @@ function detectClientBatchHint(text: string): string {
   if (/(abhay|अभय)/i.test(lower)) return 'abhay';
   if (/(project\s*45|p45|प्रोजेक्ट\s*45)/i.test(lower)) return 'p45';
   if (/(aarambh|arambh|आरंभ|आरम्भ)/i.test(lower)) return 'aarambh';
-  if (/(exclusive|एक्सक्लूसिव)/i.test(lower)) return 'exclusive';
   if (/(science\s*(and|&)\s*fun|साइंस\s*एंड\s*फन)/i.test(lower)) return 'scienceandfun';
   if (/(marathon|मैराथन)/i.test(lower)) return 'marathon';
   if (/(mps|एमपीएस)/i.test(lower)) return 'mps';
@@ -399,7 +418,6 @@ function normalizeClientToolSelection(
   const rawBatchKey = sanitizeField(rawArgs.batchKey, 60).toLowerCase();
   const rawSubFolderId = sanitizeField(rawArgs.subFolderId, 60).toLowerCase();
   const rawAction = sanitizeField(rawArgs.targetAction, 30).toLowerCase();
-  const rawExclusive = sanitizeField(rawArgs.exclusiveCategory, 20).toLowerCase();
   const suggestedTitle = sanitizeField(rawArgs.suggestedTitle, 140);
   const liveTeacherName = sanitizeField(rawArgs.liveTeacherName, 80);
   const liveScheduledTime = sanitizeField(rawArgs.liveScheduledTime, 60);
@@ -509,15 +527,6 @@ function normalizeClientToolSelection(
         : 'live_class'
       : 'material';
 
-  const exclusiveCategory: LiveVoiceAutoSelection['exclusiveCategory'] =
-    matchedTarget.id === 'exclusive_content'
-      ? rawExclusive === 'leaks' || /\bleak/i.test(normalizedTranscript)
-        ? 'leaks'
-        : rawExclusive === 'corn' || rawExclusive === 'porn' || /\b(corn|porn)\b/i.test(normalizedTranscript)
-        ? 'corn'
-        : ''
-      : '';
-
   const folderLabel = subFolders.find((f) => f.id === subFolderId)?.title || subFolderId;
   const cleanBatchLabel = (matchedTarget.batchLabel || matchedTarget.batchKey || '').replace(
     /\s*Batch$/i,
@@ -536,7 +545,6 @@ function normalizeClientToolSelection(
     batchKey: matchedTarget.batchKey,
     subjectId: matchedTarget.id,
     subFolderId,
-    exclusiveCategory,
     suggestedTitle,
     liveTeacherName,
     liveScheduledTime,
@@ -1146,7 +1154,7 @@ export class LiveVoiceClient {
 
       if (probe.isJsonBackend && !probe.configured) {
         this.callbacks.onError?.(
-          'AI voice is not configured yet — set GEMINI_API_KEY in Netlify / server Environment Variables and redeploy.'
+          'AI voice is not configured yet — set GEMINI_API_KEY in Wasmer / server Environment Variables and redeploy.'
         );
         this.cleanupResources();
         this.setStatus('error');
@@ -1155,7 +1163,7 @@ export class LiveVoiceClient {
 
       if (!probe.isJsonBackend) {
         this.callbacks.onError?.(
-          'Live voice server endpoint was not found on this deployment. Redeploy with the updated Netlify Edge Functions and set GEMINI_API_KEY in Netlify Environment Variables.'
+          'Live voice server endpoint was not found on this deployment. Ensure Wasmer Node server is running and GEMINI_API_KEY is set in Environment Variables.'
         );
         this.cleanupResources();
         this.setStatus('error');
@@ -1240,7 +1248,7 @@ export class LiveVoiceClient {
     ) {
       this.callbacks.onError?.(
         tokenData?.message ||
-          'GEMINI_API_KEY is missing or invalid in Netlify Environment Variables.'
+          'GEMINI_API_KEY is missing or invalid in Wasmer / server Environment Variables.'
       );
       this.cleanupResources();
       this.setStatus('error');
@@ -1337,7 +1345,7 @@ export class LiveVoiceClient {
       const toolDeclaration: Record<string, unknown> = {
         name: 'select_admin_target',
         description:
-          'Automatically selects the exact batch, subject, folder type, exclusive category, lecture/material title, or live class details in the Study Alpha pro Admin form immediately when the user mentions any batch, subject, folder, title, or live class.',
+          'Automatically selects the exact batch, subject, folder type, lecture/material title, or live class details in the Study Alpha pro Admin form immediately when the user mentions any batch, subject, folder, title, or live class.',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -1345,7 +1353,6 @@ export class LiveVoiceClient {
             batchKey: { type: 'STRING', description: 'Batch key from catalog (e.g. aarambh, udaan).' },
             subjectId: { type: 'STRING', description: 'Exact subjectId from catalog.' },
             subFolderId: { type: 'STRING', description: 'Folder ID: lecture, notes, dpp, qna, test, photos.' },
-            exclusiveCategory: { type: 'STRING', description: '"corn", "leaks", or "".' },
             suggestedTitle: { type: 'STRING', description: 'Optional lecture/material/live class title.' },
             liveTeacherName: { type: 'STRING', description: 'Optional teacher name.' },
             liveScheduledTime: { type: 'STRING', description: 'Optional live class time.' },

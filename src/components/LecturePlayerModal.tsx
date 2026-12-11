@@ -48,13 +48,6 @@ import {
   isCloudFileUrl,
   resolveCloudFileToObjectUrl
 } from '../utils/cloudFileStorage';
-import {
-  getCachedExclusiveVideoBlob,
-  getPrewarmedExclusiveVideoUrlSync,
-  invalidateExclusiveVideoBlob,
-  pauseExclusiveBackgroundPrewarm,
-  resumeExclusiveBackgroundPrewarm
-} from '../utils/exclusiveVideoBlobCache';
 import { useModalScrollLock } from '../utils/useModalScrollLock';
 import {
   pauseBackgroundMidframes,
@@ -71,7 +64,8 @@ import {
   buildPdfStreamProxyUrl,
   fetchPdfMeta,
   getCachedPdfMetaSync,
-  isBackendPdfProxyAvailable
+  isBackendPdfProxyAvailable,
+  unwrapLegacyNetlifyProxyUrl
 } from '../utils/pdfCacheService';
 import {
   triggerDirectMaterialDownload,
@@ -357,15 +351,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   } = useStudy();
   const isOldUi = uiMode === 'old';
   const isVaromPlayerActive = true;
-  const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(true);
+  const [pdfAutoFallbackToDrive, setPdfAutoFallbackToDrive] = useState<boolean>(false);
 
   const subFolderLower = (material.subFolderId || '').trim().toLowerCase();
   const subjectLower = (material.subjectId || '').trim().toLowerCase();
-  const isExclusiveFolderVideo =
-    subjectLower.startsWith('exclusive_') ||
-    subFolderLower === 'corn' ||
-    subFolderLower === 'leaks' ||
-    Boolean(material.categoryFolderId);
   const isMpsWorksFolderVideo = subjectLower === 'mps_works' || subjectLower === 'mps';
   const controllerTheme: 'purple' | 'multicolor' = isMpsWorksFolderVideo
     ? 'multicolor'
@@ -402,18 +391,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       ? 'mps-controller-hover drop-shadow-[0_4px_20px_rgba(168,85,247,0.55)]'
       : 'text-purple-50 hover:text-purple-300 drop-shadow-[0_4px_24px_rgba(168,85,247,0.8)]';
 
-  const rawMaterialUrl = sanitizeInputUrl(material.driveUrl || material.pdfUrl || '');
+  const rawMaterialUrl = unwrapLegacyNetlifyProxyUrl(
+    sanitizeInputUrl(material.driveUrl || material.pdfUrl || '')
+  );
   const initialSyncCloudHit = isCloudFileUrl(rawMaterialUrl)
     ? getCloudFileObjectUrlSync(rawMaterialUrl)
     : null;
-  const initialSyncExclusiveBlob =
-    isExclusiveFolderVideo && !isCloudFileUrl(rawMaterialUrl) && rawMaterialUrl
-      ? getPrewarmedExclusiveVideoUrlSync(rawMaterialUrl)
-      : null;
 
-  const [exclusiveCachedBlobUrl, setExclusiveCachedBlobUrl] = useState<string>(
-    () => initialSyncExclusiveBlob?.objectUrl || ''
-  );
   const [resolvedCloudObjectUrl, setResolvedCloudObjectUrl] = useState<string>(
     () => initialSyncCloudHit?.objectUrl || ''
   );
@@ -800,7 +784,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           ...resolved,
           type: 'document' as const,
           directStreamUrl: effectiveMaterialUrl,
-          viewerUrl: `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(effectiveMaterialUrl)}`,
+          viewerUrl: `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(effectiveMaterialUrl)}`,
           providerLabel: 'PDF Reader',
           canEmbed: true
         };
@@ -847,11 +831,33 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   const isVideoIntentMaterial =
     material.type === 'video' ||
-    isExclusiveFolderVideo ||
     subFolderLower === 'lecture' ||
-    subFolderLower === 'corn' ||
-    subFolderLower === 'leaks' ||
     subjectLower === 'marathon';
+
+  const isDocumentIntentMaterial =
+    ['pdf', 'notes', 'questions', 'dpp', 'module', 'acp', 'test', 'document'].includes(
+      String(material.type || '').toLowerCase()
+    ) ||
+    [
+      'notes',
+      'acp',
+      'dpp',
+      'module',
+      'test',
+      'qna',
+      'sample_papers',
+      'pdf',
+      'pdfs',
+      'book',
+      'books',
+      'pyq',
+      'worksheet',
+      'solution',
+      'solutions',
+      'revision'
+    ].includes(subFolderLower) ||
+    /\.pdf(?:$|[?#&%])/i.test(effectiveMaterialUrl) ||
+    /\.pdf\b/i.test(material.title || '');
 
   const isExternalLinkMaterial =
     !isPhotoMaterial &&
@@ -864,6 +870,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     media.type === 'external' &&
     !isDirectVideoFileUrl(effectiveMaterialUrl) &&
     !isDirectDocumentFileUrl(effectiveMaterialUrl) &&
+    !isDocumentIntentMaterial &&
     (!isVideoIntentMaterial || isConfirmedNonVideoHtml);
 
   const isDeclaredDocument =
@@ -873,29 +880,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     !isYouTubeMedia &&
     !isHlsMedia &&
     !isExternalLinkMaterial &&
-    (['pdf', 'notes', 'questions', 'dpp', 'module', 'acp', 'test', 'document'].includes(
-      String(material.type || '').toLowerCase()
-    ) ||
-      [
-        'notes',
-        'acp',
-        'dpp',
-        'module',
-        'test',
-        'qna',
-        'sample_papers',
-        'pdf',
-        'pdfs',
-        'book',
-        'books',
-        'pyq',
-        'worksheet',
-        'solution',
-        'solutions',
-        'revision'
-      ].includes(subFolderLower) ||
-      /\.pdf(?:$|[?#&%])/i.test(effectiveMaterialUrl) ||
-      /\.pdf\b/i.test(material.title || '') ||
+    (isDocumentIntentMaterial ||
       media.type === 'document' ||
       /docs\.google\.com\/(document|spreadsheets|presentation)\//i.test(effectiveMaterialUrl));
 
@@ -908,8 +893,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     !media.isFolder &&
     (material.type === 'video' ||
       subFolderLower === 'lecture' ||
-      subFolderLower === 'corn' ||
-      subFolderLower === 'leaks' ||
       subjectLower === 'marathon' ||
       resolvedCloudFileType === 'video' ||
       resolvedCloudMimeType.startsWith('video/') ||
@@ -999,53 +982,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       active = false;
     };
   }, [isCloudUrl, rawMaterialUrl, cloudRetryNonce]);
-
-  // Browser Cache-First Lookup for Exclusive Content videos:
-  // Checks already-cached Tier 1 RAM / Tier 2 Disk blobs ONLY (never starts a competing full-file download
-  // while live playback is running, and skips blob cache whenever MPEG-TS MSE streaming is needed).
-  useEffect(() => {
-    let active = true;
-
-    if (
-      !isExclusiveFolderVideo ||
-      !isVideoLecture ||
-      isCloudUrl ||
-      isMpegTsDetected ||
-      !rawMaterialUrl ||
-      media.type === 'youtube'
-    ) {
-      setExclusiveCachedBlobUrl('');
-      return;
-    }
-
-    const syncHit = getPrewarmedExclusiveVideoUrlSync(rawMaterialUrl);
-    if (syncHit?.objectUrl) {
-      setExclusiveCachedBlobUrl(syncHit.objectUrl);
-      return;
-    }
-
-    setExclusiveCachedBlobUrl('');
-
-    void (async () => {
-      const diskHit = await getCachedExclusiveVideoBlob(rawMaterialUrl).catch(() => null);
-      if (!active) return;
-
-      if (diskHit?.objectUrl) {
-        const vid = videoRef.current;
-        // Never interrupt a live stream that has already connected, buffered metadata, or begun playing
-        const alreadyActiveStream = Boolean(
-          vid && (vid.readyState >= 1 || vid.currentTime > 0 || !vid.paused)
-        );
-        if (!alreadyActiveStream) {
-          setExclusiveCachedBlobUrl(diskHit.objectUrl);
-        }
-      }
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [isExclusiveFolderVideo, isVideoLecture, isCloudUrl, isMpegTsDetected, rawMaterialUrl, media.type]);
 
   const pdfCacheKey =
     isDocumentMaterial && !isCloudUrl ? buildPdfCacheKey(rawMaterialUrl) : '';
@@ -1441,9 +1377,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
     if (!isVideoLecture || media.type === 'youtube') {
       nextSrc = '';
-    } else if (isExclusiveFolderVideo && exclusiveCachedBlobUrl && !isMpegTsDetected && videoQuality === 'auto') {
-      // Browser cache-first pre-warmed blob (0ms instant local playback for validated non-TS clips)
-      nextSrc = exclusiveCachedBlobUrl;
     } else if (isCloudUrl) {
       nextSrc = resolvedCloudObjectUrl || '';
     } else if (media.type === 'hls' && media.directStreamUrl) {
@@ -1636,7 +1569,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       /^https?:\/\//i.test(effectiveMaterialUrl) &&
       !externalIframeFallback
     ) {
-      // External direct CDN/video URLs without literal .mp4 extension (common in Exclusive Content)
+      // External direct CDN/video URLs without literal .mp4 extension
       if (videoQuality !== 'auto' && isSameOriginDriveBackendLikelyAvailable()) {
         const vParams = new URLSearchParams({
           url: effectiveMaterialUrl,
@@ -1723,8 +1656,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setDirectVideoSrc(nextSrc);
   }, [
     isVideoLecture,
-    isExclusiveFolderVideo,
-    exclusiveCachedBlobUrl,
     isCloudUrl,
     resolvedCloudObjectUrl,
     rawMaterialUrl,
@@ -2846,10 +2777,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   useEffect(() => {
     if (!isVideoLecture) return;
     pauseBackgroundMidframes();
-    pauseExclusiveBackgroundPrewarm();
     return () => {
       resumeBackgroundMidframes();
-      resumeExclusiveBackgroundPrewarm();
     };
   }, [isVideoLecture]);
 
@@ -4344,21 +4273,26 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     };
   }, []);
 
-  const normalizedDocumentSourceUrl = media.directStreamUrl || effectiveMaterialUrl;
+  const normalizedDocumentSourceUrl =
+    media.type === 'gdrive'
+      ? effectiveMaterialUrl
+      : media.directStreamUrl || effectiveMaterialUrl;
   const isOfficeDoc =
     !isCloudUrl && /\.(docx?|pptx?|xlsx?|rtf|odt|ods|odp)(?:$|[?#&%])/i.test(normalizedDocumentSourceUrl);
 
   const embeddableDocumentUrl = isCloudUrl
     ? resolvedCloudObjectUrl
-    : media.type === 'document' && media.viewerUrl
+    : (media.type === 'gdrive' || media.type === 'document') && media.viewerUrl
     ? media.viewerUrl
-    : toEmbeddableDriveUrl(normalizedDocumentSourceUrl, true);
+    : toEmbeddableDriveUrl(effectiveMaterialUrl, true);
 
   const isGoogleDrivePdfDocument =
     isDocumentMaterial && !isCloudUrl && media.type === 'gdrive' && Boolean(embeddableDocumentUrl);
 
+  // Open Google Drive PDFs directly in Google Drive's official preview embed (0ms, 100% reliable on all Drive links);
+  // use MobilePdfCanvasViewer for local cloudfile:// blobs and direct non-Drive PDF URLs.
   const canvasPdfSourceUrl =
-    !isDocumentMaterial || isOfficeDoc
+    !isDocumentMaterial || isOfficeDoc || isGoogleDrivePdfDocument
       ? ''
       : isCloudUrl
       ? resolvedCloudObjectUrl
@@ -4373,114 +4307,43 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       : '';
 
   useEffect(() => {
-    setPdfAutoFallbackToDrive(!isCloudUrl);
+    setPdfAutoFallbackToDrive(false);
     setPdfIframeLoaded(false);
     setPdfIframeSlow(false);
     setLargePdfAutoInfo(null);
-    setPdfMetaSettled(false);
+    setPdfMetaSettled(true);
   }, [material.id, rawMaterialUrl, isCloudUrl]);
 
-  // Real-time automatic download for PDFs too large to preview (> 24 MB)
+  // Keep pdfMetaSettled immediately true so progressive byte-range PDF rendering starts at 0ms without blocking
   useEffect(() => {
-    if (!isDocumentMaterial || isCloudUrl || !rawMaterialUrl || media.isFolder) {
-      setPdfMetaSettled(true);
-      return;
-    }
-    if (driveAccessToken && !pdfTicketReady) {
-      const waitFallback = window.setTimeout(() => {
-        setPdfMetaSettled(true);
-      }, 450);
-      return () => window.clearTimeout(waitFallback);
-    }
-
-    let active = true;
-    const pdfKey = `${material.id}:${rawMaterialUrl}`;
-
-    const applyMetaResult = (meta: { totalBytes: number; tooLargeForPreview: boolean } | null) => {
-      if (!active) return;
-      setPdfMetaSettled(true);
-      if (meta?.tooLargeForPreview) {
-        const shouldTriggerNow = autoDownloadedPdfKeyRef.current !== pdfKey;
-        if (shouldTriggerNow) {
-          autoDownloadedPdfKeyRef.current = pdfKey;
-        }
-        const dlRes = shouldTriggerNow
-          ? triggerRealtimeStreamDownload(material, {
-              ticket: pdfStreamTicket || undefined,
-              sizeBytes: meta.totalBytes
-            })
-          : null;
-        const displayFilename = dlRes?.filename || `${material.title}.pdf`;
-        setLargePdfAutoInfo({
-          totalBytes: meta.totalBytes,
-          filename: displayFilename,
-          allowPreviewOverride: false
-        });
-        if (shouldTriggerNow && dlRes?.ok) {
-          showToast(
-            dlRes.message || `PDF too large to preview — downloading "${displayFilename}"...`,
-            'success'
-          );
-        }
-      }
-    };
-
-    const syncMeta = getCachedPdfMetaSync(rawMaterialUrl);
-    if (syncMeta) {
-      applyMetaResult(syncMeta);
-      return;
-    }
-
-    // Allow a brief 450ms head-start so ultra-fast /api/pdf/meta catches oversized PDFs before mounting Drive iframe
-    const graceTimer = window.setTimeout(() => {
-      if (active) setPdfMetaSettled(true);
-    }, 450);
-
-    void fetchPdfMeta(rawMaterialUrl, {
-      fileId: media.fileId,
-      resourceKey: media.resourceKey,
-      ticket: pdfStreamTicket || undefined
-    }).then((meta) => {
-      window.clearTimeout(graceTimer);
-      applyMetaResult(meta);
-    });
-
-    return () => {
-      active = false;
-      window.clearTimeout(graceTimer);
-    };
-  }, [
-    driveAccessToken,
-    isCloudUrl,
-    isDocumentMaterial,
-    material,
-    media.fileId,
-    media.isFolder,
-    media.resourceKey,
-    pdfStreamTicket,
-    pdfTicketReady,
-    rawMaterialUrl,
-    showToast
-  ]);
+    setPdfMetaSettled(true);
+  }, [material.id, rawMaterialUrl]);
 
   useEffect(() => {
     if (
       !isDocumentMaterial ||
       !embeddableDocumentUrl ||
       pdfIframeLoaded ||
-      (largePdfAutoInfo && !largePdfAutoInfo.allowPreviewOverride)
+      (!pdfAutoFallbackToDrive && Boolean(canvasPdfSourceUrl))
     ) {
       setPdfIframeSlow(false);
       return;
     }
-    const timer = window.setTimeout(() => {
+    // Never keep the iframe obscured behind an opaque spinner if cross-origin onLoad fires late on mobile browsers
+    const revealTimer = window.setTimeout(() => {
+      setPdfIframeLoaded(true);
+    }, 1800);
+    const slowTimer = window.setTimeout(() => {
       setPdfIframeSlow(true);
     }, 6500);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(revealTimer);
+      window.clearTimeout(slowTimer);
+    };
   }, [
+    canvasPdfSourceUrl,
     embeddableDocumentUrl,
     isDocumentMaterial,
-    largePdfAutoInfo,
     pdfAutoFallbackToDrive,
     pdfIframeLoaded
   ]);
@@ -5932,16 +5795,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         resumeTimeRef.current = vid.currentTime;
                       }
 
-                      // If a cached Exclusive Content blob failed (e.g. partial/unsupported container),
-                      // evict it permanently and fall straight back to live HTTP 206 streaming!
-                      if (exclusiveCachedBlobUrl && directVideoSrc === exclusiveCachedBlobUrl) {
-                        void invalidateExclusiveVideoBlob(rawMaterialUrl);
-                        setExclusiveCachedBlobUrl('');
-                        setVideoError(false);
-                        setIsBuffering(true);
-                        return;
-                      }
-
                       // If live ffmpeg quality transcode failed during seek or playback:
                       // 1) Retry ONCE at the exact same quality & timestamp (prevents transient seek preemption aborts from dropping quality!)
                       // 2) Only if retry fails, cleanly fall back to Auto WHILE PRESERVING the exact playback timestamp!
@@ -6437,10 +6290,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 type="button"
                                 data-hud-control="true"
                                 onClick={() => {
-                                  if (exclusiveCachedBlobUrl) {
-                                    void invalidateExclusiveVideoBlob(rawMaterialUrl);
-                                    setExclusiveCachedBlobUrl('');
-                                  }
                                   setVideoError(false);
                                   setDriveAuthNeeded(false);
                                   setDirectDriveHtml5Failed(false);
@@ -7027,10 +6876,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               type="button"
                               data-hud-control="true"
                               onClick={() => {
-                                if (exclusiveCachedBlobUrl) {
-                                  void invalidateExclusiveVideoBlob(rawMaterialUrl);
-                                  setExclusiveCachedBlobUrl('');
-                                }
                                 setVideoError(false);
                                 setDriveAuthNeeded(false);
                                 setDirectDriveHtml5Failed(false);
@@ -7674,158 +7519,38 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </div>
           </div>
         ) : (
-          /* PDF / DOCUMENT READER */
-          <div
-            className={`relative flex-1 min-h-0 w-full h-full flex flex-col ${
-              isOldUi ? 'bg-[#090d16]' : 'bg-[#F4F7FC] dark:bg-[#111623]'
-            }`}
-          >
+          /* ULTRA-FAST ZERO-CLUTTER PDF / DOCUMENT READER */
+          <div className="relative flex-1 min-h-0 w-full h-full flex flex-col bg-[#111521]">
+            {/* Single Minimal Floating Close Button when canvas viewer isn't rendering its own */}
             {(isPhotoMaterial ||
               Boolean(cloudLoadError) ||
               (isCloudUrl && !resolvedCloudObjectUrl) ||
-              (!isCloudUrl && pdfAutoFallbackToDrive) ||
+              pdfAutoFallbackToDrive ||
               !canvasPdfSourceUrl) && (
-              <div
-                className={
-                  isOldUi
-                    ? 'h-12 px-3.5 sm:px-5 flex items-center justify-between gap-2 bg-[#090d16] border-b border-zinc-800/90 shrink-0 text-xs text-slate-100 z-30'
-                    : 'h-12 px-3.5 sm:px-4 flex items-center justify-between gap-2 bg-white/95 dark:bg-[#0B0F1A]/95 border-b border-black/[0.08] dark:border-white/10 shrink-0 text-xs text-[#14171F] dark:text-slate-200 z-30'
-                }
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close"
+                className="no-liquid absolute top-3 right-3 z-40 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm cursor-pointer transition-colors"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <FileText
-                    className={`w-4 h-4 shrink-0 ${
-                      isOldUi ? 'text-emerald-400' : 'text-sky-600 dark:text-sky-400'
-                    }`}
-                  />
-                  <h2
-                    className={`font-bold truncate ${
-                      isOldUi ? 'text-white' : 'text-[#14171F] dark:text-white'
-                    }`}
-                  >
-                    {material.title}
-                  </h2>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {openDirectLinkUrl && (
-                    <a
-                      href={openDirectLinkUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Open link in new tab"
-                      title="Open Link"
-                      className={
-                        isOldUi
-                          ? 'no-liquid h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-sky-300 hover:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors'
-                          : 'no-liquid h-8 px-2.5 rounded-full bg-sky-500/15 hover:bg-sky-500 text-sky-700 dark:text-sky-300 hover:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer transition'
-                      }
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline text-[11px]">Open Link</span>
-                    </a>
-                  )}
-
-                  {!isPhotoMaterial && (
-                    <button
-                      type="button"
-                      onClick={handleDirectDownloadInViewer}
-                      aria-label="Download PDF directly"
-                      title="Direct Download PDF"
-                      className={
-                        isOldUi
-                          ? 'no-liquid h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/35 text-emerald-300 hover:text-black font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors'
-                          : 'no-liquid w-8 h-8 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-700 dark:text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition'
-                      }
-                    >
-                      <Download className="w-4 h-4" />
-                      {isOldUi && <span className="hidden sm:inline text-[11px]">Download</span>}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleToggleFullscreen();
-                    }}
-                    aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen document'}
-                    title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen'}
-                    className={
-                      isOldUi
-                        ? 'no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors'
-                        : 'no-liquid w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-sky-500 text-[#14171F] dark:text-white hover:text-white flex items-center justify-center cursor-pointer transition'
-                    }
-                  >
-                    {isFullscreen ? (
-                      <Minimize className="w-4 h-4" />
-                    ) : (
-                      <Maximize className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    aria-label="Close document"
-                    title="Close PDF (Esc)"
-                    className={
-                      isOldUi
-                        ? 'no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-rose-600 border border-zinc-700/80 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors'
-                        : 'no-liquid w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-rose-500 text-[#14171F] dark:text-white hover:text-white flex items-center justify-center cursor-pointer transition'
-                    }
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+                <X className="w-4 h-4" />
+              </button>
             )}
 
             <div
-              className={`study-pdf-wrapper relative flex-1 min-h-0 w-full overflow-hidden ${
-                isOldUi ? 'bg-[#0f1420]' : 'bg-[#F4F7FC] dark:bg-[#141926]'
-              }`}
+              className="study-pdf-wrapper relative flex-1 min-h-0 w-full overflow-hidden bg-[#111521]"
               data-pdf-wrapper="true"
             >
               {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
-                <div
-                  className={`h-full w-full flex flex-col items-center justify-center px-6 text-center select-none ${
-                    isOldUi ? 'bg-[#0D121E]' : 'bg-[#F4F7FC] dark:bg-[#0D121E]'
-                  }`}
-                >
-                  <div className="flex flex-col items-center gap-3">
-                    <div
-                      className={`w-8 h-8 rounded-full border-2 border-t-transparent animate-spin ${
-                        isOldUi ? 'border-emerald-400' : 'border-sky-500 dark:border-sky-400'
-                      }`}
-                    />
-                    <p
-                      className={`text-xs font-medium ${
-                        isOldUi ? 'text-slate-300' : 'text-[#5A6275] dark:text-slate-300'
-                      }`}
-                    >
-                      {cloudLoadProgressPct > 0
-                        ? `Loading PDF... ${cloudLoadProgressPct}%`
-                        : 'Loading PDF...'}
-                    </p>
-                  </div>
+                <div className="h-full w-full flex items-center justify-center bg-[#111521] select-none">
+                  <div className="w-8 h-8 rounded-full border-2 border-white/25 border-t-white animate-spin" />
                 </div>
               ) : cloudLoadError ? (
-                <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3">
-                  <AlertCircle className="w-9 h-9 text-rose-500 dark:text-rose-400" />
-                  <p
-                    className={`text-sm font-bold ${
-                      isOldUi ? 'text-white' : 'text-[#14171F] dark:text-white'
-                    }`}
-                  >
-                    {cloudLoadError}
-                  </p>
+                <div className="flex items-center justify-center h-full p-6">
+                  <AlertCircle className="w-8 h-8 text-rose-400" />
                 </div>
               ) : isPhotoMaterial && (resolvedCloudObjectUrl || effectiveMaterialUrl) ? (
-                <div
-                  className={`w-full h-full flex items-center justify-center p-3 overflow-auto ${
-                    isOldUi ? 'bg-[#0B0F19]' : 'bg-[#EEF2F9] dark:bg-[#0B0F19]'
-                  }`}
-                >
+                <div className="w-full h-full flex items-center justify-center p-2 overflow-auto bg-[#0B0F19]">
                   <img
                     src={
                       isCloudUrl
@@ -7849,18 +7574,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     className="max-w-full max-h-full object-contain rounded-lg"
                   />
                 </div>
-              ) : isCloudUrl && canvasPdfSourceUrl ? (
+              ) : !pdfAutoFallbackToDrive && canvasPdfSourceUrl ? (
                 <MobilePdfCanvasViewer
                   key={canvasPdfSourceUrl}
                   src={canvasPdfSourceUrl}
                   cacheKey={pdfCacheKey}
-                  title={material.title}
                   isOldUi={isOldUi}
-                  isFullscreen={isFullscreen}
-                  onToggleFullscreen={() => {
-                    void handleToggleFullscreen();
-                  }}
-                  onDownload={handleDirectDownloadInViewer}
                   isDriveAuthMissing={!driveAccessToken}
                   isDriveSigningIn={isDriveSigningIn}
                   onUnlockDrive={() => {
@@ -7870,69 +7589,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   onAutoFallback={embeddableDocumentUrl ? handlePdfCanvasFailure : undefined}
                   onClose={handleClose}
                 />
-              ) : largePdfAutoInfo && !largePdfAutoInfo.allowPreviewOverride ? (
-                <div className="relative w-full h-full bg-[#0D121E] flex flex-col items-center justify-center px-6 text-center select-none">
-                  <div className="max-w-sm w-full rounded-2xl border border-white/10 bg-white/[0.04] p-6 flex flex-col items-center gap-3.5 shadow-2xl">
-                    <div
-                      className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
-                        isOldUi
-                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25'
-                          : 'bg-sky-500/15 text-sky-400 border border-sky-500/25'
-                      }`}
-                    >
-                      <Download className="w-6 h-6 animate-bounce" />
-                    </div>
-                    <div className="space-y-1">
-                      <h3 className="text-sm font-bold text-white">
-                        Large PDF ({(largePdfAutoInfo.totalBytes / (1024 * 1024)).toFixed(1)} MB)
-                      </h3>
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        This PDF is too large for browser preview, so it is downloading directly to
-                        your device in real time.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleDirectDownloadInViewer}
-                        className={`no-liquid px-4 py-2 rounded-full text-xs font-semibold text-white cursor-pointer transition inline-flex items-center gap-1.5 ${
-                          isOldUi
-                            ? 'bg-emerald-500 hover:bg-emerald-400'
-                            : 'bg-sky-500 hover:bg-sky-400'
-                        }`}
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download Again</span>
-                      </button>
-                      {embeddableDocumentUrl && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLargePdfAutoInfo((prev) =>
-                              prev ? { ...prev, allowPreviewOverride: true } : prev
-                            )
-                          }
-                          className="no-liquid px-3.5 py-2 rounded-full text-xs font-medium text-slate-200 bg-white/10 hover:bg-white/15 cursor-pointer transition"
-                        >
-                          Try Preview Anyway
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ) : embeddableDocumentUrl && !pdfMetaSettled ? (
-                <div className="relative w-full h-full bg-[#0D121E] flex flex-col items-center justify-center px-6 text-center select-none">
-                  <div className="flex flex-col items-center gap-3">
-                    <div
-                      className={`w-8 h-8 rounded-full border-2 border-t-transparent animate-spin ${
-                        isOldUi ? 'border-emerald-400' : 'border-sky-400'
-                      }`}
-                    />
-                    <p className="text-xs font-medium text-slate-300">Loading PDF...</p>
-                  </div>
-                </div>
               ) : embeddableDocumentUrl ? (
-                <div className="relative w-full h-full bg-[#141926] overflow-hidden">
+                <div className="relative w-full h-full bg-[#111521] overflow-hidden">
                   <iframe
                     key={embeddableDocumentUrl}
                     ref={pdfIframeRef}
@@ -7942,82 +7600,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       setPdfIframeLoaded(true);
                       setPdfIframeSlow(false);
                     }}
-                    className="w-full h-full border-none block bg-[#141926]"
+                    className="w-full h-full border-none block bg-[#111521]"
                     allow="autoplay; fullscreen"
                     referrerPolicy="no-referrer-when-downgrade"
                   />
                   {!pdfIframeLoaded && (
-                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#0D121E] px-6 text-center select-none">
-                      <div className="flex flex-col items-center gap-3">
-                        <div
-                          className={`w-8 h-8 rounded-full border-2 border-t-transparent animate-spin ${
-                            isOldUi ? 'border-emerald-400' : 'border-sky-400'
-                          }`}
-                        />
-                        <p className="text-xs font-medium text-slate-300">Loading PDF...</p>
-                        {pdfIframeSlow && (
-                          <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
-                            {openDirectLinkUrl && (
-                              <a
-                                href={openDirectLinkUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="no-liquid px-3.5 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer transition inline-flex items-center gap-1.5"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                <span>Open Link</span>
-                              </a>
-                            )}
-                            <button
-                              type="button"
-                              onClick={handleDirectDownloadInViewer}
-                              className="no-liquid px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-medium text-xs cursor-pointer transition inline-flex items-center gap-1.5"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Download PDF</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                    <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#111521] select-none">
+                      <div className="w-8 h-8 rounded-full border-2 border-white/25 border-t-white animate-spin" />
                     </div>
                   )}
                 </div>
-              ) : !pdfAutoFallbackToDrive && canvasPdfSourceUrl ? (
-                <MobilePdfCanvasViewer
-                  key={canvasPdfSourceUrl}
-                  src={canvasPdfSourceUrl}
-                  cacheKey={pdfCacheKey}
-                  title={material.title}
-                  isOldUi={isOldUi}
-                  isFullscreen={isFullscreen}
-                  onToggleFullscreen={() => {
-                    void handleToggleFullscreen();
-                  }}
-                  onDownload={handleDirectDownloadInViewer}
-                  isDriveAuthMissing={!driveAccessToken}
-                  isDriveSigningIn={isDriveSigningIn}
-                  onUnlockDrive={() => {
-                    void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
-                  }}
-                  nativeViewerUrl={embeddableDocumentUrl || undefined}
-                  onAutoFallback={embeddableDocumentUrl ? handlePdfCanvasFailure : undefined}
-                  onClose={handleClose}
-                />
               ) : (
-                <div className="flex flex-col items-center justify-center h-full p-6 text-center space-y-3.5">
-                  <AlertCircle className="w-9 h-9 text-rose-400" />
-                  <p className="text-sm font-bold text-white">Document preview unavailable.</p>
-                  {openDirectLinkUrl && (
-                    <a
-                      href={openDirectLinkUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="no-liquid inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer transition"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                      <span>Open Link Directly</span>
-                    </a>
-                  )}
+                <div className="flex items-center justify-center h-full p-6">
+                  <AlertCircle className="w-8 h-8 text-rose-400" />
                 </div>
               )}
             </div>

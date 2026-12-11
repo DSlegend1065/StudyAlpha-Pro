@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { CustomFolderKind, StudyMaterial } from '../types';
 import { EXTRA_BATCH_DPS } from '../data/initialData';
+import { isSeparateScienceBranch } from '../utils/scienceConsolidation';
 import {
   UploadCloud,
   Download,
@@ -23,7 +24,6 @@ import {
   Database,
   Key,
   Search,
-  Radio,
   LogOut,
   Upload,
   FolderOpen,
@@ -47,10 +47,6 @@ import {
 import { AdminBulkJsonImportModal } from '../components/AdminBulkJsonImportModal';
 import { AdminYukiChatsPanel } from '../components/AdminYukiChatsPanel';
 import { AdminAiNotepadUploader } from '../components/AdminAiNotepadUploader';
-import {
-  AdminLiveClassesManager,
-  LiveClassVoicePrefill
-} from '../components/AdminLiveClassesManager';
 import {
   AdminVoiceAssistantBar,
   AdminVoiceCatalogTarget,
@@ -96,29 +92,28 @@ type AdminBatchCategoryKey =
   | 'p45'
   | 'abhay'
   | 'partner'
-  | 'exclusive'
   | 'custom';
 
 interface AdminRecentDestination {
   batchKey: AdminBatchCategoryKey;
   subjectId: string;
   subFolderId: string;
-  exclusiveCategory?: 'corn' | 'leaks';
   label: string;
 }
 
 const AARAMBH_SUBJECT_IDS = new Set([
-  'math',
-  'physics',
-  'chemistry',
-  'biology',
-  'english',
+  'next_chapter_talks',
+  'marathon',
   'hindi',
-  'hindi_b',
-  'sanskrit',
-  'sst',
+  'english',
+  'it_ai_doubt_test',
+  'nt_test',
+  'ai',
   'it',
-  'marathon'
+  'science',
+  'math',
+  'sst',
+  'sanskrit'
 ]);
 
 const BATCH_CATEGORY_META: Array<{
@@ -130,7 +125,7 @@ const BATCH_CATEGORY_META: Array<{
 }> = [
   {
     key: 'aarambh',
-    label: 'Aarambh Batch',
+    label: '10th Aarambh Batch 2.0',
     shortLabel: 'Aarambh',
     accentActive: 'bg-sky-500/16 border-sky-500/55 text-sky-700 dark:text-sky-300',
     dotColor: 'bg-sky-500'
@@ -162,13 +157,6 @@ const BATCH_CATEGORY_META: Array<{
     shortLabel: 'Partner / MPS',
     accentActive: 'bg-amber-500/16 border-amber-500/55 text-amber-700 dark:text-amber-300',
     dotColor: 'bg-amber-500'
-  },
-  {
-    key: 'exclusive',
-    label: 'Exclusive',
-    shortLabel: 'Exclusive',
-    accentActive: 'bg-pink-500/16 border-pink-500/55 text-pink-700 dark:text-pink-300',
-    dotColor: 'bg-pink-500'
   },
   {
     key: 'custom',
@@ -222,9 +210,6 @@ function classifyTargetBatch(
       batchLabel: 'Abhay Batch',
       baseSubjectKey: key.replace(/^abhay_/, '')
     };
-  }
-  if (key.startsWith('exclusive_')) {
-    return { batchKey: 'exclusive', batchLabel: 'Exclusive Content', baseSubjectKey: key };
   }
   return { batchKey: 'partner', batchLabel: 'Partner & MPS', baseSubjectKey: key };
 }
@@ -348,7 +333,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     | 'ai_notepad'
     | 'folders'
     | 'reorder'
-    | 'live_classes'
     | 'live_sessions'
     | 'yuki_chats'
     | 'streaming'
@@ -622,12 +606,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [recentDestinations, setRecentDestinations] = useState<AdminRecentDestination[]>(() =>
     loadRecentDestinations()
   );
-  const [liveClassVoicePrefill, setLiveClassVoicePrefill] =
-    useState<LiveClassVoicePrefill | null>(null);
   const [newTitle, setNewTitle] = useState('');
-  const [newSubjectId, setNewSubjectId] = useState('physics');
+  const [newSubjectId, setNewSubjectId] = useState('science');
   const [newSubFolderId, setNewSubFolderId] = useState('lecture');
-  const [newCategoryFolderId, setNewCategoryFolderId] = useState<'corn' | 'leaks'>('corn');
   const [newUrl, setNewUrl] = useState('');
   const [newLectureDpUrl, setNewLectureDpUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -655,7 +636,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   // Reorder State
   const [reorderBatchKey, setReorderBatchKey] = useState<AdminBatchCategoryKey>('aarambh');
-  const [filterSubject, setFilterSubject] = useState<string>('physics');
+  const [filterSubject, setFilterSubject] = useState<string>('science');
   const [filterSubFolder, setFilterSubFolder] = useState<string>('lecture');
   const [reorderList, setReorderList] = useState<StudyMaterial[]>([]);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
@@ -711,6 +692,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
     for (const f of customFolders) {
       const key = f.id.toLowerCase();
+      if (
+        f.kind === 'subject' &&
+        (isSeparateScienceBranch(f.id) || isSeparateScienceBranch(f.title))
+      ) {
+        continue;
+      }
       if (
         (f.kind === 'batch' || f.kind === 'sub_batch' || f.kind === 'subject') &&
         !seen.has(key)
@@ -801,9 +788,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
   const getAvailableSubFolders = (subjectId: string) => {
     const sid = (subjectId || '').toLowerCase();
-    if (sid.startsWith('exclusive_')) {
-      return subFolders.filter((sf) => sf.id === 'lecture' || sf.id === 'photos');
-    }
     const targetSubject = subjects.find((s) => s.id.toLowerCase() === sid);
     if (targetSubject && Array.isArray(targetSubject.allowedSubFolders)) {
       const customSubFolderIds = new Set(
@@ -816,7 +800,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
     return subFolders.filter((sf) => {
       if (['math', 'maths'].includes(sid) && sf.id === 'acp') return false;
-      if (['physics', 'chemistry', 'biology'].includes(sid) && sf.id === 'module') return false;
+      if ((sid === 'science' || sid.endsWith('_science') || isSeparateScienceBranch(sid)) && sf.id === 'module') return false;
       if (['english', 'sst', 'social', 'hindi', 'hindi_b', 'sanskrit', 'it'].includes(sid) && ['acp', 'module'].includes(sf.id)) {
         return false;
       }
@@ -859,19 +843,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   );
 
   const handleApplyVoiceSelection = (result: AdminVoiceSelectionResult) => {
-    if (result.targetAction === 'live_class') {
-      setLiveClassVoicePrefill({
-        nonce: Date.now(),
-        title: result.suggestedTitle || undefined,
-        subjectId: result.subjectId || undefined,
-        teacherName: result.liveTeacherName || undefined,
-        scheduledTime: result.liveScheduledTime || undefined
-      });
-      setActiveAdminTab('live_classes');
-      showToast(result.summary || 'Switched to Live Classes with AI selection.', 'success');
-      return;
-    }
-
     if (result.targetAction === 'folder') {
       if (result.suggestedTitle) {
         setFolderTitle(result.suggestedTitle);
@@ -903,12 +874,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       }
     } else if (result.subFolderId) {
       setNewSubFolderId(result.subFolderId);
-    }
-    if (
-      (matchedTarget?.id || result.subjectId) === 'exclusive_content' &&
-      (result.exclusiveCategory === 'corn' || result.exclusiveCategory === 'leaks')
-    ) {
-      setNewCategoryFolderId(result.exclusiveCategory);
     }
     if (result.suggestedTitle) {
       setNewTitle(result.suggestedTitle);
@@ -1091,8 +1056,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         resolved.type === 'document' || /\.pdf(?:$|[?#&%])/i.test(effectiveUrl);
       const isLectureFolder =
         newSubFolderId === 'lecture' ||
-        newSubFolderId === 'corn' ||
-        newSubFolderId === 'leaks' ||
         newSubjectId === 'marathon';
       const inferredType: StudyMaterial['type'] = isPhoto
         ? 'photo'
@@ -1110,7 +1073,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         title: newTitle.trim(),
         subjectId: newSubjectId,
         subFolderId: newSubFolderId,
-        categoryFolderId: newSubjectId === 'exclusive_content' ? newCategoryFolderId : undefined,
         driveUrl: effectiveUrl,
         thumbnailUrl: effectiveNewLectureDp || undefined,
         type: inferredType,
@@ -1139,15 +1101,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       // Save destination into Quick-Access Recent Destinations for 1-tap repeat uploads
       if (selectedAddTargetMeta) {
         const sfObj = availableSubFolders.find((sf) => sf.id === newSubFolderId);
-        const sfLabel =
-          newSubjectId === 'exclusive_content' && newSubFolderId === 'lecture'
-            ? 'Resources'
-            : sfObj?.title || newSubFolderId;
+        const sfLabel = sfObj?.title || newSubFolderId;
         const nextEntry: AdminRecentDestination = {
           batchKey: selectedAddTargetMeta.batchKey,
           subjectId: newSubjectId,
           subFolderId: newSubFolderId,
-          exclusiveCategory: newSubjectId === 'exclusive_content' ? newCategoryFolderId : undefined,
           label: `${selectedAddTargetMeta.batchLabel.replace(' Batch', '')} › ${selectedAddTargetMeta.cleanTitle} › ${sfLabel}`
         };
         setRecentDestinations((prev) => {
@@ -1155,8 +1113,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             (p) =>
               !(
                 p.subjectId === nextEntry.subjectId &&
-                p.subFolderId === nextEntry.subFolderId &&
-                p.exclusiveCategory === nextEntry.exclusiveCategory
+                p.subFolderId === nextEntry.subFolderId
               )
           );
           const updated = [nextEntry, ...deduped].slice(0, 4);
@@ -1322,28 +1279,29 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       { id: 'next_toppers', title: 'Next Toppers', kindLabel: 'Root Batch', defaultDp: EXTRA_BATCH_DPS.next_toppers, isCustom: false },
       { id: 'pw', title: 'Physics Wallah', kindLabel: 'Root Batch', defaultDp: EXTRA_BATCH_DPS.pw, isCustom: false },
       { id: 'science_and_fun', title: 'Science and Fun', kindLabel: 'Root Batch', defaultDp: EXTRA_BATCH_DPS.science_and_fun, isCustom: false },
-      { id: 'exclusive', title: 'Exclusive Content', kindLabel: 'Root Batch', defaultDp: '/exclusive-content-dp.jpg', isCustom: false },
       { id: 'mps', title: 'MPS Works', kindLabel: 'Root Batch', defaultDp: '/mps-poster.jpg', isCustom: false },
-      { id: 'aarambh', title: '10th Aarambh Batch 2.0', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.aarambh, isCustom: false },
-      { id: 'abhay_26', title: '10th Abhay Batch 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.abhay_26, isCustom: false },
+      { id: 'aarambh', title: '10TH AARAMBH BATCH 2.0', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.aarambh, isCustom: false },
+      { id: 'abhay_26', title: '10TH ABHAY BATCH 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.abhay_26, isCustom: false },
       { id: 'udaan_10', title: '10th Udaan Batch 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.udaan_10, isCustom: false },
       { id: 'project_45', title: 'Project 45 Class 10th', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.project_45, isCustom: false }
     ];
 
-    const customList = customFolders.map((f) => ({
-      id: f.id,
-      title: f.title,
-      kindLabel:
-        f.kind === 'batch'
-          ? 'Custom Batch'
-          : f.kind === 'sub_batch'
-          ? 'Custom Sub-Batch'
-          : f.kind === 'subject'
-          ? 'Custom Subject'
-          : 'Custom Sub-Folder',
-      defaultDp: f.avatarUrl || EXTRA_BATCH_DPS.aarambh,
-      isCustom: true
-    }));
+    const customList = customFolders
+      .filter((f) => !(f.kind === 'subject' && (isSeparateScienceBranch(f.id) || isSeparateScienceBranch(f.title))))
+      .map((f) => ({
+        id: f.id,
+        title: f.title,
+        kindLabel:
+          f.kind === 'batch'
+            ? 'Custom Batch'
+            : f.kind === 'sub_batch'
+            ? 'Custom Sub-Batch'
+            : f.kind === 'subject'
+            ? 'Custom Subject'
+            : 'Custom Sub-Folder',
+        defaultDp: f.avatarUrl || EXTRA_BATCH_DPS.aarambh,
+        isCustom: true
+      }));
 
     const seenIds = new Set<string>();
     const result: Array<{
@@ -1392,7 +1350,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       | 'ai_notepad'
       | 'folders'
       | 'reorder'
-      | 'live_classes'
       | 'live_sessions'
       | 'yuki_chats'
       | 'streaming'
@@ -1409,7 +1366,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     { id: 'yuki_chats', label: 'Yuki AI Chats', icon: <MessageSquare className="w-4 h-4" /> },
     { id: 'live_sessions', label: 'Live Devices', icon: <MonitorSmartphone className="w-4 h-4" /> },
     { id: 'streaming', label: 'Streaming Engine', icon: <CloudLightning className="w-4 h-4" /> },
-    { id: 'live_classes', label: 'Live Classes', icon: <Radio className="w-4 h-4" /> },
     { id: 'ai_manager', label: 'AI Manager', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'keys', label: 'Access Codes', icon: <Key className="w-4 h-4" /> },
     { id: 'backup', label: 'Backup & Sync', icon: <Database className="w-4 h-4" /> }
@@ -1721,9 +1677,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                     }}
                     className={`nav-segment-btn relative z-10 px-4 py-2 rounded-full text-xs transition cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 min-h-[40px] ${
                       isActive
-                        ? tab.id === 'live_classes'
-                          ? 'text-white font-bold'
-                          : 'text-white dark:text-[#09090B] font-extrabold'
+                        ? 'text-white dark:text-[#09090B] font-extrabold'
                         : 'text-[#475569] hover:text-[#14171F] dark:text-zinc-400 dark:hover:text-amber-200 font-semibold'
                     }`}
                   >
@@ -1731,11 +1685,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                       <motion.span
                         layoutId="admin-droplet-pill"
                         transition={{ type: 'spring', stiffness: 450, damping: 28, mass: 0.85 }}
-                        className={`absolute inset-0 rounded-full -z-10 ${
-                          tab.id === 'live_classes'
-                            ? 'bg-gradient-to-r from-rose-500 to-pink-500 shadow-sm'
-                            : 'bg-gradient-to-r from-sky-500 to-blue-600 dark:from-amber-400 dark:via-amber-500 dark:to-yellow-500 shadow-sm'
-                        }`}
+                        className="absolute inset-0 rounded-full -z-10 bg-gradient-to-r from-sky-500 to-blue-600 dark:from-amber-400 dark:via-amber-500 dark:to-yellow-500 shadow-sm"
                       />
                     )}
                     {tab.icon}
@@ -1785,17 +1735,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 >
                   <FileJson className="w-3.5 h-3.5" />
                   <span>Bulk JSON Import</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveAdminTab('live_classes');
-                    playSound('pop', soundEnabled);
-                  }}
-                  className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-rose-500/14 border border-rose-500/40 text-xs font-extrabold text-rose-600 dark:text-rose-300 cursor-pointer"
-                >
-                  <Radio className="w-3.5 h-3.5" />
-                  <span>Add Live Class</span>
                 </button>
                 <button
                   type="button"
@@ -1895,20 +1834,15 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   {recentDestinations.map((dest) => {
                     const isCurrent =
                       newSubjectId === dest.subjectId &&
-                      newSubFolderId === dest.subFolderId &&
-                      (dest.subjectId !== 'exclusive_content' ||
-                        newCategoryFolderId === dest.exclusiveCategory);
+                      newSubFolderId === dest.subFolderId;
                     return (
                       <button
-                        key={`${dest.subjectId}_${dest.subFolderId}_${dest.exclusiveCategory || ''}`}
+                        key={`${dest.subjectId}_${dest.subFolderId}`}
                         type="button"
                         onClick={() => {
                           setSelectedAddBatchKey(dest.batchKey);
                           setNewSubjectId(dest.subjectId);
                           setNewSubFolderId(dest.subFolderId);
-                          if (dest.exclusiveCategory) {
-                            setNewCategoryFolderId(dest.exclusiveCategory);
-                          }
                           playSound('pop', soundEnabled);
                           triggerHaptic('light', hapticsEnabled);
                         }}
@@ -2021,14 +1955,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                   {availableSubFolders.map((sf) => {
                     const isSelected = newSubFolderId === sf.id;
-                    const displayLabel =
-                      newSubjectId === 'exclusive_content' && sf.id === 'lecture'
-                        ? 'Resources'
-                        : sf.title;
-                    const hint =
-                      newSubjectId === 'exclusive_content' && sf.id === 'lecture'
-                        ? 'Video / File'
-                        : SUBFOLDER_HINT_LABELS[sf.id] || 'Study Folder';
+                    const displayLabel = sf.title;
+                    const hint = SUBFOLDER_HINT_LABELS[sf.id] || 'Study Folder';
                     return (
                       <button
                         key={sf.id}
@@ -2066,39 +1994,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </div>
               </div>
 
-              {newSubjectId === 'exclusive_content' && (
-                <div className="space-y-2">
-                  <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                    Exclusive Category Folder *
-                  </label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {(['corn', 'leaks'] as const).map((cat) => {
-                      const isSelected = newCategoryFolderId === cat;
-                      return (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => {
-                            setNewCategoryFolderId(cat);
-                            playSound('pop', soundEnabled);
-                          }}
-                          className={`flex items-center justify-between gap-2 px-5 py-3 rounded-[14px] border text-left transition cursor-pointer min-h-[44px] ${
-                            isSelected
-                              ? 'bg-pink-500/14 border-pink-500/45 text-pink-700 dark:text-pink-300'
-                              : 'liquid-acrylic-tile text-[#14171F] dark:text-[#F2F4F8]'
-                          }`}
-                        >
-                          <span className="text-xs font-bold uppercase tracking-wider">
-                            {cat === 'corn' ? 'Porn' : 'Leaks'}
-                          </span>
-                          {isSelected && <Check className="w-4 h-4 text-pink-500 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               {/* LIVE DESTINATION BREADCRUMB SUMMARY */}
               {selectedAddTargetMeta && (
                 <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5 rounded-[14px] bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300">
@@ -2110,17 +2005,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                   <span>{selectedAddTargetMeta.cleanTitle}</span>
                   <ChevronRight className="w-3.5 h-3.5 opacity-60" />
                   <span>
-                    {newSubjectId === 'exclusive_content' && newSubFolderId === 'lecture'
-                      ? 'Resources'
-                      : availableSubFolders.find((sf) => sf.id === newSubFolderId)?.title ||
-                        newSubFolderId}
+                    {availableSubFolders.find((sf) => sf.id === newSubFolderId)?.title ||
+                      newSubFolderId}
                   </span>
-                  {newSubjectId === 'exclusive_content' && (
-                    <>
-                      <ChevronRight className="w-3.5 h-3.5 opacity-60" />
-                      <span>{newCategoryFolderId === 'corn' ? 'Porn' : 'Leaks'}</span>
-                    </>
-                  )}
                 </div>
               )}
 
@@ -2752,17 +2639,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             </div>
           </div>
         </div>
-      )}
-
-      {/* TAB 2: LIVE CLASSES */}
-      {activeAdminTab === 'live_classes' && (
-        <AdminLiveClassesManager
-          subjects={subjects}
-          soundEnabled={soundEnabled}
-          hapticsEnabled={hapticsEnabled}
-          showToast={showToast}
-          voicePrefill={liveClassVoicePrefill}
-        />
       )}
 
       {/* TAB 2B: LIVE USER SESSIONS & DEVICES MONITOR */}
@@ -3509,7 +3385,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         batchGroups={batchCategoryGroups}
         initialBatchKey={selectedAddBatchKey}
         initialSubjectId={newSubjectId}
-        initialExclusiveCategory={newCategoryFolderId}
         onImportMaterials={async (items, destinationLabel) => {
           const res = await bulkCreateStudyMaterials(items);
           if (res.success) {

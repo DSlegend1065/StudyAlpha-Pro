@@ -109,16 +109,27 @@ function recordEvent(pipeline: string, detail: string, ok: boolean): void {
 }
 
 function resolveConfiguredGeminiKey(): string {
-  const raw = String(
-    process.env.GEMINI_API_KEY ||
-      process.env.GOOGLE_GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      process.env.API_KEY ||
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.VERTEX_API_KEY,
+    process.env.GOOGLE_GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.API_KEY,
+  ];
+  for (const rawVal of candidates) {
+    if (typeof rawVal !== 'string') continue;
+    let cleaned = rawVal.replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '').trim();
+    cleaned = cleaned.replace(
+      /^(?:export\s+)?(?:GEMINI_API_KEY|VERTEX_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i,
       ''
-  ).trim();
-  const cleaned = raw.replace(/^["'`\s]+|["'`\s]+$/g, '');
-  if (!cleaned || cleaned.toLowerCase().includes('placeholder')) return '';
-  return cleaned;
+    );
+    cleaned = cleaned.replace(/^Bearer\s+/i, '');
+    cleaned = cleaned.replace(/^["'`\s]+|["'`\s]+$/g, '').replace(/\s+/g, '');
+    if (!cleaned || cleaned.length < 16) continue;
+    if (cleaned.toLowerCase().includes('placeholder')) continue;
+    return cleaned;
+  }
+  return '';
 }
 
 export function isGeminiConfigured(): boolean {
@@ -143,6 +154,7 @@ function createGenAIClient(): GoogleGenAI {
   cachedGenAIApiKey = apiKey;
   cachedGenAIClient = new GoogleGenAI({
     apiKey,
+    ...(apiKey.startsWith('AQ.') ? { vertexai: true } : {}),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -694,7 +706,6 @@ export interface AdminVoiceSelectResult {
   batchKey: string;
   subjectId: string;
   subFolderId: string;
-  exclusiveCategory: 'corn' | 'leaks' | '';
   suggestedTitle: string;
   liveTeacherName: string;
   liveScheduledTime: string;
@@ -798,7 +809,7 @@ export async function resolveAdminVoiceSelection(
               {
                 text: [
                   'Transcribe this spoken admin command accurately in English, Hindi, or Hinglish.',
-                  'Preserve batch names (Aarambh, Udaan, Project 45, Abhay, Next Toppers, PW, Science and Fun, MPS works, Exclusive),',
+                  'Preserve batch names (Aarambh, Udaan, Project 45, Abhay, Next Toppers, PW, Science and Fun, MPS works),',
                   'subject names (Mathematics/Maths, Physics, Chemistry, Biology, English, Hindi A, Hindi B, Sanskrit, SST, IT, Marathon),',
                   'folder types (Lecture, Notes, DPP, Module, ACP, Test, Q&A, Sample papers, Photos, Live Class),',
                   'and any chapter, lecture number, teacher name, or schedule time mentioned.',
@@ -863,13 +874,12 @@ export async function resolveAdminVoiceSelection(
       'Given an admin command (in English, Hindi, or Hinglish) and the exact list of availableTargets and availableSubFolders, choose the exact destination the admin wants to add content to.',
       'Rules:',
       '1. targetAction: Use "live_class" ONLY if the admin explicitly asks to add/schedule/start/host a live class or live session. Use "folder" ONLY if they explicitly ask to create a new folder/batch. Otherwise use "material".',
-      '2. subjectId: MUST exactly match an id from availableTargets. If the admin names a subject (e.g. "Physics", "Maths", "Chemistry", "SST", "Bio", "Hindi") without naming a batch, default to the Aarambh batch target (batchKey === "aarambh"). Match Hinglish/abbreviations smartly ("maths"->"math", "bio"->"biology", "chem"->"chemistry", "phy"->"physics", "social"->"sst", "p45"/"project 45"->batchKey "p45", "udaan"->batchKey "udaan", "abhay"->batchKey "abhay", "nt"/"next toppers"->"next_toppers", "physics wallah"/"pw"->"pw", "science and fun"/"snf"->"science_and_fun", "mps"->"mps_works", "exclusive"->"exclusive_content").',
+      '2. subjectId: MUST exactly match an id from availableTargets. If the admin names a subject (e.g. "Physics", "Maths", "Chemistry", "SST", "Bio", "Hindi") without naming a batch, default to the Aarambh batch target (batchKey === "aarambh"). Match Hinglish/abbreviations smartly ("maths"->"math", "bio"->"biology", "chem"->"chemistry", "phy"->"physics", "social"->"sst", "p45"/"project 45"->batchKey "p45", "udaan"->batchKey "udaan", "abhay"->batchKey "abhay", "nt"/"next toppers"->"next_toppers", "physics wallah"/"pw"->"pw", "science and fun"/"snf"->"science_and_fun", "mps"->"mps_works").',
       '3. batchKey: MUST match the batchKey of the selected target from availableTargets.',
       '4. subFolderId: MUST be one of the selected target\'s allowedSubFolders. Map "video"/"class"/"lec"/"recorded" -> "lecture", "pdf"/"handwritten"/"sheet"/"note" -> "notes", "practice"/"worksheet"/"dpp" -> "dpp", "question"/"qna"/"q and a" -> "qna", "exam"/"paper"/"test" -> "test", "sample" -> "sample_papers", "photo"/"image"/"diagram" -> "photos", "module" -> "module", "acp" -> "acp". If unclear and targetAction is "material", prefer "lecture" if allowed, else the first allowedSubFolder.',
-      '5. exclusiveCategory: Only when subjectId === "exclusive_content", return "leaks" if leaks/paper is mentioned, otherwise "corn". For all other subjects return "none".',
-      '6. suggestedTitle: Extract a clean, concise title for the lesson/material/live class if mentioned (e.g. "Electrostatics Lecture 5", "Chapter 2 Polynomials Notes"). Remove filler words like "add karo", "upload", "in aarambh batch", "please". If no specific topic/chapter/number was spoken, return "".',
-      '7. liveTeacherName and liveScheduledTime: Only populate if targetAction === "live_class" and mentioned in the command; otherwise "".',
-      '8. summary: A short, friendly 1-line summary like "Selected Aarambh Batch → Physics → Lecture" (or "Switched to Live Classes for Physics").',
+      '5. suggestedTitle: Extract a clean, concise title for the lesson/material/live class if mentioned (e.g. "Electrostatics Lecture 5", "Chapter 2 Polynomials Notes"). Remove filler words like "add karo", "upload", "in aarambh batch", "please". If no specific topic/chapter/number was spoken, return "".',
+      '6. liveTeacherName and liveScheduledTime: Only populate if targetAction === "live_class" and mentioned in the command; otherwise "".',
+      '7. summary: A short, friendly 1-line summary like "Selected Aarambh Batch → Physics → Lecture" (or "Switched to Live Classes for Physics").',
     ].join('\n'),
     responseMimeType: 'application/json',
     thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -880,7 +890,6 @@ export async function resolveAdminVoiceSelection(
         batchKey: { type: Type.STRING },
         subjectId: { type: Type.STRING },
         subFolderId: { type: Type.STRING },
-        exclusiveCategory: { type: Type.STRING, enum: ['corn', 'leaks', 'none'] },
         suggestedTitle: { type: Type.STRING },
         liveTeacherName: { type: Type.STRING },
         liveScheduledTime: { type: Type.STRING },
@@ -892,7 +901,6 @@ export async function resolveAdminVoiceSelection(
         'batchKey',
         'subjectId',
         'subFolderId',
-        'exclusiveCategory',
         'suggestedTitle',
         'liveTeacherName',
         'liveScheduledTime',
@@ -1030,13 +1038,6 @@ export async function resolveAdminVoiceSelection(
         ? parsed.targetAction
         : 'material';
 
-    const resolvedExclusive: 'corn' | 'leaks' | '' =
-      matchedTarget.id === 'exclusive_content'
-        ? parsed.exclusiveCategory === 'leaks'
-          ? 'leaks'
-          : 'corn'
-        : '';
-
     const subFolderTitle =
       cleanSubFolders.find((sf) => sf.id === resolvedSubFolder)?.title || resolvedSubFolder;
 
@@ -1060,7 +1061,6 @@ export async function resolveAdminVoiceSelection(
       batchKey: matchedTarget.batchKey,
       subjectId: matchedTarget.id,
       subFolderId: resolvedSubFolder,
-      exclusiveCategory: resolvedExclusive,
       suggestedTitle: String(parsed.suggestedTitle || '').trim().slice(0, 140),
       liveTeacherName: String(parsed.liveTeacherName || '').trim().slice(0, 60),
       liveScheduledTime: String(parsed.liveScheduledTime || '').trim().slice(0, 60),

@@ -14,14 +14,6 @@ import mpsGlassSamplePapersJpg from './images/mps_glass_sample_papers_1794909236
 import mpsGlassSamplePapersWebp from './images/mps_glass_sample_papers_1794909236452.webp';
 import mpsGlassSamplePapersAvif from './images/mps_glass_sample_papers_1794909236452.avif';
 
-import vaultCornDpJpg from './images/vault_corn_dp_1795066546755.jpg';
-import vaultCornDpWebp from './images/vault_corn_dp_1795066546755.webp';
-import vaultCornDpAvif from './images/vault_corn_dp_1795066546755.avif';
-
-import vaultLeaksDpJpg from './images/vault_leaks_dp_1795066547303.jpg';
-import vaultLeaksDpWebp from './images/vault_leaks_dp_1795066547303.webp';
-import vaultLeaksDpAvif from './images/vault_leaks_dp_1795066547303.avif';
-
 import varomUiProfileJpg from './images/varom_ui_profile_1795856918096.jpg';
 import varomUiProfileWebp from './images/varom_ui_profile_1795856918096.webp';
 import varomUiProfileAvif from './images/varom_ui_profile_1795856918096.avif';
@@ -43,11 +35,6 @@ export interface OptimizedImageSource {
   webp?: string;
   fallback: string;
 }
-
-export const EXCLUSIVE_VAULT_DPS = {
-  corn: vaultCornDpJpg,
-  leaks: vaultLeaksDpJpg
-} as const;
 
 export const UI_PROFILE_DPS = {
   varom: varomUiProfileJpg,
@@ -88,8 +75,6 @@ const BUNDLED_MAP = new Map<string, OptimizedImageSource>([
   [mpsGlassLectureJpg, MPS_GLASS_SOURCES.lecture],
   [mpsGlassQnaJpg, MPS_GLASS_SOURCES.qna],
   [mpsGlassSamplePapersJpg, MPS_GLASS_SOURCES.sample_papers],
-  [vaultCornDpJpg, { avif: vaultCornDpAvif, webp: vaultCornDpWebp, fallback: vaultCornDpJpg }],
-  [vaultLeaksDpJpg, { avif: vaultLeaksDpAvif, webp: vaultLeaksDpWebp, fallback: vaultLeaksDpJpg }],
   [varomUiProfileJpg, { avif: varomUiProfileAvif, webp: varomUiProfileWebp, fallback: varomUiProfileJpg }],
   [oldUiProfileJpg, { avif: oldUiProfileAvif, webp: oldUiProfileWebp, fallback: oldUiProfileJpg }],
   [studyMeme1Jpg, { avif: studyMeme1Avif, webp: studyMeme1Webp, fallback: studyMeme1Jpg }],

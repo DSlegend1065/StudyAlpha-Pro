@@ -579,7 +579,7 @@ export async function verifyAndLockKeyOnline(
 
     return {
       success: true,
-      message: `Lifetime VIP Unlocked (Device ${slotNumber}/${maxDevices}) — Exclusive Content, Aarambh Batch & MPS Works unlocked forever!`,
+      message: `Lifetime VIP Unlocked (Device ${slotNumber}/${maxDevices}) — Aarambh Batch & MPS Works unlocked forever!`,
       verification
     };
   }

@@ -13,7 +13,6 @@ function getBatchLabelForSubjectId(subjectId: string, customFolders: CustomFolde
   if (subjectId.startsWith('udaan_')) return 'Home → Physics Wallah → Udaan 10';
   if (subjectId.startsWith('p45_')) return 'Home → Next Toppers → Project 45';
   if (subjectId.startsWith('abhay_')) return 'Home → Next Toppers → Abhay 26';
-  if (subjectId.startsWith('exclusive_')) return 'Home → Exclusive Content';
   if (subjectId === 'mps_works' || subjectId === 'mps') return 'Home → MPS Works';
   if (subjectId === 'science_and_fun') return 'Home → Science and Fun';
 
@@ -55,7 +54,7 @@ export function buildYukiStudyAlphaProCatalog(input: YukiAppCatalogInput): strin
     'MAIN NAVIGATION TABS (Top Bar): Home/Explore (study batches, subjects, lectures, notes, DPPs, tests, photos), Live (green tab — live & upcoming classes), Support (dark blue tab — official help desk), Yuki AI (AI companion & voice chat).'
   );
   lines.push(
-    'ROOT BATCHES INSIDE HOME: Next Toppers (contains Aarambh, Abhay 26, Project 45), Physics Wallah (contains Udaan 10), Science and Fun, MPS Works, Exclusive Content.'
+    'ROOT BATCHES INSIDE HOME: Next Toppers (contains Aarambh, Abhay 26, Project 45), Physics Wallah (contains Udaan 10), Science and Fun, MPS Works.'
   );
 
   const customBatches = customFolders.filter(

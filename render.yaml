@@ -1,0 +1,18 @@
+# Render.com Free Full-Stack Web Service Blueprint (https://render.com)
+# Connect your GitHub repository in Render -> New -> Blueprint to deploy automatically for free.
+services:
+  - type: web
+    name: study-alpha-pro
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install && npm run build
+    startCommand: node dist/server.mjs
+    healthCheckPath: /api/ai/manager-status
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: GEMINI_API_KEY
+        sync: false

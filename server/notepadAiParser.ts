@@ -43,7 +43,6 @@ export interface ParsedNotepadUploadRow {
   subjectLabel: string;
   subFolderId: string;
   subFolderLabel: string;
-  exclusiveCategory?: 'corn' | 'leaks';
   topic: string;
   mediaKind: 'video' | 'pdf' | 'notes' | 'questions' | 'photo';
   confidence: number;
@@ -75,6 +74,7 @@ export class NotepadAiError extends Error {
 function getSanitizedGeminiApiKey(): string {
   const raw = String(
     process.env.GEMINI_API_KEY ||
+      process.env.VERTEX_API_KEY ||
       process.env.GOOGLE_GEMINI_API_KEY ||
       process.env.GOOGLE_API_KEY ||
       process.env.API_KEY ||
@@ -115,8 +115,6 @@ function inferMediaKind(
   }
   if (
     sub === 'lecture' ||
-    sub === 'corn' ||
-    sub === 'leaks' ||
     hint === 'video' ||
     /(youtube\.com|youtu\.be|vimeo\.com|\.m3u8|\.mp4|\.webm|\.mkv)/i.test(lowerUrl)
   ) {
@@ -228,7 +226,7 @@ export async function parseNotepadWithGemini(params: {
     '',
     'CRITICAL RULES:',
     '1. CONTEXT CARRY-FORWARD: Section headers like "Batch: Aarambh", "Udaan - Hindi - Lectures", "# Project 45 Maths Notes", or "Format: Lecture" apply to ALL subsequent URL rows underneath them until another header overrides batch, subject, or format.',
-    '2. EXACT CATALOG MATCHING: You MUST pick subjectId strictly from the ALLOWED TARGETS list and subFolderId strictly from the ALLOWED FOLDERS list. Match Hindi / Hindi A / Hindi B / Maths / Physics / Chemistry / Biology / SST / English / Sanskrit / IT / Marathon and batches Aarambh / Udaan / Project 45 (P45) / Abhay / Partner / MPS / Exclusive / Custom accurately.',
+    '2. EXACT CATALOG MATCHING: You MUST pick subjectId strictly from the ALLOWED TARGETS list and subFolderId strictly from the ALLOWED FOLDERS list. Match Hindi / Hindi A / Hindi B / Maths / Physics / Chemistry / Biology / SST / English / Sanskrit / IT / Marathon and batches Aarambh / Udaan / Project 45 (P45) / Abhay / Partner / MPS / Custom accurately.',
     '3. DEFAULT FALLBACK: If a row has no explicit batch/subject in the notepad or preceding headers, use the DEFAULT target and DEFAULT folder.',
     '4. SMART TITLE & TOPIC: Extract a clean, human-readable title (never leave URL as title if a name/label is on the line; if only a URL is given, derive a concise title like "Lecture 1" or filename). Extract chapter/topic if mentioned.',
     '5. PAIRED NOTE URL: If a single row/entry has BOTH a video lecture URL and a note/PDF URL on the same row or labeled right beside it (e.g. "Video: ... | Note: ..."), set url to the video URL, subFolderId="lecture", and put the PDF link in noteUrl.',
@@ -253,6 +251,7 @@ export async function parseNotepadWithGemini(params: {
 
   const ai = new GoogleGenAI({
     apiKey,
+    ...(apiKey.startsWith('AQ.') ? { vertexai: true } : {}),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build'
@@ -277,7 +276,6 @@ export async function parseNotepadWithGemini(params: {
             noteUrl: { type: Type.STRING },
             subjectId: { type: Type.STRING },
             subFolderId: { type: Type.STRING },
-            exclusiveCategory: { type: Type.STRING },
             topic: { type: Type.STRING },
             mediaKind: { type: Type.STRING },
             confidence: { type: Type.NUMBER },
@@ -375,13 +373,6 @@ export async function parseNotepadWithGemini(params: {
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 140);
-    const rawExcl = String(item?.exclusiveCategory || '').trim().toLowerCase();
-    const exclusiveCategory: 'corn' | 'leaks' | undefined =
-      matchedTarget.id === 'exclusive_content'
-        ? rawExcl === 'leaks'
-          ? 'leaks'
-          : 'corn'
-        : undefined;
 
     const mediaKind = inferMediaKind(
       matchedSubFolder.id,
@@ -402,7 +393,6 @@ export async function parseNotepadWithGemini(params: {
       subjectLabel: matchedTarget.cleanTitle,
       subFolderId: matchedSubFolder.id,
       subFolderLabel: matchedSubFolder.title,
-      exclusiveCategory,
       topic: cleanTopic,
       mediaKind,
       confidence,

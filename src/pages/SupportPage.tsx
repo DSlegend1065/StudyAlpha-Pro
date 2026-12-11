@@ -36,7 +36,7 @@ export const SupportPage: React.FC = () => {
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 max-w-xl">
-              Reach out directly for batch assistance, Exclusive Vault access codes, or study resources.
+              Reach out directly for batch assistance, technical help, or study resources.
             </p>
           </div>
 
@@ -147,7 +147,7 @@ export const SupportPage: React.FC = () => {
           <div className="space-y-1 text-xs">
             <div className="font-bold text-white">Free Access Policy</div>
             <p className="text-zinc-400 leading-relaxed">
-              All regular batches, notes, lectures, DPPs, and Q&amp;A banks open freely without any device keycode. Only the Exclusive Content folder requires an access code.
+              All batches, notes, lectures, DPPs, and Q&amp;A banks open freely without any device keycode.
             </p>
           </div>
         </div>

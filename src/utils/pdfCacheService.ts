@@ -1,11 +1,13 @@
 import { isCloudFileUrl } from './cloudFileStorage';
 import { extractDriveFileId, extractGoogleDriveResourceKey } from './driveUtils';
 import { resolveLiveVoiceApiBase } from './liveVoiceClient';
+import { getStoredWorkerBaseUrl } from '../services/streamingConfigService';
 
 // Remember whether the host provides the /api/pdf/stream proxy (static hosts serve index.html)
 let backendPdfProxyState: boolean | null = null;
 // Track /api/pdf/meta separately so an older deployment without /api/pdf/meta never disables /api/pdf/stream
 let backendPdfMetaState: boolean | null = null;
+let backendPdfProbePromise: Promise<boolean> | null = null;
 
 export function isBackendPdfProxyAvailable(): boolean | null {
   return backendPdfProxyState;
@@ -17,6 +19,131 @@ export function markBackendPdfProxyAvailable(): void {
 
 export function markBackendPdfProxyUnavailable(): void {
   backendPdfProxyState = false;
+}
+
+function isLegacyNetlifyUrlString(urlStr: string): boolean {
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    return host.endsWith('.netlify.app') || host.endsWith('.netlify.com');
+  } catch {
+    return false;
+  }
+}
+
+function isRunningOnNetlifyHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location.hostname || '').toLowerCase();
+  return host.endsWith('.netlify.app') || host.endsWith('.netlify.com');
+}
+
+/**
+ * Unwraps any previously stored legacy Netlify proxy links
+ * (e.g. `https://*.netlify.app/api/pdf/stream?id=...` or `?url=...`)
+ * back into their clean Google Drive / direct PDF URL so downloads on Wasmer
+ * NEVER navigate to Netlify.
+ */
+export function unwrapLegacyNetlifyProxyUrl(raw: string | undefined | null): string {
+  const clean = (raw || '').trim();
+  if (!clean || !/^https?:\/\//i.test(clean)) return clean;
+  try {
+    const parsed = new URL(clean);
+    const host = parsed.hostname.toLowerCase();
+    const isProxyPath =
+      parsed.pathname === '/api/pdf/stream' ||
+      parsed.pathname === '/api/drive/stream' ||
+      parsed.pathname.endsWith('/api/pdf/stream') ||
+      parsed.pathname.endsWith('/api/drive/stream');
+    if (
+      !isProxyPath ||
+      (!host.endsWith('.netlify.app') && !host.endsWith('.netlify.com'))
+    ) {
+      return clean;
+    }
+    const innerUrl = (parsed.searchParams.get('url') || '').trim();
+    if (innerUrl && /^https?:\/\//i.test(innerUrl)) {
+      return innerUrl;
+    }
+    const innerId = (parsed.searchParams.get('id') || '').trim();
+    if (innerId) {
+      const rk = (parsed.searchParams.get('rk') || '').trim();
+      const docType = (parsed.searchParams.get('docType') || 'file').trim().toLowerCase();
+      const rkQuery = rk ? `?resourcekey=${encodeURIComponent(rk)}` : '';
+      if (docType === 'document' || docType === 'spreadsheets' || docType === 'presentation') {
+        return `https://docs.google.com/${docType}/d/${encodeURIComponent(innerId)}/edit${rkQuery}`;
+      }
+      return `https://drive.google.com/file/d/${encodeURIComponent(innerId)}/view${rkQuery}`;
+    }
+  } catch {
+    // Keep original URL if unparseable
+  }
+  return clean;
+}
+
+/**
+ * Resolves the safe API origin for PDF/file streaming on Wasmer.
+ * Always prefers same-origin ('') on Wasmer Express and strictly blocks
+ * stale `.netlify.app` redirects when running on non-Netlify hosts.
+ */
+export function resolveSafePdfProxyBase(): string {
+  const apiBase = (resolveLiveVoiceApiBase() || '').trim().replace(/\/+$/, '');
+  if (apiBase) {
+    if (!isRunningOnNetlifyHost() && isLegacyNetlifyUrlString(apiBase)) {
+      return '';
+    }
+    return apiBase;
+  }
+  return '';
+}
+
+/**
+ * Silently probes `/api/health` once per session so static-only deployments
+ * know immediately whether the Wasmer Node Express `/api/pdf/stream` proxy is active.
+ */
+export function probeBackendPdfProxyOnce(): Promise<boolean> {
+  if (backendPdfProxyState !== null) {
+    return Promise.resolve(backendPdfProxyState);
+  }
+  if (backendPdfProbePromise) {
+    return backendPdfProbePromise;
+  }
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return Promise.resolve(true);
+  }
+
+  const base = resolveSafePdfProxyBase();
+  backendPdfProbePromise = (async () => {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const resp = await fetch(`${base}/api/health`, {
+        method: 'GET',
+        credentials: base ? 'omit' : 'same-origin',
+        cache: 'no-store',
+        signal: ctrl.signal
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.ok && ct.includes('application/json')) {
+        backendPdfProxyState = true;
+        return true;
+      }
+      if (resp.status === 404 || resp.status === 405 || ct.includes('text/html')) {
+        backendPdfProxyState = false;
+        return false;
+      }
+      return true;
+    } catch {
+      return true;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  })();
+
+  return backendPdfProbePromise;
+}
+
+// Warm the backend availability check quietly in the background on app boot
+if (typeof window !== 'undefined') {
+  void probeBackendPdfProxyOnce();
 }
 
 export function extractGoogleDocKind(
@@ -39,7 +166,7 @@ function isLikelyExternalPdfUrl(clean: string): boolean {
 }
 
 export function buildPdfCacheKey(rawUrl: string | undefined | null): string {
-  const clean = (rawUrl || '').trim();
+  const clean = unwrapLegacyNetlifyProxyUrl(rawUrl);
   if (!clean || /\/folders\//i.test(clean)) return '';
   if (isCloudFileUrl(clean)) {
     const withoutScheme = clean.replace(/^cloudfile:\/\//i, '');
@@ -78,11 +205,18 @@ export function buildPdfStreamProxyUrl(
     filename?: string;
   }
 ): string {
-  if (backendPdfProxyState === false) return '';
-  const clean = (rawUrl || '').trim();
+  const clean = unwrapLegacyNetlifyProxyUrl(rawUrl);
   if (!clean || isCloudFileUrl(clean) || /\/folders\//i.test(clean)) return '';
 
-  const apiBase = resolveLiveVoiceApiBase();
+  let apiBase = '';
+  if (backendPdfProxyState === false) {
+    const workerBase = getStoredWorkerBaseUrl();
+    if (!workerBase) return '';
+    apiBase = workerBase;
+  } else {
+    apiBase = resolveSafePdfProxyBase();
+  }
+
   const driveId = (options?.fileId || extractDriveFileId(clean) || '').trim();
   if (driveId) {
     const docType = extractGoogleDocKind(clean);
@@ -114,10 +248,10 @@ export function buildPdfMetaProxyUrl(
   }
 ): string {
   if (backendPdfProxyState === false || backendPdfMetaState === false) return '';
-  const clean = (rawUrl || '').trim();
+  const clean = unwrapLegacyNetlifyProxyUrl(rawUrl);
   if (!clean || isCloudFileUrl(clean) || /\/folders\//i.test(clean)) return '';
 
-  const apiBase = resolveLiveVoiceApiBase();
+  const apiBase = resolveSafePdfProxyBase();
   const driveId = (options?.fileId || extractDriveFileId(clean) || '').trim();
   if (driveId) {
     const docType = extractGoogleDocKind(clean);

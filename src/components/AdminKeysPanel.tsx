@@ -10,9 +10,7 @@ import {
   Database,
   Cloud,
   RefreshCw,
-  Clock,
-  Lock,
-  Plus
+  Clock
 } from 'lucide-react';
 import {
   KeyRecordData,
@@ -30,12 +28,6 @@ import {
   downloadKeysAsJson,
   copyUnusedKeysToClipboard
 } from '../utils/twentyThousandKeys';
-import {
-  DEFAULT_3HR_EXCLUSIVE_KEYS,
-  MASTER_EXCLUSIVE_KEYS,
-  getCustomExclusiveKeys,
-  saveCustomExclusiveKey
-} from './ExclusiveSecretCodeModal';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { useStudy } from '../context/StudyContext';
 
@@ -71,10 +63,6 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'UNUSED' | 'USED' | 'EXPIRED' | 'SPECIAL'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [newExclusiveKeyInput, setNewExclusiveKeyInput] = useState('');
-  const [customExclusiveKeysList, setCustomExclusiveKeysList] = useState<string[]>(() =>
-    getCustomExclusiveKeys()
-  );
   const [confirmUploadAll, setConfirmUploadAll] = useState(false);
   const [confirmNewBatch, setConfirmNewBatch] = useState(false);
 
@@ -268,7 +256,7 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
                   : 'SA-PRO keycode verification is currently paused live. Students can open Study Alpha Pro materials without entering a keycode.'}
               </p>
               <p className="text-[11px] text-[#5A6275]/90 dark:text-[#9AA3B8]/90 font-semibold mt-1.5">
-                Only SA-PRO keycodes are affected — Exclusive Content &amp; Admin Portal codes remain unchanged.
+                Only SA-PRO keycodes are affected — Admin Portal codes remain unchanged.
                 {saProKeyCodeConfig.updatedAtMs > 0 && (
                   <>
                     {' · '}Updated {new Date(saProKeyCodeConfig.updatedAtMs).toLocaleString()}
@@ -336,153 +324,7 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
         </div>
       </div>
 
-      {/* 2. 3-Hour Temporary Folder Passcodes */}
-      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-black/[0.06] dark:border-white/[0.08] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-gradient-to-br from-rose-500 to-pink-500 text-white shadow-sm">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
-                Temporary 3-Hour Folder Codes
-              </h2>
-              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
-                These codes unlock the private folder for 3 hours on 1 device only (anti-proxy locked).
-              </p>
-            </div>
-          </div>
-          <span className="text-xs text-rose-600 dark:text-rose-300 font-semibold whitespace-nowrap">
-            {DEFAULT_3HR_EXCLUSIVE_KEYS.length + customExclusiveKeysList.length} active codes
-          </span>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <input
-            type="text"
-            value={newExclusiveKeyInput}
-            onChange={(e) => setNewExclusiveKeyInput(e.target.value)}
-            placeholder="Type a new 3-hour code (example: PASS-3HR-101)"
-            className="flex-1 rounded-full liquid-acrylic-input px-4 py-2.5 text-sm font-mono text-[#14171F] dark:text-[#F2F4F8] placeholder-[#5A6275] dark:placeholder-[#9AA3B8] focus:outline-none focus:ring-2 focus:ring-rose-500/35 min-h-[44px]"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              if (!newExclusiveKeyInput.trim()) {
-                showToast('Please enter a code name first', 'error');
-                return;
-              }
-              saveCustomExclusiveKey(newExclusiveKeyInput);
-              setCustomExclusiveKeysList(getCustomExclusiveKeys());
-              setNewExclusiveKeyInput('');
-              showToast('New 3-hour code added & synced to cloud.', 'success');
-              playSound('success', soundEnabled);
-              triggerHaptic('success', hapticsEnabled);
-            }}
-            className="liquid-btn px-5 py-2.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 min-h-[44px]"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Code</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {[...DEFAULT_3HR_EXCLUSIVE_KEYS, ...customExclusiveKeysList].map((code) => {
-            const info = allAdminKeysCache[code] || allAdminKeysCache[code.toUpperCase()];
-            const isUsed = Boolean(info?.isUsed);
-            const isExpired = isUsed && nowSnapshot >= (info?.expiresAt || 0);
-            const statusText = !isUsed
-              ? '3-Hour Pass • Unused'
-              : isExpired
-              ? 'Expired'
-              : `Locked: ${info?.boundDevice || '1 Device'}`;
-
-            return (
-              <div
-                key={code}
-                className="p-3 rounded-[16px] liquid-acrylic-tile flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <p className="font-mono font-bold text-rose-700 dark:text-rose-300 text-xs sm:text-sm truncate">
-                    {code}
-                  </p>
-                  <p
-                    className={`text-[11px] font-medium mt-0.5 truncate ${
-                      !isUsed
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : isExpired
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : 'text-sky-600 dark:text-sky-400'
-                    }`}
-                  >
-                    {statusText}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleCopyKey(code)}
-                    className="liquid-btn px-3 py-1.5 rounded-full liquid-acrylic-card text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer flex items-center gap-1.5 shrink-0 min-h-[36px]"
-                  >
-                    {copiedKey === code ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedKey === code ? 'Copied' : 'Copy'}</span>
-                  </button>
-                  {isUsed && (
-                    <button
-                      type="button"
-                      onClick={() => handleResetKey(code)}
-                      className="liquid-btn px-2.5 py-1.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer min-h-[36px]"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="pt-4 border-t border-black/[0.06] dark:border-white/[0.08] space-y-2.5">
-          <p className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8]">
-            Unlimited Master Codes
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {MASTER_EXCLUSIVE_KEYS.map((code) => (
-              <div
-                key={code}
-                className="p-3 rounded-[16px] liquid-acrylic-tile flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <p className="font-mono font-bold text-indigo-700 dark:text-indigo-300 text-xs truncate">
-                    {code}
-                  </p>
-                  <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
-                    No time limit
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopyKey(code)}
-                  className="liquid-btn px-3 py-1.5 rounded-full liquid-acrylic-card text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer flex items-center gap-1.5 shrink-0 min-h-[36px]"
-                >
-                  {copiedKey === code ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{copiedKey === code ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* 2.5. Lifetime Multi-Device VIP Keys (Exclusive + Aarambh Batch + MPS Works) */}
+      {/* 2. Lifetime Multi-Device VIP Keys (Aarambh Batch + MPS Works) */}
       <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] dark:border-white/[0.08] pb-3">
           <div className="flex items-center gap-2.5">
@@ -492,7 +334,7 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
                 Lifetime All-Access VIP Keys
               </h3>
               <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium">
-                Unlocks Exclusive Content, Aarambh Batch &amp; MPS Works forever with strict device slot caps.
+                Unlocks Aarambh Batch &amp; MPS Works forever with strict device slot caps.
               </p>
             </div>
           </div>

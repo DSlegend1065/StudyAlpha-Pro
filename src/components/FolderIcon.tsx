@@ -89,18 +89,6 @@ const FADED_DP_PALETTES: Record<string, FadedDpPalette> = {
     darkWash: 'rgba(52, 26, 44, 0.78)',
     accentTint: '#DB2777',
     defaultBlurredBg: '/liquid-glass-photos-dp.jpg'
-  },
-  corn: {
-    lightWash: 'rgba(252, 240, 222, 0.80)',
-    darkWash: 'rgba(52, 38, 22, 0.78)',
-    accentTint: '#D97706',
-    defaultBlurredBg: '/exclusive-content-dp.jpg'
-  },
-  leaks: {
-    lightWash: 'rgba(224, 243, 250, 0.80)',
-    darkWash: 'rgba(22, 46, 56, 0.78)',
-    accentTint: '#0891B2',
-    defaultBlurredBg: '/exclusive-content-dp.jpg'
   }
 };
 
@@ -371,10 +359,6 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
         return Sparkles;
       case 'mps_works':
         return FileSpreadsheet;
-      case 'exclusive_study_material':
-        return BookOpen;
-      case 'exclusive_masterpiece':
-        return Sparkles;
       case 'acp':
         return Zap;
       case 'module':

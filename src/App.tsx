@@ -15,8 +15,6 @@ import { HomePage, BatchViewId } from './pages/HomePage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
 import { SupportPage } from './pages/SupportPage';
 import { StudentAiChatPage } from './pages/StudentAiChatPage';
-import { LiveClassroomHub } from './components/LiveClassroomHub';
-import { LiveNotificationPermissionPrompt } from './components/LiveNotificationPermissionPrompt';
 import { LecturePlayerModal } from './components/LecturePlayerModal';
 import { StudyPhotoPreviewModal } from './components/StudyPhotoPreviewModal';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
@@ -117,7 +115,11 @@ const MainAppContent: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeNavTab, setActiveNavTab] = useState<MainNavTab>(() => {
     const cached = readCachedNavTree();
-    return cached.activeNavTab || 'explore';
+    const savedTab = cached.activeNavTab as string | undefined;
+    if (savedTab === 'support' || savedTab === 'ai_chat') {
+      return savedTab;
+    }
+    return 'explore';
   });
   const [homeView, setHomeView] = useState<BatchViewId>(() => {
     const cached = readCachedNavTree();
@@ -375,6 +377,42 @@ const MainAppContent: React.FC = () => {
   }
 
   const isOldUi = false;
+  const ntSubjectSet = new Set([
+    'next_chapter_talks',
+    'marathon',
+    'hindi',
+    'english',
+    'it_ai_doubt_test',
+    'nt_test',
+    'ai',
+    'it',
+    'science',
+    'physics',
+    'chemistry',
+    'biology',
+    'math',
+    'sst',
+    'sanskrit'
+  ]);
+  const selSubLower = (selectedSubjectId || '').toLowerCase();
+  const isNextToppersViewportActive =
+    !(isAdminPortalOpen && isAdmin) &&
+    activeNavTab === 'explore' &&
+    (homeView === 'next_toppers' ||
+      homeView === 'aarambh' ||
+      homeView === 'abhay_26' ||
+      (homeView === 'root' &&
+        Boolean(
+          selectedSubjectId &&
+            (ntSubjectSet.has(selSubLower) ||
+              selSubLower.startsWith('abhay_') ||
+              selSubLower.startsWith('aarambh_') ||
+              selSubLower.startsWith('next_toppers'))
+        )));
+
+  const hideTopHeader =
+    (activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) ||
+    isNextToppersViewportActive;
 
   return (
     <div
@@ -382,21 +420,18 @@ const MainAppContent: React.FC = () => {
       className={`min-h-screen w-full antialiased flex flex-col relative ${
         isOldUi
           ? 'old-ui-active font-sans bg-[#F5F7FA] text-[#111827]'
-          : 'varom-ui-active font-sans bg-[#F5F7FA] text-[#111827] selection:bg-blue-500/20 selection:text-blue-900 transition-colors duration-300'
+          : `varom-ui-active font-sans ${
+              isNextToppersViewportActive ? 'bg-[#EDE9FE]' : 'bg-[#F5F7FA]'
+            } text-[#111827] selection:bg-blue-500/20 selection:text-blue-900 transition-colors duration-300`
       }`}
     >
       {/* Static Backdrop */}
-      <AmbientSmokeBackground subjectId={selectedSubjectId} />
+      <AmbientSmokeBackground
+        subjectId={selectedSubjectId}
+        isNextToppersActive={isNextToppersViewportActive}
+      />
 
       <div id="ambient-effects-root" className="fixed inset-0 pointer-events-none z-0 overflow-hidden" />
-
-      <LiveNotificationPermissionPrompt
-        onJoinLiveClass={() => {
-          setActiveNavTab('live');
-          setIsAdminPortalOpen(false);
-          setSelectedSubjectId(null);
-        }}
-      />
 
       <OfflineStatusIndicator />
 
@@ -405,7 +440,7 @@ const MainAppContent: React.FC = () => {
         id="coloros-spring-viewport"
         className="relative z-10 flex-1 flex flex-col w-full min-h-screen"
       >
-        {!(activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) && (
+        {!hideTopHeader && (
           <Header
             activeNavTab={activeNavTab}
             setActiveNavTab={handleNavTabChange}
@@ -451,6 +486,9 @@ const MainAppContent: React.FC = () => {
         <main
           id="main-content-area"
           style={{
+            paddingTop: isNextToppersViewportActive
+              ? 'calc(env(safe-area-inset-top, 0px) + 0.75rem)'
+              : undefined,
             paddingBottom:
               activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)
                 ? '0px'
@@ -459,6 +497,8 @@ const MainAppContent: React.FC = () => {
           className={
             activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)
               ? 'relative z-10 flex-1 flex flex-col w-full min-h-0 min-w-0 px-0 pt-0'
+              : isNextToppersViewportActive
+              ? 'relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0'
               : 'relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-3 min-w-0'
           }
         >
@@ -482,8 +522,6 @@ const MainAppContent: React.FC = () => {
                   setIsAdminPortalOpen(false);
                 }}
               />
-            ) : activeNavTab === 'live' ? (
-              <LiveClassroomHub />
             ) : activeNavTab === 'support' ? (
               <SupportPage />
             ) : activeNavTab === 'ai_chat' ? (

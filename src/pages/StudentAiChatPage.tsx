@@ -26,8 +26,6 @@ import {
   X
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
-import type { LiveClass } from '../types';
-import { subscribeToLiveClasses } from '../utils/liveClassroomService';
 import { buildYukiStudyAlphaProCatalog } from '../utils/yukiAppContextBuilder';
 import { fetchApiWithFallback } from '../utils/liveVoiceClient';
 import { YukiLiveAvatar, type YukiAvatarState, type YukiEmotion } from '../components/YukiLiveAvatar';
@@ -544,7 +542,6 @@ interface StudentAiChatPageProps {
 
 export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMode }) => {
   const { authUser, showToast, subjects, subFolders, studyMaterials, customFolders } = useStudy();
-  const [liveClasses, setLiveClasses] = useState<LiveClass[]>([]);
 
   // Private per-user chats
   const [userChats, setUserChats] = useState<YukiChatRecord[]>([]);
@@ -570,14 +567,6 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
   const [awaitingNameReply, setAwaitingNameReply] = useState<boolean>(false);
   const greetedThisMountRef = useRef(false);
   const [liveCaption, setLiveCaption] = useState<string>('');
-
-  // Keep Yuki synced with live & upcoming classes in the Live tab
-  useEffect(() => {
-    const unsub = subscribeToLiveClasses((classes) => {
-      setLiveClasses(classes);
-    });
-    return () => unsub();
-  }, []);
 
   // First-time user greeting: right after the opening intro finishes, Yuki greets & asks their name
   useEffect(() => {
@@ -1011,9 +1000,17 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
         }, { perOriginTimeoutMs: 14000 });
         window.clearTimeout(imgTimer);
         imgTimer = null;
-        const data = await res.json().catch(() => ({}));
+        const resCt = (res.headers.get('content-type') || '').toLowerCase();
+        const data = resCt.includes('application/json') ? await res.json().catch(() => ({})) : {};
         if (!res.ok || !data?.ok || typeof data.imageDataUrl !== 'string') {
-          throw new Error(data?.message || 'Could not generate that image right now.');
+          throw new Error(
+            data?.message ||
+              (res.status === 405
+                ? 'Backend API returned HTTP 405 (static-only mode). Redeploy with the Node.js Express server enabled.'
+                : res.status === 503
+                ? 'GEMINI_API_KEY is not configured on the server.'
+                : 'Could not generate that image right now.')
+          );
         }
 
         const completedYukiMsg: LocalYukiMessage = {
@@ -1125,10 +1122,13 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
         createdAt: Date.now() + 1
       };
 
-      const priorHistory = messages.slice(-10).map((m) => ({
-        role: m.role,
-        text: m.text
-      }));
+      const priorHistory = messages
+        .filter((m) => !m.isError && typeof m.text === 'string' && m.text.trim().length > 0)
+        .slice(-10)
+        .map((m) => ({
+          role: m.role,
+          text: m.text
+        }));
       const nextCount = messages.length + 2;
       const titleSeed =
         messages.length === 0
@@ -1171,24 +1171,11 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
         subFolders,
         studyMaterials,
         customFolders,
-        liveClasses,
+        liveClasses: [],
         userQuery: userMsg.text
       });
 
-      const processSseFrame = (frame: string) => {
-        const lines = frame.split('\n');
-        let dataLine = '';
-        for (const ln of lines) {
-          if (ln.startsWith('data:')) dataLine += ln.slice(5).trim();
-        }
-        if (!dataLine) return;
-        let parsed: Record<string, unknown> = {};
-        try {
-          parsed = JSON.parse(dataLine);
-        } catch {
-          return;
-        }
-
+      const applyParsedPayload = (parsed: Record<string, unknown>) => {
         const chunkText =
           typeof parsed.delta === 'string'
             ? parsed.delta
@@ -1213,6 +1200,46 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           );
         } else if (typeof parsed.error === 'string' && parsed.error) {
           throw new Error(parsed.error);
+        }
+      };
+
+      const processSseFrame = (frame: string) => {
+        const lines = frame.split(/\r?\n/);
+        const dataLines: string[] = [];
+        for (const ln of lines) {
+          if (ln.startsWith('data:')) {
+            dataLines.push(ln.slice(5).trim());
+          }
+        }
+        if (dataLines.length === 0) return;
+
+        // Parse JSON inside try/catch, then invoke applyParsedPayload OUTSIDE try/catch
+        // so server-sent { error: "..." } frames ALWAYS propagate instead of being swallowed.
+        const joined = dataLines.join('\n').trim();
+        if (!joined || joined === '[DONE]') return;
+
+        let parsedJoined: Record<string, unknown> | null = null;
+        try {
+          parsedJoined = JSON.parse(joined) as Record<string, unknown>;
+        } catch {
+          parsedJoined = null;
+        }
+        if (parsedJoined) {
+          applyParsedPayload(parsedJoined);
+          return;
+        }
+
+        for (const item of dataLines) {
+          if (!item || item === '[DONE]') continue;
+          let parsedItem: Record<string, unknown> | null = null;
+          try {
+            parsedItem = JSON.parse(item) as Record<string, unknown>;
+          } catch {
+            parsedItem = null;
+          }
+          if (parsedItem) {
+            applyParsedPayload(parsedItem);
+          }
         }
       };
 
@@ -1248,7 +1275,8 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             ? await response.json().catch(() => ({}))
             : {};
           throw new Error(
-            (errJson as { message?: string })?.message ||
+            (errJson as { message?: string; error?: string })?.message ||
+              (errJson as { error?: string })?.error ||
               (response.status === 503
                 ? 'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in your Wasmer app environment variables and redeploy.'
                 : response.status === 405
@@ -1263,33 +1291,46 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           );
         }
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          resetStallWatchdog();
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split('\n\n');
-          buffer = frames.pop() || '';
-
-          for (const frame of frames) {
-            processSseFrame(frame);
+        if (contentType.includes('application/json')) {
+          const jsonPayload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+          clearStallWatchdog();
+          if (typeof jsonPayload.error === 'string' && jsonPayload.error) {
+            throw new Error(
+              typeof jsonPayload.message === 'string' && jsonPayload.message
+                ? jsonPayload.message
+                : jsonPayload.error
+            );
           }
-        }
+          applyParsedPayload(jsonPayload);
+        } else {
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
 
-        // Flush any remaining buffered SSE bytes when stream ends without trailing double newline
-        buffer += decoder.decode();
-        if (buffer.trim()) {
-          for (const frame of buffer.split('\n\n')) {
-            if (frame.trim()) {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            resetStallWatchdog();
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split(/\r?\n\r?\n/);
+            buffer = frames.pop() || '';
+
+            for (const frame of frames) {
               processSseFrame(frame);
             }
           }
+
+          // Flush any remaining buffered SSE bytes when stream ends without trailing blank line
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const frame of buffer.split(/\r?\n\r?\n/)) {
+              if (frame.trim()) {
+                processSseFrame(frame);
+              }
+            }
+          }
+          clearStallWatchdog();
         }
-        clearStallWatchdog();
 
         const { emotion: finalEmo, cleanText } = parseMoodAndCleanText(rawAccumulated);
         if (finalEmo) {
@@ -1297,7 +1338,10 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           setYukiEmotion(finalEmo);
         }
 
-        const finalText = cleanText.trim() || 'Could you say that again for me?';
+        const finalText = cleanText.trim();
+        if (!finalText) {
+          throw new Error('Yuki did not receive a reply from the AI server. Please check your GEMINI_API_KEY or try sending again.');
+        }
         const finalYukiMsg: LocalYukiMessage = {
           id: yukiMsgId,
           role: 'model',
@@ -1358,7 +1402,6 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       isGeneratingImage,
       isStreaming,
       language,
-      liveClasses,
       messages,
       mode,
       persistMessagesToFirestore,
@@ -1609,9 +1652,17 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             }, { perOriginTimeoutMs: 9000 });
             window.clearTimeout(transcribeTimer);
             transcribeTimer = null;
-            const data = await res.json().catch(() => ({}));
+            const resCt = (res.headers.get('content-type') || '').toLowerCase();
+            const data = resCt.includes('application/json') ? await res.json().catch(() => ({})) : {};
             if (!res.ok || !data?.ok) {
-              throw new Error(data?.message || 'Could not understand that recording.');
+              throw new Error(
+                data?.message ||
+                  (res.status === 405
+                    ? 'Voice API returned HTTP 405 (static-only mode). Redeploy with the Node.js Express server enabled.'
+                    : res.status === 503
+                    ? 'GEMINI_API_KEY is not configured on the server.'
+                    : 'Could not understand that recording.')
+              );
             }
             const transcript = String(data.transcript || '').trim();
             setIsTranscribing(false);

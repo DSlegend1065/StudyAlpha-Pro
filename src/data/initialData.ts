@@ -1,5 +1,4 @@
 import { Subject, SubFolder, StudyMaterial } from '../types';
-import { EXCLUSIVE_VAULT_DPS } from '../assets/mpsGlassAssets';
 import nextToppersDp from '../assets/images/next_toppers_dp_1796120736901.jpg';
 import pwBatchDp from '../assets/images/pw_batch_dp_1796120736602.jpg';
 import scienceAndFunDp from '../assets/images/science_and_fun_dp_1796120737096.jpg';
@@ -14,158 +13,45 @@ export const EXTRA_BATCH_DPS = {
   project_45: '/project-45-batch.png'
 } as const;
 
+export const NEXT_TOPPERS_SUBJECT_DPS: Record<string, string> = {
+  next_chapter_talks: '/covers/nt/aarambh_next_chapter_talks.png',
+  marathon: '/covers/nt/aarambh_marathon.png',
+  hindi: '/covers/nt/aarambh_hindi.jpg',
+  english: '/covers/nt/aarambh_english.jpg',
+  it_ai_doubt_test: '/covers/nt/aarambh_it_ai_doubt_test.jpg',
+  nt_test: '/covers/nt/aarambh_nt_test.jpg',
+  ai: '/covers/nt/aarambh_ai.png',
+  it: '/covers/nt/aarambh_it.png',
+  science: '/covers/nt/aarambh_science.jpg',
+  math: '/covers/nt/aarambh_math.jpg',
+  sst: '/covers/nt/aarambh_sst.jpg',
+  sanskrit: '/covers/nt/aarambh_sanskrit.jpg',
+  abhay_it: '/covers/nt/abhay_it.png',
+  abhay_ai: '/covers/nt/abhay_ai.png',
+  abhay_english: '/covers/nt/abhay_english.jpg',
+  abhay_hindi: '/covers/nt/abhay_hindi.jpg',
+  abhay_math: '/covers/nt/abhay_math.jpg',
+  abhay_science: '/covers/nt/abhay_science.jpg',
+  abhay_sst: '/covers/nt/abhay_sst.jpg'
+};
+
 export const MASTER_DRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr';
 
 export const INITIAL_SUBJECTS: Subject[] = [
   {
-    id: 'math',
-    title: 'Mathematics',
-    code: 'MATH-101',
-    description: 'Algebra, Trigonometry, Coordinate Geometry, Real Numbers & Calculus.',
-    gradient: 'from-blue-600 via-indigo-600 to-sky-500',
-    accentHex: '#3b82f6',
-    badgeBg: 'bg-blue-500/15 border-blue-500/30',
-    badgeText: 'text-blue-400',
-    iconName: 'Calculator',
-    dpGradient: 'from-blue-600 via-indigo-700 to-sky-600',
-    symbol: '∑ ∫ π',
-    avatarUrl: '/IMG_20261013_231018.jpg',
-    allowedSubFolders: ['module', 'notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'physics',
-    title: 'Physics',
-    code: 'PHY-101',
-    description: 'Kinematics, Electromagnetism, Optics, Thermodynamics & Modern Physics.',
-    gradient: 'from-cyan-600 via-blue-600 to-indigo-600',
-    accentHex: '#06b6d4',
-    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
-    badgeText: 'text-cyan-400',
-    iconName: 'Atom',
-    dpGradient: 'from-cyan-500 via-sky-600 to-blue-800',
-    symbol: 'E=mc²',
-    avatarUrl: '/IMG_20261013_231032.jpg',
-    allowedSubFolders: ['acp', 'notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'chemistry',
-    title: 'Chemistry',
-    code: 'CHM-101',
-    description: 'Organic Mechanisms, Periodic Trends, Chemical Bonding & Thermodynamics.',
-    gradient: 'from-emerald-600 via-teal-600 to-lime-600',
-    accentHex: '#10b981',
-    badgeBg: 'bg-emerald-500/15 border-emerald-500/30',
-    badgeText: 'text-emerald-400',
-    iconName: 'FlaskConical',
-    dpGradient: 'from-emerald-600 via-teal-700 to-lime-700',
-    symbol: 'C6H6',
-    avatarUrl: '/IMG_20261013_231046.jpg',
-    allowedSubFolders: ['acp', 'notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'biology',
-    title: 'Biology',
-    code: 'BIO-101',
-    description: 'Cellular Systems, Genetics, Human Physiology & Molecular Biotechnology.',
-    gradient: 'from-green-600 via-emerald-600 to-teal-500',
-    accentHex: '#22c55e',
-    badgeBg: 'bg-green-500/15 border-green-500/30',
-    badgeText: 'text-green-400',
-    iconName: 'Dna',
-    dpGradient: 'from-green-600 via-emerald-700 to-teal-800',
-    symbol: 'BIO',
-    avatarUrl: '/IMG_20261013_231056.jpg',
-    allowedSubFolders: ['acp', 'notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'english',
-    title: 'English',
-    code: 'ENG-201',
-    description: 'Grammar Rules, Reading Comprehension, Formal Writing & Literature Summaries.',
-    gradient: 'from-purple-600 via-violet-600 to-fuchsia-500',
-    accentHex: '#a855f7',
-    badgeBg: 'bg-purple-500/15 border-purple-500/30',
-    badgeText: 'text-purple-400',
-    iconName: 'BookOpen',
-    dpGradient: 'from-purple-600 via-violet-700 to-fuchsia-800',
-    symbol: 'A-Z',
-    avatarUrl: '/IMG_20261013_231153.jpg',
-    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'hindi',
-    title: 'Hindi A',
-    code: 'HIN-A-201',
-    description: 'क्षितिज, कृतिका, व्याकरण, गद्यांश तथा महत्वपूर्ण प्रश्नोत्तर।',
-    gradient: 'from-rose-600 via-red-600 to-orange-500',
-    accentHex: '#f43f5e',
-    badgeBg: 'bg-rose-500/15 border-rose-500/30',
-    badgeText: 'text-rose-400',
-    iconName: 'Feather',
-    dpGradient: 'from-rose-600 via-pink-700 to-red-800',
-    symbol: 'HIN-A',
-    avatarUrl: '/IMG_20261013_231204.jpg',
-    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'hindi_b',
-    title: 'Hindi B',
-    code: 'HIN-B-202',
-    description: 'स्पर्श, संचयन, व्याकरण, पाठ्य पुस्तक सारांश तथा महत्वपूर्ण प्रश्नोत्तर।',
-    gradient: 'from-teal-600 via-rose-600 to-amber-500',
-    accentHex: '#14b8a6',
-    badgeBg: 'bg-teal-500/15 border-teal-500/30',
-    badgeText: 'text-teal-400',
-    iconName: 'Feather',
-    dpGradient: 'from-teal-600 via-emerald-700 to-rose-800',
-    symbol: 'HIN-B',
-    avatarUrl: '/hindi-b-cover.svg',
-    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'sanskrit',
-    title: 'Sanskrit',
-    code: 'SKT-203',
-    description: 'शेमुषी, अभ्यासवान् भव, व्याकरण, सन्धि, समास तथा संस्कृत प्रश्नोत्तर।',
-    gradient: 'from-amber-600 via-orange-600 to-red-600',
-    accentHex: '#f97316',
-    badgeBg: 'bg-orange-500/15 border-orange-500/30',
-    badgeText: 'text-orange-400',
-    iconName: 'BookOpen',
-    dpGradient: 'from-amber-600 via-orange-700 to-red-800',
-    symbol: 'SKT',
-    avatarUrl: '/sanskrit-cover.svg',
-    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'sst',
-    title: 'SST (Social Studies)',
-    code: 'SST-301',
-    description: 'History Nationalism, Geography Resources, Political Science & Economics.',
-    gradient: 'from-amber-600 via-yellow-600 to-orange-500',
-    accentHex: '#f59e0b',
-    badgeBg: 'bg-amber-500/15 border-amber-500/30',
-    badgeText: 'text-amber-400',
-    iconName: 'Globe',
-    dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
-    symbol: 'SST',
-    avatarUrl: '/IMG_20261013_231121.jpg',
-    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
-  },
-  {
-    id: 'it',
-    title: 'IT (Information Tech)',
-    code: 'IT-401',
-    description: 'Web Applications, HTML5 & CSS3, Python Basics, DBMS & Cyber Security.',
-    gradient: 'from-cyan-600 via-teal-600 to-blue-500',
-    accentHex: '#06b6d4',
-    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
-    badgeText: 'text-cyan-400',
-    iconName: 'Terminal',
-    dpGradient: 'from-cyan-600 via-teal-700 to-blue-800',
-    symbol: '</>',
-    avatarUrl: '/IMG_20261013_231215.jpg',
-    allowedSubFolders: ['notes', 'dpp', 'test', 'lecture']
+    id: 'next_chapter_talks',
+    title: 'Next Chapter Talks',
+    code: 'NT-TALKS',
+    description: 'Orientation, mentorship sessions, strategy talks & topper guidance.',
+    gradient: 'from-violet-600 via-purple-600 to-fuchsia-500',
+    accentHex: '#7c3aed',
+    badgeBg: 'bg-violet-500/15 border-violet-500/30',
+    badgeText: 'text-violet-400',
+    iconName: 'Mic',
+    dpGradient: 'from-violet-600 via-purple-700 to-fuchsia-700',
+    symbol: 'NCT',
+    avatarUrl: '/covers/nt/aarambh_next_chapter_talks.png',
+    allowedSubFolders: ['lecture', 'notes']
   },
   {
     id: 'marathon',
@@ -179,8 +65,158 @@ export const INITIAL_SUBJECTS: Subject[] = [
     iconName: 'Flame',
     dpGradient: 'from-amber-600 via-rose-700 to-red-800',
     symbol: 'MAR',
-    avatarUrl: '/1792097294962.png',
-    allowedSubFolders: ['lecture']
+    avatarUrl: '/covers/nt/aarambh_marathon.png',
+    allowedSubFolders: ['lecture', 'notes']
+  },
+  {
+    id: 'hindi',
+    title: 'Hindi',
+    code: 'HIN-201',
+    description: 'क्षितिज, कृतिका, स्पर्श, संचयन, व्याकरण तथा महत्वपूर्ण प्रश्नोत्तर।',
+    gradient: 'from-rose-600 via-red-600 to-orange-500',
+    accentHex: '#f43f5e',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'Feather',
+    dpGradient: 'from-rose-600 via-pink-700 to-red-800',
+    symbol: 'HIN',
+    avatarUrl: '/covers/nt/aarambh_hindi.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+  },
+  {
+    id: 'english',
+    title: 'English',
+    code: 'ENG-201',
+    description: 'Grammar Rules, Reading Comprehension, Formal Writing & Literature Summaries.',
+    gradient: 'from-purple-600 via-violet-600 to-fuchsia-500',
+    accentHex: '#a855f7',
+    badgeBg: 'bg-purple-500/15 border-purple-500/30',
+    badgeText: 'text-purple-400',
+    iconName: 'BookOpen',
+    dpGradient: 'from-purple-600 via-violet-700 to-fuchsia-800',
+    symbol: 'A-Z',
+    avatarUrl: '/covers/nt/aarambh_english.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+  },
+  {
+    id: 'it_ai_doubt_test',
+    title: 'IT & AI Doubt and Test',
+    code: 'ITAI-TEST',
+    description: 'IT & Artificial Intelligence live doubt clearing sessions and chapter tests.',
+    gradient: 'from-orange-500 via-amber-500 to-yellow-500',
+    accentHex: '#ff6b2c',
+    badgeBg: 'bg-orange-500/15 border-orange-500/30',
+    badgeText: 'text-orange-400',
+    iconName: 'HelpCircle',
+    dpGradient: 'from-orange-600 via-amber-700 to-yellow-700',
+    symbol: 'IT+AI',
+    avatarUrl: '/covers/nt/aarambh_it_ai_doubt_test.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'test']
+  },
+  {
+    id: 'nt_test',
+    title: 'TEST',
+    code: 'NT-TEST',
+    description: 'Full syllabus mock tests, chapter unit tests & practice test papers.',
+    gradient: 'from-blue-600 via-indigo-600 to-violet-600',
+    accentHex: '#3b82f6',
+    badgeBg: 'bg-blue-500/15 border-blue-500/30',
+    badgeText: 'text-blue-400',
+    iconName: 'Award',
+    dpGradient: 'from-blue-600 via-indigo-700 to-violet-800',
+    symbol: 'TEST',
+    avatarUrl: '/covers/nt/aarambh_nt_test.jpg',
+    allowedSubFolders: ['test', 'notes', 'lecture']
+  },
+  {
+    id: 'ai',
+    title: 'Artificial Intelligence',
+    code: 'AI-417',
+    description: 'AI Project Cycle, Python, NLP, Computer Vision, Data Science & Evaluation.',
+    gradient: 'from-fuchsia-600 via-purple-600 to-indigo-600',
+    accentHex: '#a855f7',
+    badgeBg: 'bg-fuchsia-500/15 border-fuchsia-500/30',
+    badgeText: 'text-fuchsia-400',
+    iconName: 'Cpu',
+    dpGradient: 'from-fuchsia-600 via-purple-700 to-indigo-800',
+    symbol: 'AI',
+    avatarUrl: '/covers/nt/aarambh_ai.png',
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+  },
+  {
+    id: 'it',
+    title: 'Information technology',
+    code: 'IT-402',
+    description: 'Digital Documentation, Electronic Spreadsheet, DBMS & Web Security.',
+    gradient: 'from-cyan-600 via-teal-600 to-blue-500',
+    accentHex: '#06b6d4',
+    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
+    badgeText: 'text-cyan-400',
+    iconName: 'Terminal',
+    dpGradient: 'from-cyan-600 via-teal-700 to-blue-800',
+    symbol: '</>',
+    avatarUrl: '/covers/nt/aarambh_it.png',
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+  },
+  {
+    id: 'science',
+    title: 'Science',
+    code: 'SCI-101',
+    description: 'Complete Physics, Chemistry & Biology Lectures, Notes, ACP & Tests.',
+    gradient: 'from-emerald-600 via-teal-600 to-cyan-600',
+    accentHex: '#10b981',
+    badgeBg: 'bg-emerald-500/15 border-emerald-500/30',
+    badgeText: 'text-emerald-400',
+    iconName: 'Atom',
+    dpGradient: 'from-emerald-600 via-teal-700 to-cyan-800',
+    symbol: 'SCI',
+    avatarUrl: '/covers/nt/aarambh_science.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'acp', 'test', 'dpp']
+  },
+  {
+    id: 'math',
+    title: 'Maths',
+    code: 'MATH-101',
+    description: 'Algebra, Trigonometry, Coordinate Geometry, Real Numbers & Mensuration.',
+    gradient: 'from-blue-600 via-indigo-600 to-sky-500',
+    accentHex: '#3b82f6',
+    badgeBg: 'bg-blue-500/15 border-blue-500/30',
+    badgeText: 'text-blue-400',
+    iconName: 'Calculator',
+    dpGradient: 'from-blue-600 via-indigo-700 to-sky-600',
+    symbol: '∑ ∫ π',
+    avatarUrl: '/covers/nt/aarambh_math.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'module', 'dpp', 'test']
+  },
+  {
+    id: 'sst',
+    title: 'Social Science',
+    code: 'SST-301',
+    description: 'History Nationalism, Geography Resources, Political Science & Economics.',
+    gradient: 'from-amber-600 via-yellow-600 to-orange-500',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'Globe',
+    dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
+    symbol: 'SST',
+    avatarUrl: '/covers/nt/aarambh_sst.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+  },
+  {
+    id: 'sanskrit',
+    title: 'संस्कृत',
+    code: 'SKT-203',
+    description: 'शेमुषी, अभ्यासवान् भव, व्याकरण, सन्धि, समास तथा संस्कृत प्रश्नोत्तर।',
+    gradient: 'from-amber-600 via-orange-600 to-red-600',
+    accentHex: '#f97316',
+    badgeBg: 'bg-orange-500/15 border-orange-500/30',
+    badgeText: 'text-orange-400',
+    iconName: 'BookOpen',
+    dpGradient: 'from-amber-600 via-orange-700 to-red-800',
+    symbol: 'SKT',
+    avatarUrl: '/covers/nt/aarambh_sanskrit.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
   },
   {
     id: 'mps_works',
@@ -196,21 +232,6 @@ export const INITIAL_SUBJECTS: Subject[] = [
     symbol: 'MPS',
     avatarUrl: '/mps-works-dp.mp4',
     allowedSubFolders: ['lecture', 'notes', 'qna', 'sample_papers']
-  },
-  {
-    id: 'exclusive_content',
-    title: 'Exclusive Content',
-    code: 'EXCL-PRO-01',
-    description: 'Exclusive formula compendiums, master study notes, revision roadmaps, and photo diagrams.',
-    gradient: 'from-pink-600 via-rose-600 to-fuchsia-600',
-    accentHex: '#ec4899',
-    badgeBg: 'bg-pink-500/15 border-pink-500/30',
-    badgeText: 'text-pink-400',
-    iconName: 'Sparkles',
-    dpGradient: 'from-pink-600 via-rose-700 to-fuchsia-800',
-    symbol: 'EXCL',
-    avatarUrl: '/exclusive-content-dp.jpg',
-    allowedSubFolders: ['corn', 'leaks', 'lecture', 'photos']
   },
   {
     id: 'next_toppers',
@@ -266,6 +287,7 @@ interface BatchSubjectTemplate {
   description: string;
   iconName: string;
   symbol: string;
+  coverFile?: string;
 }
 
 const CORE_BATCH_SUBJECT_TEMPLATES: BatchSubjectTemplate[] = [
@@ -278,28 +300,13 @@ const CORE_BATCH_SUBJECT_TEMPLATES: BatchSubjectTemplate[] = [
     symbol: 'MATH'
   },
   {
-    baseId: 'physics',
-    title: 'Physics',
-    codePrefix: 'PHY',
-    description: 'Light, Human Eye, Electricity, Magnetic Effects & Numericals.',
+    baseId: 'science',
+    title: 'Science',
+    codePrefix: 'SCI',
+    description: 'Complete Physics, Chemistry & Biology Lectures, Notes & Q&A.',
     iconName: 'Atom',
-    symbol: 'PHY'
-  },
-  {
-    baseId: 'chemistry',
-    title: 'Chemistry',
-    codePrefix: 'CHM',
-    description: 'Chemical Reactions, Acids Bases & Salts, Metals & Carbon Compounds.',
-    iconName: 'FlaskConical',
-    symbol: 'CHM'
-  },
-  {
-    baseId: 'biology',
-    title: 'Biology',
-    codePrefix: 'BIO',
-    description: 'Life Processes, Control & Coordination, Reproduction & Heredity.',
-    iconName: 'Dna',
-    symbol: 'BIO'
+    symbol: 'SCI',
+    coverFile: 'physics.svg'
   },
   {
     baseId: 'english',
@@ -381,7 +388,7 @@ function createBatchSubjects(options: {
     iconName: tpl.iconName,
     dpGradient: options.dpGradient,
     symbol: tpl.symbol,
-    avatarUrl: `/covers/${options.coverFolder}/${tpl.baseId}.svg`,
+    avatarUrl: `/covers/${options.coverFolder}/${tpl.coverFile || `${tpl.baseId}.svg`}`,
     allowedSubFolders: ['lecture', 'notes', 'qna']
   }));
 }
@@ -408,16 +415,113 @@ export const PROJECT_45_BATCH_SUBJECTS: Subject[] = createBatchSubjects({
   dpGradient: 'from-rose-700 via-red-800 to-zinc-950'
 });
 
-export const ABHAY_BATCH_SUBJECTS: Subject[] = createBatchSubjects({
-  idPrefix: 'abhay',
-  batchCode: 'ABHAY',
-  coverFolder: 'abhay',
-  gradient: 'from-violet-600 via-purple-700 to-emerald-600',
-  accentHex: '#4ade80',
-  badgeBg: 'bg-emerald-500/15 border-emerald-500/30',
-  badgeText: 'text-emerald-400',
-  dpGradient: 'from-purple-800 via-violet-900 to-slate-950'
-});
+export const ABHAY_BATCH_SUBJECTS: Subject[] = [
+  {
+    id: 'abhay_it',
+    title: 'Information technology',
+    code: 'ABHAY-IT',
+    description: 'Digital Documentation, Electronic Spreadsheet, DBMS & Web Security.',
+    gradient: 'from-cyan-600 via-teal-600 to-blue-600',
+    accentHex: '#06b6d4',
+    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
+    badgeText: 'text-cyan-400',
+    iconName: 'Terminal',
+    dpGradient: 'from-cyan-600 via-teal-700 to-blue-800',
+    symbol: '</>',
+    avatarUrl: '/covers/nt/abhay_it.png',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+  },
+  {
+    id: 'abhay_ai',
+    title: 'Artificial Intelligence',
+    code: 'ABHAY-AI',
+    description: 'AI Project Cycle, Python, NLP, Computer Vision & Data Science.',
+    gradient: 'from-fuchsia-600 via-purple-600 to-indigo-600',
+    accentHex: '#a855f7',
+    badgeBg: 'bg-fuchsia-500/15 border-fuchsia-500/30',
+    badgeText: 'text-fuchsia-400',
+    iconName: 'Cpu',
+    dpGradient: 'from-fuchsia-600 via-purple-700 to-indigo-800',
+    symbol: 'AI',
+    avatarUrl: '/covers/nt/abhay_ai.png',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+  },
+  {
+    id: 'abhay_english',
+    title: 'English',
+    code: 'ABHAY-ENG',
+    description: 'Grammar Rules, Reading Comprehension, Writing Skills & Literature.',
+    gradient: 'from-purple-600 via-violet-600 to-fuchsia-500',
+    accentHex: '#a855f7',
+    badgeBg: 'bg-purple-500/15 border-purple-500/30',
+    badgeText: 'text-purple-400',
+    iconName: 'BookOpen',
+    dpGradient: 'from-purple-600 via-violet-700 to-fuchsia-800',
+    symbol: 'A-Z',
+    avatarUrl: '/covers/nt/abhay_english.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+  },
+  {
+    id: 'abhay_hindi',
+    title: 'Hindi',
+    code: 'ABHAY-HIN',
+    description: 'क्षितिज, कृतिका, स्पर्श, संचयन, व्याकरण तथा महत्वपूर्ण प्रश्नोत्तर।',
+    gradient: 'from-rose-600 via-red-600 to-orange-500',
+    accentHex: '#f43f5e',
+    badgeBg: 'bg-rose-500/15 border-rose-500/30',
+    badgeText: 'text-rose-400',
+    iconName: 'Feather',
+    dpGradient: 'from-rose-600 via-pink-700 to-red-800',
+    symbol: 'HIN',
+    avatarUrl: '/covers/nt/abhay_hindi.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+  },
+  {
+    id: 'abhay_math',
+    title: 'Maths',
+    code: 'ABHAY-MATH',
+    description: 'Algebra, Trigonometry, Coordinate Geometry, Real Numbers & Mensuration.',
+    gradient: 'from-blue-600 via-indigo-600 to-sky-500',
+    accentHex: '#3b82f6',
+    badgeBg: 'bg-blue-500/15 border-blue-500/30',
+    badgeText: 'text-blue-400',
+    iconName: 'Calculator',
+    dpGradient: 'from-blue-600 via-indigo-700 to-sky-600',
+    symbol: '∑ ∫ π',
+    avatarUrl: '/covers/nt/abhay_math.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+  },
+  {
+    id: 'abhay_science',
+    title: 'Science',
+    code: 'ABHAY-SCI',
+    description: 'Complete Physics, Chemistry & Biology Lectures, NYQs, Notes & Tests.',
+    gradient: 'from-emerald-600 via-teal-600 to-cyan-600',
+    accentHex: '#10b981',
+    badgeBg: 'bg-emerald-500/15 border-emerald-500/30',
+    badgeText: 'text-emerald-400',
+    iconName: 'Atom',
+    dpGradient: 'from-emerald-600 via-teal-700 to-cyan-800',
+    symbol: 'SCI',
+    avatarUrl: '/covers/nt/abhay_science.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+  },
+  {
+    id: 'abhay_sst',
+    title: 'Social Science',
+    code: 'ABHAY-SST',
+    description: 'History, Geography, Political Science & Economics Complete Chapters.',
+    gradient: 'from-amber-600 via-yellow-600 to-orange-500',
+    accentHex: '#f59e0b',
+    badgeBg: 'bg-amber-500/15 border-amber-500/30',
+    badgeText: 'text-amber-400',
+    iconName: 'Globe',
+    dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
+    symbol: 'SST',
+    avatarUrl: '/covers/nt/abhay_sst.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+  }
+];
 
 INITIAL_SUBJECTS.push(
   ...UDAAN_BATCH_SUBJECTS,
@@ -426,34 +530,6 @@ INITIAL_SUBJECTS.push(
 );
 
 export const SUB_FOLDERS: SubFolder[] = [
-  {
-    id: 'corn',
-    title: 'Porn',
-    code: 'EXCL-PORN',
-    description: 'Exclusive High-Yield Study Resources & Special Archives',
-    gradient: 'from-amber-500 via-yellow-500 to-orange-600',
-    accentHex: '#f59e0b',
-    badgeBg: 'bg-amber-500/15 border-amber-500/30',
-    badgeText: 'text-amber-400',
-    iconName: 'Video',
-    dpGradient: 'from-amber-600 via-yellow-600 to-orange-700',
-    symbol: 'PORN',
-    avatarUrl: EXCLUSIVE_VAULT_DPS.corn
-  },
-  {
-    id: 'leaks',
-    title: 'Leaks',
-    code: 'EXCL-LEAKS',
-    description: 'Top Secret Exam Paper Leaks, Solved Papers & High-Yield Notes',
-    gradient: 'from-cyan-500 via-blue-600 to-indigo-600',
-    accentHex: '#06b6d4',
-    badgeBg: 'bg-cyan-500/15 border-cyan-500/30',
-    badgeText: 'text-cyan-400',
-    iconName: 'Zap',
-    dpGradient: 'from-cyan-600 via-blue-700 to-indigo-800',
-    symbol: 'LEAKS',
-    avatarUrl: EXCLUSIVE_VAULT_DPS.leaks
-  },
   {
     id: 'acp',
     title: 'ACP',

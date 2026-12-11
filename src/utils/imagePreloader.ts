@@ -1,5 +1,4 @@
 import {
-  EXCLUSIVE_VAULT_DPS,
   MODERN_BATCH_SUBFOLDER_DPS,
   MPS_GLASS_SOURCES,
   UI_PROFILE_DPS,
@@ -30,7 +29,6 @@ const ROOT_MAIN_FOLDER_DPS = [
   '/a_polished_high_contrast_futuristic_neon_gaming.png',
   EXTRA_BATCH_DPS.aarambh,
   '/mps-poster.jpg',
-  '/exclusive-content-dp.jpg',
   EXTRA_BATCH_DPS.next_toppers,
   EXTRA_BATCH_DPS.pw,
   EXTRA_BATCH_DPS.science_and_fun,
@@ -39,7 +37,7 @@ const ROOT_MAIN_FOLDER_DPS = [
   EXTRA_BATCH_DPS.project_45
 ];
 
-// Tier 1: High-traffic subject DPs, video/lectures folder DPs, MPS & Exclusive vault DPs
+// Tier 1: High-traffic subject DPs, video/lectures folder DPs, and MPS DPs
 const TOP_SUBFOLDER_AND_VIDEO_DPS = [
   '/lecture-dp.jpg',
   '/liquid-glass-videos-dp.jpg',
@@ -55,8 +53,6 @@ const TOP_SUBFOLDER_AND_VIDEO_DPS = [
   MODERN_BATCH_SUBFOLDER_DPS.lecture,
   MODERN_BATCH_SUBFOLDER_DPS.notes,
   MODERN_BATCH_SUBFOLDER_DPS.qna,
-  EXCLUSIVE_VAULT_DPS.corn,
-  EXCLUSIVE_VAULT_DPS.leaks,
   UI_PROFILE_DPS.varom,
   UI_PROFILE_DPS.old
 ];

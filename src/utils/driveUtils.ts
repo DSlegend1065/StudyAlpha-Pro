@@ -1086,7 +1086,7 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
   const isPdf = /\.pdf(?:$|[?#&%])/i.test(directCandidate) || /%2f[^?]*\.pdf/i.test(directCandidate);
   if (isPdf) {
     const pdfViewerUrl = /^https?:\/\//i.test(directCandidate)
-      ? `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(directCandidate)}`
+      ? `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(directCandidate)}`
       : directCandidate;
     return {
       type: 'document',
@@ -1313,23 +1313,56 @@ export function toEmbeddableDriveUrl(
   forceGoogleDrivePdfReader = false
 ): string {
   if (!url) return '';
-  const raw = sanitizeInputUrl(url);
+  let raw = sanitizeInputUrl(url);
   if (!raw) return '';
+
+  // Unwrap same-origin or full proxy stream URLs (/api/drive/stream?id=... or /api/pdf/stream?id=... / ?url=...)
+  if (raw.includes('/api/drive/stream') || raw.includes('/api/pdf/stream')) {
+    try {
+      const parsed = new URL(raw, 'https://localhost');
+      const innerId = (parsed.searchParams.get('id') || '').trim();
+      const innerUrl = (parsed.searchParams.get('url') || '').trim();
+      const rk = (parsed.searchParams.get('rk') || '').trim();
+      const docType = (parsed.searchParams.get('docType') || 'file').trim().toLowerCase();
+      if (innerId) {
+        const rkQuery = rk ? `?resourcekey=${encodeURIComponent(rk)}` : '';
+        if (docType === 'document' || docType === 'spreadsheets' || docType === 'presentation') {
+          return `https://docs.google.com/${docType}/d/${encodeURIComponent(innerId)}/preview${rkQuery}`;
+        }
+        return `https://drive.google.com/file/d/${encodeURIComponent(innerId)}/preview${rkQuery}`;
+      }
+      if (innerUrl) {
+        raw = sanitizeInputUrl(innerUrl);
+      }
+    } catch {
+      // Continue with normal resolution
+    }
+  }
+
   const resolved = resolveMediaUrl(raw);
   if (resolved.isFolder) return '';
   if (resolved.type === 'gdrive' && resolved.viewerUrl) {
     return resolved.viewerUrl;
+  }
+  const fallbackDriveId = extractDriveFileId(raw);
+  if (fallbackDriveId) {
+    const rk = extractGoogleDriveResourceKey(raw);
+    const rkQuery = rk ? `?resourcekey=${encodeURIComponent(rk)}` : '';
+    const docMatch = raw.match(/docs\.google\.com\/(document|spreadsheets|presentation)\//i);
+    if (docMatch?.[1]) {
+      return `https://docs.google.com/${docMatch[1].toLowerCase()}/d/${encodeURIComponent(fallbackDriveId)}/preview${rkQuery}`;
+    }
+    return `https://drive.google.com/file/d/${encodeURIComponent(fallbackDriveId)}/preview${rkQuery}`;
   }
   if ((resolved.type === 'document' || resolved.type === 'embed') && resolved.viewerUrl) {
     return resolved.viewerUrl;
   }
   if (
     forceGoogleDrivePdfReader &&
-    isDirectDocumentFileUrl(raw) &&
     /^https?:\/\//i.test(raw) &&
     !/^https?:\/\/(?:drive|docs)\.google\.com\//i.test(raw)
   ) {
-    return `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(raw)}`;
+    return `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(raw)}`;
   }
   return resolved.viewerUrl || '';
 }
@@ -1342,7 +1375,7 @@ export function toNativeGoogleDriveReaderUrl(url: string | undefined | null): st
     return resolved.openInNativeUrl;
   }
   if (/^https?:\/\//i.test(raw) && !/^https?:\/\/(?:drive|docs)\.google\.com\//i.test(raw)) {
-    return `https://drive.google.com/viewerng/viewer?url=${encodeURIComponent(raw)}`;
+    return `https://docs.google.com/gview?url=${encodeURIComponent(raw)}`;
   }
   return resolved.openInNativeUrl || raw;
 }

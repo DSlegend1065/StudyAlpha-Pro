@@ -11,6 +11,10 @@ import React, {
 import { User } from 'firebase/auth';
 import { StudyMaterial, Subject, SubFolder, CustomFolderRecord } from '../types';
 import { INITIAL_SUBJECTS, SUB_FOLDERS, MASTER_DRIVE_FOLDER_URL, INITIAL_MATERIALS } from '../data/initialData';
+import {
+  isSeparateScienceBranch,
+  resolveConsolidatedScienceSubjectId
+} from '../utils/scienceConsolidation';
 import { db } from '../firebase/config';
 import {
   collection,
@@ -529,10 +533,11 @@ function normalizeContextSubjectId(rawId: string | undefined | null): string {
     .trim()
     .toLowerCase()
     .replace(/^(aarambh|ar27|snf)[_-]/, '');
-  if (clean === 'maths' || clean === 'mathematics') return 'math';
-  if (clean === 'social' || clean === 'social_science' || clean === 'social_studies') return 'sst';
-  if (clean === 'mps') return 'mps_works';
-  return clean;
+  const consolidated = resolveConsolidatedScienceSubjectId(clean, getStoredCustomFolders()).toLowerCase();
+  if (consolidated === 'maths' || consolidated === 'mathematics') return 'math';
+  if (consolidated === 'social' || consolidated === 'social_science' || consolidated === 'social_studies') return 'sst';
+  if (consolidated === 'mps') return 'mps_works';
+  return consolidated;
 }
 
 function isSubFolderAllowedForSubject(subjectId: string | undefined | null, subFolderId: string): boolean {
@@ -547,7 +552,9 @@ function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 120);
   const safeTitle = String(mat.title || 'Untitled Study Material').trim().slice(0, 295) || 'Untitled Study Material';
-  const safeSubjectId = String(mat.subjectId || 'physics').trim().slice(0, 95) || 'physics';
+  const rawSubjectId = String(mat.subjectId || 'science').trim().slice(0, 95) || 'science';
+  const safeSubjectId =
+    resolveConsolidatedScienceSubjectId(rawSubjectId, getStoredCustomFolders()).slice(0, 95) || 'science';
   const sub = mat.subFolderId ? String(mat.subFolderId).trim().toLowerCase().slice(0, 95) : undefined;
   const rawType = String(mat.type || 'notes').toLowerCase();
   const primaryUrl = sanitizeInputUrl(mat.driveUrl || mat.pdfUrl || '').slice(0, 700000) || undefined;
@@ -643,29 +650,41 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
     }
   }
 
-  const result = Array.from(map.values()).map((mat) => {
+  const isRemovedExclusiveMaterial = (mat: StudyMaterial): boolean => {
+    const subj = (mat.subjectId || '').trim().toLowerCase();
+    const sub = (mat.subFolderId || '').trim().toLowerCase();
+    return subj === 'exclusive' || subj.startsWith('exclusive_') || sub === 'corn' || sub === 'leaks';
+  };
+
+  const customFoldersHint = getStoredCustomFolders();
+  const result = Array.from(map.values())
+    .filter((mat) => !isRemovedExclusiveMaterial(mat))
+    .map((mat) => {
+    const consolidatedSubjectId = resolveConsolidatedScienceSubjectId(mat.subjectId, customFoldersHint);
     const cleanDriveUrl = mat.driveUrl ? sanitizeInputUrl(mat.driveUrl) : mat.driveUrl;
     const cleanPdfUrl = mat.pdfUrl ? sanitizeInputUrl(mat.pdfUrl) : mat.pdfUrl;
     const rawSub = (mat.subFolderId || '').trim().toLowerCase();
     const isPhoto = rawSub === 'photos' || mat.type === 'photo';
     const isYouTube = Boolean(!isPhoto && extractYouTubeId(cleanDriveUrl || cleanPdfUrl));
     const isLectureSub =
-      rawSub === 'lecture' ||
-      rawSub === 'corn' ||
-      rawSub === 'leaks' ||
-      (mat.subjectId || '').trim().toLowerCase() === 'marathon';
+      !isPhoto &&
+      (rawSub === 'lecture' ||
+        ((consolidatedSubjectId || '').trim().toLowerCase() === 'marathon' &&
+          !rawSub &&
+          String(mat.type || '').toLowerCase() !== 'pdf' &&
+          String(mat.type || '').toLowerCase() !== 'notes'));
 
     let sub = rawSub || undefined;
     if (!isLectureSub && !isPhoto && !sub) {
-      if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'acp')) sub = 'acp';
-      else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'dpp')) sub = 'dpp';
-      else if (/\b(module|theory compendium)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'module')) sub = 'module';
-      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'test')) sub = 'test';
+      if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'acp')) sub = 'acp';
+      else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'dpp')) sub = 'dpp';
+      else if (/\b(module|theory compendium)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'module')) sub = 'module';
+      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'test')) sub = 'test';
     } else if (!isLectureSub && !isPhoto && sub === 'notes') {
-      if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'acp')) sub = 'acp';
-      else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'dpp')) sub = 'dpp';
-      else if (/\b(module|theory compendium)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'module')) sub = 'module';
-      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(mat.subjectId, 'test')) sub = 'test';
+      if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'acp')) sub = 'acp';
+      else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'dpp')) sub = 'dpp';
+      else if (/\b(module|theory compendium)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'module')) sub = 'module';
+      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'test')) sub = 'test';
     }
 
     let finalType: any = mat.type;
@@ -682,6 +701,7 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
       : undefined;
     return {
       ...mat,
+      subjectId: consolidatedSubjectId,
       driveUrl: cleanDriveUrl,
       pdfUrl: cleanPdfUrl,
       subFolderId: sub || (isPhoto ? 'photos' : isLectureSub || isYouTube ? 'lecture' : 'notes'),
@@ -713,7 +733,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
     const existingIds = new Set(base.map((s) => s.id.toLowerCase()));
     const customSubjects: Subject[] = customFolders
-      .filter((cf) => cf.kind === 'subject' && !existingIds.has(cf.id.toLowerCase()))
+      .filter((cf) => {
+        const idLow = (cf.id || '').toLowerCase();
+        return (
+          cf.kind === 'subject' &&
+          !existingIds.has(idLow) &&
+          idLow !== 'exclusive' &&
+          !idLow.startsWith('exclusive_') &&
+          !isSeparateScienceBranch(cf.id) &&
+          !isSeparateScienceBranch(cf.title)
+        );
+      })
       .map((cf) => ({
         id: cf.id,
         title: cf.title,
@@ -738,7 +768,15 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
     const existingIds = new Set(base.map((sf) => sf.id.toLowerCase()));
     const customSubFolders: SubFolder[] = customFolders
-      .filter((cf) => cf.kind === 'sub_folder' && !existingIds.has(cf.id.toLowerCase()))
+      .filter((cf) => {
+        const idLow = (cf.id || '').toLowerCase();
+        return (
+          cf.kind === 'sub_folder' &&
+          !existingIds.has(idLow) &&
+          idLow !== 'corn' &&
+          idLow !== 'leaks'
+        );
+      })
       .map((cf) => ({
         id: cf.id,
         title: cf.title,
@@ -2643,6 +2681,14 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           try {
             localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(data.folders));
           } catch {}
+          setMaterials((curr) => {
+            const remapped = mergeMaterials([], curr);
+            const sig = getMaterialsSignature(remapped);
+            if (sig === lastMaterialsSigRef.current) return curr;
+            lastMaterialsSigRef.current = sig;
+            saveVault(remapped);
+            return remapped;
+          });
         }
         if (data?.dpOverrides && typeof data.dpOverrides === 'object') {
           const sanitized = sanitizeFolderDpOverrides(data.dpOverrides);
@@ -2659,6 +2705,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const createCustomFolderLive = useCallback(
     async (folderInput: Omit<CustomFolderRecord, 'id' | 'createdAt'>) => {
+      if (folderInput.kind === 'subject' && isSeparateScienceBranch(folderInput.title)) {
+        showToast(
+          'Physics, Chemistry, Biology & combinations belong directly inside the Science folder.',
+          'info'
+        );
+        return;
+      }
       const slug = folderInput.title
         .trim()
         .toLowerCase()

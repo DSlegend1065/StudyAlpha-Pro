@@ -18,8 +18,11 @@ import {
   extractGoogleDocKind,
   fetchPdfMeta,
   getCachedPdfMetaSync,
-  isBackendPdfProxyAvailable
+  isBackendPdfProxyAvailable,
+  resolveSafePdfProxyBase,
+  unwrapLegacyNetlifyProxyUrl
 } from './pdfCacheService';
+import { getStoredWorkerBaseUrl } from '../services/streamingConfigService';
 
 /**
  * INSTANT STREAMING DOWNLOAD SERVICE
@@ -57,7 +60,24 @@ function normalizeMaterialDownloadUrl(raw: string | undefined | null): string {
   const sanitized = sanitizeInputUrl(raw || '');
   if (!sanitized) return '';
   if (isCloudFileUrl(sanitized)) return sanitized;
-  return normalizeCloudStorageDirectUrl(sanitized);
+  const unwrapped = unwrapLegacyNetlifyProxyUrl(sanitized);
+  return normalizeCloudStorageDirectUrl(unwrapped);
+}
+
+function isDisallowedLegacyNetlifyHref(url: string): boolean {
+  if (!url || !/^https?:\/\//i.test(url)) return false;
+  if (typeof window !== 'undefined') {
+    const currentHost = (window.location.hostname || '').toLowerCase();
+    if (currentHost.endsWith('.netlify.app') || currentHost.endsWith('.netlify.com')) {
+      return false;
+    }
+  }
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host.endsWith('.netlify.app') || host.endsWith('.netlify.com');
+  } catch {
+    return false;
+  }
 }
 
 function isSafeDownloadHref(url: string): boolean {
@@ -366,7 +386,7 @@ export function triggerRealtimeStreamDownload(
   const resourceKey = extractGoogleDriveResourceKey(rawUrl) || undefined;
   let streamDownloadUrl = '';
 
-  if (isBackendPdfProxyAvailable() !== false && (fileId || /^https?:\/\//i.test(rawUrl))) {
+  if (fileId || /^https?:\/\//i.test(rawUrl)) {
     streamDownloadUrl = buildPdfStreamProxyUrl(rawUrl, {
       fileId: fileId || undefined,
       resourceKey,
@@ -374,6 +394,10 @@ export function triggerRealtimeStreamDownload(
       download: true,
       filename
     });
+  }
+
+  if (streamDownloadUrl && isDisallowedLegacyNetlifyHref(streamDownloadUrl)) {
+    streamDownloadUrl = '';
   }
 
   if (!streamDownloadUrl) {
@@ -474,12 +498,16 @@ export async function triggerDirectMaterialDownload(
     if (fileId) {
       const rkParam = resourceKey ? `&rk=${encodeURIComponent(resourceKey)}` : '';
       const ticketParam = options.ticket ? `&ticket=${encodeURIComponent(options.ticket)}` : '';
-      const downloadUrl =
+      const driveBase =
         isBackendPdfProxyAvailable() !== false
-          ? `/api/drive/stream?id=${encodeURIComponent(fileId)}&download=1&filename=${encodeURIComponent(
-              filename
-            )}${rkParam}${ticketParam}`
-          : buildDirectDriveDownloadUrl(fileId, resourceKey);
+          ? resolveSafePdfProxyBase()
+          : getStoredWorkerBaseUrl();
+      const canUseDriveProxy = isBackendPdfProxyAvailable() !== false || Boolean(driveBase);
+      const downloadUrl = canUseDriveProxy
+        ? `${driveBase}/api/drive/stream?id=${encodeURIComponent(fileId)}&download=1&filename=${encodeURIComponent(
+            filename
+          )}${rkParam}${ticketParam}`
+        : buildDirectDriveDownloadUrl(fileId, resourceKey);
 
       triggerHiddenAnchorDownload(downloadUrl, filename);
       const msg = `Downloading "${filename}"...`;
@@ -495,9 +523,13 @@ export async function triggerDirectMaterialDownload(
 
   // 4. Photo / Diagram Material Direct Download
   if (isPhoto) {
-    if (fileId && isBackendPdfProxyAvailable() !== false) {
+    const driveBase =
+      isBackendPdfProxyAvailable() !== false
+        ? resolveSafePdfProxyBase()
+        : getStoredWorkerBaseUrl();
+    if (fileId && (isBackendPdfProxyAvailable() !== false || Boolean(driveBase))) {
       const rkParam = resourceKey ? `&rk=${encodeURIComponent(resourceKey)}` : '';
-      const photoStreamUrl = `/api/drive/stream?id=${encodeURIComponent(
+      const photoStreamUrl = `${driveBase}/api/drive/stream?id=${encodeURIComponent(
         fileId
       )}&download=1&filename=${encodeURIComponent(filename)}${rkParam}`;
       triggerHiddenAnchorDownload(photoStreamUrl, filename);

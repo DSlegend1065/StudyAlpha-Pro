@@ -10,6 +10,7 @@
  */
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const VERTEX_MODELS_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google/models';
 const GEMINI_ALPHA_BASE = 'https://generativelanguage.googleapis.com/v1alpha';
 const GEMINI_DIRECT_LIVE_WS_BASE =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
@@ -136,7 +137,7 @@ function sanitizeApiKeyCandidate(raw: string | undefined): string {
   if (typeof raw !== 'string') return '';
   let cleaned = raw.replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '').trim();
   cleaned = cleaned.replace(
-    /^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i,
+    /^(?:export\s+)?(?:GEMINI_API_KEY|VERTEX_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i,
     ''
   );
   cleaned = cleaned.replace(/^Bearer\s+/i, '');
@@ -172,6 +173,7 @@ function readEnvVar(name: string): string {
 function getGeminiApiKey(): string {
   const candidates = [
     readEnvVar('GEMINI_API_KEY'),
+    readEnvVar('VERTEX_API_KEY'),
     readEnvVar('GOOGLE_GEMINI_API_KEY'),
     readEnvVar('GOOGLE_API_KEY'),
     readEnvVar('API_KEY'),
@@ -182,6 +184,14 @@ function getGeminiApiKey(): string {
     if (cleaned) return cleaned;
   }
   return '';
+}
+
+function isVertexExpressApiKey(apiKey: string): boolean {
+  return apiKey.startsWith('AQ.');
+}
+
+function getModelsApiBase(apiKey: string): string {
+  return isVertexExpressApiKey(apiKey) ? VERTEX_MODELS_BASE : `${GEMINI_API_BASE}/models`;
 }
 
 function isInvalidApiKeyError(err: unknown): boolean {
@@ -291,6 +301,13 @@ async function discoverAvailableModels(apiKey: string): Promise<DiscoveredModelS
     ttsModel: 'gemini-2.5-flash-preview-tts',
     ttsSupportsExtendedVoices: false
   };
+
+  if (isVertexExpressApiKey(apiKey)) {
+    defaults.chatModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+    defaults.fastGenStyle = 'none';
+    cachedModels = defaults;
+    return defaults;
+  }
 
   try {
     const res = await fetch(`${GEMINI_API_BASE}/models?pageSize=200`, {
@@ -439,7 +456,7 @@ async function callGeminiGenerateContent(
   model: string,
   body: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`;
+  const url = `${getModelsApiBase(apiKey)}/${encodeURIComponent(model)}:generateContent`;
   const res = await fetch(url, {
     method: 'POST',
     headers: {
@@ -1785,7 +1802,7 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
 
   for (const modelName of candidateModels) {
     const requestBody = buildEdgeChatRequestBody(modelName, systemInstruction, fullContents, depth);
-    const upstreamUrl = `${GEMINI_API_BASE}/models/${encodeURIComponent(
+    const upstreamUrl = `${getModelsApiBase(apiKey)}/${encodeURIComponent(
       modelName
     )}:streamGenerateContent?alt=sse`;
     try {
@@ -1887,6 +1904,7 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
               const parts = parsed?.candidates?.[0]?.content?.parts;
               if (Array.isArray(parts)) {
                 for (const p of parts) {
+                  if (p?.thought === true) continue;
                   if (typeof p?.text === 'string' && p.text.length > 0) {
                     emittedAny = true;
                     controller.enqueue(
@@ -1908,6 +1926,7 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
               const parts = parsed?.candidates?.[0]?.content?.parts;
               if (Array.isArray(parts)) {
                 for (const p of parts) {
+                  if (p?.thought === true) continue;
                   if (typeof p?.text === 'string' && p.text.length > 0) {
                     emittedAny = true;
                     controller.enqueue(
@@ -1924,13 +1943,17 @@ export async function handleEdgeStudentChat(request: Request): Promise<Response>
         if (!emittedAny) {
           controller.enqueue(
             encoder.encode(
-              `data: ${JSON.stringify({ delta: '[MOOD:calm] Could you say that again for me?' })}\n\n`
+              `data: ${JSON.stringify({
+                error: 'Gemini returned an empty stream. Please try sending your message again.',
+                code: 'EMPTY_STREAM'
+              })}\n\n`
             )
           );
+        } else {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ done: true, model: chosenModel })}\n\n`)
+          );
         }
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify({ done: true, model: chosenModel })}\n\n`)
-        );
       } catch (err) {
         controller.enqueue(
           encoder.encode(

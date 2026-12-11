@@ -53,7 +53,6 @@ interface AdminBulkJsonImportModalProps {
   batchGroups: BulkImportBatchGroup[];
   initialBatchKey: string;
   initialSubjectId: string;
-  initialExclusiveCategory: 'corn' | 'leaks';
   onImportMaterials: (
     items: Array<Omit<StudyMaterial, 'id' | 'createdAt'>>,
     destinationLabel: string
@@ -201,14 +200,10 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
   batchGroups,
   initialBatchKey,
   initialSubjectId,
-  initialExclusiveCategory,
   onImportMaterials
 }) => {
   const [selectedBatchKey, setSelectedBatchKey] = useState(initialBatchKey);
   const [selectedSubjectId, setSelectedSubjectId] = useState(initialSubjectId);
-  const [exclusiveCategory, setExclusiveCategory] = useState<'corn' | 'leaks'>(
-    initialExclusiveCategory
-  );
   const [jsonInput, setJsonInput] = useState('');
   const [alsoCreateNotesCards, setAlsoCreateNotesCards] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
@@ -221,9 +216,8 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
     if (isOpen) {
       setSelectedBatchKey(initialBatchKey);
       setSelectedSubjectId(initialSubjectId);
-      setExclusiveCategory(initialExclusiveCategory);
     }
-  }, [isOpen, initialBatchKey, initialSubjectId, initialExclusiveCategory]);
+  }, [isOpen, initialBatchKey, initialSubjectId]);
 
   const activeBatchGroup = useMemo(
     () => batchGroups.find((g) => g.key === selectedBatchKey) || batchGroups[0],
@@ -296,7 +290,6 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
     setIsImporting(true);
     try {
       const targetSubjectId = selectedSubjectMeta.id;
-      const isExclusive = targetSubjectId === 'exclusive_content';
       const materialsToCreate: Array<Omit<StudyMaterial, 'id' | 'createdAt'>> = [];
 
       for (const row of parsedRows) {
@@ -309,7 +302,6 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
             title: row.title,
             subjectId: targetSubjectId,
             subFolderId: 'lecture',
-            categoryFolderId: isExclusive ? exclusiveCategory : undefined,
             driveUrl: row.videoUrl,
             pdfUrl: row.noteUrl || undefined,
             thumbnailUrl: thumb,
@@ -332,7 +324,6 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
             title: row.videoUrl ? `${row.title} — Notes` : row.title,
             subjectId: targetSubjectId,
             subFolderId: 'notes',
-            categoryFolderId: isExclusive ? exclusiveCategory : undefined,
             driveUrl: row.noteUrl,
             pdfUrl: row.noteUrl,
             type: 'notes',
@@ -464,28 +455,6 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
                 </select>
               </div>
             </div>
-
-            {selectedSubjectMeta?.id === 'exclusive_content' && (
-              <div className="flex items-center gap-2 pt-1">
-                <span className="text-[11px] font-bold text-[#5A6275] dark:text-[#9AA3B8]">
-                  Category:
-                </span>
-                {(['corn', 'leaks'] as const).map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setExclusiveCategory(cat)}
-                    className={`no-liquid px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                      exclusiveCategory === cat
-                        ? 'bg-pink-500/18 border-pink-500/45 text-pink-700 dark:text-pink-300'
-                        : 'bg-black/[0.03] dark:bg-white/[0.04] border-black/[0.08] dark:border-white/[0.08]'
-                    }`}
-                  >
-                    {cat === 'corn' ? 'Porn' : 'Leaks'}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           {/* JSON Paste Area */}

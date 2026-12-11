@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import {
@@ -8,15 +8,11 @@ import {
   ArrowLeft,
   GraduationCap,
   Headphones,
-  Radio,
-  Bell,
-  BellRing,
   BrainCircuit
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
-import { getNotificationPermissionStatus } from '../utils/liveClassroomService';
 
-export type MainNavTab = 'explore' | 'live' | 'support' | 'ai_chat';
+export type MainNavTab = 'explore' | 'support' | 'ai_chat';
 
 interface HeaderProps {
   activeNavTab: MainNavTab;
@@ -54,14 +50,6 @@ const NAV_ITEMS: Array<{
     iconColor: 'text-sky-600'
   },
   {
-    id: 'live',
-    label: 'Live',
-    pillBg: 'linear-gradient(135deg, #10b981 0%, #16a34a 52%, #059669 100%)',
-    pillShadow: '0 6px 18px rgba(16, 185, 129, 0.38)',
-    oldUiPill: 'bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-700 border border-emerald-400/50 shadow-[0_6px_18px_rgba(16,185,129,0.42)]',
-    iconColor: 'text-emerald-600'
-  },
-  {
     id: 'support',
     label: 'Support',
     pillBg: 'linear-gradient(135deg, #1e40af 0%, #1e3a8a 55%, #172554 100%)',
@@ -94,8 +82,8 @@ const NavDropletPill: React.FC<NavDropletPillProps> = ({
 }) => (
   <nav
     aria-label="Primary navigation"
-    className={`solid-liquid-glass-dock isolate relative grid grid-cols-4 p-1 rounded-full select-none ${
-      compact ? 'w-full max-w-[460px] mx-auto' : 'w-[368px] lg:w-[416px]'
+    className={`solid-liquid-glass-dock isolate relative grid grid-cols-3 p-1 rounded-full select-none ${
+      compact ? 'w-full max-w-[380px] mx-auto' : 'w-[288px] lg:w-[324px]'
     }`}
   >
     {NAV_ITEMS.map((item) => {
@@ -108,7 +96,7 @@ const NavDropletPill: React.FC<NavDropletPillProps> = ({
           key={item.id}
           type="button"
           onClick={() => onSelectTab(item.id)}
-          className={`nav-segment-btn relative z-10 min-w-0 flex items-center justify-center gap-1 xs:gap-1.5 py-1.5 px-1 xs:px-2.5 rounded-full text-xs whitespace-nowrap cursor-pointer transition-colors duration-150 ${
+          className={`nav-segment-btn relative z-10 min-w-0 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-full text-xs whitespace-nowrap cursor-pointer transition-colors duration-150 ${
             isActive
               ? 'text-white font-extrabold'
               : 'text-[#475569] hover:text-[#0F172A] font-semibold'
@@ -129,8 +117,6 @@ const NavDropletPill: React.FC<NavDropletPillProps> = ({
           )}
           {item.id === 'explore' ? (
             <GraduationCap className={iconCls} />
-          ) : item.id === 'live' ? (
-            <Radio className={iconCls} />
           ) : item.id === 'support' ? (
             <Headphones className={iconCls} />
           ) : (
@@ -161,23 +147,6 @@ export const Header: React.FC<HeaderProps> = ({
   } = useStudy();
 
   const isOldUi = false;
-  const [notifGranted, setNotifGranted] = useState<boolean>(
-    () => getNotificationPermissionStatus() === 'granted'
-  );
-
-  useEffect(() => {
-    const syncNotif = () => {
-      setNotifGranted(getNotificationPermissionStatus() === 'granted');
-    };
-    window.addEventListener('focus', syncNotif);
-    document.addEventListener('visibilitychange', syncNotif);
-    window.addEventListener('notification-permission-changed', syncNotif);
-    return () => {
-      window.removeEventListener('focus', syncNotif);
-      document.removeEventListener('visibilitychange', syncNotif);
-      window.removeEventListener('notification-permission-changed', syncNotif);
-    };
-  }, []);
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -241,7 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Desktop Center Nav */}
-            <nav className="hidden md:grid isolate relative grid-cols-4 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[372px] lg:w-[408px] shadow-inner">
+            <nav className="hidden md:grid isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[290px] lg:w-[320px] shadow-inner">
               {NAV_ITEMS.map((item) => {
                 const isActive = activeNavTab === item.id;
                 const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
@@ -249,8 +218,6 @@ export const Header: React.FC<HeaderProps> = ({
                     ? item.id === 'explore'
                       ? 'text-emerald-400'
                       : 'text-white'
-                    : item.id === 'live'
-                    ? 'text-emerald-400'
                     : item.id === 'support'
                     ? 'text-blue-400'
                     : 'text-zinc-500 group-hover:text-zinc-300'
@@ -280,8 +247,6 @@ export const Header: React.FC<HeaderProps> = ({
                     )}
                     {item.id === 'explore' ? (
                       <GraduationCap className={iconCls} />
-                    ) : item.id === 'live' ? (
-                      <Radio className={iconCls} />
                     ) : item.id === 'support' ? (
                       <Headphones className={iconCls} />
                     ) : (
@@ -325,23 +290,6 @@ export const Header: React.FC<HeaderProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  window.dispatchEvent(new CustomEvent('open-notification-prompt'));
-                }}
-                aria-label="Live Class Alerts"
-                title="Live Class Alerts"
-                className={`no-liquid flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer ${
-                  notifGranted
-                    ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.18)]'
-                    : 'bg-zinc-900 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black shadow-[0_0_15px_rgba(16,185,129,0.12)]'
-                }`}
-              >
-                {notifGranted ? <Bell className="w-3.5 h-3.5" /> : <BellRing className="w-3.5 h-3.5" />}
-                <span className="hidden lg:inline">{notifGranted ? 'Alerts On' : 'Alerts'}</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={onOpenAdminPinModal}
                 className={`no-liquid flex items-center gap-1.5 h-8 px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer ${
                   isAdmin
@@ -356,7 +304,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Mobile Nav Tabs */}
-          <nav className="grid md:hidden isolate relative grid-cols-4 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
+          <nav className="grid md:hidden isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
             {NAV_ITEMS.map((item) => {
               const isActive = activeNavTab === item.id;
               const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
@@ -364,8 +312,6 @@ export const Header: React.FC<HeaderProps> = ({
                   ? item.id === 'explore'
                     ? 'text-emerald-400'
                     : 'text-white'
-                  : item.id === 'live'
-                  ? 'text-emerald-400'
                   : item.id === 'support'
                   ? 'text-blue-400'
                   : 'text-zinc-500'
@@ -395,8 +341,6 @@ export const Header: React.FC<HeaderProps> = ({
                   )}
                   {item.id === 'explore' ? (
                     <GraduationCap className={iconCls} />
-                  ) : item.id === 'live' ? (
-                    <Radio className={iconCls} />
                   ) : item.id === 'support' ? (
                     <Headphones className={iconCls} />
                   ) : (
@@ -486,27 +430,6 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => {
                   triggerHaptic('light', hapticsEnabled);
-                  window.dispatchEvent(new CustomEvent('open-notification-prompt'));
-                }}
-                className={`liquid-btn flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                  notifGranted
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100/80'
-                }`}
-                title="Live Class Alerts"
-              >
-                {notifGranted ? (
-                  <Bell className="w-3.5 h-3.5" />
-                ) : (
-                  <BellRing className="w-3.5 h-3.5" />
-                )}
-                <span className="hidden lg:inline">{notifGranted ? 'Alerts On' : 'Alerts'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light', hapticsEnabled);
                   onOpenAdminPinModal();
                 }}
                 className={`liquid-btn flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
@@ -580,23 +503,6 @@ export const Header: React.FC<HeaderProps> = ({
                   ) : (
                     <VolumeX className="w-3.5 h-3.5 text-slate-400" />
                   )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light', hapticsEnabled);
-                    window.dispatchEvent(new CustomEvent('open-notification-prompt'));
-                  }}
-                  aria-label="Live Class Alerts"
-                  className={`liquid-btn flex items-center justify-center h-8 w-8 rounded-full border cursor-pointer ${
-                    notifGranted
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                      : 'border-sky-200 bg-sky-50 text-sky-700'
-                  }`}
-                  title="Live Class Alerts"
-                >
-                  {notifGranted ? <Bell className="w-3.5 h-3.5" /> : <BellRing className="w-3.5 h-3.5" />}
                 </button>
 
                 <button

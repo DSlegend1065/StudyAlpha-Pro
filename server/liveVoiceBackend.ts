@@ -141,7 +141,6 @@ export interface LiveAutoSelectionPayload {
   batchKey: string;
   subjectId: string;
   subFolderId: string;
-  exclusiveCategory: 'corn' | 'leaks' | '';
   suggestedTitle: string;
   liveTeacherName: string;
   liveScheduledTime: string;
@@ -224,6 +223,7 @@ let sharedLiveAiKey = '';
 function getLiveApiKey(): string {
   const candidates = [
     process.env.GEMINI_API_KEY,
+    process.env.VERTEX_API_KEY,
     process.env.GOOGLE_GEMINI_API_KEY,
     process.env.GOOGLE_API_KEY,
     process.env.API_KEY
@@ -231,7 +231,7 @@ function getLiveApiKey(): string {
   for (const raw of candidates) {
     if (typeof raw !== 'string') continue;
     let cleaned = raw.replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '').trim();
-    cleaned = cleaned.replace(/^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i, '');
+    cleaned = cleaned.replace(/^(?:export\s+)?(?:GEMINI_API_KEY|VERTEX_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i, '');
     cleaned = cleaned.replace(/^Bearer\s+/i, '');
     if (
       (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
@@ -259,9 +259,10 @@ function getLiveGenAIClient(): GoogleGenAI {
   }
   if (!sharedLiveAi || sharedLiveAiKey !== apiKey) {
     sharedLiveAiKey = apiKey;
+    const isVertex = apiKey.startsWith('AQ.');
     sharedLiveAi = new GoogleGenAI({
       apiKey,
-      apiVersion: 'v1beta',
+      ...(isVertex ? { vertexai: true } : { apiVersion: 'v1beta' }),
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build'
@@ -331,7 +332,7 @@ const SELECT_ADMIN_TARGET_TOOL: FunctionDeclaration = {
   name: 'select_admin_target',
   behavior: Behavior.NON_BLOCKING,
   description:
-    'Automatically selects the exact batch, subject, folder type, exclusive category, lecture/material title, or live class details in the Study Alpha pro Admin form immediately when the user mentions any batch, subject, folder, title, or live class.',
+    'Automatically selects the exact batch, subject, folder type, lecture/material title, or live class details in the Study Alpha pro Admin form immediately when the user mentions any batch, subject, folder, title, or live class.',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -350,10 +351,6 @@ const SELECT_ADMIN_TARGET_TOOL: FunctionDeclaration = {
       subFolderId: {
         type: Type.STRING,
         description: 'Exact folder id (e.g. lecture, notes, dpp, qna, test, photos, sample_papers).'
-      },
-      exclusiveCategory: {
-        type: Type.STRING,
-        description: 'Only for exclusive_content: "corn", "leaks", or empty string "".'
       },
       suggestedTitle: {
         type: Type.STRING,
@@ -393,7 +390,7 @@ function buildSystemInstruction(
             })`
         )
         .join(' | ')
-    : 'Aarambh, Abhay, Udaan, Project 45, and Exclusive study batches';
+    : 'Aarambh, Abhay, Udaan, and Project 45 study batches';
 
   const folderLines = context.subFolders.length
     ? context.subFolders.map((f) => `${f.id}=${f.title}`).join(', ')
@@ -402,7 +399,7 @@ function buildSystemInstruction(
   return [
     profile.personaDirective,
     'HUMAN VOICE DELIVERY RULES: Respond immediately with clear, natural, warm human voice intonation — zero robotic AI cadence, zero sleepy or monotone dragging. Keep every reply concise (1 short natural sentence, 5 to 11 words max). Never read raw IDs, underscores, or symbols aloud. NEVER begin replies with unnecessary filler/opener words ("Done!", "Haaai!", "Yosh!", "Okay!", "Haan ji!") and NEVER add Japanese words or a Japanese accent at the end of sentences.',
-    'INSTANT AUTO-SELECTION RULE: You have the tool "select_admin_target". The moment the user mentions ANY batch, subject, folder (lecture, notes, DPP, Q&A, test, photo, live class, exclusive), or title — IMMEDIATELY call select_admin_target with the exact matching subjectId, batchKey, subFolderId, and suggestedTitle WITHOUT asking first, and confirm warmly and directly in 1 short polite Hindi sentence starting straight with the selection (e.g. "Aarambh Physics Lectures aapke liye select kar diya hai.").',
+    'INSTANT AUTO-SELECTION RULE: You have the tool "select_admin_target". The moment the user mentions ANY batch, subject, folder (lecture, notes, DPP, Q&A, test, photo, live class), or title — IMMEDIATELY call select_admin_target with the exact matching subjectId, batchKey, subFolderId, and suggestedTitle WITHOUT asking first, and confirm warmly and directly in 1 short polite Hindi sentence starting straight with the selection (e.g. "Aarambh Physics Lectures aapke liye select kar diya hai.").',
     'If the user just greets or chats, reply warmly, politely, and briefly in 1 natural Hindi sentence without calling the tool and without any filler starting exclamation.',
     `CATALOG TARGETS: ${catalogLines}.`,
     `FOLDER IDS: ${folderLines}.`
@@ -415,7 +412,6 @@ function detectBatchKeyHint(text: string): string {
   if (/(abhay|अभय)/i.test(lower)) return 'abhay';
   if (/(project\s*45|p45|प्रोजेक्ट\s*45|प्रोजेक्ट\s*पैंतालीस)/i.test(lower)) return 'p45';
   if (/(aarambh|arambh|आरंभ|आरम्भ)/i.test(lower)) return 'aarambh';
-  if (/(exclusive|एक्सक्लूसिव)/i.test(lower)) return 'exclusive';
   if (/(science\s*(and|&)\s*fun|साइंस\s*एंड\s*फन)/i.test(lower)) return 'scienceandfun';
   if (/(marathon|मैराथन)/i.test(lower)) return 'marathon';
   if (/(mps|एमपीएस)/i.test(lower)) return 'mps';
@@ -529,7 +525,6 @@ function normalizeAndValidateSelection(
   const rawBatchKey = sanitizeString(rawArgs.batchKey, 60).toLowerCase();
   const rawSubFolderId = sanitizeString(rawArgs.subFolderId, 60).toLowerCase();
   const rawAction = sanitizeString(rawArgs.targetAction, 30).toLowerCase();
-  const rawExclusive = sanitizeString(rawArgs.exclusiveCategory, 20).toLowerCase();
   const suggestedTitle = sanitizeString(rawArgs.suggestedTitle, 140);
   const liveTeacherName = sanitizeString(rawArgs.liveTeacherName, 80);
   const liveScheduledTime = sanitizeString(rawArgs.liveScheduledTime, 60);
@@ -649,15 +644,6 @@ function normalizeAndValidateSelection(
         : 'live_class'
       : 'material';
 
-  const exclusiveCategory: LiveAutoSelectionPayload['exclusiveCategory'] =
-    matchedTarget.id === 'exclusive_content'
-      ? rawExclusive === 'leaks' || /\bleak/i.test(normalizedTranscript)
-        ? 'leaks'
-        : rawExclusive === 'corn' || rawExclusive === 'porn' || /\b(corn|porn)\b/i.test(normalizedTranscript)
-        ? 'corn'
-        : ''
-      : '';
-
   const folderLabel =
     context.subFolders.find((f) => f.id === subFolderId)?.title || subFolderId;
   const cleanBatchLabel = (matchedTarget.batchLabel || matchedTarget.batchKey || '').replace(
@@ -677,7 +663,6 @@ function normalizeAndValidateSelection(
     batchKey: matchedTarget.batchKey,
     subjectId: matchedTarget.id,
     subFolderId,
-    exclusiveCategory,
     suggestedTitle,
     liveTeacherName,
     liveScheduledTime,
@@ -689,7 +674,7 @@ function normalizeAndValidateSelection(
 
 function looksLikeAdminCommand(text: string): boolean {
   const normalized = normalizeHindiStudyTerms(text);
-  return /(aarambh|udaan|abhay|project\s*45|p45|marathon|exclusive|mps|science\s*(and|&)\s*fun|physics|chem|math|bio|sst|social|english|hindi|sanskrit|it|computer|lecture|notes|pdf|dpp|acp|module|qna|q&a|test|photo|live\s*class|sample\s*paper|select|open|add|upload|folder|chapter|सेलेक्ट|खोल|ओपन|बनाओ|ऐड|अपलोड|फोल्डर|चैप्टर|लाइव)/i.test(
+  return /(aarambh|udaan|abhay|project\s*45|p45|marathon|mps|science\s*(and|&)\s*fun|physics|chem|math|bio|sst|social|english|hindi|sanskrit|it|computer|lecture|notes|pdf|dpp|acp|module|qna|q&a|test|photo|live\s*class|sample\s*paper|select|open|add|upload|folder|chapter|सेलेक्ट|खोल|ओपन|बनाओ|ऐड|अपलोड|फोल्डर|चैप्टर|लाइव)/i.test(
     normalized
   );
 }
@@ -1186,7 +1171,6 @@ export function registerLiveVoiceRoutes(app: Express): void {
             batchKey: { type: Type.STRING },
             subjectId: { type: Type.STRING },
             subFolderId: { type: Type.STRING },
-            exclusiveCategory: { type: Type.STRING, enum: ['corn', 'leaks', 'none'] },
             suggestedTitle: { type: Type.STRING },
             liveTeacherName: { type: Type.STRING },
             liveScheduledTime: { type: Type.STRING },

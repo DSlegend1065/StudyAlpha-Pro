@@ -3,21 +3,12 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  ExternalLink,
   Eye,
   EyeOff,
-  FileText,
   KeyRound,
   Lock,
-  Maximize2,
-  Minimize2,
   RefreshCw,
-  X,
-  ZoomIn,
-  ZoomOut
+  X
 } from 'lucide-react';
 import {
   markBackendPdfProxyAvailable,
@@ -26,8 +17,19 @@ import {
   writeSavedPdfPage
 } from '../utils/pdfCacheService';
 
-// Bundle worker cleanly via Vite same-origin URL
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+// Resolve worker cleanly against origin root so Vite base:'./' never breaks on nested routes
+function resolvePdfWorkerSrc(rawUrl: string): string {
+  if (!rawUrl || typeof window === 'undefined') return rawUrl;
+  if (/^(?:https?:|blob:|data:)/i.test(rawUrl)) return rawUrl;
+  try {
+    const cleanRel = rawUrl.replace(/^\.\//, '/');
+    return new URL(cleanRel, `${window.location.origin}/`).href;
+  } catch {
+    return rawUrl;
+  }
+}
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = resolvePdfWorkerSrc(pdfWorkerUrl);
 
 const RENDER_WINDOW_RADIUS_NORMAL = 3; // Keep up to 7 active page bitmaps on standard PDFs
 const RENDER_WINDOW_RADIUS_HEAVY = 2; // Keep up to 5 active page bitmaps on heavy 25MB+ / 80+ page PDFs to prevent mobile OOM
@@ -225,14 +227,8 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
         {!rendered && (
           <div
             aria-hidden="true"
-            className={
-              isOldUi
-                ? 'absolute inset-0 bg-[#141c2c] pointer-events-none flex items-center justify-center text-xs font-medium text-slate-400'
-                : 'absolute inset-0 bg-[#1B2233] pointer-events-none'
-            }
-          >
-            {isOldUi ? `Loading page ${pageNumber}...` : null}
-          </div>
+            className="absolute inset-0 bg-[#1B2233] pointer-events-none"
+          />
         )}
       </div>
     );
@@ -242,15 +238,11 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
 export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
   src,
   cacheKey,
-  title,
   isOldUi = false,
   isFullscreen = false,
-  onToggleFullscreen,
-  onDownload,
   onUnlockDrive,
   isDriveAuthMissing = false,
   isDriveSigningIn = false,
-  nativeViewerUrl,
   onAutoFallback,
   onClose
 }) => {
@@ -462,9 +454,14 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       let probedSupportsRanges = false;
       let probedInitialChunk: Uint8Array | null = null;
 
-      if (src.startsWith('/api/pdf/stream')) {
+      const isProxyStreamSrc = src.includes('/api/pdf/stream');
+
+      if (isProxyStreamSrc) {
         try {
-          const probeTimeout = window.setTimeout(() => probeController.abort(), 9000);
+          const probeTimeout = window.setTimeout(
+            () => probeController.abort(),
+            onAutoFallbackRef.current ? 4500 : 8000
+          );
           let probeResp: Response;
           try {
             probeResp = await fetch(src, {
@@ -481,13 +478,8 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           if (!active) return;
 
           const ct = (probeResp.headers.get('content-type') || '').toLowerCase();
-          if (probeResp.status === 401 || probeResp.status === 403) {
-            settled = true;
-            setAuthNeededError(true);
-            setError('This document requires Google Drive access to unlock.');
-            return;
-          }
 
+          // Any non-PDF HTML response (e.g., SPA fallback on static host) -> mark proxy unavailable & fall back instantly
           if (ct.includes('text/html')) {
             markBackendPdfProxyUnavailable();
             if (onAutoFallbackRef.current) {
@@ -497,18 +489,21 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             }
           }
 
-          if (probeResp.status === 429 || probeResp.status === 422 || probeResp.status >= 500) {
+          // Any upstream failure (including 401/403 Drive cloud-IP blocks, 404, 422, 429, 5xx, or JSON error) ->
+          // seamlessly hand off to the embedded Drive/Docs viewer immediately so the PDF ALWAYS opens!
+          if (!probeResp.ok || ct.includes('application/json')) {
             if (onAutoFallbackRef.current) {
               settled = true;
               onAutoFallbackRef.current();
               return;
             }
             settled = true;
-            setError(
-              probeResp.status === 429
-                ? 'Google Drive temporarily limited direct downloads for this popular PDF.'
-                : 'Could not stream this PDF directly. Try Native Viewer or Retry.'
-            );
+            if (probeResp.status === 401 || probeResp.status === 403) {
+              setAuthNeededError(true);
+              setError('This document requires Google Drive access to unlock.');
+            } else {
+              setError('Could not stream this PDF directly.');
+            }
             return;
           }
 
@@ -528,9 +523,6 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             if (Number.isFinite(hdrTotal) && hdrTotal > 0) {
               probedLength = hdrTotal;
               setFileSizeBytes(hdrTotal);
-              if (hdrTotal >= 10 * 1024 * 1024) {
-                setLoadProgressText(`Opening heavy PDF (${formatPdfSizeMb(hdrTotal)})...`);
-              }
             }
             probedSupportsRanges =
               probeResp.status === 206 ||
@@ -543,6 +535,17 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
               if (!active) return;
               if (buf.byteLength > 0) {
                 const rawBytes = new Uint8Array(buf);
+                // Verify actual PDF magic signature within first 1024 bytes so HTML/error payloads never stall PDF.js
+                const headerProbeText = new TextDecoder('latin1').decode(
+                  rawBytes.subarray(0, Math.min(rawBytes.byteLength, 1024))
+                );
+                if (!headerProbeText.includes('%PDF-')) {
+                  if (onAutoFallbackRef.current) {
+                    settled = true;
+                    onAutoFallbackRef.current();
+                    return;
+                  }
+                }
                 probedInitialChunk =
                   rawBytes.byteLength > INITIAL_HEADER_PROBE_END_BYTE + 1
                     ? rawBytes.subarray(0, INITIAL_HEADER_PROBE_END_BYTE + 1)
@@ -556,7 +559,12 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           }
         } catch {
           if (!active) return;
-          // Fall through cleanly to standard PDF.js getDocument(src) on transient probe timeout
+          // If probe timed out or aborted and we have an instant iframe fallback, switch immediately instead of hanging!
+          if (onAutoFallbackRef.current) {
+            settled = true;
+            onAutoFallbackRef.current();
+            return;
+          }
         }
       }
 
@@ -572,10 +580,10 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           ? RANGE_CHUNK_BYTES_HEAVY
           : RANGE_CHUNK_BYTES_DEFAULT;
       const watchdogMs = onAutoFallbackRef.current
-        ? 22000
+        ? 7500
         : probedLength >= 25 * 1024 * 1024
         ? 45000
-        : 28000;
+        : 22000;
 
       const resetStallWatchdog = () => {
         if (stallTimerId !== null) window.clearTimeout(stallTimerId);
@@ -587,7 +595,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             onAutoFallbackRef.current();
             return;
           }
-          setError('Connection stalled while streaming this heavy PDF. Tap Retry to resume.');
+          setError('Connection stalled while streaming this PDF.');
         }, watchdogMs);
       };
 
@@ -615,16 +623,16 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             if (stallTimerId !== null) window.clearTimeout(stallTimerId);
             rangeTransport?.abort();
             loadingTask?.destroy().catch(() => {});
+            if (onAutoFallbackRef.current) {
+              onAutoFallbackRef.current();
+              return;
+            }
             if (status === 401 || status === 403) {
               setAuthNeededError(true);
               setError('This document requires Google Drive access to unlock.');
               return;
             }
-            if (onAutoFallbackRef.current) {
-              onAutoFallbackRef.current();
-              return;
-            }
-            setError('Could not stream this heavy PDF. Tap Retry or open in Native Viewer.');
+            setError('Could not stream this PDF.');
           }
         );
       }
@@ -640,12 +648,10 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         rangeChunkSize: adaptiveChunkSize,
         maxImageSize: MAX_PDF_IMAGE_PIXELS,
         useSystemFonts: true,
-        useWasm: true,
+        useWasm: false,
         cMapUrl: '/pdfjs/cmaps/',
         cMapPacked: true,
-        standardFontDataUrl: '/pdfjs/standard_fonts/',
-        wasmUrl: '/pdfjs/wasm/',
-        iccUrl: '/pdfjs/iccs/'
+        standardFontDataUrl: '/pdfjs/standard_fonts/'
       });
 
       loadingTask.onPassword = (updatePassword: (password: string) => void, reason: number) => {
@@ -683,7 +689,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         }
         settled = true;
         if (stallTimerId !== null) window.clearTimeout(stallTimerId);
-        if (src.startsWith('/api/pdf/stream')) {
+        if (isProxyStreamSrc) {
           markBackendPdfProxyAvailable();
         }
         loadedDoc = doc;
@@ -714,20 +720,20 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
         const msg = errAny?.message || '';
         const status = Number(errAny?.status || 0);
 
+        // Seamless in-app fallback for ANY stream/worker/auth/quota failure when Drive/Docs iframe viewer exists
+        if (onAutoFallbackRef.current) {
+          onAutoFallbackRef.current();
+          return;
+        }
+
         if (status === 401 || status === 403 || /403|DRIVE_AUTH_REQUIRED/i.test(msg)) {
           setAuthNeededError(true);
           setError('This document requires Google Drive access to unlock.');
           return;
         }
 
-        // Seamless in-app fallback for quota-limited (429), corrupted/complex, or non-streamable heavy PDFs
-        if (onAutoFallbackRef.current) {
-          onAutoFallbackRef.current();
-          return;
-        }
-
         if (!active) return;
-        setError(msg || 'Could not load this PDF document. Tap Retry to try again.');
+        setError(msg || 'Could not load this PDF document.');
       }
     };
 
@@ -1006,9 +1012,22 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           activeRenderTaskRef.current = null;
           if (!cancelledDuringRender) {
             const prevRetries = pageRetryCountRef.current.get(nextPageNum) || 0;
-            pageRetryCountRef.current.set(nextPageNum, prevRetries + 1);
+            const nextRetries = prevRetries + 1;
+            pageRetryCountRef.current.set(nextPageNum, nextRetries);
             if (prevRetries < MAX_PAGE_RETRY_ATTEMPTS) {
               await new Promise((r) => window.setTimeout(r, 220));
+            } else if (
+              !renderedPagesRef.current[activePageRef.current] &&
+              !renderedPagesRef.current[1] &&
+              (nextPageNum === activePageRef.current || nextPageNum === 1)
+            ) {
+              // First page could not render after retries — fall back immediately instead of spinning forever
+              if (onAutoFallbackRef.current) {
+                onAutoFallbackRef.current();
+                return;
+              }
+              setError('Could not render this PDF page.');
+              return;
             }
           }
         } finally {
@@ -1032,6 +1051,20 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
       }
     }
   }, [evictOffscreenPages, getCurrentRenderSignature, isHeavyPdf, numPages, pdfDoc, renderWindowRadius]);
+
+  // Safety guard: if pdfDoc opened but Page 1 still hasn't painted within 7s, fall back seamlessly
+  useEffect(() => {
+    if (!pdfDoc || numPages <= 0 || renderedPages[activePage] || renderedPages[1] || error || passwordRequired) {
+      return;
+    }
+    if (!onAutoFallbackRef.current) return;
+    const timer = window.setTimeout(() => {
+      if (!renderedPagesRef.current[activePageRef.current] && !renderedPagesRef.current[1]) {
+        onAutoFallbackRef.current?.();
+      }
+    }, 7000);
+    return () => window.clearTimeout(timer);
+  }, [activePage, error, numPages, passwordRequired, pdfDoc, renderedPages]);
 
   // Trigger queue when doc mounts, activePage changes, or zoom settles
   useEffect(() => {
@@ -1287,272 +1320,44 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
     [numPages]
   );
 
-  const baseReadableWidth = isOldUi ? Math.min(containerWidth - 28, 920) : containerWidth - 20;
+  const baseReadableWidth = containerWidth - 16;
   const slotWidth = Math.floor(Math.max(240, baseReadableWidth * zoom));
 
   return (
     <div
-      className={`relative w-full h-full flex flex-col overflow-hidden select-none ${
-        isOldUi ? 'bg-[#0f1420] text-slate-100 font-sans' : 'bg-[#F4F7FC] dark:bg-[#111521] text-[#14171F] dark:text-slate-100'
-      }`}
+      className="relative w-full h-full flex flex-col overflow-hidden select-none bg-[#111521] text-slate-100"
       onDoubleClick={(e) => {
         if ((e.target as HTMLElement)?.closest('[data-pdf-hud="true"]')) return;
         applyZoom(zoomRef.current > 1.25 ? 1 : 1.75, e.clientX, e.clientY);
       }}
     >
-      {/* Header Toolbar */}
-      {isOldUi ? (
-        <div
+      {/* Single Minimal Corner Close Button — Zero Extra Buttons or Texts */}
+      {onClose && (
+        <button
+          type="button"
           data-pdf-hud="true"
-          className="h-13 px-3 sm:px-5 flex items-center justify-between gap-2.5 bg-[#090d16] border-b border-zinc-800/90 shrink-0 text-xs text-slate-100 z-30"
+          onClick={onClose}
+          aria-label="Close"
+          className="no-liquid absolute top-3 right-3 z-40 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm cursor-pointer transition-colors"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <FileText className="w-4 h-4 shrink-0 text-emerald-400" />
-            <span className="font-bold truncate max-w-[120px] xs:max-w-[180px] sm:max-w-xs md:max-w-md text-white">
-              {title || 'Document'}
-            </span>
-          </div>
-
-          {numPages > 0 && !error && !passwordRequired && (
-            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-              {/* Page Stepper */}
-              <div className="flex items-center gap-0.5 rounded-lg bg-zinc-900 border border-zinc-800 p-0.5">
-                <button
-                  type="button"
-                  disabled={activePage <= 1}
-                  onClick={() => scrollToPage(activePage - 1, true)}
-                  aria-label="Previous page"
-                  title="Previous page"
-                  className="no-liquid w-7 h-7 rounded-md hover:bg-zinc-800 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="px-2 text-[11px] font-mono font-semibold tabular-nums text-slate-200 whitespace-nowrap">
-                  {activePage} / {numPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={activePage >= numPages}
-                  onClick={() => scrollToPage(activePage + 1, true)}
-                  aria-label="Next page"
-                  title="Next page"
-                  className="no-liquid w-7 h-7 rounded-md hover:bg-zinc-800 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Zoom Stepper */}
-              <div className="hidden sm:flex items-center gap-0.5 rounded-lg bg-zinc-900 border border-zinc-800 p-0.5">
-                <button
-                  type="button"
-                  disabled={zoom <= MIN_ZOOM + 0.02}
-                  onClick={() => applyZoom(zoom - 0.2)}
-                  aria-label="Zoom out"
-                  title="Zoom out"
-                  className="no-liquid w-7 h-7 rounded-md hover:bg-zinc-800 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyZoom(1)}
-                  title="Reset zoom to 100%"
-                  className="no-liquid px-2 h-7 rounded-md hover:bg-zinc-800 text-[11px] font-mono font-semibold tabular-nums text-slate-200 cursor-pointer transition-colors whitespace-nowrap"
-                >
-                  {Math.round(zoom * 100)}%
-                </button>
-                <button
-                  type="button"
-                  disabled={zoom >= MAX_ZOOM - 0.02}
-                  onClick={() => applyZoom(zoom + 0.2)}
-                  aria-label="Zoom in"
-                  title="Zoom in"
-                  className="no-liquid w-7 h-7 rounded-md hover:bg-zinc-800 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onDownload && (
-              <button
-                type="button"
-                onClick={onDownload}
-                aria-label="Download PDF directly"
-                title="Direct Download PDF"
-                className="no-liquid h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/35 text-emerald-300 hover:text-black font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Download className="w-4 h-4" />
-                <span className="hidden md:inline text-[11px]">Download</span>
-              </button>
-            )}
-
-            {nativeViewerUrl && onAutoFallback && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (onAutoFallbackRef.current) onAutoFallbackRef.current();
-                }}
-                aria-label="Open in Native Viewer"
-                title="Open in Native Viewer"
-                className="no-liquid hidden sm:flex w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-slate-300 hover:text-white items-center justify-center cursor-pointer transition-colors"
-              >
-                <ExternalLink className="w-4 h-4" />
-              </button>
-            )}
-
-            {onToggleFullscreen && (
-              <button
-                type="button"
-                onClick={onToggleFullscreen}
-                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen PDF'}
-                title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Browser Fullscreen'}
-                className="no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-              >
-                {isFullscreen ? (
-                  <Minimize2 className="w-4 h-4" />
-                ) : (
-                  <Maximize2 className="w-4 h-4" />
-                )}
-              </button>
-            )}
-
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close document"
-                title="Close PDF (Esc)"
-                className="no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-rose-600 border border-zinc-700/80 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div
-          data-pdf-hud="true"
-          className="h-11 px-3 flex items-center justify-between gap-2 bg-white/95 dark:bg-[#0B0F1A]/95 border-b border-slate-200 dark:border-white/10 shrink-0 text-xs text-[#14171F] dark:text-slate-200 z-30"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <FileText className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
-            <span className="font-bold truncate max-w-[140px] sm:max-w-[360px] text-[#14171F] dark:text-white">
-              {title || 'Document'}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {numPages > 0 && !error && !passwordRequired && (
-              <span className="px-2 py-0.5 text-[11px] font-mono tabular-nums text-[#5A6275] dark:text-slate-300">
-                {activePage} / {numPages}
-              </span>
-            )}
-
-            {onDownload && (
-              <button
-                type="button"
-                onClick={onDownload}
-                aria-label="Download PDF directly"
-                title="Direct Download PDF"
-                className="no-liquid w-8 h-8 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-700 dark:text-emerald-300 hover:text-white flex items-center justify-center cursor-pointer transition"
-              >
-                <Download className="w-4 h-4" />
-              </button>
-            )}
-
-            {onToggleFullscreen && (
-              <button
-                type="button"
-                onClick={onToggleFullscreen}
-                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen PDF'}
-                title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen PDF'}
-                className="no-liquid w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-sky-500 text-[#14171F] dark:text-white hover:text-white flex items-center justify-center cursor-pointer transition"
-              >
-                {isFullscreen ? (
-                  <Minimize2 className="w-4 h-4" />
-                ) : (
-                  <Maximize2 className="w-4 h-4" />
-                )}
-              </button>
-            )}
-
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close document"
-                title="Close PDF (Esc)"
-                className="no-liquid w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-rose-500 text-[#14171F] dark:text-white hover:text-white flex items-center justify-center cursor-pointer transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </div>
+          <X className="w-4 h-4" />
+        </button>
       )}
 
       {/* Progressive Scrollable & Pinch-Zoomable Document Viewport */}
       <div className="relative flex-1 min-h-0 w-full flex flex-col overflow-hidden">
-        {/* Animated PDF Loading Screen while document resolves and first page renders */}
+        {/* Clean Minimal Spinner Only (Zero Extra Text) While Page 1 Paints */}
         {(!pdfDoc || (numPages > 0 && !renderedPages[activePage] && !renderedPages[1])) &&
           !error &&
           !passwordRequired && (
-            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center px-6 text-center select-none bg-[#F4F7FC]/95 dark:bg-[#0D121E]/95 backdrop-blur-sm">
-              <div className="w-full max-w-xs flex flex-col items-center gap-4">
-                <div className="relative flex items-center justify-center w-20 h-20">
-                  <div
-                    className={`absolute inset-0 rounded-2xl border-2 border-t-transparent animate-spin ${
-                      isOldUi ? 'border-emerald-400/80' : 'border-sky-500/80 dark:border-sky-400/80'
-                    }`}
-                  />
-                  <div
-                    className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg animate-pulse ${
-                      isOldUi
-                        ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-300'
-                        : 'bg-sky-500/12 border border-sky-500/30 text-sky-600 dark:text-sky-300'
-                    }`}
-                  >
-                    <FileText className="w-7 h-7" />
-                  </div>
-                </div>
-
-                <div className="space-y-1 w-full">
-                  <p className="text-sm font-bold text-[#14171F] dark:text-white truncate">{title}</p>
-                  <p className="text-xs font-medium text-[#5A6275] dark:text-slate-300">
-                    {loadProgressText ||
-                      (pdfDoc ? 'Rendering first page...' : 'Loading PDF document...')}
-                  </p>
-                </div>
-
-                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full animate-pulse ${
-                      isOldUi
-                        ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300'
-                        : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-400'
-                    }`}
-                    style={{ width: pdfDoc ? '85%' : '55%' }}
-                  />
-                </div>
-
-                {fileSizeBytes > 0 && (
-                  <span className="text-[11px] font-mono font-semibold text-[#5A6275] dark:text-slate-400">
-                    {formatPdfSizeMb(fileSizeBytes)}
-                  </span>
-                )}
-              </div>
+            <div className="absolute inset-0 z-30 flex items-center justify-center select-none bg-[#111521]/95">
+              <div className="w-8 h-8 rounded-full border-2 border-white/25 border-t-white animate-spin" />
             </div>
           )}
 
         <div
           ref={scrollRef}
-          className={`flex-1 min-h-0 w-full overflow-auto ${
-            isOldUi ? 'px-3 sm:px-6 py-4 sm:py-6' : 'px-2.5 py-3'
-          }`}
+          className="flex-1 min-h-0 w-full overflow-auto px-2 py-2.5 sm:px-4 sm:py-4"
           style={{
             WebkitOverflowScrolling: 'touch',
             touchAction: 'pan-x pan-y'
@@ -1635,88 +1440,35 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
           </div>
         )}
 
-        {/* Access / Network Error with Direct Unlock, Direct Download & Retry */}
+        {/* Minimal Error Fallback (only shown if no iframe fallback exists) */}
         {error && (
           <div className="h-full min-h-[260px] flex items-center justify-center p-4">
-            <div
-              data-pdf-hud="true"
-              className={
-                isOldUi
-                  ? 'w-full max-w-md rounded-2xl bg-[#090E16] border border-blue-900/60 p-5 text-center space-y-4'
-                  : 'liquid-glass-modal w-full max-w-md rounded-2xl p-5 border border-white/15 text-center space-y-4 shadow-2xl'
-              }
-            >
+            <div data-pdf-hud="true" className="flex flex-col items-center gap-3">
               {authNeededError ? (
-                <KeyRound className={`w-9 h-9 mx-auto ${isOldUi ? 'text-emerald-400' : 'text-amber-400'}`} />
+                <KeyRound className="w-8 h-8 text-amber-400" />
               ) : (
-                <AlertCircle className={`w-9 h-9 mx-auto ${isOldUi ? 'text-blue-400' : 'text-rose-400'}`} />
+                <AlertCircle className="w-8 h-8 text-rose-400" />
               )}
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-white">
-                  {authNeededError ? 'Unlock Restricted Document' : 'Unable to Stream PDF'}
-                </h3>
-                <p className="text-xs leading-relaxed text-slate-400">
-                  {error}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <div className="flex items-center gap-2">
                 {authNeededError && isDriveAuthMissing && onUnlockDrive && (
                   <button
                     type="button"
                     disabled={isDriveSigningIn}
                     onClick={onUnlockDrive}
-                    className={
-                      isOldUi
-                        ? 'no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs cursor-pointer transition-colors'
-                        : 'no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-bold text-xs cursor-pointer transition'
-                    }
+                    aria-label="Unlock"
+                    className="no-liquid w-10 h-10 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 flex items-center justify-center cursor-pointer"
                   >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>{isDriveSigningIn ? 'Unlocking...' : 'Unlock with Google Drive'}</span>
+                    <KeyRound className="w-4 h-4" />
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setRetrySeed((s) => s + 1)}
-                  className={
-                    isOldUi
-                      ? 'no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs cursor-pointer transition-colors'
-                      : 'no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer transition'
-                  }
+                  aria-label="Retry"
+                  className="no-liquid w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Retry</span>
+                  <RefreshCw className="w-4 h-4" />
                 </button>
-                {onDownload && (
-                  <button
-                    type="button"
-                    onClick={onDownload}
-                    className={
-                      isOldUi
-                        ? 'no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/45 text-emerald-300 hover:text-white font-semibold text-xs cursor-pointer transition-colors'
-                        : 'no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 font-semibold text-xs cursor-pointer transition'
-                    }
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Direct Download</span>
-                  </button>
-                )}
-                {(onAutoFallback || nativeViewerUrl) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (onAutoFallbackRef.current) onAutoFallbackRef.current();
-                    }}
-                    className={
-                      isOldUi
-                        ? 'no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E1624] hover:bg-blue-600 border border-blue-900/60 text-slate-200 hover:text-white font-semibold text-xs cursor-pointer transition-colors'
-                        : 'no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer transition'
-                    }
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Native Viewer</span>
-                  </button>
-                )}
               </div>
             </div>
           </div>

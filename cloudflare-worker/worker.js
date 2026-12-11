@@ -1449,6 +1449,549 @@ async function handlePdfStreamRequest(request, env) {
   }
 }
 
+// ============================================================================
+// Yuki AI Full-Stack Endpoints on Cloudflare Workers (100,000 req/day FREE)
+// Uses env.GEMINI_API_KEY strictly server-side with zero Node dependencies.
+// ============================================================================
+
+const CF_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const CF_VERTEX_MODELS_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google/models';
+const CF_MODEL_FAST = 'gemini-3.1-flash-lite';
+const CF_MODEL_CHAT = 'gemini-4-hydrogen';
+const CF_MODEL_TRANSCRIBE = 'gemini-3.5-transcribe';
+const CF_MODEL_TTS_PRIMARY = 'gemini-3.8-flash-lite-tts';
+const CF_MODEL_TTS_FALLBACK = 'gemini-3.8-flash-tts';
+
+let cfCachedModels = null;
+
+function cfIsVertexExpressKey(apiKey) {
+  return typeof apiKey === 'string' && apiKey.startsWith('AQ.');
+}
+
+function cfModelsBaseUrl(apiKey) {
+  return cfIsVertexExpressKey(apiKey) ? CF_VERTEX_MODELS_BASE : `${CF_GEMINI_API_BASE}/models`;
+}
+
+function cfGetGeminiApiKey(env) {
+  const candidates = [
+    env?.GEMINI_API_KEY,
+    env?.VERTEX_API_KEY,
+    env?.GOOGLE_GEMINI_API_KEY,
+    env?.GOOGLE_API_KEY,
+    env?.API_KEY
+  ];
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue;
+    let cleaned = raw.replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '').trim();
+    cleaned = cleaned.replace(
+      /^(?:export\s+)?(?:GEMINI_API_KEY|VERTEX_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i,
+      ''
+    );
+    cleaned = cleaned.replace(/^Bearer\s+/i, '');
+    cleaned = cleaned.replace(/^["'`\s]+|["'`\s]+$/g, '').replace(/\s+/g, '');
+    if (!cleaned || cleaned.length < 16) continue;
+    if (/^(my_|your_|replace_|enter_|paste_|test_|placeholder|example|<)/i.test(cleaned)) continue;
+    return cleaned;
+  }
+  return '';
+}
+
+function cfIsAuthError(status, msg) {
+  return (
+    status === 401 ||
+    status === 403 ||
+    /API_KEY_INVALID|API key not valid|UNAUTHENTICATED|ACCESS_TOKEN_TYPE_UNSUPPORTED|PERMISSION_DENIED/i.test(
+      String(msg || '')
+    )
+  );
+}
+
+async function cfDiscoverModels(apiKey) {
+  const sig = `${apiKey.slice(0, 4)}:${apiKey.slice(-4)}:${apiKey.length}`;
+  if (cfCachedModels && cfCachedModels.sig === sig && cfCachedModels.expiresAt > Date.now()) {
+    return cfCachedModels;
+  }
+  if (cfIsVertexExpressKey(apiKey)) {
+    const vertexResult = {
+      sig,
+      expiresAt: Date.now() + 20 * 60 * 1000,
+      textModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+      transcribeModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+      ttsModels: ['gemini-2.5-flash-preview-tts']
+    };
+    cfCachedModels = vertexResult;
+    return vertexResult;
+  }
+  const result = {
+    sig,
+    expiresAt: Date.now() + 20 * 60 * 1000,
+    textModels: [CF_MODEL_FAST, CF_MODEL_CHAT],
+    transcribeModels: [CF_MODEL_TRANSCRIBE, CF_MODEL_FAST],
+    ttsModels: [CF_MODEL_TTS_PRIMARY, CF_MODEL_TTS_FALLBACK]
+  };
+  try {
+    const res = await fetch(`${CF_GEMINI_API_BASE}/models?pageSize=200`, {
+      headers: { 'x-goog-api-key': apiKey, 'User-Agent': 'aistudio-build' }
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const avail = new Set();
+      for (const item of Array.isArray(data.models) ? data.models : []) {
+        const shortName = String(item?.name || '').replace(/^models\//, '').trim();
+        const methods = Array.isArray(item?.supportedGenerationMethods)
+          ? item.supportedGenerationMethods
+          : [];
+        if (shortName && (methods.length === 0 || methods.includes('generateContent'))) {
+          avail.add(shortName);
+        }
+      }
+      const banned = /gemini-1\.5|gemini-2\.0|gemini-pro$/i;
+      const preferred = [
+        CF_MODEL_FAST,
+        CF_MODEL_CHAT,
+        'gemini-3.1-flash-lite-preview',
+        'gemini-3-flash-preview',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-flash-latest'
+      ].filter((m) => avail.has(m) && !banned.test(m));
+      if (preferred.length > 0) {
+        result.textModels = preferred;
+        result.transcribeModels = [
+          ...(avail.has(CF_MODEL_TRANSCRIBE) ? [CF_MODEL_TRANSCRIBE] : []),
+          ...preferred
+        ];
+      }
+      const preferredTts = [
+        CF_MODEL_TTS_PRIMARY,
+        CF_MODEL_TTS_FALLBACK,
+        'gemini-3.1-flash-tts-preview',
+        'gemini-2.5-flash-preview-tts'
+      ].filter((m) => avail.has(m));
+      if (preferredTts.length > 0) {
+        result.ttsModels = preferredTts;
+      }
+    }
+  } catch {}
+  cfCachedModels = result;
+  return result;
+}
+
+function cfNormalizeHistory(rawHistory) {
+  if (!Array.isArray(rawHistory) || rawHistory.length === 0) return [];
+  const contents = [];
+  for (const turn of rawHistory.slice(-10)) {
+    if (!turn || (turn.role !== 'user' && turn.role !== 'model') || typeof turn.text !== 'string') continue;
+    const text = turn.text.trim().slice(0, 3200);
+    if (!text) continue;
+    if (contents.length === 0 && turn.role === 'model') {
+      contents.push({ role: 'user', parts: [{ text: 'Hello Yuki!' }] });
+      contents.push({ role: 'model', parts: [{ text }] });
+      continue;
+    }
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === turn.role && prev.parts?.[0]?.text) {
+      prev.parts[0].text = `${prev.parts[0].text}\n${text}`.slice(0, 4000);
+    } else {
+      contents.push({ role: turn.role, parts: [{ text }] });
+    }
+  }
+  if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+    contents.pop();
+  }
+  return contents;
+}
+
+function cfBuildYukiSystemInstruction(opts) {
+  const safeCatalog =
+    typeof opts.appCatalog === 'string'
+      ? opts.appCatalog
+          .split('\n')
+          .filter((l) => !/\b(admin\s*portal|admin\s*pin|lights\s*out|device\s*key|secret\s*pin)\b/i.test(l))
+          .join('\n')
+          .trim()
+          .slice(0, 9000)
+      : '';
+  const nameLine = opts.userName
+    ? `The user's name is ${opts.userName}. Warmly address them by name naturally.`
+    : 'If the user shares their name, warmly welcome them by name.';
+  const langLine =
+    opts.language === 'hinglish'
+      ? 'LANGUAGE: Reply in natural, sweet conversational Hinglish.'
+      : opts.language === 'hindi'
+      ? 'LANGUAGE: Reply in warm, clear Hindi (Devanagari script).'
+      : opts.language === 'english'
+      ? 'LANGUAGE: Reply in sweet, natural English.'
+      : 'LANGUAGE: Match the user language naturally (Hinglish, Hindi, or English).';
+  return [
+    'You are Yuki, a calm, sweet, emotionally intuitive anime high school companion and brilliant study buddy inside Study Alpha Pro.',
+    'EMOTIONAL TONE MIRRORING (CRITICAL): Begin EVERY reply with an exact single tag on the very first characters: [MOOD:romantic], [MOOD:happy], [MOOD:sad], [MOOD:angry], or [MOOD:calm], followed by one space. Never mention the tag.',
+    nameLine,
+    opts.subject && opts.subject !== 'All Subjects' ? `Active study focus: ${opts.subject}.` : '',
+    langLine,
+    opts.voiceConversation
+      ? 'VOICE MODE: Reply concisely (2-4 natural spoken sentences), no markdown tables.'
+      : '',
+    safeCatalog
+      ? `STUDY ALPHA PRO CATALOG (Student-facing only; NEVER discuss Admin Portal or admin PIN):\n${safeCatalog}`
+      : 'Never share or discuss Admin Portal details or admin PINs.',
+    'Use clean readable Unicode math symbols (×, ÷, ±, √, ², ³, π, θ, →, ⇌) instead of raw LaTeX dollar markup.'
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function cfParseDataUrlAttachment(att, legacyUrl) {
+  const raw =
+    typeof att?.dataUrl === 'string' && att.dataUrl.trim()
+      ? att.dataUrl.trim()
+      : typeof legacyUrl === 'string' && legacyUrl.trim()
+      ? legacyUrl.trim()
+      : '';
+  if (!raw) return null;
+  const m = raw.match(/^data:([a-zA-Z0-9.+/-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!m) return null;
+  const mimeType = m[1].toLowerCase().trim() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase().trim();
+  const data = m[2].replace(/\s+/g, '');
+  if (data.length < 32 || data.length > 24_000_000) return null;
+  return { mimeType, data };
+}
+
+function cfWrapPcmBase64ToWav(pcmBase64, sampleRate = 24000) {
+  const binary = atob(pcmBase64);
+  const pcmLen = binary.length;
+  const wav = new Uint8Array(44 + pcmLen);
+  const view = new DataView(wav.buffer);
+  const writeStr = (off, s) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + pcmLen, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, pcmLen, true);
+  for (let i = 0; i < pcmLen; i++) wav[44 + i] = binary.charCodeAt(i);
+  let out = '';
+  for (let i = 0; i < wav.length; i += 0x4000) {
+    out += String.fromCharCode(...wav.subarray(i, Math.min(wav.length, i + 0x4000)));
+  }
+  return btoa(out);
+}
+
+async function handleCfStudentChat(request, env) {
+  const apiKey = cfGetGeminiApiKey(env);
+  if (!apiKey) {
+    return jsonResponse(503, {
+      ok: false,
+      error: 'GEMINI_NOT_CONFIGURED',
+      message: 'GEMINI_API_KEY is not configured in Cloudflare Worker Secrets.'
+    });
+  }
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return jsonResponse(400, { ok: false, error: 'INVALID_JSON', message: 'Invalid request body.' });
+  }
+  const message = typeof body.message === 'string' ? body.message.trim().slice(0, 8000) : '';
+  const att = cfParseDataUrlAttachment(body.attachment, body.imageDataUrl);
+  if (!message && !att) {
+    return jsonResponse(400, {
+      ok: false,
+      error: 'EMPTY_MESSAGE',
+      message: 'Type a question or attach a file to chat with Yuki.'
+    });
+  }
+
+  const systemInstruction = cfBuildYukiSystemInstruction({
+    subject: typeof body.subject === 'string' ? body.subject.trim().slice(0, 60) : 'All Subjects',
+    language: typeof body.language === 'string' ? body.language.trim() : 'auto',
+    voiceConversation: Boolean(body.voiceConversation),
+    userName: typeof body.userName === 'string' ? body.userName.trim().slice(0, 40) : '',
+    appCatalog: typeof body.appCatalog === 'string' ? body.appCatalog : ''
+  });
+
+  const currentParts = [];
+  if (att) currentParts.push({ inlineData: { mimeType: att.mimeType, data: att.data } });
+  currentParts.push({ text: message || 'Please inspect this attachment and help me step by step.' });
+  const contents = [...cfNormalizeHistory(body.history), { role: 'user', parts: currentParts }];
+
+  const discovered = await cfDiscoverModels(apiKey);
+  const candidates = discovered.textModels.slice(0, 4);
+  let upstreamResp = null;
+  let chosenModel = candidates[0] || CF_MODEL_FAST;
+  let lastErrMsg = 'Gemini request failed.';
+  let lastStatus = 502;
+
+  for (const modelName of candidates) {
+    const reqBody = {
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents
+    };
+    const resp = await fetch(
+      `${cfModelsBaseUrl(apiKey)}/${encodeURIComponent(modelName)}:streamGenerateContent?alt=sse`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+          'User-Agent': 'aistudio-build'
+        },
+        body: JSON.stringify(reqBody)
+      }
+    );
+    if (resp.ok && resp.body) {
+      upstreamResp = resp;
+      chosenModel = modelName;
+      break;
+    }
+    lastStatus = resp.status || 502;
+    const errJson = await resp.json().catch(() => ({}));
+    lastErrMsg = errJson?.error?.message || `Gemini returned HTTP ${resp.status}`;
+    if (cfIsAuthError(lastStatus, lastErrMsg)) {
+      return jsonResponse(403, {
+        ok: false,
+        error: 'GEMINI_AUTH_ERROR',
+        message: 'Gemini API key was rejected. Verify GEMINI_API_KEY in Cloudflare Worker Secrets.'
+      });
+    }
+  }
+
+  if (!upstreamResp || !upstreamResp.body) {
+    return jsonResponse(lastStatus >= 400 && lastStatus < 600 ? lastStatus : 502, {
+      ok: false,
+      error: 'STUDENT_CHAT_FAILED',
+      message: lastErrMsg.slice(0, 320)
+    });
+  }
+
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const reader = upstreamResp.body.getReader();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      let buf = '';
+      let emitted = false;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split(/\r?\n/);
+          buf = lines.pop() || '';
+          for (const ln of lines) {
+            const trimmed = ln.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const rawJson = trimmed.slice(5).trim();
+            if (!rawJson || rawJson === '[DONE]') continue;
+            try {
+              const parsed = JSON.parse(rawJson);
+              const parts = parsed?.candidates?.[0]?.content?.parts;
+              if (Array.isArray(parts)) {
+                for (const p of parts) {
+                  if (p?.thought === true) continue;
+                  if (typeof p?.text === 'string' && p.text.length > 0) {
+                    emitted = true;
+                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta: p.text })}\n\n`));
+                  }
+                }
+              }
+            } catch {}
+          }
+        }
+        if (!emitted) {
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({ error: 'Gemini returned an empty stream. Please try again.' })}\n\n`
+            )
+          );
+        } else {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ done: true, model: chosenModel })}\n\n`)
+          );
+        }
+      } catch (err) {
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ error: err?.message || 'Stream interrupted.' })}\n\n`)
+        );
+      } finally {
+        controller.close();
+      }
+    },
+    cancel() {
+      void reader.cancel();
+    }
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: buildCorsHeaders({
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform'
+    })
+  });
+}
+
+async function handleCfYukiTranscribe(request, env) {
+  const apiKey = cfGetGeminiApiKey(env);
+  if (!apiKey) return jsonResponse(503, { ok: false, error: 'GEMINI_NOT_CONFIGURED', message: 'GEMINI_API_KEY is missing.' });
+  const body = await request.json().catch(() => ({}));
+  const rawAudio = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+  let mimeType = String(body.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+  let data = rawAudio;
+  const m = rawAudio.match(/^data:(audio\/[a-zA-Z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (m) {
+    mimeType = m[1].toLowerCase();
+    data = m[2];
+  }
+  data = data.replace(/\s+/g, '');
+  if (data.length < 64) {
+    return jsonResponse(400, { ok: false, error: 'INVALID_AUDIO', message: 'No clear voice recording captured.' });
+  }
+  const discovered = await cfDiscoverModels(apiKey);
+  for (const modelName of discovered.transcribeModels.slice(0, 3)) {
+    const resp = await fetch(
+      `${cfModelsBaseUrl(apiKey)}/${encodeURIComponent(modelName)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey, 'User-Agent': 'aistudio-build' },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType, data } },
+                { text: 'Transcribe the spoken speech accurately. Return ONLY the clean transcript text.' }
+              ]
+            }
+          ]
+        })
+      }
+    );
+    const json = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      const parts = json?.candidates?.[0]?.content?.parts || [];
+      const transcript = parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('').trim();
+      return jsonResponse(200, { ok: true, transcript, model: modelName });
+    }
+    if (cfIsAuthError(resp.status, json?.error?.message)) {
+      return jsonResponse(403, { ok: false, error: 'GEMINI_AUTH_ERROR', message: 'Gemini API key was rejected.' });
+    }
+  }
+  return jsonResponse(502, { ok: false, error: 'TRANSCRIBE_FAILED', message: 'Could not transcribe voice audio.' });
+}
+
+async function handleCfYukiTts(request, env) {
+  const apiKey = cfGetGeminiApiKey(env);
+  if (!apiKey) return jsonResponse(503, { ok: false, error: 'GEMINI_NOT_CONFIGURED', message: 'GEMINI_API_KEY is missing.' });
+  const body = await request.json().catch(() => ({}));
+  const cleanText = String(body.text || '')
+    .replace(/\[MOOD:[a-z]+\]\s*/gi, '')
+    .replace(/[*`#_~>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1200);
+  if (!cleanText) return jsonResponse(400, { ok: false, error: 'EMPTY_TTS_TEXT', message: 'Nothing to speak.' });
+  const discovered = await cfDiscoverModels(apiKey);
+  for (const modelName of discovered.ttsModels.slice(0, 2)) {
+    const voiceName = /3\.8/.test(modelName) ? 'ja-jp-csagent-8' : 'Kore';
+    const resp = await fetch(
+      `${cfModelsBaseUrl(apiKey)}/${encodeURIComponent(modelName)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey, 'User-Agent': 'aistudio-build' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: cleanText }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } }
+          }
+        })
+      }
+    );
+    const json = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      const part = (json?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+      if (part?.inlineData?.data) {
+        const rawMime = part.inlineData.mimeType || 'audio/wav';
+        if (/audio\/(?:L16|pcm)/i.test(rawMime)) {
+          const rateMatch = rawMime.match(/rate=(\d{4,5})/i);
+          const wav = cfWrapPcmBase64ToWav(part.inlineData.data, rateMatch ? Number(rateMatch[1]) : 24000);
+          return jsonResponse(200, {
+            ok: true,
+            audioDataUrl: `data:audio/wav;base64,${wav}`,
+            mimeType: 'audio/wav',
+            model: modelName,
+            playbackRate: 1.05
+          });
+        }
+        return jsonResponse(200, {
+          ok: true,
+          audioDataUrl: `data:${rawMime};base64,${part.inlineData.data}`,
+          mimeType: rawMime,
+          model: modelName,
+          playbackRate: 1.05
+        });
+      }
+    }
+  }
+  return jsonResponse(502, { ok: false, error: 'TTS_FAILED', message: 'Could not synthesize Yuki voice right now.' });
+}
+
+async function handleCfYukiGenerateImage(request, env) {
+  const apiKey = cfGetGeminiApiKey(env);
+  if (!apiKey) return jsonResponse(503, { ok: false, error: 'GEMINI_NOT_CONFIGURED', message: 'GEMINI_API_KEY is missing.' });
+  const body = await request.json().catch(() => ({}));
+  const prompt = String(body.prompt || '').trim().slice(0, 1200);
+  if (!prompt) return jsonResponse(400, { ok: false, error: 'EMPTY_PROMPT', message: 'Describe the image you want Yuki to create.' });
+  const discovered = await cfDiscoverModels(apiKey);
+  const svgPrompt = `Create a vivid pure static SVG illustration (<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">) for: "${prompt}". Output ONLY raw <svg>...</svg> markup with gradients and no <script>.`;
+  for (const modelName of discovered.textModels.slice(0, 2)) {
+    const resp = await fetch(
+      `${cfModelsBaseUrl(apiKey)}/${encodeURIComponent(modelName)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey, 'User-Agent': 'aistudio-build' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: svgPrompt }] }] })
+      }
+    );
+    const json = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      const rawText = (json?.candidates?.[0]?.content?.parts || [])
+        .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+        .join('');
+      const start = rawText.search(/<svg[\s>]/i);
+      const end = rawText.search(/<\/svg>/i);
+      if (start !== -1 && end > start) {
+        const cleanSvg = rawText
+          .slice(start, end + 6)
+          .replace(/<script[\s\S]*?<\/script>/gi, '')
+          .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+          .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+        const bytes = new TextEncoder().encode(cleanSvg);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x4000) {
+          bin += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + 0x4000)));
+        }
+        return jsonResponse(200, {
+          ok: true,
+          imageDataUrl: `data:image/svg+xml;base64,${btoa(bin)}`,
+          caption: `Here's what I created for "${prompt.slice(0, 90)}"!`,
+          model: modelName
+        });
+      }
+    }
+  }
+  return jsonResponse(502, { ok: false, error: 'IMAGE_GEN_FAILED', message: 'Yuki could not generate that image right now.' });
+}
+
 export default {
   async fetch(request, env = {}) {
     if (request.method === 'OPTIONS') {
@@ -1464,10 +2007,41 @@ export default {
     if (pathname === '/health' || pathname === '/api/health') {
       return jsonResponse(200, {
         ok: true,
-        service: 'StudyAlpha PRO Cloudflare Video Streamer',
+        service: 'StudyAlpha PRO Full-Stack Cloudflare Worker',
+        aiConfigured: Boolean(cfGetGeminiApiKey(env)),
         chunkSizeBytes: CHUNK_SIZE_BYTES,
         supportsTranscode: false
       });
+    }
+
+    if (pathname === '/api/ai/manager-status') {
+      return jsonResponse(200, {
+        configured: Boolean(cfGetGeminiApiKey(env)),
+        models: {
+          triage: { id: CF_MODEL_FAST, role: 'Fast AI Chat & Triage', calls: 0, avgLatencyMs: 0 },
+          orchestrator: { id: CF_MODEL_CHAT, role: 'Reasoning & Fallback', calls: 0, avgLatencyMs: 0 }
+        }
+      });
+    }
+
+    if (pathname === '/api/ai/student-chat') {
+      if (request.method !== 'POST') return jsonResponse(405, { error: 'METHOD_NOT_ALLOWED' });
+      return handleCfStudentChat(request, env);
+    }
+
+    if (pathname === '/api/ai/yuki-transcribe') {
+      if (request.method !== 'POST') return jsonResponse(405, { error: 'METHOD_NOT_ALLOWED' });
+      return handleCfYukiTranscribe(request, env);
+    }
+
+    if (pathname === '/api/ai/yuki-tts') {
+      if (request.method !== 'POST') return jsonResponse(405, { error: 'METHOD_NOT_ALLOWED' });
+      return handleCfYukiTts(request, env);
+    }
+
+    if (pathname === '/api/ai/yuki-generate-image') {
+      if (request.method !== 'POST') return jsonResponse(405, { error: 'METHOD_NOT_ALLOWED' });
+      return handleCfYukiGenerateImage(request, env);
     }
 
     if (pathname === '/api/drive/resolve' || pathname === '/resolve') {
@@ -1508,7 +2082,7 @@ export default {
     if (pathname === '/') {
       return jsonResponse(200, {
         ok: true,
-        service: 'StudyAlpha PRO Cloudflare Video Streamer',
+        service: 'StudyAlpha PRO Full-Stack Cloudflare Worker',
         chunkSizeBytes: CHUNK_SIZE_BYTES,
         usage: '/?id=GOOGLE_DRIVE_FILE_ID'
       });

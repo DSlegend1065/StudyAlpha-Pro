@@ -37,7 +37,7 @@ export const LIFETIME_MULTI_DEVICE_KEYS: Record<string, LifetimeMultiDeviceKeyCo
     key: 'dinu',
     maxDevices: 5,
     unlocksAll: true,
-    scopeLabel: 'Exclusive Content, Aarambh Batch & MPS Works'
+    scopeLabel: 'Aarambh Batch & MPS Works'
   }
 };
 

@@ -52,7 +52,6 @@ interface ParsedApiRow {
   subjectLabel: string;
   subFolderId: string;
   subFolderLabel: string;
-  exclusiveCategory?: 'corn' | 'leaks';
   topic: string;
   mediaKind: 'video' | 'pdf' | 'notes' | 'questions' | 'photo';
   confidence: number;
@@ -115,8 +114,6 @@ function inferMaterialType(
   }
   if (
     sub === 'lecture' ||
-    sub === 'corn' ||
-    sub === 'leaks' ||
     aiHint === 'video' ||
     /(youtube\.com|youtu\.be|vimeo\.com|\.m3u8|\.mp4|\.webm|\.mkv)/i.test(lowerUrl)
   ) {
@@ -328,16 +325,10 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
           const ytId = extractYouTubeId(nextRow.url);
           const isYouTube = Boolean(resolvedPrimary.type === 'youtube' || ytId);
           const autoThumb = (ytId ? getYouTubeThumbnail(ytId) : undefined) || undefined;
-          const categoryFolderId =
-            nextRow.subjectId === 'exclusive_content'
-              ? nextRow.exclusiveCategory || 'corn'
-              : undefined;
 
           await onUploadSingleMaterial({
             subjectId: nextRow.subjectId,
-            subFolderId:
-              nextRow.subjectId === 'exclusive_content' ? 'lecture' : nextRow.subFolderId,
-            categoryFolderId,
+            subFolderId: nextRow.subFolderId,
             title: finalTitle,
             driveUrl: nextRow.url,
             pdfUrl:
@@ -364,7 +355,6 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
           if (
             includePairedNotes &&
             nextRow.noteUrl &&
-            nextRow.subjectId !== 'exclusive_content' &&
             nextRow.subFolderId !== 'notes'
           ) {
             const target = targetById.get(nextRow.subjectId);
