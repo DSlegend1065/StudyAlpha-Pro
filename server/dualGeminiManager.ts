@@ -1,8 +1,16 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  GEMINI_BALANCED_MODEL,
+  GEMINI_DEEP_MODEL,
+  GEMINI_FAST_MODEL,
+  GEMINI_TRANSCRIBE_MODEL as SHARED_TRANSCRIBE_MODEL,
+  getGeminiClient,
+  resolveGeminiApiKey
+} from './geminiConfig.ts';
 
-export const GEMINI_TRIAGE_MODEL = 'gemini-3.1-flash-lite';
-export const GEMINI_ORCHESTRATOR_MODEL = 'gemini-4-hydrogen';
-export const GEMINI_TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
+export const GEMINI_TRIAGE_MODEL = GEMINI_FAST_MODEL;
+export const GEMINI_ORCHESTRATOR_MODEL = GEMINI_DEEP_MODEL;
+export const GEMINI_TRANSCRIBE_MODEL = SHARED_TRANSCRIBE_MODEL;
 
 export class GeminiManagerError extends Error {
   public readonly statusCode: number;
@@ -109,59 +117,23 @@ function recordEvent(pipeline: string, detail: string, ok: boolean): void {
 }
 
 function resolveConfiguredGeminiKey(): string {
-  const candidates = [
-    process.env.GEMINI_API_KEY,
-    process.env.VERTEX_API_KEY,
-    process.env.GOOGLE_GEMINI_API_KEY,
-    process.env.GOOGLE_API_KEY,
-    process.env.API_KEY,
-  ];
-  for (const rawVal of candidates) {
-    if (typeof rawVal !== 'string') continue;
-    let cleaned = rawVal.replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '').trim();
-    cleaned = cleaned.replace(
-      /^(?:export\s+)?(?:GEMINI_API_KEY|VERTEX_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i,
-      ''
-    );
-    cleaned = cleaned.replace(/^Bearer\s+/i, '');
-    cleaned = cleaned.replace(/^["'`\s]+|["'`\s]+$/g, '').replace(/\s+/g, '');
-    if (!cleaned || cleaned.length < 16) continue;
-    if (cleaned.toLowerCase().includes('placeholder')) continue;
-    return cleaned;
-  }
-  return '';
+  return resolveGeminiApiKey();
 }
 
 export function isGeminiConfigured(): boolean {
   return Boolean(resolveConfiguredGeminiKey());
 }
 
-let cachedGenAIClient: GoogleGenAI | null = null;
-let cachedGenAIApiKey = '';
-
 function createGenAIClient(): GoogleGenAI {
   const apiKey = resolveConfiguredGeminiKey();
   if (!apiKey) {
     throw new GeminiManagerError(
-      'GEMINI_API_KEY is not configured. Add a valid key in Settings > Secrets.',
+      'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Wasmer Environment Variables (or Settings > Secrets) and redeploy.',
       503,
       'GEMINI_KEY_MISSING'
     );
   }
-  if (cachedGenAIClient && cachedGenAIApiKey === apiKey) {
-    return cachedGenAIClient;
-  }
-  cachedGenAIApiKey = apiKey;
-  cachedGenAIClient = new GoogleGenAI({
-    apiKey,
-    ...(apiKey.startsWith('AQ.') ? { vertexai: true } : {}),
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-  return cachedGenAIClient;
+  return getGeminiClient(apiKey);
 }
 
 function classifyGeminiUpstreamError(err: unknown, model: string): GeminiManagerError {
@@ -303,6 +275,7 @@ async function runOrchestratorModel<T>(
   // Try fast flash-lite first on tight deadline, or hydrogen with clean automatic failover so no admin/background pipeline ever hangs
   const candidates: Array<{ model: string; level: ThinkingLevel; timeoutMs: number }> = [
     { model: GEMINI_TRIAGE_MODEL, level: ThinkingLevel.LOW, timeoutMs: 9_000 },
+    { model: GEMINI_BALANCED_MODEL, level: ThinkingLevel.LOW, timeoutMs: 10_000 },
     { model: GEMINI_ORCHESTRATOR_MODEL, level: ThinkingLevel.LOW, timeoutMs: 11_000 },
   ];
 

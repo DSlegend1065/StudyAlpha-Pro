@@ -14,6 +14,12 @@ import {
 } from '@google/genai';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { resolveAdminVoiceSelection } from './dualGeminiManager.ts';
+import {
+  GEMINI_BALANCED_MODEL,
+  GEMINI_FAST_MODEL,
+  getGeminiClient,
+  resolveGeminiApiKey
+} from './geminiConfig.ts';
 
 const GEMINI_LIVE_VOICE_MODEL = 'gemini-4-live';
 const LIVE_VOICE_WS_PATH = '/ws/live-voice';
@@ -216,36 +222,8 @@ function withLiveTimeout<T>(promise: Promise<T>, ms: number, label: string): Pro
 
 const activeSessions = new Map<string, ActiveLiveSession>();
 
-// Dedicated module-scope v1beta Live API client (per @google/genai Live API guidelines)
-let sharedLiveAi: GoogleGenAI | null = null;
-let sharedLiveAiKey = '';
-
 function getLiveApiKey(): string {
-  const candidates = [
-    process.env.GEMINI_API_KEY,
-    process.env.VERTEX_API_KEY,
-    process.env.GOOGLE_GEMINI_API_KEY,
-    process.env.GOOGLE_API_KEY,
-    process.env.API_KEY
-  ];
-  for (const raw of candidates) {
-    if (typeof raw !== 'string') continue;
-    let cleaned = raw.replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '').trim();
-    cleaned = cleaned.replace(/^(?:export\s+)?(?:GEMINI_API_KEY|VERTEX_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i, '');
-    cleaned = cleaned.replace(/^Bearer\s+/i, '');
-    if (
-      (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
-      (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
-      (cleaned.startsWith('`') && cleaned.endsWith('`'))
-    ) {
-      cleaned = cleaned.slice(1, -1).trim();
-    }
-    cleaned = cleaned.replace(/\s+/g, '');
-    if (cleaned.length >= 16 && !/^(my_|your_|replace_|enter_|paste_|test_|placeholder|example|<)/i.test(cleaned)) {
-      return cleaned;
-    }
-  }
-  return '';
+  return resolveGeminiApiKey();
 }
 
 export function isLiveVoiceConfigured(): boolean {
@@ -257,20 +235,7 @@ function getLiveGenAIClient(): GoogleGenAI {
   if (!apiKey) {
     throw new Error('Live voice service is not configured on the server.');
   }
-  if (!sharedLiveAi || sharedLiveAiKey !== apiKey) {
-    sharedLiveAiKey = apiKey;
-    const isVertex = apiKey.startsWith('AQ.');
-    sharedLiveAi = new GoogleGenAI({
-      apiKey,
-      ...(isVertex ? { vertexai: true } : { apiVersion: 'v1beta' }),
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build'
-        }
-      }
-    });
-  }
-  return sharedLiveAi;
+  return getGeminiClient(apiKey, { apiVersion: 'v1beta' });
 }
 
 function resolveVoiceProfile(raw: unknown): LiveVoiceInternalProfile {
@@ -1185,7 +1150,7 @@ export function registerLiveVoiceRoutes(app: Express): void {
         try {
           const turnResp = await withLiveTimeout(
             ai.models.generateContent({
-              model: 'gemini-3.1-flash-lite',
+              model: GEMINI_FAST_MODEL,
               contents: userTranscript,
               config: {
                 systemInstruction,
@@ -1202,7 +1167,7 @@ export function registerLiveVoiceRoutes(app: Express): void {
           try {
             const fallbackResp = await withLiveTimeout(
               ai.models.generateContent({
-                model: 'gemini-4-hydrogen',
+                model: GEMINI_BALANCED_MODEL,
                 contents: userTranscript,
                 config: {
                   systemInstruction,

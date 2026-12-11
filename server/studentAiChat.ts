@@ -1,10 +1,24 @@
 import { GoogleGenAI, ThinkingLevel, type Content, type Part } from '@google/genai';
+import {
+  GEMINI_BALANCED_MODEL,
+  GEMINI_DEEP_MODEL,
+  GEMINI_FAST_MODEL,
+  GEMINI_TRANSCRIBE_MODEL,
+  GEMINI_TTS_FALLBACK_MODEL,
+  GEMINI_TTS_PRIMARY_MODEL,
+  getGeminiClient,
+  isGeminiApiKeyAuthError,
+  prefersVertexMode,
+  resolveGeminiApiKey,
+  setVertexModePreference
+} from './geminiConfig.ts';
 
-const MODEL_YUKI_FAST = 'gemini-3.1-flash-lite';
-const MODEL_YUKI_CHAT = 'gemini-4-hydrogen';
-const MODEL_YUKI_TRANSCRIBE = 'gemini-3.5-transcribe';
-const MODEL_YUKI_TTS_PRIMARY = 'gemini-3.8-flash-lite-tts';
-const MODEL_YUKI_TTS_FALLBACK = 'gemini-3.8-flash-tts';
+const MODEL_YUKI_FAST = GEMINI_FAST_MODEL;
+const MODEL_YUKI_BALANCED = GEMINI_BALANCED_MODEL;
+const MODEL_YUKI_CHAT = GEMINI_DEEP_MODEL;
+const MODEL_YUKI_TRANSCRIBE = GEMINI_TRANSCRIBE_MODEL;
+const MODEL_YUKI_TTS_PRIMARY = GEMINI_TTS_PRIMARY_MODEL;
+const MODEL_YUKI_TTS_FALLBACK = GEMINI_TTS_FALLBACK_MODEL;
 
 // Matches Admin Portal's signature calm, sweet, cute, airy Yuki voice profile
 const ADMIN_YUKI_PREBUILT_VOICE = 'ja-jp-csagent-8';
@@ -56,46 +70,11 @@ export class StudentChatAiError extends Error {
 }
 
 function getSanitizedGeminiApiKey(): string {
-  const candidates = [
-    process.env.GEMINI_API_KEY,
-    process.env.VERTEX_API_KEY,
-    process.env.GOOGLE_GEMINI_API_KEY,
-    process.env.GOOGLE_API_KEY,
-    process.env.API_KEY
-  ];
-  for (const rawVal of candidates) {
-    if (typeof rawVal !== 'string') continue;
-    let cleaned = rawVal.replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, '').trim();
-    cleaned = cleaned.replace(
-      /^(?:export\s+)?(?:GEMINI_API_KEY|VERTEX_API_KEY|GOOGLE_GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i,
-      ''
-    );
-    cleaned = cleaned.replace(/^Bearer\s+/i, '');
-    cleaned = cleaned.replace(/^["'`\s]+|["'`\s]+$/g, '').replace(/\s+/g, '');
-    if (!cleaned || cleaned.length < 16) continue;
-    if (/^(my_|your_|replace_|enter_|paste_|test_|placeholder|example|<)/i.test(cleaned)) continue;
-    if (cleaned.toLowerCase().includes('placeholder')) continue;
-    return cleaned;
-  }
-  return '';
-}
-
-function isVertexExpressApiKey(apiKey: string): boolean {
-  return apiKey.startsWith('AQ.');
+  return resolveGeminiApiKey();
 }
 
 function isGeminiAuthError(err: unknown): boolean {
-  const status = typeof (err as { status?: unknown })?.status === 'number'
-    ? (err as { status: number }).status
-    : 0;
-  const msg = err instanceof Error ? err.message : String(err || '');
-  return (
-    status === 401 ||
-    status === 403 ||
-    /API_KEY_INVALID|API key not valid|API key expired|UNAUTHENTICATED|ACCESS_TOKEN_TYPE_UNSUPPORTED|PERMISSION_DENIED|\b401\b|\b403\b/i.test(
-      msg
-    )
-  );
+  return isGeminiApiKeyAuthError(err);
 }
 
 function isGeminiModelNotFoundError(err: unknown): boolean {
@@ -105,7 +84,7 @@ function isGeminiModelNotFoundError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
   return (
     status === 404 ||
-    /NOT_FOUND|is not found for API version|not supported for generateContent|model.*not found/i.test(msg)
+    /NOT_FOUND|is not found for API version|not supported for generateContent|model.*not found|no longer available/i.test(msg)
   );
 }
 
@@ -120,7 +99,7 @@ async function discoverExternalFallbackModels(
   ai: GoogleGenAI,
   apiKey: string
 ): Promise<{ textModels: string[]; ttsModels: string[] }> {
-  const keySig = `${apiKey.slice(0, 4)}:${apiKey.slice(-4)}:${apiKey.length}`;
+  const keySig = `${apiKey.slice(0, 4)}:${apiKey.slice(-4)}:${apiKey.length}:${prefersVertexMode(apiKey) ? 'v' : 'd'}`;
   if (
     cachedDiscoveredExternalModels &&
     cachedDiscoveredExternalModels.keySig === keySig &&
@@ -130,19 +109,6 @@ async function discoverExternalFallbackModels(
       textModels: cachedDiscoveredExternalModels.textModels,
       ttsModels: cachedDiscoveredExternalModels.ttsModels
     };
-  }
-
-  if (isVertexExpressApiKey(apiKey)) {
-    const vertexResult = {
-      textModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
-      ttsModels: ['gemini-2.5-flash-preview-tts']
-    };
-    cachedDiscoveredExternalModels = {
-      keySig,
-      expiresAt: Date.now() + 20 * 60 * 1000,
-      ...vertexResult
-    };
-    return vertexResult;
   }
 
   const textModels: string[] = [];
@@ -158,14 +124,14 @@ async function discoverExternalFallbackModels(
       }
     }
 
-    const banned = /gemini-1\.5|gemini-2\.0|gemini-pro$/i;
+    const banned = /gemini-1\.5|gemini-2\.0|gemini-2\.5|gemini-pro$/i;
     const preferredText = [
       MODEL_YUKI_FAST,
+      MODEL_YUKI_BALANCED,
       MODEL_YUKI_CHAT,
-      'gemini-3.1-flash-lite-preview',
-      'gemini-3-flash-preview',
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
+      'gemini-3.6-flash',
+      'gemini-3.7-flash',
+      'gemini-3.8-flash',
       'gemini-flash-latest'
     ];
     for (const candidate of preferredText) {
@@ -230,43 +196,13 @@ function wrapPcmBase64ToWav(pcmBase64: string, sampleRate = 24000): string {
   return Buffer.concat([wavHeader, pcmBuf]).toString('base64');
 }
 
-let cachedDefaultAiKey = '';
-let cachedDefaultAi: GoogleGenAI | null = null;
-let cachedTtsAiKey = '';
-let cachedTtsAi: GoogleGenAI | null = null;
-
-function getDefaultAiClient(apiKey: string): GoogleGenAI {
-  if (!cachedDefaultAi || cachedDefaultAiKey !== apiKey) {
-    cachedDefaultAiKey = apiKey;
-    cachedDefaultAi = new GoogleGenAI({
-      apiKey,
-      ...(isVertexExpressApiKey(apiKey) ? { vertexai: true } : {}),
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build'
-        }
-      }
-    });
-  }
-  return cachedDefaultAi;
+function getDefaultAiClient(apiKey: string, forceVertex?: boolean): GoogleGenAI {
+  return getGeminiClient(apiKey, { forceVertex });
 }
 
-// speechMetadata and speechConfig require v1beta on Gemini Developer API (Vertex AI Express uses v1)
-function getTtsAiClient(apiKey: string): GoogleGenAI {
-  if (!cachedTtsAi || cachedTtsAiKey !== apiKey) {
-    cachedTtsAiKey = apiKey;
-    const isVertex = isVertexExpressApiKey(apiKey);
-    cachedTtsAi = new GoogleGenAI({
-      apiKey,
-      ...(isVertex ? { vertexai: true } : { apiVersion: 'v1beta' }),
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build'
-        }
-      }
-    });
-  }
-  return cachedTtsAi;
+// speechMetadata and speechConfig require v1beta on Gemini Developer API
+function getTtsAiClient(apiKey: string, forceVertex?: boolean): GoogleGenAI {
+  return getGeminiClient(apiKey, { apiVersion: 'v1beta', forceVertex });
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -581,7 +517,7 @@ export async function streamStudentBuddyChat(
   if (!apiKey) {
     throw new StudentChatAiError(
       'GEMINI_NOT_CONFIGURED',
-      'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets to chat with Yuki.',
+      'GEMINI_API_KEY is not set on the server. Add GEMINI_API_KEY in Wasmer App Settings -> Environment Variables (or Secrets) and redeploy to chat with Yuki.',
       503
     );
   }
@@ -642,36 +578,35 @@ export async function streamStudentBuddyChat(
     }
   ];
 
-  const ai = getDefaultAiClient(apiKey);
-  const isVertexKey = isVertexExpressApiKey(apiKey);
+  let ai = getDefaultAiClient(apiKey);
 
-  // Fast, never-hang model ladder:
-  // On Vertex AI Express Mode (AQ. keys), route directly to Vertex GA Flash publisher models;
-  // on Gemini Developer API keys, use gemini-3.1-flash-lite first and gemini-4-hydrogen second.
+  // Fast, resilient model ladder using verified Gemini 3.5 & 4 models (works with both AIza and AQ. keys):
   const candidates: Array<{ model: string; thinkingLevel?: ThinkingLevel; startTimeoutMs: number }> =
-    isVertexKey
+    depth === 'deep'
       ? [
-          { model: 'gemini-2.5-flash', startTimeoutMs: 12000 },
-          { model: 'gemini-2.5-flash-lite', startTimeoutMs: 12000 }
-        ]
-      : depth === 'deep'
-      ? [
+          { model: MODEL_YUKI_BALANCED, thinkingLevel: ThinkingLevel.LOW, startTimeoutMs: 14000 },
           { model: MODEL_YUKI_CHAT, thinkingLevel: ThinkingLevel.LOW, startTimeoutMs: 14000 },
           { model: MODEL_YUKI_FAST, thinkingLevel: ThinkingLevel.LOW, startTimeoutMs: 11000 }
         ]
       : [
           { model: MODEL_YUKI_FAST, thinkingLevel: ThinkingLevel.MINIMAL, startTimeoutMs: 10000 },
+          { model: MODEL_YUKI_BALANCED, thinkingLevel: ThinkingLevel.MINIMAL, startTimeoutMs: 12000 },
           { model: MODEL_YUKI_CHAT, thinkingLevel: ThinkingLevel.MINIMAL, startTimeoutMs: 13000 }
         ];
 
   let lastErr: unknown = null;
   let sawModelNotFound = false;
+  let sawAuthErr = false;
 
-  const tryStreamCandidate = async (candidate: {
-    model: string;
-    thinkingLevel?: ThinkingLevel;
-    startTimeoutMs: number;
-  }): Promise<boolean> => {
+  const tryStreamCandidate = async (
+    client: GoogleGenAI,
+    candidate: {
+      model: string;
+      thinkingLevel?: ThinkingLevel;
+      startTimeoutMs: number;
+    },
+    allowThrowOnAuth: boolean
+  ): Promise<boolean> => {
     if (signal?.aborted) return true;
     let emittedAny = false;
     let accumulatedRaw = '';
@@ -684,7 +619,7 @@ export async function streamStudentBuddyChat(
       }
 
       const stream = await withTimeout(
-        ai.models.generateContentStream({
+        client.models.generateContentStream({
           model: candidate.model,
           contents,
           config
@@ -729,7 +664,11 @@ export async function streamStudentBuddyChat(
         return true;
       }
       if (isGeminiAuthError(err)) {
-        throw mapGeminiError(err, candidate.model);
+        sawAuthErr = true;
+        if (allowThrowOnAuth) {
+          throw mapGeminiError(err, candidate.model);
+        }
+        return false;
       }
       if (isGeminiModelNotFoundError(err)) {
         sawModelNotFound = true;
@@ -738,28 +677,51 @@ export async function streamStudentBuddyChat(
     }
   };
 
+  const canTryVertexFallback = apiKey.startsWith('AQ.') && !prefersVertexMode(apiKey);
   for (const candidate of candidates) {
-    if (await tryStreamCandidate(candidate)) {
+    if (await tryStreamCandidate(ai, candidate, !canTryVertexFallback)) {
       return;
     }
+    if (sawAuthErr) break;
   }
 
-  // If deployed externally (e.g. Wasmer) with a public Gemini key where primary aliases returned 404,
+  // Only if an AQ. key got 401/403 on standard Gemini Developer API, automatically retry on Vertex AI Express Mode
+  if (sawAuthErr && canTryVertexFallback) {
+    const vertexAi = getDefaultAiClient(apiKey, true);
+    const vertexCandidates = [
+      { model: MODEL_YUKI_FAST, startTimeoutMs: 12000 },
+      { model: MODEL_YUKI_BALANCED, startTimeoutMs: 12000 },
+      { model: 'gemini-2.5-flash', startTimeoutMs: 12000 }
+    ];
+    for (const vc of vertexCandidates) {
+      if (await tryStreamCandidate(vertexAi, vc, false)) {
+        setVertexModePreference(apiKey, true);
+        return;
+      }
+    }
+    throw mapGeminiError(lastErr, MODEL_YUKI_FAST);
+  }
+
+  // If deployed externally with a key where primary aliases returned 404,
   // dynamically discover the key's supported non-deprecated Gemini Flash models via @google/genai.
   const externalFallbackModels: string[] = [];
   if (sawModelNotFound) {
     const discovered = await discoverExternalFallbackModels(ai, apiKey);
     for (const m of discovered.textModels) {
-      if (m !== MODEL_YUKI_FAST && m !== MODEL_YUKI_CHAT) {
+      if (m !== MODEL_YUKI_FAST && m !== MODEL_YUKI_BALANCED && m !== MODEL_YUKI_CHAT) {
         externalFallbackModels.push(m);
       }
     }
     for (const extModel of externalFallbackModels.slice(0, 2)) {
       if (
-        await tryStreamCandidate({
-          model: extModel,
-          startTimeoutMs: 12000
-        })
+        await tryStreamCandidate(
+          ai,
+          {
+            model: extModel,
+            startTimeoutMs: 12000
+          },
+          true
+        )
       ) {
         return;
       }
@@ -768,12 +730,7 @@ export async function streamStudentBuddyChat(
 
   // Final non-streaming unary safety fallback (no thinkingConfig) so Yuki responds cleanly even if streaming errored
   const unaryFallbackModels = Array.from(
-    new Set(
-      (isVertexKey
-        ? ['gemini-2.5-flash', 'gemini-2.5-flash-lite']
-        : [MODEL_YUKI_FAST, MODEL_YUKI_CHAT, ...externalFallbackModels]
-      ).filter(Boolean)
-    )
+    new Set([MODEL_YUKI_FAST, MODEL_YUKI_BALANCED, MODEL_YUKI_CHAT, ...externalFallbackModels].filter(Boolean))
   ).slice(0, 3);
 
   for (const fallbackModel of unaryFallbackModels) {
@@ -873,21 +830,21 @@ export async function transcribeYukiVoiceAudio(params: {
     return { transcript, model: modelName };
   };
 
-  const primaryTranscribeModel = isVertexExpressApiKey(apiKey) ? 'gemini-2.5-flash' : MODEL_YUKI_TRANSCRIBE;
+  const primaryTranscribeModel = MODEL_YUKI_TRANSCRIBE;
   try {
     return await runTranscribe(primaryTranscribeModel);
   } catch (err) {
     if (isGeminiAuthError(err)) {
       throw mapGeminiError(err, primaryTranscribeModel);
     }
-    const fallbacks = isVertexExpressApiKey(apiKey) ? ['gemini-2.5-flash-lite'] : [MODEL_YUKI_FAST];
+    const fallbacks = [MODEL_YUKI_FAST, MODEL_YUKI_BALANCED];
     if (isGeminiModelNotFoundError(err)) {
       const discovered = await discoverExternalFallbackModels(ai, apiKey);
       for (const m of discovered.textModels) {
         if (!fallbacks.includes(m)) fallbacks.push(m);
       }
     }
-    for (const modelName of fallbacks.slice(0, 2)) {
+    for (const modelName of fallbacks.slice(0, 3)) {
       try {
         return await runTranscribe(modelName);
       } catch (fallbackErr) {
@@ -1178,45 +1135,45 @@ export async function generateYukiArtwork(params: {
     };
   };
 
-  if (isVertexExpressApiKey(apiKey)) {
-    let lastVertexErr: unknown = null;
-    for (const vertexModel of ['gemini-2.5-flash', 'gemini-2.5-flash-lite']) {
-      try {
-        return await tryModel(vertexModel, undefined, 16000);
-      } catch (err) {
-        lastVertexErr = err;
-        if (isGeminiAuthError(err)) {
-          throw mapGeminiError(err, vertexModel);
-        }
+  const artworkModels: Array<{ model: string; thinkingLevel?: ThinkingLevel; timeoutMs: number }> = [
+    { model: MODEL_YUKI_FAST, thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 14000 },
+    { model: MODEL_YUKI_BALANCED, thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 15000 },
+    { model: MODEL_YUKI_CHAT, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 16000 }
+  ];
+
+  let lastArtworkErr: unknown = null;
+  let sawNotFound = false;
+  for (const cand of artworkModels) {
+    try {
+      return await tryModel(cand.model, cand.thinkingLevel, cand.timeoutMs);
+    } catch (err) {
+      lastArtworkErr = err;
+      if (isGeminiAuthError(err)) {
+        throw mapGeminiError(err, cand.model);
+      }
+      if (isGeminiModelNotFoundError(err)) {
+        sawNotFound = true;
       }
     }
-    throw mapGeminiError(lastVertexErr, 'gemini-2.5-flash');
   }
 
-  try {
-    return await tryModel(MODEL_YUKI_FAST, ThinkingLevel.MINIMAL, 14000);
-  } catch (primaryErr) {
-    if (isGeminiAuthError(primaryErr)) {
-      throw mapGeminiError(primaryErr, MODEL_YUKI_FAST);
-    }
-    try {
-      return await tryModel(MODEL_YUKI_CHAT, ThinkingLevel.LOW, 16000);
-    } catch (secondErr) {
-      if (isGeminiAuthError(secondErr)) {
-        throw mapGeminiError(secondErr, MODEL_YUKI_CHAT);
+  if (sawNotFound) {
+    const discovered = await discoverExternalFallbackModels(ai, apiKey);
+    for (const extModel of discovered.textModels) {
+      if (
+        extModel === MODEL_YUKI_FAST ||
+        extModel === MODEL_YUKI_BALANCED ||
+        extModel === MODEL_YUKI_CHAT
+      ) {
+        continue;
       }
-      if (isGeminiModelNotFoundError(primaryErr) || isGeminiModelNotFoundError(secondErr)) {
-        const discovered = await discoverExternalFallbackModels(ai, apiKey);
-        for (const extModel of discovered.textModels) {
-          if (extModel === MODEL_YUKI_FAST || extModel === MODEL_YUKI_CHAT) continue;
-          try {
-            return await tryModel(extModel, undefined, 16000);
-          } catch {
-            // Try next discovered model
-          }
-        }
+      try {
+        return await tryModel(extModel, undefined, 16000);
+      } catch {
+        // Try next discovered model
       }
-      throw mapGeminiError(primaryErr, MODEL_YUKI_FAST);
     }
   }
+
+  throw mapGeminiError(lastArtworkErr, MODEL_YUKI_FAST);
 }

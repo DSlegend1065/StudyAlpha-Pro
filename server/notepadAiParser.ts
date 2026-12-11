@@ -1,7 +1,15 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { ThinkingLevel, Type } from '@google/genai';
+import {
+  GEMINI_BALANCED_MODEL,
+  GEMINI_DEEP_MODEL,
+  GEMINI_FAST_MODEL,
+  getGeminiClient,
+  resolveGeminiApiKey
+} from './geminiConfig.ts';
 
-const MODEL_NOTEPAD_PRIMARY = 'gemini-3.1-flash-lite';
-const MODEL_NOTEPAD_FALLBACK = 'gemini-4-hydrogen';
+const MODEL_NOTEPAD_PRIMARY = GEMINI_FAST_MODEL;
+const MODEL_NOTEPAD_BALANCED = GEMINI_BALANCED_MODEL;
+const MODEL_NOTEPAD_FALLBACK = GEMINI_DEEP_MODEL;
 
 function withNotepadTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -72,18 +80,7 @@ export class NotepadAiError extends Error {
 }
 
 function getSanitizedGeminiApiKey(): string {
-  const raw = String(
-    process.env.GEMINI_API_KEY ||
-      process.env.VERTEX_API_KEY ||
-      process.env.GOOGLE_GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      process.env.API_KEY ||
-      ''
-  ).trim();
-  if (!raw) return '';
-  const cleaned = raw.replace(/^["'`\s]+|["'`\s]+$/g, '');
-  if (!cleaned || cleaned.toLowerCase().includes('placeholder')) return '';
-  return cleaned;
+  return resolveGeminiApiKey();
 }
 
 function isSafeHttpUrl(raw: string): string {
@@ -249,15 +246,7 @@ export async function parseNotepadWithGemini(params: {
     '---END_NOTEPAD---'
   ].join('\n');
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    ...(apiKey.startsWith('AQ.') ? { vertexai: true } : {}),
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build'
-      }
-    }
-  });
+  const ai = getGeminiClient(apiKey);
 
   const schemaConfig = {
     type: Type.OBJECT,
@@ -294,6 +283,7 @@ export async function parseNotepadWithGemini(params: {
 
   const modelAttempts: Array<{ model: string; level: ThinkingLevel; timeoutMs: number }> = [
     { model: MODEL_NOTEPAD_PRIMARY, level: ThinkingLevel.LOW, timeoutMs: 14_000 },
+    { model: MODEL_NOTEPAD_BALANCED, level: ThinkingLevel.LOW, timeoutMs: 15_000 },
     { model: MODEL_NOTEPAD_FALLBACK, level: ThinkingLevel.LOW, timeoutMs: 16_000 }
   ];
 

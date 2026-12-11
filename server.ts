@@ -34,11 +34,13 @@ import {
   type StudentReasoningDepth,
   type StudentStudyMode
 } from './server/studentAiChat.ts';
+import { loadServerEnvFiles } from './server/geminiConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const IS_COMPILED_DIST_SERVER = path.basename(__dirname) === 'dist';
 const PROJECT_ROOT = IS_COMPILED_DIST_SERVER ? path.resolve(__dirname, '..') : __dirname;
+loadServerEnvFiles(PROJECT_ROOT);
 const PORT = Number(process.env.PORT || 3000);
 const FIREBASE_AUTH_TARGET = 'https://jovial-archive-442604-g0.firebaseapp.com';
 
