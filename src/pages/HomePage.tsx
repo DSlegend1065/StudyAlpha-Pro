@@ -28,6 +28,7 @@ import { ElasticScrollRow } from '../components/ElasticScrollRow';
 import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
 import { SubjectFolderFadedDp } from '../components/FolderIcon';
 import { MpsDpVideo } from '../components/MpsDpVideo';
+import { InstagramLiveFollowersCard } from '../components/InstagramLiveFollowersCard';
 import { useMotionBlur } from '../context/MotionBlurContext';
 import { SubjectMaterialsPage } from './SubjectMaterialsPage';
 import {
@@ -1201,6 +1202,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </p>
                 </div>
               </div>
+
+              {/* Real-Time Instagram Followers Live Box */}
+              <InstagramLiveFollowersCard />
 
               {/* Clean Section Label */}
               <div className="flex items-center justify-between px-1">

@@ -35,6 +35,8 @@ import {
   type StudentStudyMode
 } from './server/studentAiChat.ts';
 import { loadServerEnvFiles } from './server/geminiConfig.ts';
+import { registerInstagramLiveRoutes } from './server/instagramLive.ts';
+import { registerTelegramLiveRoutes } from './server/telegramLive.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -6501,6 +6503,8 @@ app.post('/api/bg/diagnose-glitch', async (req, res) => {
 
 registerLiveVoiceRoutes(app);
 registerUniversalUrlRoutes(app, assertSafePublicHttpUrl);
+registerInstagramLiveRoutes(app);
+registerTelegramLiveRoutes(app);
 
 async function startServer() {
   const isProd =
