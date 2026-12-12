@@ -6299,7 +6299,7 @@ app.post('/api/ai/student-chat', express.json({ limit: '30mb' }), async (req, re
       },
       {
         onDelta: (delta) => sendSse({ delta }),
-        onDone: (meta) => sendSse({ done: true, model: meta.model })
+        onDone: () => sendSse({ done: true, model: 'yuki-alpha' })
       },
       abortController.signal
     );

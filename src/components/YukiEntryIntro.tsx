@@ -1,12 +1,12 @@
 import React, { useEffect } from 'react';
 import { motion } from 'framer-motion';
-import yukiLightIdleImg from '../assets/images/yuki_v2_light_idle_1796620198955.jpg';
+import { YUKI_DP_URL } from './YukiLiveAvatar';
 
 interface YukiEntryIntroProps {
   onComplete: () => void;
 }
 
-const NAME_LETTERS = ['Y', 'u', 'k', 'i'];
+const NAME_LETTERS = ['R', 'u', 'u', 'h', 'h', 'h', 'h', 'i', 'i', 'i', 'i'];
 
 const STAR_SPARKS = [
   { id: 1, x: -78, y: -56, size: 12, delay: 0.22, color: '#38BDF8' },
@@ -133,13 +133,13 @@ export const YukiEntryIntro: React.FC<YukiEntryIntroProps> = ({ onComplete }) =>
           />
           <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#F4F6FA] ring-[3px] ring-white">
             <motion.img
-              src={yukiLightIdleImg}
-              alt="Yuki"
+              src={YUKI_DP_URL}
+              alt="Ruuhhhhiiii"
               draggable={false}
-              initial={{ scale: 1.16 }}
-              animate={{ scale: 1.05 }}
+              initial={{ scale: 1.12 }}
+              animate={{ scale: 1.02 }}
               transition={{ duration: 1.25, ease: [0.22, 1, 0.36, 1] }}
-              className="w-full h-full object-cover object-top"
+              className="w-full h-full object-cover object-[50%_24%]"
             />
           </div>
         </motion.div>
@@ -152,11 +152,11 @@ export const YukiEntryIntro: React.FC<YukiEntryIntroProps> = ({ onComplete }) =>
               initial={{ opacity: 0, y: 20, filter: 'blur(6px)' }}
               animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
               transition={{
-                duration: 0.48,
-                delay: 0.28 + idx * 0.065,
+                duration: 0.44,
+                delay: 0.24 + idx * 0.04,
                 ease: [0.22, 1, 0.36, 1]
               }}
-              className="text-[36px] sm:text-[42px] font-semibold tracking-tight text-slate-900 leading-none"
+              className="text-[30px] sm:text-[40px] font-semibold tracking-tight text-slate-900 leading-none"
             >
               {char}
             </motion.span>

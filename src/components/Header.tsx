@@ -7,10 +7,10 @@ import {
   Shield,
   ArrowLeft,
   GraduationCap,
-  Headphones,
-  BrainCircuit
+  Headphones
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
+import { YUKI_DP_URL } from './YukiLiveAvatar';
 
 export type MainNavTab = 'explore' | 'support' | 'ai_chat';
 
@@ -59,7 +59,7 @@ const NAV_ITEMS: Array<{
   },
   {
     id: 'ai_chat',
-    label: 'Yuki',
+    label: 'Ruuhhhhiiii',
     pillBg: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 52%, #0ea5e9 100%)',
     pillShadow: '0 6px 18px rgba(99, 102, 241, 0.36)',
     oldUiPill: 'bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-500 border border-indigo-400/45 shadow-[0_6px_18px_rgba(99,102,241,0.4)]',
@@ -120,7 +120,15 @@ const NavDropletPill: React.FC<NavDropletPillProps> = ({
           ) : item.id === 'support' ? (
             <Headphones className={iconCls} />
           ) : (
-            <BrainCircuit className={iconCls} />
+            <img
+              src={YUKI_DP_URL}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className={`w-4 h-4 rounded-full object-cover object-[50%_24%] shrink-0 ring-1 ${
+                isActive ? 'ring-white/80' : 'ring-indigo-300/80'
+              }`}
+            />
           )}
           <span className="text-[11px] sm:text-xs truncate">{item.label}</span>
         </button>
@@ -250,7 +258,13 @@ export const Header: React.FC<HeaderProps> = ({
                     ) : item.id === 'support' ? (
                       <Headphones className={iconCls} />
                     ) : (
-                      <BrainCircuit className={iconCls} />
+                      <img
+                        src={YUKI_DP_URL}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        className="w-4 h-4 rounded-full object-cover object-[50%_24%] shrink-0 ring-1 ring-white/50"
+                      />
                     )}
                     <span>{item.label}</span>
                   </button>
@@ -344,7 +358,13 @@ export const Header: React.FC<HeaderProps> = ({
                   ) : item.id === 'support' ? (
                     <Headphones className={iconCls} />
                   ) : (
-                    <BrainCircuit className={iconCls} />
+                    <img
+                      src={YUKI_DP_URL}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="w-4 h-4 rounded-full object-cover object-[50%_24%] shrink-0 ring-1 ring-white/50"
+                    />
                   )}
                   <span className="truncate">{item.label}</span>
                 </button>

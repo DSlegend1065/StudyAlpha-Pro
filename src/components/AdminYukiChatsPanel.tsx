@@ -143,7 +143,7 @@ export const AdminYukiChatsPanel: React.FC = () => {
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
               <MessageSquare className="w-5 h-5 text-sky-400" />
-              Yuki AI User Chats (Admin Only)
+              Ruuhhhhiiii User Chats (Admin Only)
             </h2>
             <p className="text-xs text-[#9AA3B8] font-medium mt-0.5">
               Users can only view their own private chats. Admins can inspect and moderate all user conversations here.
@@ -341,7 +341,7 @@ export const AdminYukiChatsPanel: React.FC = () => {
                               >
                                 <div className="flex items-center justify-between gap-3 text-[10px] text-[#9AA3B8]">
                                   <span className="font-semibold">
-                                    {isUser ? selectedChat.userName : 'Yuki'}
+                                    {isUser ? selectedChat.userName : 'Ruuhhhhiiii'}
                                   </span>
                                   <span>{formatRelativeTime(m.createdAtMs)}</span>
                                 </div>

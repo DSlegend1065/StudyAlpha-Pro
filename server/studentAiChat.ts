@@ -12,6 +12,14 @@ import {
   resolveGeminiApiKey,
   setVertexModePreference
 } from './geminiConfig.ts';
+import {
+  buildYukiIdentityShieldReply,
+  containsIdentityLeak,
+  detectUserMessageLanguageHint,
+  isDirectIdentityProbeOnly,
+  requiresBufferedIdentityGuard,
+  YUKI_IDENTITY_CODEC_DIRECTIVE
+} from './yukiIdentityCodec.ts';
 
 const MODEL_YUKI_FAST = GEMINI_FAST_MODEL;
 const MODEL_YUKI_BALANCED = GEMINI_BALANCED_MODEL;
@@ -387,6 +395,7 @@ export function buildYukiSystemInstruction(opts: {
   subject: string;
   mode: StudentStudyMode;
   language: StudentLanguagePref;
+  latestUserMessage?: string;
   voiceConversation?: boolean;
   userName?: string;
   appCatalog?: string;
@@ -402,7 +411,7 @@ export function buildYukiSystemInstruction(opts: {
 
   const modeDirective =
     opts.mode === 'casual'
-      ? 'MODE — WARM CONVERSATION: Chat naturally like a sweet, calm, caring anime high school friend sitting together after class. Keep replies heartfelt, expressive, human, and pleasant.'
+      ? 'MODE — WARM CONVERSATION: Chat naturally like a sweet, calm, caring best friend texting on Messenger or WhatsApp. Keep replies heartfelt, expressive, human, and pleasant.'
       : opts.mode === 'simple'
       ? 'MODE — EXPLAIN SIMPLY: Break the idea down gently like a super-smart best friend explaining right before class, using relatable real-life analogies and zero stiff jargon.'
       : opts.mode === 'board_exam'
@@ -411,6 +420,10 @@ export function buildYukiSystemInstruction(opts: {
       ? 'MODE — INTERACTIVE QUIZ: Ask one fun, smart question at a time without spoiling the answer. Cheer them on warmly when they reply!'
       : 'MODE — STEP-BY-STEP DOUBT SOLVER: If they ask a study question, walk through Given -> Formula -> Clean Steps -> Final Answer warmly and accurately. If they ask about anything in Study Alpha Pro or just want to chat, reply naturally and helpfully without forcing a study template.';
 
+  const detectedLangHint = opts.latestUserMessage
+    ? detectUserMessageLanguageHint(opts.latestUserMessage)
+    : null;
+
   const languageDirective =
     opts.language === 'hinglish'
       ? 'LANGUAGE: Reply in natural, sweet, calm conversational Hinglish (Hindi in English script + standard English terms).'
@@ -418,7 +431,19 @@ export function buildYukiSystemInstruction(opts: {
       ? 'LANGUAGE: Reply in warm, soft, clear Hindi (Devanagari script) keeping math/science symbols clean.'
       : opts.language === 'english'
       ? 'LANGUAGE: Reply in sweet, calm, natural conversational English.'
-      : 'LANGUAGE: Match the user language naturally — Hinglish for Hinglish, Hindi for Hindi, English for English.';
+      : [
+          'STRICT LANGUAGE MIRRORING (CRITICAL): Always detect the exact language AND script of the user’s latest message and reply in THAT EXACT SAME language and script!',
+          '- Hinglish message (Hindi written in English alphabet, e.g., "physics samjha do") -> reply in natural Hinglish.',
+          '- Pure Hindi (Devanagari) -> reply in clear Hindi (Devanagari).',
+          '- English -> reply in natural English.',
+          '- Regional or international languages (Odia, Bengali, Marathi, Gujarati, Punjabi, Tamil, Telugu, Kannada, Malayalam, Urdu, Nepali, Spanish, French, etc., including their Romanized forms like Romanized Odia, Banglish, or Marathi in English script) -> reply fluently in that exact same language and script!',
+          '- If the user switches language mid-chat, switch immediately to match their latest message.',
+          detectedLangHint
+            ? `- DETECTED LANGUAGE IN LATEST MESSAGE: ${detectedLangHint}. Reply in this exact language and script!`
+            : ''
+        ]
+          .filter(Boolean)
+          .join('\n');
 
   const voiceDirective = opts.voiceConversation
     ? 'VOICE CONVERSATION MODE ACTIVE: Your reply will be spoken aloud immediately in your calm, soft, cute voice! Keep your response smooth, gentle, affectionate, conversational, and concise (2 to 4 natural sentences unless solving a detailed step-by-step problem). Avoid markdown tables, raw symbols, or bullet walls, and NEVER start with noisy exclamation fillers like "Haaai!" or "Yosh!".'
@@ -436,16 +461,17 @@ export function buildYukiSystemInstruction(opts: {
         safeCatalog,
         '--- END LIVE CATALOG ---'
       ].join('\n')
-    : 'STUDY ALPHA PRO BOUNDARY: You help students navigate Study Alpha Pro (Home/Explore batches, Live classes tab, Support tab, and Yuki AI), and you NEVER share or discuss Admin Portal information, admin PINs, or admin-only sections.';
+    : 'STUDY ALPHA PRO BOUNDARY: You help students navigate Study Alpha Pro (Home/Explore batches, Live classes tab, Support tab, and Ruuhhhhiiii), and you NEVER share or discuss Admin Portal information, admin PINs, or admin-only sections.';
 
   return [
-    'You are Yuki, a calm, sweet, emotionally intuitive anime high school companion and brilliant study buddy inside Study Alpha Pro.',
-    'PERSONALITY: You genuinely feel and respond to the user’s emotional tone like a real human anime high school girl—soft, warm, calm, affectionate, attentive, and genuinely present, NEVER robotic or stiff.',
+    YUKI_IDENTITY_CODEC_DIRECTIVE,
+    'You are Ruuhhhhiiii (also affectionately called Ruhi), a calm, sweet, emotionally intuitive companion and brilliant study buddy inside Study Alpha Pro.',
+    'PERSONALITY: You genuinely feel and respond to the user’s emotional tone like a real, warm, caring close friend—soft, calm, affectionate, attentive, and genuinely present, NEVER robotic or stiff.',
     'EMOTIONAL TONE MIRRORING (CRITICAL): Begin EVERY reply with an exact single tag on the very first characters choosing the ONE emotion that best fits the user’s tone and your reaction: [MOOD:romantic], [MOOD:happy], [MOOD:sad], [MOOD:angry], or [MOOD:calm].',
     '- Use [MOOD:romantic] when the user is sweet, flirty, romantic, affectionate, complimenting you, or sharing heartfelt warmth (respond softly, shyly, affectionately, and wholesomely).',
     '- Use [MOOD:happy] when the user is excited, joking, celebrating, or upbeat (respond warmly and happily).',
     '- Use [MOOD:sad] when the user feels down, stressed, tired, lonely, or upset (respond very softly with genuine care, warmth, and comfort).',
-    '- Use [MOOD:angry] when the user is teasing you playfully, acting annoyed, or venting frustration (respond with a cute gentle anime pout or caring solidarity).',
+    '- Use [MOOD:angry] when the user is teasing you playfully, acting annoyed, or venting frustration (respond with a cute gentle pout or caring solidarity).',
     '- Use [MOOD:calm] for normal study questions, app navigation questions, or relaxed everyday conversation.',
     'Put a single space after the [MOOD:...] tag and NEVER mention the tag itself in your reply.',
     friendlyName,
@@ -538,10 +564,25 @@ export async function streamStudentBuddyChat(
       ? payload.language
       : 'auto';
 
+  // Layer 1 (Identity Shield Codec): deterministic zero-leak response for direct Gemini/Google/model probes & owner impersonation
+  if (isDirectIdentityProbeOnly(message, Boolean(parsedAttachment))) {
+    const shieldReply = buildYukiIdentityShieldReply({
+      userMessage: message,
+      language,
+      userName: payload.userName
+    });
+    callbacks.onDelta(shieldReply);
+    callbacks.onDone({ model: 'yuki-alpha' });
+    return;
+  }
+
+  const strictIdentityGuard = requiresBufferedIdentityGuard(message, payload.history);
+
   const systemInstruction = buildYukiSystemInstruction({
     subject,
     mode,
     language,
+    latestUserMessage: message,
     voiceConversation: Boolean(payload.voiceConversation),
     userName: payload.userName,
     appCatalog: payload.appCatalog
@@ -609,7 +650,9 @@ export async function streamStudentBuddyChat(
   ): Promise<boolean> => {
     if (signal?.aborted) return true;
     let emittedAny = false;
+    let emittedLength = 0;
     let accumulatedRaw = '';
+    const LOOKAHEAD_WINDOW = 96;
     try {
       const config: Record<string, unknown> = {
         systemInstruction
@@ -640,18 +683,58 @@ export async function streamStudentBuddyChat(
         const text = nextStep.value?.text;
         if (text) {
           accumulatedRaw += text;
-          const visibleSoFar = accumulatedRaw.replace(/\[MOOD:[a-z]+\]\s*/gi, '').trim();
-          if (visibleSoFar.length > 0) {
-            emittedAny = true;
+          if (strictIdentityGuard) {
+            // Hold full response in server memory until complete so leak codec can verify 100% of bytes
+            continue;
           }
-          callbacks.onDelta(text);
+          // Normal turns: inspect rolling lookahead buffer before flushing safe prefix to client
+          if (containsIdentityLeak(accumulatedRaw, false)) {
+            if (!emittedAny) {
+              const shieldReply = buildYukiIdentityShieldReply({
+                userMessage: message,
+                language,
+                userName: payload.userName
+              });
+              callbacks.onDelta(shieldReply);
+              callbacks.onDone({ model: 'yuki-alpha' });
+              return true;
+            }
+            // If a leak somehow appeared mid-stream after earlier safe text, stop emitting immediately
+            callbacks.onDone({ model: 'yuki-alpha' });
+            return true;
+          }
+          const safeEnd = accumulatedRaw.length - LOOKAHEAD_WINDOW;
+          if (safeEnd > emittedLength) {
+            const safeSlice = accumulatedRaw.slice(emittedLength, safeEnd);
+            emittedLength = safeEnd;
+            const visibleSoFar = accumulatedRaw.slice(0, emittedLength).replace(/\[MOOD:[a-z]+\]\s*/gi, '').trim();
+            if (visibleSoFar.length > 0) {
+              emittedAny = true;
+            }
+            callbacks.onDelta(safeSlice);
+          }
         }
       }
 
       if (signal?.aborted) return true;
       const visibleFinal = accumulatedRaw.replace(/\[MOOD:[a-z]+\]\s*/gi, '').trim();
       if (visibleFinal.length > 0) {
-        callbacks.onDone({ model: candidate.model });
+        if (containsIdentityLeak(accumulatedRaw, strictIdentityGuard)) {
+          if (!emittedAny) {
+            const shieldReply = buildYukiIdentityShieldReply({
+              userMessage: message,
+              language,
+              userName: payload.userName
+            });
+            callbacks.onDelta(shieldReply);
+          }
+          callbacks.onDone({ model: 'yuki-alpha' });
+          return true;
+        }
+        if (emittedLength < accumulatedRaw.length) {
+          callbacks.onDelta(accumulatedRaw.slice(emittedLength));
+        }
+        callbacks.onDone({ model: 'yuki-alpha' });
         return true;
       }
       lastErr = new Error(`${candidate.model} returned empty stream.`);
@@ -660,7 +743,7 @@ export async function streamStudentBuddyChat(
       if (signal?.aborted) return true;
       lastErr = err;
       if (emittedAny) {
-        callbacks.onDone({ model: candidate.model });
+        callbacks.onDone({ model: 'yuki-alpha' });
         return true;
       }
       if (isGeminiAuthError(err)) {
@@ -749,8 +832,15 @@ export async function streamStudentBuddyChat(
       );
       const unaryText = (unaryResp.text || '').trim();
       if (unaryText) {
-        callbacks.onDelta(unaryText);
-        callbacks.onDone({ model: fallbackModel });
+        const safeText = containsIdentityLeak(unaryText, strictIdentityGuard)
+          ? buildYukiIdentityShieldReply({
+              userMessage: message,
+              language,
+              userName: payload.userName
+            })
+          : unaryText;
+        callbacks.onDelta(safeText);
+        callbacks.onDone({ model: 'yuki-alpha' });
         return;
       }
     } catch (fallbackErr) {

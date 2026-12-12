@@ -71,6 +71,7 @@ interface LocalYukiMessage {
 
 const YUKI_LOCAL_UID_KEY = 'study_alpha_yuki_device_uid_v1';
 const YUKI_USER_NAME_KEY = 'study_alpha_yuki_user_name_v1';
+const YUKI_LIVE_TEMPORARILY_DISABLED = true;
 
 function readStoredYukiUserName(): string {
   try {
@@ -115,7 +116,7 @@ function extractUserNameFromReply(raw: string): string | null {
 
   // Plain 1-to-2-word name reply like "Aarav" or "Kabita Naik"
   if (/^[A-Za-z\u0900-\u097F]{2,20}(?:\s+[A-Za-z\u0900-\u097F]{2,20})?$/.test(cleaned)) {
-    const blockedWords = new Set(['hi', 'hello', 'hey', 'hii', 'ok', 'okay', 'yes', 'no', 'skip', 'thanks', 'thank', 'yuki', 'help', 'start', 'live']);
+    const blockedWords = new Set(['hi', 'hello', 'hey', 'hii', 'ok', 'okay', 'yes', 'no', 'skip', 'thanks', 'thank', 'yuki', 'ruhi', 'ruuhhhiii', 'ruuhhhhiiii', 'help', 'start', 'live']);
     if (!blockedWords.has(cleaned.toLowerCase())) {
       return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
     }
@@ -170,7 +171,7 @@ const LANGUAGE_OPTIONS: { id: LanguagePref; label: string }[] = [
 ];
 
 const EMOTION_BADGE_META: Record<YukiEmotion, { label: string; cls: string }> = {
-  calm: { label: 'Live with Yuki', cls: 'bg-white text-slate-700 border-slate-200' },
+  calm: { label: 'Live with Ruuhhhhiiii', cls: 'bg-white text-slate-700 border-slate-200' },
   romantic: { label: 'Romantic', cls: 'bg-rose-50 text-rose-600 border-rose-200' },
   happy: { label: 'Smiling', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   sad: { label: 'Caring', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -579,7 +580,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       {
         id: createYukiMessageId('y'),
         role: 'model',
-        text: "Hi! I'm Yuki, your study companion in Study Alpha Pro. It's so lovely to meet you — before we begin, what's your name?",
+        text: "Hi! I'm Ruuhhhhiiii, your study companion in Study Alpha Pro. It's so lovely to meet you — before we begin, what's your name?",
         emotion: 'happy',
         createdAt: Date.now()
       }
@@ -814,7 +815,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       if (!cleaned) return;
       stopYukiSpeaking();
       setIsYukiSpeaking(true);
-      setVoiceStatusText('Yuki is speaking...');
+      setVoiceStatusText('Ruuhhhhiiii is speaking...');
       setLiveCaption(cleaned.slice(0, 160));
 
       let ttsTimer: number | null = null;
@@ -918,7 +919,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
         await ensureYukiChatSession({
           chatId,
           user: authUser,
-          title: titleSeed.slice(0, 72) || 'Chat with Yuki',
+          title: titleSeed.slice(0, 72) || 'Chat with Ruuhhhhiiii',
           subject,
           mode,
           messageCount: totalCount,
@@ -1036,7 +1037,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
         const errMsg =
           (err as Error)?.name === 'AbortError'
             ? 'Image generation timed out. Please try again with a shorter prompt.'
-            : (err as Error)?.message || 'Yuki could not create that image.';
+            : (err as Error)?.message || 'Ruuhhhhiiii could not create that image.';
         setMessages((prev) =>
           prev.map((m) =>
             m.id === placeholderId ? { ...m, text: errMsg, isError: true } : m
@@ -1281,7 +1282,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                 ? 'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in your Wasmer app environment variables and redeploy.'
                 : response.status === 405
                 ? 'This site is still running in static-only mode (POST /api/ai/student-chat returned HTTP 405). Push the latest Anybuild config and redeploy on Wasmer so the Node.js server runs.'
-                : `Yuki could not respond right now (HTTP ${response.status}).`)
+                : `Ruuhhhhiiii could not respond right now (HTTP ${response.status}).`)
           );
         }
 
@@ -1340,7 +1341,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
 
         const finalText = cleanText.trim();
         if (!finalText) {
-          throw new Error('Yuki did not receive a reply from the AI server. Please check your GEMINI_API_KEY or try sending again.');
+          throw new Error('Ruuhhhhiiii did not receive a reply right now. Please try sending again.');
         }
         const finalYukiMsg: LocalYukiMessage = {
           id: yukiMsgId,
@@ -1633,7 +1634,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           }
 
           setIsTranscribing(true);
-          setVoiceStatusText('Yuki is typing');
+          setVoiceStatusText('Ruuhhhhiiii is typing');
 
           let transcribeTimer: number | null = null;
           try {
@@ -1787,6 +1788,10 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
   };
 
   const toggleVoiceCallMode = () => {
+    if (YUKI_LIVE_TEMPORARILY_DISABLED) {
+      showToast('Ruuhhhhiiii Live is temporarily disabled.', 'info');
+      return;
+    }
     if (voiceCallActive) {
       setVoiceCallActive(false);
       cancelRecordingNow();
@@ -1994,25 +1999,30 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
               emotion={yukiEmotion}
               audioLevel={voiceLevel}
               size="compact"
+              showOnlineDot
             />
             <div className="flex flex-col justify-center">
-              <span className="text-[17px] font-semibold tracking-tight text-slate-900 leading-tight">
-                Yuki
+              <span className="text-[16px] sm:text-[17px] font-semibold tracking-tight text-slate-900 leading-tight">
+                Ruuhhhhiiii
               </span>
-              <AnimatePresence initial={false}>
-                {!voiceCallActive && (isStreaming || isGeneratingImage || isTranscribing) && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 15 }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.18, ease: 'easeOut' }}
-                    className="overflow-hidden flex items-center gap-1 text-[11px] font-medium text-emerald-600 leading-none"
-                  >
-                    <span>typing</span>
-                    <YukiTypingDots size="xs" tone="emerald" />
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {!voiceCallActive && (
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 leading-tight mt-0.5">
+                  {isStreaming || isGeneratingImage || isTranscribing ? (
+                    <>
+                      <span>typing</span>
+                      <YukiTypingDots size="xs" tone="emerald" />
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"
+                      />
+                      <span>online</span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -2029,7 +2039,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
               <button
                 type="button"
                 onClick={() => setIsSettingsOpen((prev) => !prev)}
-                aria-label="Yuki preferences"
+                aria-label="Ruuhhhhiiii preferences"
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer ${
                   isSettingsOpen
                     ? 'bg-slate-200 text-slate-900'
@@ -2065,7 +2075,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             className="relative z-30 mx-3 sm:mx-auto sm:w-full sm:max-w-xl mt-2 rounded-2xl bg-white border border-slate-200 p-4 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.16)] space-y-3"
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-900">Yuki Preferences</span>
+              <span className="text-xs font-semibold text-slate-900">Ruuhhhhiiii Preferences</span>
               <button
                 type="button"
                 onClick={() => setIsSettingsOpen(false)}
@@ -2149,7 +2159,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                 }`}
               >
                 {autoSpeakReplies ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                Auto-speak Yuki voice
+                Auto-speak Ruuhhhhiiii voice
               </button>
             </div>
           </motion.div>
@@ -2181,15 +2191,15 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                         : 'bg-indigo-500 animate-pulse'
                     }`}
                   />
-                  {voiceStatusText && voiceStatusText !== 'Yuki is typing' ? (
+                  {voiceStatusText && voiceStatusText !== 'Ruuhhhhiiii is typing' ? (
                     <span>{voiceStatusText}</span>
                   ) : isYukiSpeaking ? (
-                    <span>Yuki is speaking</span>
+                    <span>Ruuhhhhiiii is speaking</span>
                   ) : isRecording ? (
                     <span>Listening to you</span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 text-slate-700">
-                      <span>Yuki is typing</span>
+                      <span>Ruuhhhhiiii is typing</span>
                       <YukiTypingDots size="xs" tone="indigo" />
                     </span>
                   )}
@@ -2421,7 +2431,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                                 if (isYukiSpeaking) stopYukiSpeaking();
                                 else void speakAsYuki(msg.text, msg.emotion || yukiEmotion);
                               }}
-                              aria-label="Listen to Yuki"
+                              aria-label="Listen to Ruuhhhhiiii"
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
                             >
                               {isYukiSpeaking ? (
@@ -2503,7 +2513,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                       <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse shrink-0" />
                     )}
                     <span className="text-xs font-medium text-slate-800 truncate">
-                      {isTranscribing ? 'Transcribing...' : 'Yuki hears you'}
+                      {isTranscribing ? 'Transcribing...' : 'Ruuhhhhiiii hears you'}
                     </span>
                     {isRecording && (
                       <div className="w-20 h-1.5 rounded-full bg-slate-200 overflow-hidden">
@@ -2615,10 +2625,10 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                 }}
                 placeholder={
                   imageGenMode
-                    ? 'Describe an image for Yuki...'
+                    ? 'Describe an image for Ruuhhhhiiii...'
                     : awaitingNameReply
                     ? 'Type your name...'
-                    : 'Ask Yuki'
+                    : 'Message Ruuhhhhiiii'
                 }
                 className="w-full bg-transparent resize-none px-2.5 pt-1 pb-2 text-[15px] text-slate-900 placeholder-slate-400 focus:outline-none max-h-32 leading-relaxed"
               />
@@ -2641,7 +2651,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                       setImageGenMode((prev) => !prev);
                       setAttachedFile(null);
                     }}
-                    aria-label="Create image with Yuki"
+                    aria-label="Create image with Ruuhhhhiiii"
                     title="Create image"
                     className={`h-9 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition cursor-pointer ${
                       imageGenMode
@@ -2658,7 +2668,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                   <button
                     type="button"
                     onClick={toggleMicDictation}
-                    aria-label={isRecording ? 'Stop microphone' : 'Speak to Yuki'}
+                    aria-label={isRecording ? 'Stop microphone' : 'Speak to Ruuhhhhiiii'}
                     title={isRecording ? 'Stop listening' : 'Voice input'}
                     className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
                       isRecording
@@ -2687,12 +2697,23 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                     >
                       <ArrowUp className="w-5 h-5" />
                     </button>
+                  ) : YUKI_LIVE_TEMPORARILY_DISABLED ? (
+                    <button
+                      type="button"
+                      onClick={() => showToast('Ruuhhhhiiii Live is temporarily disabled.', 'info')}
+                      aria-disabled="true"
+                      aria-label="Ruuhhhhiiii Live temporarily disabled"
+                      title="Ruuhhhhiiii Live is temporarily disabled"
+                      className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center opacity-70 cursor-not-allowed"
+                    >
+                      <AudioLines className="w-5 h-5" />
+                    </button>
                   ) : (
                     <button
                       type="button"
                       onClick={toggleVoiceCallMode}
-                      aria-label="Live with Yuki"
-                      title="Live with Yuki"
+                      aria-label="Live with Ruuhhhhiiii"
+                      title="Live with Ruuhhhhiiii"
                       className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 via-indigo-500 to-sky-500 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(37,99,235,0.35)] hover:brightness-105 transition cursor-pointer"
                     >
                       <AudioLines className="w-5 h-5" />
@@ -2725,8 +2746,15 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             >
               <div className="flex items-center justify-between pb-4">
                 <div className="flex items-center gap-2.5">
-                  <YukiLiveAvatar state="idle" emotion={yukiEmotion} size="compact" />
-                  <span className="text-base font-semibold text-slate-900">Yuki</span>
+                  <YukiLiveAvatar state="idle" emotion={yukiEmotion} size="compact" showOnlineDot />
+                  <div className="flex flex-col">
+                    <span className="text-base font-semibold text-slate-900 leading-tight">
+                      Ruuhhhhiiii
+                    </span>
+                    <span className="text-[11px] font-medium text-emerald-600 leading-tight">
+                      online
+                    </span>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -2753,7 +2781,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                   </div>
                 ) : userChats.length === 0 ? (
                   <p className="px-2 py-4 text-xs text-slate-500">
-                    Start a fresh conversation with Yuki.
+                    Start a fresh conversation with Ruuhhhhiiii.
                   </p>
                 ) : (
                   userChats.map((chat) => {

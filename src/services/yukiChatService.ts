@@ -101,7 +101,7 @@ export async function ensureYukiChatSession(params: {
 }): Promise<void> {
   const chatId = safeFirestoreId(params.chatId);
   const chatRef = doc(db, 'yukiChats', chatId);
-  const safeTitle = (params.title || 'New chat with Yuki').trim().slice(0, 115) || 'New chat with Yuki';
+  const safeTitle = (params.title || 'New chat with Ruuhhhhiiii').trim().slice(0, 115) || 'New chat with Ruuhhhhiiii';
   const safeSubject = (params.subject || 'All Subjects').trim().slice(0, 60) || 'All Subjects';
   const safePreview = (params.lastMessagePreview || '').trim().slice(0, 250);
   const safeName = (params.user.displayName || params.user.email?.split('@')[0] || 'Student')
@@ -196,7 +196,7 @@ export async function fetchUserOwnYukiChats(userId: string): Promise<YukiChatRec
         userEmail: String(data.userEmail || ''),
         userName: String(data.userName || 'Student'),
         userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : null,
-        title: String(data.title || 'Chat with Yuki'),
+        title: String(data.title || 'Chat with Ruuhhhhiiii'),
         subject: String(data.subject || 'All Subjects'),
         mode: normalizeMode(data.mode),
         messageCount: typeof data.messageCount === 'number' ? data.messageCount : 0,
@@ -257,7 +257,7 @@ export async function fetchAllUsersYukiChatsForAdmin(): Promise<YukiChatRecord[]
         userEmail: String(data.userEmail || ''),
         userName: String(data.userName || 'Student'),
         userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : null,
-        title: String(data.title || 'Chat with Yuki'),
+        title: String(data.title || 'Chat with Ruuhhhhiiii'),
         subject: String(data.subject || 'All Subjects'),
         mode: normalizeMode(data.mode),
         messageCount: typeof data.messageCount === 'number' ? data.messageCount : 0,

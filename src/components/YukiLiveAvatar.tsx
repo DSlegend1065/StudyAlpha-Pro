@@ -1,10 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import yukiLightIdleImg from '../assets/images/yuki_v2_light_idle_1796620198955.jpg';
-import yukiRomanticImg from '../assets/images/yuki_v2_romantic_1796620179624.jpg';
-import yukiHappyImg from '../assets/images/yuki_v2_happy_1796620179782.jpg';
-import yukiSadImg from '../assets/images/yuki_v2_sad_1796620181644.jpg';
-import yukiAngryImg from '../assets/images/yuki_v2_angry_1796620182060.jpg';
+
+export const YUKI_DP_URL = '/assets/aistudio/004d6c986cad99ef3aac18f88d4cc314_787fcd31.jpg';
 
 export type YukiAvatarState = 'idle' | 'listening' | 'thinking' | 'speaking';
 export type YukiEmotion = 'calm' | 'romantic' | 'happy' | 'sad' | 'angry';
@@ -14,16 +11,9 @@ interface YukiLiveAvatarProps {
   emotion?: YukiEmotion;
   audioLevel?: number;
   size?: 'live' | 'compact';
+  showOnlineDot?: boolean;
   className?: string;
 }
-
-const PORTRAIT_MAP: Record<YukiEmotion, string> = {
-  calm: yukiLightIdleImg,
-  romantic: yukiRomanticImg,
-  happy: yukiHappyImg,
-  sad: yukiSadImg,
-  angry: yukiAngryImg
-};
 
 const EMOTION_RING: Record<YukiEmotion, string> = {
   calm: 'ring-sky-400/70',
@@ -38,31 +28,10 @@ export const YukiLiveAvatar: React.FC<YukiLiveAvatarProps> = ({
   emotion = 'calm',
   audioLevel = 0,
   size = 'compact',
+  showOnlineDot = false,
   className = ''
 }) => {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
-  const [isBlinking, setIsBlinking] = useState(false);
-
-  // Natural subtle eye-blink cadence
-  useEffect(() => {
-    let blinkTimeout: number;
-    let openTimeout: number;
-    const scheduleBlink = () => {
-      const nextDelay = 3400 + Math.random() * 3400;
-      blinkTimeout = window.setTimeout(() => {
-        setIsBlinking(true);
-        openTimeout = window.setTimeout(() => {
-          setIsBlinking(false);
-          scheduleBlink();
-        }, 115);
-      }, nextDelay);
-    };
-    scheduleBlink();
-    return () => {
-      window.clearTimeout(blinkTimeout);
-      window.clearTimeout(openTimeout);
-    };
-  }, []);
 
   useEffect(() => {
     if (size !== 'live') return;
@@ -90,15 +59,25 @@ export const YukiLiveAvatar: React.FC<YukiLiveAvatarProps> = ({
 
     return (
       <div
-        aria-label="Yuki"
-        className={`relative w-9 h-9 rounded-full overflow-hidden ring-2 transition-all duration-300 shrink-0 pointer-events-none bg-[#F4F6FA] ${ringCls} ${className}`}
+        aria-label="Ruuhhhhiiii"
+        className={`relative w-9 h-9 shrink-0 pointer-events-none ${className}`}
       >
-        <img
-          src={PORTRAIT_MAP[emotion]}
-          alt="Yuki"
-          className="w-full h-full object-cover object-top scale-[1.06] transition-opacity duration-300"
-          draggable={false}
-        />
+        <div
+          className={`w-full h-full rounded-full overflow-hidden ring-2 transition-all duration-300 bg-[#F4F6FA] ${ringCls}`}
+        >
+          <img
+            src={YUKI_DP_URL}
+            alt="Ruuhhhhiiii"
+            className="w-full h-full object-cover object-[50%_24%] transition-opacity duration-300"
+            draggable={false}
+          />
+        </div>
+        {showOnlineDot && (
+          <span
+            aria-hidden="true"
+            className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white"
+          />
+        )}
       </div>
     );
   }
@@ -120,8 +99,6 @@ export const YukiLiveAvatar: React.FC<YukiLiveAvatarProps> = ({
       : emotion === 'angry'
       ? 'border-rose-400/90 shadow-[0_24px_60px_-14px_rgba(244,63,94,0.32)]'
       : 'border-white shadow-[0_24px_60px_-14px_rgba(37,99,235,0.22)]';
-
-  const emotionLayers: YukiEmotion[] = ['calm', 'romantic', 'happy', 'sad', 'angry'];
 
   return (
     <div className={`relative flex flex-col items-center justify-center select-none pointer-events-none ${className}`}>
@@ -148,28 +125,15 @@ export const YukiLiveAvatar: React.FC<YukiLiveAvatarProps> = ({
         }}
         className={`relative w-52 h-60 sm:w-60 sm:h-72 rounded-[48px] overflow-hidden border-[3px] bg-[#F4F6FA] transition-[border-color,box-shadow] duration-500 ${emotionBorder}`}
       >
-        {emotionLayers.map((emoKey) => {
-          const isVisible = emotion === emoKey;
-          return (
-            <img
-              key={emoKey}
-              src={PORTRAIT_MAP[emoKey]}
-              alt={isVisible ? 'Yuki' : ''}
-              aria-hidden={!isVisible}
-              draggable={false}
-              className="absolute inset-0 w-full h-full object-cover object-top transition-all duration-350 ease-out"
-              style={{
-                opacity: isVisible ? 1 : 0,
-                transform: isVisible
-                  ? `scale(${1.04 + (state === 'speaking' ? clampedAudio * 0.025 : 0)}) translateY(${
-                      isBlinking ? 1 : 0
-                    }px)`
-                  : 'scale(1.07)',
-                filter: isBlinking && isVisible ? 'brightness(0.96)' : 'brightness(1)'
-              }}
-            />
-          );
-        })}
+        <img
+          src={YUKI_DP_URL}
+          alt="Ruuhhhhiiii"
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-cover object-[50%_24%] transition-all duration-300 ease-out"
+          style={{
+            transform: `scale(${1.02 + (state === 'speaking' ? clampedAudio * 0.025 : 0)})`
+          }}
+        />
       </motion.div>
     </div>
   );
