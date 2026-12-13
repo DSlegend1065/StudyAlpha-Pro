@@ -326,6 +326,12 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [playInitialFolderPop, effectiveBatchView]);
 
   useEffect(() => {
+    if (effectiveBatchView !== 'abhay_26' && ntCourseTab === 'timetable') {
+      setNtCourseTab('content');
+    }
+  }, [effectiveBatchView, ntCourseTab]);
+
+  useEffect(() => {
     if (!pwKeyCodeRequired && isPwKeyModalOpen) {
       const target = pendingPwUnlockTarget;
       setIsPwKeyModalOpen(false);
@@ -1664,7 +1670,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
                   </div>
 
-                  {/* Official Next Toppers Course Tabs (Description | Content | Time Table) */}
+                  {/* Official Next Toppers Course Tabs (Abhay: Description | Content | Time Table; Aarambh: Description | Content) */}
                   <NextToppersBatchCourseTabs
                     batchId={effectiveBatchView}
                     batchTitle={activeParentBatchMeta?.title || 'Batch'}
@@ -1672,8 +1678,16 @@ export const HomePage: React.FC<HomePageProps> = ({
                     subjects={batchSubjectList}
                     totalLectures={totalBatchLectures}
                     totalDocs={totalBatchDocs}
-                    activeTab={ntCourseTab}
+                    activeTab={
+                      effectiveBatchView !== 'abhay_26' && ntCourseTab === 'timetable'
+                        ? 'content'
+                        : ntCourseTab
+                    }
                     onTabChange={(nextTab) => {
+                      if (effectiveBatchView !== 'abhay_26' && nextTab === 'timetable') {
+                        setNtCourseTab('content');
+                        return;
+                      }
                       setNtCourseTab(nextTab);
                       playSound('click', soundEnabled);
                     }}

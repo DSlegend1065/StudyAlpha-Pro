@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { EXTRA_BATCH_DPS } from '../data/initialData';
 import { ProgressiveFolderImage } from './ProgressiveFolderImage';
+import abhayTimeTableMain from '../assets/images/abhay_time_table_main.jpg';
+import abhayWeeklyPlanner from '../assets/images/abhay_weekly_planner.jpg';
 
 export type NextToppersCourseTab = 'description' | 'content' | 'timetable';
 
@@ -18,35 +20,29 @@ interface NextToppersBatchCourseTabsProps {
   contentSlot: React.ReactNode;
 }
 
-type WeekDay =
-  | 'Monday'
-  | 'Tuesday'
-  | 'Wednesday'
-  | 'Thursday'
-  | 'Friday'
-  | 'Saturday'
-  | 'Sunday';
-
-const WEEK_DAYS: WeekDay[] = [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-  'Sunday'
-];
-
-const MONDAY_TIMETABLE_IMAGES: Array<{ id: string; src: string; alt: string }> = [
+const TIMETABLE_IMAGES: Array<{
+  id: string;
+  src: string;
+  fallbackSrc: string;
+  alt: string;
+  width: number;
+  height: number;
+}> = [
   {
     id: 'tt-1',
-    src: '/assets/aistudio/1213367_161_Harshita_time_table_9___10__2__8f060fe5.jpg',
-    alt: 'Abhay Class 10th Time Table'
+    src: abhayTimeTableMain,
+    fallbackSrc: '/assets/aistudio/1213367_161_Harshita_time_table_9___10__2__8f060fe5.jpg',
+    alt: 'Abhay Class 10th Time Table',
+    width: 1600,
+    height: 1600
   },
   {
     id: 'tt-2',
-    src: '/assets/aistudio/2142529_161_Harshita_time_table_9___10__3__f7b458d6.jpg',
-    alt: 'Abhay Class 10th Weekly Planner'
+    src: abhayWeeklyPlanner,
+    fallbackSrc: '/assets/aistudio/2142529_161_Harshita_time_table_9___10__3__f7b458d6.jpg',
+    alt: 'Abhay Class 10th Weekly Planner',
+    width: 1600,
+    height: 1600
   }
 ];
 
@@ -82,8 +78,17 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
   contentSlot
 }) => {
   const isAbhay = batchId.toLowerCase().includes('abhay');
-  const [selectedDay, setSelectedDay] = useState<WeekDay>('Monday');
-  const [zoomedImage, setZoomedImage] = useState<{ src: string; alt: string } | null>(null);
+  const supportsTimetable = isAbhay;
+  const effectiveActiveTab: NextToppersCourseTab =
+    !supportsTimetable && activeTab === 'timetable' ? 'content' : activeTab;
+
+  const [zoomedImage, setZoomedImage] = useState<{
+    src: string;
+    fallbackSrc: string;
+    alt: string;
+    width: number;
+    height: number;
+  } | null>(null);
 
   const courseDisplayTitle = isAbhay
     ? '10TH Abhay Batch 2027 (Without Brahmastra)'
@@ -95,23 +100,30 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
 
   const descriptionLines = isAbhay ? ABHAY_DESCRIPTION_LINES : AARAMBH_DESCRIPTION_LINES;
 
+  const tabItems: ReadonlyArray<{ id: NextToppersCourseTab; label: string }> = supportsTimetable
+    ? [
+        { id: 'description', label: 'Description' },
+        { id: 'content', label: 'Content' },
+        { id: 'timetable', label: 'Time Table' }
+      ]
+    : [
+        { id: 'description', label: 'Description' },
+        { id: 'content', label: 'Content' }
+      ];
+
   return (
     <div className="space-y-4 text-[#111827]">
-      {/* Clean Official Next Toppers Tab Bar (Description | Content | Time Table) */}
+      {/* Clean Official Next Toppers Tab Bar (Abhay: Description | Content | Time Table; Aarambh: Description | Content) */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div
           role="tablist"
           aria-label="Course sections"
-          className="grid grid-cols-3 sm:inline-flex items-center sm:gap-8 px-2 sm:px-6 w-full sm:w-auto"
+          className={`grid ${
+            supportsTimetable ? 'grid-cols-3' : 'grid-cols-2'
+          } sm:inline-flex items-center sm:gap-8 px-2 sm:px-6 w-full sm:w-auto`}
         >
-          {(
-            [
-              { id: 'description', label: 'Description' },
-              { id: 'content', label: 'Content' },
-              { id: 'timetable', label: 'Time Table' }
-            ] as const
-          ).map((tab) => {
-            const isActive = activeTab === tab.id;
+          {tabItems.map((tab) => {
+            const isActive = effectiveActiveTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -137,10 +149,10 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
       </div>
 
       {/* TAB: CONTENT */}
-      {activeTab === 'content' && <div className="space-y-4">{contentSlot}</div>}
+      {effectiveActiveTab === 'content' && <div className="space-y-4">{contentSlot}</div>}
 
       {/* TAB: DESCRIPTION (Pure Official Plain Text + Course Banner Only — Zero Emojis, Zero Clutter) */}
-      {activeTab === 'description' && (
+      {effectiveActiveTab === 'description' && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="w-full max-w-2xl mx-auto pt-4 sm:pt-6 px-4 sm:px-6">
             <div className="aspect-[16/9] w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
@@ -177,56 +189,41 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
         </div>
       )}
 
-      {/* TAB: TIME TABLE (Monday Shows ONLY the Two Clean Timetable Images — Zero Extra Text Boxes) */}
-      {activeTab === 'timetable' && (
-        <div className="space-y-4">
-          {/* Day Selector Tabs */}
-          <div className="bg-white border border-slate-200 rounded-xl p-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-            {WEEK_DAYS.map((day) => {
-              const active = selectedDay === day;
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  onClick={() => setSelectedDay(day)}
-                  className={`no-liquid inline-flex items-center justify-center h-9 px-4 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#00A884] text-white'
-                      : 'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  {day}
-                </button>
-              );
-            })}
-          </div>
-
-          {selectedDay === 'Monday' ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {MONDAY_TIMETABLE_IMAGES.map((img) => (
-                <button
-                  key={img.id}
-                  type="button"
-                  onClick={() => setZoomedImage({ src: img.src, alt: img.alt })}
-                  className="no-liquid block w-full bg-[#120305] border border-slate-200 rounded-xl overflow-hidden hover:border-[#00A884] transition-colors cursor-zoom-in p-0"
-                >
-                  <img
-                    src={img.src}
-                    alt={img.alt}
-                    width={1600}
-                    height={1600}
-                    loading="eager"
-                    decoding="sync"
-                    className="w-full h-auto block object-contain bg-[#120305] [image-rendering:high-quality]"
-                  />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="bg-white border border-slate-200 rounded-xl py-14 px-6 text-center">
-              <p className="text-sm font-medium text-slate-500">No schedule available</p>
-            </div>
-          )}
+      {/* TAB: TIME TABLE (Abhay Batch 2027 Only — Shows ONLY the Two Timetable Images) */}
+      {supportsTimetable && effectiveActiveTab === 'timetable' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {TIMETABLE_IMAGES.map((img) => (
+            <button
+              key={img.id}
+              type="button"
+              onClick={() =>
+                setZoomedImage({
+                  src: img.src,
+                  fallbackSrc: img.fallbackSrc,
+                  alt: img.alt,
+                  width: img.width,
+                  height: img.height
+                })
+              }
+              className="no-liquid block w-full bg-[#120305] border border-slate-200 rounded-xl overflow-hidden hover:border-[#00A884] transition-colors cursor-zoom-in p-0"
+            >
+              <img
+                src={img.src}
+                alt={img.alt}
+                width={img.width}
+                height={img.height}
+                loading="eager"
+                decoding="sync"
+                onError={(e) => {
+                  const target = e.currentTarget;
+                  if (target.dataset.fallbackApplied === '1') return;
+                  target.dataset.fallbackApplied = '1';
+                  target.src = img.fallbackSrc;
+                }}
+                className="w-full h-auto block object-contain bg-[#120305]"
+              />
+            </button>
+          ))}
         </div>
       )}
 
@@ -250,12 +247,18 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
           <img
             src={zoomedImage.src}
             alt={zoomedImage.alt}
-            width={1600}
-            height={1600}
+            width={zoomedImage.width}
+            height={zoomedImage.height}
             loading="eager"
             decoding="sync"
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (target.dataset.fallbackApplied === '1') return;
+              target.dataset.fallbackApplied = '1';
+              target.src = zoomedImage.fallbackSrc;
+            }}
             onClick={(e) => e.stopPropagation()}
-            className="max-w-[96vw] max-h-[94vh] w-auto h-auto rounded-lg bg-[#120305] shadow-2xl object-contain [image-rendering:high-quality]"
+            className="max-w-[96vw] max-h-[94vh] w-auto h-auto rounded-lg bg-[#120305] shadow-2xl object-contain"
           />
         </div>
       )}
