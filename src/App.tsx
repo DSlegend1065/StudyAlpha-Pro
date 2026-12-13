@@ -56,12 +56,7 @@ function readCachedNavTree(): CachedNavTreeState {
     const parsed = JSON.parse(raw) as CachedNavTreeState;
     const rawView = (parsed.homeView || '').toLowerCase();
     const rawSub = (parsed.selectedSubjectId || '').toLowerCase();
-    if (
-      rawView === 'udaan_10' ||
-      rawView === 'project_45' ||
-      rawSub.startsWith('udaan_') ||
-      rawSub.startsWith('p45_')
-    ) {
+    if (rawView === 'udaan_10' || rawSub.startsWith('udaan_')) {
       return {
         ...parsed,
         homeView: 'pw',

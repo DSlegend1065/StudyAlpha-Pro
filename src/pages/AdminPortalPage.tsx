@@ -313,6 +313,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
     signInWithGoogle,
     saProKeyCodeRequired,
     setSaProKeyCodeRequired,
+    pwKeyCodeRequired,
+    setPwKeyCodeRequired,
     lightsOutEnabled,
     setLightsOutEnabled,
     customFolders,
@@ -374,6 +376,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
   const [isClearingToday, setIsClearingToday] = useState(false);
   const [confirmClearToday, setConfirmClearToday] = useState(false);
   const [isTogglingSaProKey, setIsTogglingSaProKey] = useState(false);
+  const [isTogglingPwKey, setIsTogglingPwKey] = useState(false);
   const [isTogglingLightsOut, setIsTogglingLightsOut] = useState(false);
 
   const handleQuickToggleSaProKey = async () => {
@@ -388,8 +391,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
         triggerHaptic('medium', hapticsEnabled);
         showToast(
           nextValue
-            ? 'Live SA-PRO keycode requirement is now ON.'
-            : 'Live SA-PRO keycode requirement is now OFF (SA-PRO only).',
+            ? 'Live SA-PRO (Next Toppers) keycode requirement is now ON.'
+            : 'Live SA-PRO (Next Toppers) keycode requirement is now OFF.',
           'success'
         );
       } else {
@@ -399,6 +402,32 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       showToast('Could not update SA-PRO keycode setting.', 'error');
     } finally {
       setIsTogglingSaProKey(false);
+    }
+  };
+
+  const handleQuickTogglePwKey = async () => {
+    if (isTogglingPwKey) return;
+    const nextValue = !pwKeyCodeRequired;
+    setIsTogglingPwKey(true);
+    playSound('click', soundEnabled);
+    try {
+      const res = await setPwKeyCodeRequired(nextValue);
+      if (res.ok) {
+        playSound('success', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        showToast(
+          nextValue
+            ? 'Live PW (Physics Wallah) keycode requirement is now ON.'
+            : 'Live PW (Physics Wallah) keycode requirement is now OFF.',
+          'success'
+        );
+      } else {
+        showToast(res.error || 'Could not update PW keycode setting.', 'error');
+      }
+    } catch {
+      showToast('Could not update PW keycode setting.', 'error');
+    } finally {
+      setIsTogglingPwKey(false);
     }
   };
 
@@ -1536,7 +1565,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs sm:text-sm font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
-                  Live SA-PRO Keycode
+                  Live SA-PRO Keycode (Next Toppers)
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1549,7 +1578,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                 </span>
               </div>
               <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-medium truncate">
-                Controls SA-PRO access key prompt live across all devices.
+                Controls 20,000 SA-PRO keycodes live for Next Toppers &amp; general batches.
               </p>
             </div>
           </div>
@@ -1576,6 +1605,67 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
               <span
                 className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
                   saProKeyCodeRequired ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+
+        {/* Live PW (Physics Wallah · Project 45) Keycode Quick Control Strip */}
+        <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-8 h-8 rounded-[12px] flex items-center justify-center shrink-0 text-white ${
+                pwKeyCodeRequired
+                  ? 'bg-gradient-to-br from-indigo-500 to-violet-600'
+                  : 'bg-gradient-to-br from-amber-500 to-orange-500'
+              }`}
+            >
+              <Key className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs sm:text-sm font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                  Live PW Keycode (Physics Wallah)
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    pwKeyCodeRequired
+                      ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {pwKeyCodeRequired ? 'Required (ON)' : 'Bypassed (OFF)'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#5A6275] dark:text-[#9AA3B8] font-medium truncate">
+                Controls Project 45 &amp; PW batches independently using the same 20,000 SA-PRO keycodes.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={pwKeyCodeRequired}
+            aria-label="Toggle live PW keycode requirement"
+            disabled={isTogglingPwKey}
+            onClick={handleQuickTogglePwKey}
+            className="no-liquid inline-flex items-center gap-2.5 self-start sm:self-center shrink-0 px-3 py-1.5 rounded-full liquid-acrylic-tile cursor-pointer disabled:opacity-60"
+          >
+            <span className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+              {isTogglingPwKey ? 'Syncing...' : pwKeyCodeRequired ? 'ON' : 'OFF'}
+            </span>
+            <span
+              className={`relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                pwKeyCodeRequired
+                  ? 'bg-indigo-500'
+                  : 'bg-slate-400/75 dark:bg-slate-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                  pwKeyCodeRequired ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </span>

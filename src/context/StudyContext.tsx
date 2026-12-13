@@ -78,6 +78,12 @@ import {
   saveSaProKeyCodeRequirement
 } from '../services/saProKeyCodeConfigService';
 import {
+  PwKeyCodeConfig,
+  getCachedPwKeyCodeConfig,
+  subscribeToPwKeyCodeConfig,
+  savePwKeyCodeRequirement
+} from '../services/pwKeyCodeConfigService';
+import {
   LightsOutConfig,
   getCachedLightsOutConfig,
   subscribeToLightsOutConfig,
@@ -171,6 +177,9 @@ interface StudyContextType {
   saProKeyCodeRequired: boolean;
   saProKeyCodeConfig: SaProKeyCodeConfig;
   setSaProKeyCodeRequired: (required: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
+  pwKeyCodeRequired: boolean;
+  pwKeyCodeConfig: PwKeyCodeConfig;
+  setPwKeyCodeRequired: (required: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
   lightsOutEnabled: boolean;
   lightsOutConfig: LightsOutConfig;
   setLightsOutEnabled: (enabled: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
@@ -803,6 +812,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [saProKeyCodeConfig, setSaProKeyCodeConfig] = useState<SaProKeyCodeConfig>(() =>
     getCachedSaProKeyCodeConfig()
   );
+  const [pwKeyCodeConfig, setPwKeyCodeConfig] = useState<PwKeyCodeConfig>(() =>
+    getCachedPwKeyCodeConfig()
+  );
   const [lightsOutConfig, setLightsOutConfig] = useState<LightsOutConfig>(() =>
     getCachedLightsOutConfig()
   );
@@ -820,6 +832,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     const unsub = subscribeToSaProKeyCodeConfig((nextConfig) => {
       setSaProKeyCodeConfig(nextConfig);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeToPwKeyCodeConfig((nextConfig) => {
+      setPwKeyCodeConfig(nextConfig);
     });
     return () => unsub();
   }, []);
@@ -2598,6 +2617,31 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [isAdmin, authUser?.displayName, authUser?.email]
   );
 
+  const setPwKeyCodeRequired = useCallback(
+    async (
+      required: boolean
+    ): Promise<{ ok: boolean; syncedCloud: boolean; error?: string }> => {
+      if (!isAdmin) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          error: 'Only verified admins can change the live PW keycode setting.'
+        };
+      }
+      const updater = authUser?.displayName || authUser?.email || 'Admin';
+      const result = await savePwKeyCodeRequirement(required, updater);
+      if (result.ok) {
+        setPwKeyCodeConfig(result.config);
+      }
+      return {
+        ok: result.ok,
+        syncedCloud: result.syncedCloud,
+        error: result.error
+      };
+    },
+    [isAdmin, authUser?.displayName, authUser?.email]
+  );
+
   const setLightsOutEnabled = useCallback(
     async (
       enabled: boolean
@@ -2896,6 +2940,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       saProKeyCodeRequired: saProKeyCodeConfig.requireSaProKeyCode,
       saProKeyCodeConfig,
       setSaProKeyCodeRequired,
+      pwKeyCodeRequired: pwKeyCodeConfig.requirePwKeyCode,
+      pwKeyCodeConfig,
+      setPwKeyCodeRequired,
       lightsOutEnabled: lightsOutConfig.enabled,
       lightsOutConfig,
       setLightsOutEnabled,
@@ -2971,6 +3018,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateStreamWorkerBaseUrl,
       saProKeyCodeConfig,
       setSaProKeyCodeRequired,
+      pwKeyCodeConfig,
+      setPwKeyCodeRequired,
       lightsOutConfig,
       setLightsOutEnabled,
       driveAccessToken,

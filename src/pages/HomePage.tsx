@@ -20,8 +20,7 @@ import {
   GraduationCap,
   X,
   BookmarkCheck,
-  BookmarkPlus,
-  Check
+  BookmarkPlus
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
@@ -39,6 +38,8 @@ import {
   saveNavLevelScrollPosition,
   restoreNavLevelScrollPosition
 } from '../App';
+import { DeviceAccessKeyModal } from '../components/DeviceAccessKeyModal';
+import { isDeviceVerified } from '../utils/deviceKeyVerification';
 
 export type BatchViewId =
   | 'root'
@@ -66,11 +67,7 @@ interface SubBatchCardItem {
   languageTag?: string;
   subtitleLine1?: string;
   subtitleLine2?: string;
-  externalUrl?: string;
 }
-
-const PROJECT_45_EXTERNAL_URL =
-  'https://vidcloud.eu.org/#BatchDetails/batch/6b0164724ccb8d05f6644d1d';
 
 
 const CATEGORY_TABS = [
@@ -159,6 +156,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     openFolderWithLoading,
     uiMode,
     isAdmin,
+    pwKeyCodeRequired,
     customFolders,
     folderDpOverrides,
     showToast
@@ -181,6 +179,11 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [ntBatchTab, setNtBatchTab] = useState<'all' | 'my'>('all');
   const [ntCourseTab, setNtCourseTab] = useState<NextToppersCourseTab>('content');
+  const [isPwKeyModalOpen, setIsPwKeyModalOpen] = useState<boolean>(false);
+  const [pendingPwUnlockTarget, setPendingPwUnlockTarget] = useState<{
+    id: BatchViewId;
+    title: string;
+  } | null>(null);
   const [enrolledNtBatches, setEnrolledNtBatches] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('sapro_nt_enrolled_batches_v1');
@@ -286,7 +289,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [customFolders, folderDpOverrides]);
 
   const effectiveBatchView: BatchViewId = useMemo(() => {
-    if (currentView === 'udaan_10' || currentView === 'project_45') return 'pw';
+    if (currentView === 'udaan_10') return 'pw';
     if (currentView !== 'root') return currentView;
     if (!selectedSubjectId) return 'root';
     if (selectedSubjectId === 'mps_works' || selectedSubjectId === 'mps') return 'mps';
@@ -298,9 +301,8 @@ export const HomePage: React.FC<HomePageProps> = ({
       return selectedSubjectId;
     }
 
-    if (selectedSubjectId.startsWith('udaan_') || selectedSubjectId.startsWith('p45_')) {
-      return 'pw';
-    }
+    if (selectedSubjectId.startsWith('udaan_')) return 'pw';
+    if (selectedSubjectId.startsWith('p45_')) return 'project_45';
     if (selectedSubjectId.startsWith('abhay_')) return 'abhay_26';
 
     const matchingCustomFolder = customFolders.find((f) => f.id === selectedSubjectId);
@@ -322,6 +324,17 @@ export const HomePage: React.FC<HomePageProps> = ({
     }, 1100);
     return () => window.clearTimeout(timer);
   }, [playInitialFolderPop, effectiveBatchView]);
+
+  useEffect(() => {
+    if (!pwKeyCodeRequired && isPwKeyModalOpen) {
+      const target = pendingPwUnlockTarget;
+      setIsPwKeyModalOpen(false);
+      setPendingPwUnlockTarget(null);
+      if (target?.id) {
+        handleOpenBatch(target.id);
+      }
+    }
+  }, [pwKeyCodeRequired, isPwKeyModalOpen, pendingPwUnlockTarget]);
 
   const activeParentBatchMeta = useMemo(() => {
     const getDp = (id: string, fallback: string) => folderDpOverrides[id] || fallback;
@@ -491,8 +504,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           image: folderDpOverrides['project_45'] || EXTRA_BATCH_DPS.project_45,
           languageTag: 'Hinglish',
           subtitleLine1: 'Complete Batch Lectures & Notes',
-          subtitleLine2: 'Full Access • Watch Anytime',
-          externalUrl: PROJECT_45_EXTERNAL_URL
+          subtitleLine2: 'Full Access • Watch Anytime'
         },
         ...pwCustomSubBatches
       ];
@@ -586,16 +598,24 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const handleOpenBatch = (batch: BatchViewId) => {
     if (batch === 'root' || batch === 'udaan_10') return;
-    if (batch === 'project_45') {
+    const isPwBatchTarget =
+      batch === 'project_45' ||
+      effectiveBatchView === 'pw' ||
+      customFolders.some(
+        (f) => f.id === batch && (f.parentId || '').trim().toLowerCase() === 'pw'
+      );
+    if (isPwBatchTarget && !isAdmin && pwKeyCodeRequired && !isDeviceVerified()) {
+      const folderTitle =
+        batch === 'project_45'
+          ? 'PROJECT 45 CLASS 10TH 2027'
+          : customFolders.find((f) => f.id === batch)?.title || 'Physics Wallah Batch';
       playSound('click', soundEnabled);
       triggerHaptic('light', hapticsEnabled);
-      const link = document.createElement('a');
-      link.href = PROJECT_45_EXTERNAL_URL;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      setPendingPwUnlockTarget({
+        id: batch,
+        title: `Physics Wallah · ${folderTitle}`
+      });
+      setIsPwKeyModalOpen(true);
       return;
     }
     if (batch === 'aarambh' || batch === 'abhay_26') {
@@ -893,48 +913,21 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               {/* Action Button: Study Now */}
               <div className="pt-1">
-                {sb.externalUrl ? (
-                  <span className={ctaClassName}>
-                    <GraduationCap className="w-4 h-4 shrink-0" />
-                    <span>Study Now</span>
-                    <ArrowUpRight className="w-4 h-4 shrink-0" />
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleOpenBatch(sb.id);
-                    }}
-                    className={ctaClassName}
-                  >
-                    <GraduationCap className="w-4 h-4 shrink-0" />
-                    <span>Study Now</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenBatch(sb.id);
+                  }}
+                  className={ctaClassName}
+                >
+                  <GraduationCap className="w-4 h-4 shrink-0" />
+                  <span>Study Now</span>
+                </button>
               </div>
             </div>
           </>
         );
-
-        if (sb.externalUrl) {
-          return (
-            <motion.a
-              key={sb.id}
-              {...getFolderPopMotion(idx)}
-              href={sb.externalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => {
-                playSound('click', soundEnabled);
-                triggerHaptic('light', hapticsEnabled);
-              }}
-              className={`${cardClassName} no-underline`}
-            >
-              {cardBody}
-            </motion.a>
-          );
-        }
 
         return (
           <motion.div
@@ -1948,6 +1941,34 @@ export const HomePage: React.FC<HomePageProps> = ({
             </motion.div>
           )}
       </div>
+
+      {!isAdmin && (
+        <DeviceAccessKeyModal
+          isOpen={isPwKeyModalOpen}
+          onClose={() => {
+            setIsPwKeyModalOpen(false);
+            setPendingPwUnlockTarget(null);
+          }}
+          onSuccess={() => {
+            const target = pendingPwUnlockTarget;
+            setIsPwKeyModalOpen(false);
+            setPendingPwUnlockTarget(null);
+            if (target?.id) {
+              showToast('Keycode verified! Unlocking batch...', 'success');
+              const batchId = target.id;
+              openFolderWithLoading(() => {
+                setSearchQuery('');
+                setSelectedCategory('All (Class 10th)');
+                setCurrentView(batchId);
+                setSelectedSubjectId(null);
+                setSelectedSubFolderId(null);
+                window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+              });
+            }
+          }}
+          targetTitle={pendingPwUnlockTarget?.title}
+        />
+      )}
     </div>
   );
 };

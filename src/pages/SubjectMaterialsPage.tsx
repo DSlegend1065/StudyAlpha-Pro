@@ -117,6 +117,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     deleteStudyMaterial,
     isAdmin,
     saProKeyCodeRequired,
+    pwKeyCodeRequired,
     soundEnabled,
     hapticsEnabled,
     showToast,
@@ -138,17 +139,6 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   useEffect(() => {
     setVisibleCount(24);
   }, [selectedSubFolderId, selectedSubjectId, selectedChapter, localSearch]);
-
-  // If an admin turns OFF the live SA-PRO keycode requirement while the SA-PRO prompt is open, unlock immediately
-  useEffect(() => {
-    if (!saProKeyCodeRequired && isDeviceKeyModalOpen) {
-      setIsDeviceKeyModalOpen(false);
-      if (pendingMaterial) {
-        setActivePreviewMaterial(pendingMaterial);
-        setPendingMaterial(null);
-      }
-    }
-  }, [saProKeyCodeRequired, isDeviceKeyModalOpen, pendingMaterial, setActivePreviewMaterial]);
 
   const normalizeSubjectId = (rawId: string | undefined | null): string => {
     const clean = (rawId || '')
@@ -192,6 +182,45 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
   const safeSubjectId = subject?.id || '';
   const isMpsSubject = safeSubjectId === 'mps_works' || safeSubjectId === 'mps';
+  const isPwBatchSubject = useMemo(() => {
+    const bLower = (activeBatchId || '').trim().toLowerCase();
+    if (bLower === 'pw' || bLower === 'project_45' || bLower === 'udaan_10') return true;
+    const sLower = safeSubjectId.trim().toLowerCase();
+    if (
+      sLower === 'pw' ||
+      sLower === 'project_45' ||
+      sLower === 'udaan_10' ||
+      sLower.startsWith('p45_') ||
+      sLower.startsWith('udaan_')
+    ) {
+      return true;
+    }
+    const visited = new Set<string>();
+    let cursor = sLower;
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor);
+      const cf = customFolders.find((f) => f.id.toLowerCase() === cursor);
+      if (!cf) break;
+      const pLower = (cf.parentId || '').trim().toLowerCase();
+      if (pLower === 'pw' || pLower === 'project_45' || pLower === 'udaan_10') return true;
+      cursor = pLower;
+    }
+    return false;
+  }, [activeBatchId, safeSubjectId, customFolders]);
+
+  const activeKeyCodeRequired = isPwBatchSubject ? pwKeyCodeRequired : saProKeyCodeRequired;
+
+  // If an admin turns OFF the active keycode requirement while the prompt is open, unlock immediately
+  useEffect(() => {
+    if (!activeKeyCodeRequired && isDeviceKeyModalOpen) {
+      setIsDeviceKeyModalOpen(false);
+      if (pendingMaterial) {
+        setActivePreviewMaterial(pendingMaterial);
+        setPendingMaterial(null);
+      }
+    }
+  }, [activeKeyCodeRequired, isDeviceKeyModalOpen, pendingMaterial, setActivePreviewMaterial]);
+
   const isAarambhBatchSubject =
     activeBatchId === 'aarambh' ||
     (!activeBatchId && AARAMBH_BATCH_SUBJECT_IDS.has(safeSubjectId.toLowerCase()));
@@ -392,7 +421,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     if (
       !isAdmin &&
       !isOldUi &&
-      saProKeyCodeRequired &&
+      activeKeyCodeRequired &&
       !isYouTubeMaterial(normalizedMat) &&
       !isDeviceVerified()
     ) {

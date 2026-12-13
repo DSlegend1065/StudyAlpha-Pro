@@ -51,8 +51,16 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
   hapticsEnabled,
   showToast
 }) => {
-  const { saProKeyCodeRequired, saProKeyCodeConfig, setSaProKeyCodeRequired } = useStudy();
+  const {
+    saProKeyCodeRequired,
+    saProKeyCodeConfig,
+    setSaProKeyCodeRequired,
+    pwKeyCodeRequired,
+    pwKeyCodeConfig,
+    setPwKeyCodeRequired
+  } = useStudy();
   const [isTogglingSaProKey, setIsTogglingSaProKey] = useState(false);
+  const [isTogglingPwKey, setIsTogglingPwKey] = useState(false);
 
   const [allAdminKeysCache, setAllAdminKeysCache] = useState<Record<string, KeyRecordData>>(
     () => buildCanonicalKeysMap()
@@ -79,11 +87,11 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
         showToast(
           nextValue
             ? res.syncedCloud
-              ? 'Live SA-PRO keycode requirement turned ON for all users.'
-              : 'SA-PRO keycode turned ON locally (will sync when online).'
+              ? 'Live SA-PRO (Next Toppers) keycode requirement turned ON for all users.'
+              : 'SA-PRO (Next Toppers) keycode turned ON locally (will sync when online).'
             : res.syncedCloud
-            ? 'Live SA-PRO keycode requirement turned OFF — students can open SA-PRO materials without a keycode.'
-            : 'SA-PRO keycode turned OFF locally (will sync when online).',
+            ? 'Live SA-PRO (Next Toppers) keycode requirement turned OFF — students can open Next Toppers materials without a keycode.'
+            : 'SA-PRO (Next Toppers) keycode turned OFF locally (will sync when online).',
           'success'
         );
       } else {
@@ -93,6 +101,36 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
       showToast('Could not update SA-PRO keycode setting.', 'error');
     } finally {
       setIsTogglingSaProKey(false);
+    }
+  };
+
+  const handleTogglePwKeyRequirement = async () => {
+    if (isTogglingPwKey) return;
+    const nextValue = !pwKeyCodeRequired;
+    setIsTogglingPwKey(true);
+    playSound('click', soundEnabled);
+    try {
+      const res = await setPwKeyCodeRequired(nextValue);
+      if (res.ok) {
+        playSound('success', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        showToast(
+          nextValue
+            ? res.syncedCloud
+              ? 'Live PW (Physics Wallah) keycode requirement turned ON — Project 45 & PW batches require a keycode.'
+              : 'PW keycode turned ON locally (will sync when online).'
+            : res.syncedCloud
+            ? 'Live PW (Physics Wallah) keycode requirement turned OFF — Project 45 & PW batches open freely.'
+            : 'PW keycode turned OFF locally (will sync when online).',
+          'success'
+        );
+      } else {
+        showToast(res.error || 'Could not update PW keycode setting.', 'error');
+      }
+    } catch {
+      showToast('Could not update PW keycode setting.', 'error');
+    } finally {
+      setIsTogglingPwKey(false);
     }
   };
 
@@ -238,7 +276,7 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
-                  Live SA-PRO Keycode Requirement
+                  Live SA-PRO Keycode (Next Toppers)
                 </h2>
                 <span
                   className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
@@ -252,11 +290,11 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               </div>
               <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-1 leading-relaxed">
                 {saProKeyCodeRequired
-                  ? 'Students must verify an SA-PRO keycode before opening Study Alpha Pro materials. Turn OFF to let students access SA-PRO content directly.'
-                  : 'SA-PRO keycode verification is currently paused live. Students can open Study Alpha Pro materials without entering a keycode.'}
+                  ? 'Students must verify an SA-PRO keycode before opening Next Toppers & general batches. Turn OFF to let students access Next Toppers without a keycode.'
+                  : 'Next Toppers keycode verification is currently paused live. Students can open Next Toppers materials without entering a keycode.'}
               </p>
               <p className="text-[11px] text-[#5A6275]/90 dark:text-[#9AA3B8]/90 font-semibold mt-1.5">
-                Only SA-PRO keycodes are affected — Admin Portal codes remain unchanged.
+                Independent from PW (Physics Wallah) toggle · Uses the 20,000 SA-PRO keycodes below.
                 {saProKeyCodeConfig.updatedAtMs > 0 && (
                   <>
                     {' · '}Updated {new Date(saProKeyCodeConfig.updatedAtMs).toLocaleString()}
@@ -286,6 +324,77 @@ export const AdminKeysPanel: React.FC<AdminKeysPanelProps> = ({
               <span
                 className={`inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 ${
                   saProKeyCodeRequired ? 'translate-x-6' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 0B. Live PW Keycode Requirement Toggle (Physics Wallah · Project 45) */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px] text-white shadow-sm transition-colors ${
+                pwKeyCodeRequired
+                  ? 'bg-gradient-to-br from-indigo-500 to-violet-600'
+                  : 'bg-gradient-to-br from-amber-500 to-orange-500'
+              }`}
+            >
+              <Key className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                  Live PW Keycode Requirement (Physics Wallah)
+                </h2>
+                <span
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                    pwKeyCodeRequired
+                      ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {pwKeyCodeRequired ? 'ON · Key Required' : 'OFF · Open Access'}
+                </span>
+              </div>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-1 leading-relaxed">
+                {pwKeyCodeRequired
+                  ? 'Students can open the PW folder, and clicking Project 45 (or any PW batch) requires a verified keycode before opening.'
+                  : 'PW keycode verification is currently paused live. Students can open Project 45 & PW batches directly without entering a keycode.'}
+              </p>
+              <p className="text-[11px] text-[#5A6275]/90 dark:text-[#9AA3B8]/90 font-semibold mt-1.5">
+                Independent from Next Toppers toggle · Shares the exact same 20,000 SA-PRO keycodes below.
+                {pwKeyCodeConfig.updatedAtMs > 0 && (
+                  <>
+                    {' · '}Updated {new Date(pwKeyCodeConfig.updatedAtMs).toLocaleString()}
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 self-start sm:self-center shrink-0">
+            <span className="text-xs font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+              {isTogglingPwKey ? 'Saving...' : pwKeyCodeRequired ? 'ON' : 'OFF'}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pwKeyCodeRequired}
+              aria-label="Toggle live PW keycode requirement"
+              disabled={isTogglingPwKey}
+              onClick={handleTogglePwKeyRequirement}
+              className={`no-liquid relative inline-flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors duration-200 cursor-pointer disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                pwKeyCodeRequired
+                  ? 'bg-indigo-500 shadow-[0_0_16px_rgba(99,102,241,0.35)]'
+                  : 'bg-slate-400/70 dark:bg-slate-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 ${
+                  pwKeyCodeRequired ? 'translate-x-6' : 'translate-x-0'
                 }`}
               />
             </button>
