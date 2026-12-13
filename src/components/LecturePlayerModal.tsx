@@ -355,41 +355,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   const subFolderLower = (material.subFolderId || '').trim().toLowerCase();
   const subjectLower = (material.subjectId || '').trim().toLowerCase();
-  const isMpsWorksFolderVideo = subjectLower === 'mps_works' || subjectLower === 'mps';
-  const controllerTheme: 'purple' | 'multicolor' = isMpsWorksFolderVideo
-    ? 'multicolor'
-    : 'purple';
-  const isAarambhPurpleTheme = controllerTheme === 'purple';
-  const meteorTheme: 'purple' | 'gold' = controllerTheme === 'purple' ? 'purple' : 'gold';
-
-  const ctrlSpinnerClass =
-    controllerTheme === 'multicolor'
-      ? 'mps-controller-spinner border-t-pink-400'
-      : 'border-t-purple-400';
-  const ctrlAccentTextClass =
-    controllerTheme === 'multicolor' ? 'mps-controller-accent' : 'text-purple-400';
-  const ctrlAccentLightTextClass =
-    controllerTheme === 'multicolor' ? 'mps-controller-accent' : 'text-purple-300';
-  const ctrlButtonHoverClass =
-    controllerTheme === 'multicolor'
-      ? 'mps-controller-hover'
-      : 'text-purple-50 hover:text-purple-300';
-  const ctrlButtonActiveClass =
-    controllerTheme === 'multicolor'
-      ? 'mps-controller-accent'
-      : 'text-purple-400 hover:text-purple-300';
-  const ctrlVolumeFillClass =
-    controllerTheme === 'multicolor'
-      ? 'mps-controller-bar'
-      : 'bg-gradient-to-r from-purple-600 via-purple-400 to-fuchsia-300';
-  const ctrlVolumeThumbClass =
-    controllerTheme === 'multicolor'
-      ? 'mps-controller-thumb'
-      : 'bg-purple-100 shadow-[0_0_10px_rgba(192,132,252,0.98)]';
-  const ctrlCenterPlayShadowClass =
-    controllerTheme === 'multicolor'
-      ? 'mps-controller-hover drop-shadow-[0_4px_20px_rgba(168,85,247,0.55)]'
-      : 'text-purple-50 hover:text-purple-300 drop-shadow-[0_4px_24px_rgba(168,85,247,0.8)]';
 
   const rawMaterialUrl = unwrapLegacyNetlifyProxyUrl(
     sanitizeInputUrl(material.driveUrl || material.pdfUrl || '')
@@ -4535,11 +4500,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         margin: 'auto',
         display: 'flex',
         flexDirection: 'column',
-        borderRadius: isOldUi ? '18px' : 0,
+        borderRadius: '24px',
         overflow: 'hidden',
-        backgroundColor: isOldUi ? '#06070a' : '#000000',
-        border: isOldUi ? '1px solid rgba(255, 255, 255, 0.14)' : 'none',
-        boxShadow: isOldUi ? '0 28px 72px rgba(0, 0, 0, 0.88)' : 'none',
+        backgroundColor: '#02040a',
+        border: '1px solid rgba(255, 255, 255, 0.2)',
+        boxShadow:
+          '0 32px 88px -14px rgba(0, 0, 0, 0.94), 0 0 72px -20px rgba(56, 189, 248, 0.28)',
         color: '#ffffff'
       }
     : {
@@ -4889,28 +4855,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             )}
           </div>
         ) : isVideoLecture ? (
-          /* VIDEO STAGE: Old UI = YouTube Frosted Glass Player; Varom UI = Box-Free Floating ColorOS HUD */
-          <div
-            className={
-              isOldUi
-                ? 'old-ui-yt-stage-enter relative flex-1 min-h-0 w-full h-full flex flex-col bg-[#06070a] text-white'
-                : 'relative flex-1 min-h-0 w-full h-full flex flex-col bg-black text-white'
-            }
-          >
+          /* SLEEK CINEMA VIDEO STAGE */
+          <div className="relative flex-1 min-h-0 w-full h-full flex flex-col bg-black text-white">
             {youtubeEmbedUrl && (
               <div
                 data-hud-control="true"
                 onPointerDown={(e) => e.stopPropagation()}
-                className="shrink-0 h-10 px-3 sm:px-4 bg-[#090d16] border-b border-white/10 flex items-center justify-between gap-2 z-40"
+                className="shrink-0 h-11 px-3.5 sm:px-4 bg-[#0B0F19] border-b border-white/10 flex items-center justify-between gap-3 z-40"
               >
-                <h2 className="text-xs sm:text-sm font-semibold text-white truncate min-w-0">
+                <h2 className="text-xs sm:text-sm font-semibold tracking-tight text-white/95 truncate min-w-0">
                   {material.title}
                 </h2>
                 <button
                   type="button"
                   onClick={handleClose}
                   aria-label="Close"
-                  className="no-liquid w-7 h-7 rounded-full bg-white/10 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                  className="no-liquid w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -4936,160 +4896,102 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   : {
                       width: '100%',
                       aspectRatio: '16 / 9',
-                      maxHeight: youtubeEmbedUrl ? 'calc(94dvh - 46px)' : '94dvh',
+                      maxHeight: youtubeEmbedUrl ? 'calc(94dvh - 44px)' : '94dvh',
                       backgroundColor: '#000000',
                       touchAction: directVideoSrc ? 'none' : 'auto'
                     }
               }
             >
-              {!youtubeEmbedUrl &&
-                (isOldUi ? (
-                  /* OLD UI: Frosted Glass Top Header (Clean — No YouTube Logo) */
+              {!youtubeEmbedUrl && (
+                <>
+                  {/* Clean Top Contrast Scrim */}
+                  <div
+                    className={`video-player-scrim-top pointer-events-none absolute inset-x-0 top-0 h-20 z-20 transition-opacity duration-200 ${
+                      controlsVisible || !directVideoSrc || !isPlaying || videoError ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+
+                  {/* Clean Top Overlay Header */}
                   <div
                     data-hud-control="true"
                     onPointerDown={(e) => e.stopPropagation()}
-                    className={`old-ui-yt-glass-top absolute top-0 inset-x-0 z-40 px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-3 transition-[opacity,transform] duration-200 ease-out ${
+                    className={`absolute top-2.5 sm:top-3.5 inset-x-3 sm:inset-x-4 z-40 flex items-center justify-between gap-2.5 transition-opacity duration-200 ${
                       controlsVisible || !directVideoSrc || !isPlaying || videoError
-                        ? 'opacity-100 translate-y-0 pointer-events-auto'
-                        : 'opacity-0 -translate-y-2 pointer-events-none'
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none'
                     }`}
                   >
-                    <div className="min-w-0 flex items-center gap-2.5">
-                      <h2 className="text-xs sm:text-sm font-bold text-white truncate">
-                        {material.title}
-                      </h2>
-                      {videoQuality !== 'auto' && (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-mono font-bold text-emerald-300 shrink-0">
-                          {VIDEO_QUALITY_LABELS[videoQuality]}
-                        </span>
-                      )}
-                    </div>
+                    <h2 className="text-xs sm:text-sm font-semibold tracking-tight text-white/95 truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] min-w-0">
+                      {material.title}
+                    </h2>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       {extractedDriveFileId && (
                         <button
                           type="button"
                           onClick={handleStreamInVlc}
                           aria-label="Stream in VLC"
                           title="Stream in VLC"
-                          className="no-liquid inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-orange-200 hover:text-white text-[11px] font-bold flex items-center justify-center cursor-pointer active:scale-90 transition"
+                          className="no-liquid inline-flex items-center gap-1.5 px-2.5 h-8 sm:h-9 rounded-full bg-black/55 hover:bg-black/80 border border-white/15 text-amber-300 hover:text-amber-200 text-[11px] font-semibold cursor-pointer transition"
                         >
-                          <Tv className="w-3.5 h-3.5 text-orange-300 shrink-0" />
-                          <span>Stream in VLC</span>
+                          <Tv className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">VLC</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={handleClose}
                         aria-label="Close"
-                        className="no-liquid w-8 h-8 rounded-full bg-white/12 hover:bg-rose-500/85 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
+                        className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/55 hover:bg-black/80 border border-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <>
-                    {/* Black-Accent Feathered Blur Top Scrim (Improves readability without purple tint) */}
-                    <div
-                      className={`video-player-scrim-top pointer-events-none absolute inset-x-0 top-0 h-24 z-20 transition-opacity duration-300 ${
-                        controlsVisible || !directVideoSrc || !isPlaying || videoError ? 'opacity-100' : 'opacity-0'
-                      }`}
-                    />
-
-                    {/* Freely Floating Top Header: Lecture Title + Stream in VLC + Close Icon */}
-                    <div
-                      data-hud-control="true"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      className={`absolute top-3 inset-x-3.5 sm:inset-x-5 z-40 flex items-center justify-between gap-3 transition-[opacity,transform] duration-200 ease-out ${
-                        controlsVisible || !directVideoSrc || !isPlaying || videoError
-                          ? 'opacity-100 translate-y-0 pointer-events-auto'
-                          : 'opacity-0 -translate-y-2 pointer-events-none'
-                      }`}
-                    >
-                      <div className="min-w-0 flex items-center gap-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-                        <h2 className="text-xs sm:text-sm font-bold text-white/95 truncate">
-                          {material.title}
-                        </h2>
-                        {videoQuality !== 'auto' && (
-                          <span className={`text-[11px] font-mono font-bold shrink-0 ${ctrlAccentTextClass}`}>
-                            {VIDEO_QUALITY_LABELS[videoQuality]}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {extractedDriveFileId && (
-                          <button
-                            type="button"
-                            onClick={handleStreamInVlc}
-                            aria-label="Stream in VLC"
-                            title="Stream in VLC"
-                            className="no-liquid inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-orange-200 hover:text-white text-[11px] font-bold drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] cursor-pointer active:scale-90 transition"
-                          >
-                            <Tv className="w-3.5 h-3.5 text-orange-300 shrink-0" />
-                            <span>Stream in VLC</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleClose}
-                          aria-label="Close"
-                          className="no-liquid p-1.5 bg-transparent border-none shadow-none text-white hover:text-rose-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                        >
-                          <X className="w-6 h-6" />
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                ))}
+                </>
+              )}
 
               {isCloudUrl && !resolvedCloudObjectUrl && !cloudLoadError ? (
                 <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-black gap-2.5">
-                  <div
-                    className={`w-11 h-11 rounded-full border-2 border-white/25 ${
-                      isOldUi ? 'border-t-emerald-400' : ctrlSpinnerClass
-                    } animate-spin`}
-                  />
-                  <span className="text-xs font-mono font-bold text-white/85 tabular-nums">
-                    {cloudLoadProgressPct > 0 ? `Loading ${cloudLoadProgressPct}%` : 'Loading...'}
-                  </span>
+                  <div className="w-10 h-10 rounded-full border-[2.5px] border-white/25 border-t-white animate-spin" />
+                  {cloudLoadProgressPct > 0 && (
+                    <span className="text-xs font-mono font-semibold text-white/80 tabular-nums">
+                      {cloudLoadProgressPct}%
+                    </span>
+                  )}
                 </div>
               ) : cloudLoadError ? (
-                <div className="flex flex-col items-center justify-center h-full bg-black gap-3 px-4 text-center">
-                  <AlertCircle className="w-8 h-8 text-rose-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]" />
-                  <p className="text-xs font-medium text-white/85 max-w-xs">
-                    {cloudLoadError}
-                  </p>
-                  <button
-                    type="button"
-                    data-hud-control="true"
-                    onClick={() => {
-                      setCloudLoadError('');
-                      setCloudLoadProgressPct(0);
-                      setCloudRetryNonce((n) => n + 1);
-                    }}
-                    className="no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer active:scale-95 transition"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Retry</span>
-                  </button>
+                <div className="flex flex-col items-center justify-center h-full w-full bg-black px-4 text-center">
+                  <div className="bg-[#111520] border border-white/15 rounded-2xl px-6 py-5 flex flex-col items-center gap-3.5 max-w-xs">
+                    <AlertCircle className="w-7 h-7 text-rose-400" />
+                    <p className="text-xs font-medium text-white/85 leading-relaxed">
+                      {cloudLoadError}
+                    </p>
+                    <button
+                      type="button"
+                      data-hud-control="true"
+                      onClick={() => {
+                        setCloudLoadError('');
+                        setCloudLoadProgressPct(0);
+                        setCloudRetryNonce((n) => n + 1);
+                      }}
+                      className="no-liquid inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer transition"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Retry</span>
+                    </button>
+                  </div>
                 </div>
               ) : (isResolvingBackend || !backendResolveSettled || !workerProbeDone || isBuffering) &&
                 !directVideoSrc &&
                 !driveIframeFallback &&
                 !externalIframeFallback ? (
-                <div className="pointer-events-none w-full h-full flex flex-col items-center justify-center bg-black gap-3 px-4">
-                  <div className={`w-11 h-11 rounded-full border-2 border-white/20 ${ctrlSpinnerClass} animate-spin`} />
-                  <span className="text-[11px] font-mono font-medium tracking-wide text-white/75 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
-                    Loading...
-                  </span>
+                <div className="pointer-events-none w-full h-full flex items-center justify-center bg-black">
+                  <div className="w-10 h-10 rounded-full border-[2.5px] border-white/25 border-t-white animate-spin" />
                 </div>
               ) : driveDirectLoading && !directVideoSrc && !driveIframeFallback && !externalIframeFallback ? (
-                <div className="pointer-events-none w-full h-full flex flex-col items-center justify-center bg-black gap-2.5 px-4">
-                  <div className={`w-11 h-11 rounded-full border-2 border-white/20 ${ctrlSpinnerClass} animate-spin`} />
-                  <span className="text-xs font-mono font-bold text-white/85 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
-                    Loading...
-                  </span>
+                <div className="pointer-events-none w-full h-full flex items-center justify-center bg-black">
+                  <div className="w-10 h-10 rounded-full border-[2.5px] border-white/25 border-t-white animate-spin" />
                 </div>
               ) : driveIframeFallback && extractedDriveFileId ? (
                 <div className="relative w-full h-full bg-black overflow-hidden">
@@ -5108,7 +5010,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   />
                   <div
                     data-hud-control="true"
-                    className="absolute bottom-3 left-3 z-30 flex items-center gap-2.5 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]"
+                    className="absolute bottom-3 left-3 z-30 flex items-center gap-2"
                   >
                     <button
                       type="button"
@@ -5123,7 +5025,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       }}
                       aria-label="Retry direct stream"
                       title="Retry direct stream"
-                      className="no-liquid p-2 bg-black/60 hover:bg-black/85 rounded-full border border-white/15 text-white/90 hover:text-sky-300 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                      className="no-liquid w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer transition"
                     >
                       <RefreshCw className="w-4 h-4" />
                     </button>
@@ -5132,100 +5034,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       onClick={handleStreamInVlc}
                       aria-label="Open in VLC"
                       title="Open in VLC"
-                      className="no-liquid p-2 bg-black/60 hover:bg-black/85 rounded-full border border-white/15 text-orange-300 hover:text-orange-200 flex items-center justify-center cursor-pointer active:scale-90 transition"
+                      className="no-liquid w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-amber-300 hover:text-amber-200 flex items-center justify-center cursor-pointer transition"
                     >
                       <Tv className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
               ) : (driveDirectError || videoError) && !directVideoSrc ? (
-                isOldUi ? (
-                  <div className="flex flex-col items-center justify-center w-full h-full bg-[#06070a] p-4">
-                    <div className="old-ui-yt-glass-pill rounded-2xl px-6 py-5 flex flex-col items-center gap-4 max-w-xs text-center">
-                      <AlertCircle className="w-8 h-8 text-amber-400" />
-                      <p className="text-xs font-medium text-white/85">
-                        Stream paused or blocked. Retry or switch player.
-                      </p>
-                      <div className="flex items-center justify-center gap-3">
-                        <button
-                          type="button"
-                          data-hud-control="true"
-                          onClick={() => {
-                            setVideoError(false);
-                            setDriveDirectError(false);
-                            setDriveAuthNeeded(false);
-                            setWorkerStreamFailed(false);
-                            setDirectDriveHtml5Failed(false);
-                            setDriveIframeFallback(false);
-                            stallRecoveryCountRef.current = 0;
-                            setIsBuffering(true);
-                            setStreamReloadNonce((n) => n + 1);
-                          }}
-                          aria-label="Retry"
-                          title="Retry"
-                          className="no-liquid w-10 h-10 rounded-full bg-white/12 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
-                        >
-                          <RefreshCw className="w-4 h-4" />
-                        </button>
-                        {isDriveVideo && extractedDriveFileId && (
-                          <button
-                            type="button"
-                            data-hud-control="true"
-                            onClick={() => {
-                              setVideoError(false);
-                              setDriveDirectError(false);
-                              setDriveIframeFallback(true);
-                            }}
-                            aria-label="Play in Drive Player"
-                            title="Play in Drive Player"
-                            className="no-liquid w-10 h-10 rounded-full bg-white/12 hover:bg-sky-500/40 text-sky-300 flex items-center justify-center cursor-pointer active:scale-90 transition"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                          </button>
-                        )}
-                        {isDriveVideo && !driveAccessToken && (
-                          <button
-                            type="button"
-                            data-hud-control="true"
-                            disabled={isDriveSigningIn}
-                            onClick={() => {
-                              void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL).then((ok) => {
-                                if (ok) {
-                                  setVideoError(false);
-                                  setDriveAuthNeeded(false);
-                                  setDirectDriveHtml5Failed(false);
-                                  setDriveIframeFallback(false);
-                                  setIsBuffering(true);
-                                  setStreamReloadNonce((n) => n + 1);
-                                }
-                              });
-                            }}
-                            aria-label="Connect Google Drive"
-                            title="Connect Google Drive"
-                            className="no-liquid w-10 h-10 rounded-full bg-white/12 hover:bg-emerald-500/40 text-emerald-300 flex items-center justify-center cursor-pointer active:scale-90 disabled:opacity-50 transition"
-                          >
-                            <KeyRound className={`w-4 h-4 ${isDriveSigningIn ? 'animate-pulse' : ''}`} />
-                          </button>
-                        )}
-                        {extractedDriveFileId && (
-                          <button
-                            type="button"
-                            data-hud-control="true"
-                            onClick={handleStreamInVlc}
-                            aria-label="VLC"
-                            title="Open in VLC"
-                            className="no-liquid w-10 h-10 rounded-full bg-white/12 hover:bg-orange-500/40 text-orange-300 flex items-center justify-center cursor-pointer active:scale-90 transition"
-                          >
-                            <Tv className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center w-full h-full bg-black gap-5">
-                    <AlertCircle className="w-8 h-8 text-amber-400 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]" />
-                    <div className="flex items-center gap-6">
+                <div className="flex flex-col items-center justify-center w-full h-full bg-black p-4">
+                  <div className="bg-[#111520] border border-white/15 rounded-2xl px-6 py-5 flex flex-col items-center gap-4 max-w-xs text-center">
+                    <AlertCircle className="w-7 h-7 text-amber-400" />
+                    <p className="text-xs font-medium text-white/85 leading-relaxed">
+                      Stream paused or blocked. Retry or switch player.
+                    </p>
+                    <div className="flex items-center justify-center gap-2.5">
                       <button
                         type="button"
                         data-hud-control="true"
@@ -5241,9 +5063,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           setStreamReloadNonce((n) => n + 1);
                         }}
                         aria-label="Retry"
-                        className="no-liquid p-2 bg-transparent border-none shadow-none text-white hover:text-sky-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
+                        title="Retry"
+                        className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition"
                       >
-                        <RefreshCw className="w-6 h-6" />
+                        <RefreshCw className="w-4 h-4" />
                       </button>
                       {isDriveVideo && extractedDriveFileId && (
                         <button
@@ -5256,9 +5079,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           }}
                           aria-label="Play in Drive Player"
                           title="Play in Drive Player"
-                          className="no-liquid p-2 bg-transparent border-none shadow-none text-sky-300 hover:text-sky-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
+                          className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-sky-300 hover:text-white flex items-center justify-center cursor-pointer transition"
                         >
-                          <ExternalLink className="w-6 h-6" />
+                          <ExternalLink className="w-4 h-4" />
                         </button>
                       )}
                       {isDriveVideo && !driveAccessToken && (
@@ -5279,9 +5102,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             });
                           }}
                           aria-label="Connect Google Drive"
-                          className="no-liquid p-2 bg-transparent border-none shadow-none text-emerald-300 hover:text-emerald-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 disabled:opacity-50 transition"
+                          title="Connect Google Drive"
+                          className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-emerald-300 hover:text-emerald-200 flex items-center justify-center cursor-pointer disabled:opacity-50 transition"
                         >
-                          <KeyRound className={`w-6 h-6 ${isDriveSigningIn ? 'animate-pulse' : ''}`} />
+                          <KeyRound className={`w-4 h-4 ${isDriveSigningIn ? 'animate-pulse' : ''}`} />
                         </button>
                       )}
                       {extractedDriveFileId && (
@@ -5290,14 +5114,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           data-hud-control="true"
                           onClick={handleStreamInVlc}
                           aria-label="VLC"
-                          className="no-liquid p-2 bg-transparent border-none shadow-none text-orange-300 hover:text-orange-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
+                          title="Open in VLC"
+                          className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-amber-300 hover:text-amber-200 flex items-center justify-center cursor-pointer transition"
                         >
-                          <Tv className="w-6 h-6" />
+                          <Tv className="w-4 h-4" />
                         </button>
                       )}
                     </div>
                   </div>
-                )
+                </div>
               ) : directVideoSrc ? (
                 <>
                   {/* GPU-Accelerated HTML5 <video> Pipeline (Native MP4/WebM + mpegts.js MSE for MPEG-TS) */}
@@ -6195,683 +6020,80 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }}
                   />
 
-                  {isOldUi ? (
-                    <>
-                      {/* OLD UI ONLY: YouTube Frosted Glass Skip Ripple */}
-                      {seekFeedback && (
-                        <div
-                          key={seekFeedback.key}
-                          className={`old-ui-yt-skip-ripple pointer-events-none absolute inset-y-0 z-20 w-[42%] flex flex-col items-center justify-center gap-1.5 ${
-                            seekFeedback.side === 'left'
-                              ? 'left-0 rounded-r-[999px]'
-                              : 'right-0 rounded-l-[999px]'
-                          }`}
-                        >
-                          {seekFeedback.side === 'left' ? (
-                            <RotateCcw className="w-7 h-7 text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)]" />
-                          ) : (
-                            <RotateCw className="w-7 h-7 text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)]" />
-                          )}
-                          <span className="text-xs font-semibold text-white tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
-                            {seekFeedback.side === 'left'
-                              ? `-${seekFeedback.amount} seconds`
-                              : `+${seekFeedback.amount} seconds`}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* OLD UI ONLY: Frosted Glass Vertical Brightness / Volume OSD */}
-                      {verticalOsd && (
-                        <div
-                          className={`old-ui-yt-glass-pill pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 rounded-2xl px-2.5 py-3 flex flex-col items-center gap-2 ${
-                            verticalOsd.kind === 'brightness' ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
-                          }`}
-                        >
-                          {verticalOsd.kind === 'brightness' ? (
-                            <Sun className="w-4 h-4 text-amber-300 shrink-0" />
-                          ) : verticalOsd.percent === 0 ? (
-                            <VolumeX
-                              className={`w-4 h-4 shrink-0 ${
-                                isAarambhPurpleTheme ? 'text-purple-400' : 'text-emerald-400'
-                              }`}
-                            />
-                          ) : (
-                            <Volume2 className="w-4 h-4 text-white shrink-0" />
-                          )}
-                          <div className="relative w-1.5 h-24 rounded-full bg-white/20 overflow-hidden">
-                            <div
-                              className={`absolute inset-x-0 bottom-0 rounded-full ${
-                                verticalOsd.kind === 'brightness'
-                                  ? 'bg-amber-300'
-                                  : isAarambhPurpleTheme
-                                  ? 'bg-gradient-to-t from-purple-500 to-fuchsia-300'
-                                  : 'bg-white'
-                              }`}
-                              style={{
-                                height: '100%',
-                                transformOrigin: 'bottom center',
-                                transform: `scaleY(${Math.max(0.04, verticalOsd.percent / 100)})`,
-                                willChange: 'transform'
-                              }}
-                            />
-                          </div>
-                          <span className="text-[11px] font-mono font-bold text-white tabular-nums">
-                            {verticalOsd.percent}%
-                          </span>
-                        </div>
-                      )}
-
-                      {/* OLD UI ONLY: Buffering Spinner inside subtle glass ring */}
-                      {isBuffering && !videoError && (
-                        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 px-4">
-                          <div className="old-ui-yt-glass-disc w-14 h-14 rounded-full flex items-center justify-center">
-                            <div
-                              className={`w-8 h-8 rounded-full border-2 border-white/25 animate-spin ${
-                                isAarambhPurpleTheme ? 'border-t-purple-400' : 'border-t-emerald-400'
-                              }`}
-                            />
-                          </div>
-                          <span className="old-ui-yt-glass-pill px-3 py-1 rounded-full text-[11px] font-mono font-medium text-white/90">
-                            {BUFFER_PHASE_LABELS[bufferPhase] || 'Loading...'}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* OLD UI ONLY: Glass Error Card */}
-                      {videoError && (
-                        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
-                          <div className="old-ui-yt-glass-pill rounded-2xl px-6 py-5 flex flex-col items-center gap-4 max-w-xs text-center">
-                            <AlertCircle className="w-8 h-8 text-amber-400" />
-                            <p className="text-xs font-medium text-white/85">
-                              Playback interrupted. Retry or switch stream source.
-                            </p>
-                            <div className="flex items-center justify-center gap-3">
-                              <button
-                                type="button"
-                                data-hud-control="true"
-                                onClick={() => {
-                                  setVideoError(false);
-                                  setDriveAuthNeeded(false);
-                                  setDirectDriveHtml5Failed(false);
-                                  setDriveIframeFallback(false);
-                                  setIsBuffering(true);
-                                  tsProbeAttemptedRef.current = false;
-                                  codecTranscodeFallbackAttemptedRef.current = false;
-                                  stallRecoveryCountRef.current = 0;
-                                  setStreamReloadNonce((n) => n + 1);
-                                  if (!isDriveVideo && videoRef.current) {
-                                    try {
-                                      videoRef.current.load();
-                                    } catch {}
-                                  }
-                                }}
-                                aria-label="Retry"
-                                title="Retry"
-                                className="no-liquid w-10 h-10 rounded-full bg-white/12 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
-                              >
-                                <RefreshCw className="w-4 h-4" />
-                              </button>
-                              {isDriveVideo && extractedDriveFileId && (
-                                <button
-                                  type="button"
-                                  data-hud-control="true"
-                                  onClick={() => {
-                                    setVideoError(false);
-                                    setDriveIframeFallback(true);
-                                  }}
-                                  aria-label="Play in Drive Player"
-                                  title="Play in Drive Player"
-                                  className="no-liquid w-10 h-10 rounded-full bg-white/12 hover:bg-sky-500/40 text-sky-300 flex items-center justify-center cursor-pointer active:scale-90 transition"
-                                >
-                                  <ExternalLink className="w-4 h-4" />
-                                </button>
-                              )}
-                              {isDriveVideo && !driveAccessToken && (
-                                <button
-                                  type="button"
-                                  data-hud-control="true"
-                                  disabled={isDriveSigningIn}
-                                  onClick={() => {
-                                    void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL).then((ok) => {
-                                      if (ok) {
-                                        setVideoError(false);
-                                        setDriveAuthNeeded(false);
-                                        setDirectDriveHtml5Failed(false);
-                                        setDriveIframeFallback(false);
-                                        setIsBuffering(true);
-                                        stallRecoveryCountRef.current = 0;
-                                        setStreamReloadNonce((n) => n + 1);
-                                      }
-                                    });
-                                  }}
-                                  aria-label="Connect Google Drive"
-                                  title="Connect Google Drive"
-                                  className="no-liquid w-10 h-10 rounded-full bg-white/12 hover:bg-emerald-500/40 text-emerald-300 flex items-center justify-center cursor-pointer active:scale-90 disabled:opacity-50 transition"
-                                >
-                                  <KeyRound className={`w-4 h-4 ${isDriveSigningIn ? 'animate-pulse' : ''}`} />
-                                </button>
-                              )}
-                              {extractedDriveFileId && (
-                                <button
-                                  type="button"
-                                  data-hud-control="true"
-                                  onClick={handleStreamInVlc}
-                                  aria-label="VLC"
-                                  title="Open in VLC"
-                                  className="no-liquid w-10 h-10 rounded-full bg-white/12 hover:bg-orange-500/40 text-orange-300 flex items-center justify-center cursor-pointer active:scale-90 transition"
-                                >
-                                  <Tv className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* OLD UI ONLY: Center Frosted Glass YouTube Play/Pause Disc */}
-                      {!videoError && upNextCountdown === null && (
-                        <div
-                          data-hud-control="true"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          className={`absolute inset-0 z-20 flex items-center justify-center pointer-events-none transition-opacity duration-200 ${
-                            controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={handleTogglePlay}
-                            aria-label={isPlaying ? 'Pause' : 'Play'}
-                            className={`old-ui-yt-glass-disc no-liquid w-14 h-14 sm:w-16 sm:h-16 rounded-full text-white hover:scale-110 active:scale-95 flex items-center justify-center cursor-pointer transition-transform ${
-                              controlsVisible || !isPlaying
-                                ? isBuffering
-                                  ? 'opacity-0 pointer-events-none'
-                                  : 'pointer-events-auto'
-                                : 'pointer-events-none'
-                            }`}
-                          >
-                            {isPlaying ? (
-                              <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
-                            ) : (
-                              <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" />
-                            )}
-                          </button>
-                        </div>
-                      )}
-
-                      {/* OLD UI ONLY: Seamless Up Next Transition Card */}
-                      {!videoError && upNextCountdown !== null && nextLecture && (
-                        <div
-                          data-hud-control="true"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          className="absolute inset-0 z-30 flex items-center justify-center px-4 bg-black/55 backdrop-blur-sm"
-                        >
-                          <div
-                            className={`w-full max-w-sm rounded-2xl p-4 sm:p-5 bg-neutral-950/95 border shadow-2xl space-y-3 ${
-                              isAarambhPurpleTheme ? 'border-purple-400/35' : 'border-white/15'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span
-                                className={`text-[11px] font-bold uppercase tracking-wider ${
-                                  isAarambhPurpleTheme ? 'text-purple-300' : 'text-emerald-300'
-                                }`}
-                              >
-                                Up Next in {upNextCountdown}s
-                              </span>
-                            </div>
-                            <p className="text-sm sm:text-base font-bold text-white line-clamp-2 leading-snug">
-                              {nextLecture.title}
-                            </p>
-                            <div className="flex items-center gap-2.5 pt-1">
-                              <button
-                                type="button"
-                                onClick={handleTransitionToNextLecture}
-                                className={`no-liquid flex-1 py-2 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition ${
-                                  isAarambhPurpleTheme
-                                    ? 'bg-purple-600 hover:bg-purple-500'
-                                    : 'bg-emerald-600 hover:bg-emerald-500'
-                                }`}
-                              >
-                                <SkipForward className="w-4 h-4" />
-                                <span>Play Now</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={cancelUpNextCountdown}
-                                className="no-liquid py-2 px-3.5 rounded-xl font-semibold text-xs sm:text-sm text-white/85 hover:text-white bg-white/10 hover:bg-white/15 cursor-pointer active:scale-95 transition"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* OLD UI ONLY: YouTube Floating Frosted Glass Bottom Dock */}
+                  {/* CLEAN CINEMA VIDEO PLAYER HUD */}
+                  <>
+                    {/* Double-Tap / ±10s Seek Feedback */}
+                    {seekFeedback && (
                       <div
-                        data-hud-control="true"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className={`absolute bottom-2 sm:bottom-3.5 inset-x-2.5 sm:inset-x-4 z-30 transition-[opacity,transform] duration-200 ease-out ${
-                          controlsVisible || isScrubbing || !isPlaying
-                            ? 'opacity-100 translate-y-0 pointer-events-auto'
-                            : 'opacity-0 translate-y-3 pointer-events-none'
+                        key={seekFeedback.key}
+                        className={`pointer-events-none absolute inset-y-0 z-20 w-[40%] flex flex-col items-center justify-center ${
+                          seekFeedback.side === 'left' ? 'left-0' : 'right-0'
                         }`}
                       >
-                        <div
-                          className={`old-ui-yt-glass-dock rounded-2xl px-3 sm:px-4 pt-1.5 pb-2 space-y-1 ${
-                            isAarambhPurpleTheme
-                              ? 'border border-purple-400/25 shadow-[0_12px_36px_rgba(88,28,135,0.32)]'
-                              : ''
-                          }`}
-                        >
-                          {/* Full-Width Interactive Scrubber */}
-                          {(() => {
-                            const activePreviewTime = isScrubbing ? scrubPreviewTime : hoverScrubTime;
-                            const scrubDur = effectiveTotalDuration > 0 ? effectiveTotalDuration : lastKnownDurationRef.current;
-                            return (
-                              <div
-                                ref={scrubberTrackRef}
-                                role="slider"
-                                aria-label="Timeline"
-                                aria-valuemin={0}
-                                aria-valuemax={Math.round(scrubDur || 0)}
-                                aria-valuenow={Math.round(effectiveTime || 0)}
-                                onPointerDown={handleScrubberPointerDown}
-                                onPointerMove={handleScrubberPointerMove}
-                                onPointerUp={handleScrubberPointerUp}
-                                onPointerCancel={handleScrubberPointerCancel}
-                                onPointerLeave={() => setHoverScrubTime(null)}
-                                style={{ touchAction: 'none' }}
-                                className="relative w-full h-8 flex items-center cursor-pointer group select-none"
-                              >
-                                {activePreviewTime !== null && scrubDur > 0 && (
-                                  <span
-                                    className="old-ui-yt-glass-pill pointer-events-none absolute -top-8 -translate-x-1/2 px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold text-white tabular-nums whitespace-nowrap shadow-lg"
-                                    style={{
-                                      left: `${Math.max(
-                                        6,
-                                        Math.min(94, ((activePreviewTime || 0) / scrubDur) * 100)
-                                      )}%`
-                                    }}
-                                  >
-                                    {formatTime(activePreviewTime || 0)}
-                                  </span>
-                                )}
-
-                                <div
-                                  className={`relative w-full rounded-full bg-white/25 overflow-hidden transition-[height] duration-150 ${
-                                    isScrubbing ? 'h-[6px]' : 'h-[3.5px] group-hover:h-[5px]'
-                                  }`}
-                                >
-                                  <div
-                                    className="absolute inset-0 bg-white/35"
-                                    style={{
-                                      transformOrigin: 'left center',
-                                      transform: `scaleX(${Math.max(0, Math.min(1, bufferedPct / 100))})`,
-                                      willChange: 'transform'
-                                    }}
-                                  />
-                                  <div
-                                    className={`absolute inset-y-0 left-0 rounded-full ${
-                                      isAarambhPurpleTheme
-                                        ? 'bg-gradient-to-r from-purple-600 via-purple-400 to-fuchsia-300'
-                                        : 'bg-emerald-400'
-                                    }`}
-                                    style={{ width: `${Math.max(0, Math.min(100, progressPct))}%` }}
-                                  />
-                                </div>
-
-                                <div
-                                  aria-hidden="true"
-                                  className={`pointer-events-none absolute top-1/2 rounded-full transition-transform duration-150 ${
-                                    isAarambhPurpleTheme
-                                      ? 'bg-purple-200 shadow-[0_0_12px_rgba(192,132,252,0.95)]'
-                                      : 'bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.85)]'
-                                  } ${
-                                    isScrubbing
-                                      ? 'w-3.5 h-3.5 scale-110'
-                                      : 'w-2.5 h-2.5 scale-90 group-hover:scale-125'
-                                  }`}
-                                  style={{
-                                    left: `${Math.max(0, Math.min(100, progressPct))}%`,
-                                    transform: 'translate3d(-50%, -50%, 0)'
-                                  }}
-                                />
-                              </div>
-                            );
-                          })()}
-
-                          {/* YouTube Controls Row */}
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-                              <button
-                                type="button"
-                                onClick={handleTogglePlay}
-                                aria-label={isPlaying ? 'Pause' : 'Play'}
-                                className="no-liquid p-1.5 rounded-lg bg-transparent hover:bg-white/12 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                              >
-                                {isPlaying ? (
-                                  <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
-                                ) : (
-                                  <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current ml-0.5" />
-                                )}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleSeekBy(-10)}
-                                aria-label="Rewind 10 seconds"
-                                title="Rewind 10s"
-                                className="no-liquid p-1.5 rounded-lg bg-transparent hover:bg-white/12 text-white/90 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                              >
-                                <RotateCcw className="w-4 h-4" />
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleSeekBy(10)}
-                                aria-label="Forward 10 seconds"
-                                title="Forward 10s"
-                                className="no-liquid p-1.5 rounded-lg bg-transparent hover:bg-white/12 text-white/90 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                              >
-                                <RotateCw className="w-4 h-4" />
-                              </button>
-
-                              {nextLecture && (
-                                <button
-                                  type="button"
-                                  onClick={handleTransitionToNextLecture}
-                                  aria-label={`Next lecture: ${nextLecture.title}`}
-                                  title={`Next: ${nextLecture.title}`}
-                                  className="no-liquid p-1.5 rounded-lg bg-transparent hover:bg-white/12 text-white/90 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                                >
-                                  <SkipForward className="w-4 h-4" />
-                                </button>
-                              )}
-
-                              {/* Mute + Pointer-Capture Volume Track */}
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={handleToggleMute}
-                                  aria-label={isMuted ? 'Unmute' : 'Mute'}
-                                  className="no-liquid p-1.5 rounded-lg bg-transparent hover:bg-white/12 text-white flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0"
-                                >
-                                  {isMuted || volume === 0 ? (
-                                    <VolumeX
-                                      className={`w-4 h-4 ${
-                                        isAarambhPurpleTheme ? 'text-purple-400' : 'text-emerald-400'
-                                      }`}
-                                    />
-                                  ) : (
-                                    <Volume2 className="w-4 h-4" />
-                                  )}
-                                </button>
-
-                                <div
-                                  ref={volumeTrackRef}
-                                  role="slider"
-                                  aria-label="Volume"
-                                  aria-valuemin={0}
-                                  aria-valuemax={100}
-                                  aria-valuenow={Math.round((isMuted ? 0 : volume) * 100)}
-                                  onPointerDown={handleVolumePointerDown}
-                                  onPointerMove={handleVolumePointerMove}
-                                  onPointerUp={handleVolumePointerEnd}
-                                  onPointerCancel={handleVolumePointerEnd}
-                                  onLostPointerCapture={handleVolumePointerEnd}
-                                  style={{ touchAction: 'none' }}
-                                  className="hidden min-[400px]:flex relative w-14 sm:w-20 h-6 items-center cursor-pointer select-none"
-                                >
-                                  <div className="relative w-full h-1 rounded-full bg-white/25 overflow-hidden">
-                                    <div
-                                      className={`absolute inset-0 ${
-                                        isAarambhPurpleTheme
-                                          ? 'bg-gradient-to-r from-purple-500 via-purple-400 to-fuchsia-300'
-                                          : 'bg-white'
-                                      }`}
-                                      style={{
-                                        transformOrigin: 'left center',
-                                        transform: `scaleX(${isMuted ? 0 : volume})`,
-                                        willChange: 'transform'
-                                      }}
-                                    />
-                                  </div>
-                                  <div
-                                    className={`pointer-events-none absolute top-1/2 w-2.5 h-2.5 rounded-full ${
-                                      isAarambhPurpleTheme
-                                        ? 'bg-purple-100 shadow-[0_0_8px_rgba(192,132,252,0.95)]'
-                                        : 'bg-white shadow'
-                                    }`}
-                                    style={{
-                                      left: `${(isMuted ? 0 : volume) * 100}%`,
-                                      transform: 'translate3d(-50%, -50%, 0)'
-                                    }}
-                                  />
-                                </div>
-                              </div>
-
-                              <span className="text-[11px] sm:text-xs font-mono font-medium text-white/90 tabular-nums whitespace-nowrap pl-1">
-                                {formatTime(effectiveTime)} <span className="text-white/45">/</span>{' '}
-                                {formatTime(effectiveTotalDuration)}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                              {canSelectQuality && (
-                                <div className="relative">
-                                  {showQualityMenu && (
-                                    <div className="old-ui-yt-glass-popover absolute bottom-10 right-0 z-40 flex flex-col gap-1 px-2.5 py-2 min-w-[84px] rounded-xl">
-                                      {VIDEO_QUALITIES.map((q) => (
-                                        <button
-                                          key={q}
-                                          type="button"
-                                          onClick={() => handleSelectQuality(q)}
-                                          className={`no-liquid px-2 py-1 rounded-lg text-[11px] font-mono tabular-nums flex items-center justify-between gap-2 cursor-pointer transition ${
-                                            videoQuality === q
-                                              ? 'bg-white/15 text-white font-bold'
-                                              : 'text-white/80 hover:bg-white/10 hover:text-white'
-                                          }`}
-                                        >
-                                          <span>{VIDEO_QUALITY_LABELS[q]}</span>
-                                          {videoQuality === q && (
-                                            <Check
-                                              className={`w-3 h-3 ${
-                                                isAarambhPurpleTheme
-                                                  ? 'text-purple-400'
-                                                  : 'text-emerald-400'
-                                              }`}
-                                            />
-                                          )}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setShowQualityMenu((prev) => !prev);
-                                      setShowSpeedMenu(false);
-                                      scheduleHideControls();
-                                    }}
-                                    aria-label="Video Quality"
-                                    className={`no-liquid px-2 py-1 rounded-lg bg-transparent hover:bg-white/12 flex items-center gap-1 cursor-pointer active:scale-90 transition ${
-                                      videoQuality !== 'auto' ? 'text-white font-bold' : 'text-white/85'
-                                    }`}
-                                  >
-                                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                                    <span className="text-[11px] font-mono font-semibold tabular-nums hidden sm:inline">
-                                      {VIDEO_QUALITY_LABELS[videoQuality]}
-                                    </span>
-                                  </button>
-                                </div>
-                              )}
-
-                              <div className="relative">
-                                {showSpeedMenu && (
-                                  <div className="old-ui-yt-glass-popover absolute bottom-10 right-0 z-40 flex flex-col gap-1 px-2.5 py-2 min-w-[74px] rounded-xl">
-                                    {PLAYBACK_RATES.map((rate) => (
-                                      <button
-                                        key={rate}
-                                        type="button"
-                                        onClick={() => handleSelectRate(rate)}
-                                        className={`no-liquid px-2 py-1 rounded-lg text-[11px] font-mono tabular-nums flex items-center justify-between gap-2 cursor-pointer transition ${
-                                          playbackRate === rate
-                                            ? 'bg-white/15 text-white font-bold'
-                                            : 'text-white/80 hover:bg-white/10 hover:text-white'
-                                        }`}
-                                      >
-                                        <span>{rate}x</span>
-                                        {playbackRate === rate && (
-                                          <Check
-                                            className={`w-3 h-3 ${
-                                              isAarambhPurpleTheme
-                                                ? 'text-purple-400'
-                                                : 'text-emerald-400'
-                                            }`}
-                                          />
-                                        )}
-                                      </button>
-                                    ))}
-                                  </div>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setShowSpeedMenu((prev) => !prev);
-                                    setShowQualityMenu(false);
-                                    scheduleHideControls();
-                                  }}
-                                  aria-label="Playback Speed"
-                                  className={`no-liquid px-2 py-1 rounded-lg bg-transparent hover:bg-white/12 flex items-center gap-1 cursor-pointer active:scale-90 transition ${
-                                    playbackRate !== 1 ? 'text-white font-bold' : 'text-white/85'
-                                  }`}
-                                >
-                                  <Gauge className="w-3.5 h-3.5" />
-                                  <span className="text-[11px] font-mono font-semibold tabular-nums">
-                                    {playbackRate}x
-                                  </span>
-                                </button>
-                              </div>
-
-                              {typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && (
-                                <button
-                                  type="button"
-                                  onClick={handleTogglePiP}
-                                  aria-label="Picture in Picture"
-                                  className="no-liquid p-1.5 rounded-lg bg-transparent hover:bg-white/12 text-white/85 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
-                                >
-                                  <PictureInPicture2 className="w-4 h-4" />
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={handleToggleFullscreen}
-                                aria-label="Fullscreen"
-                                className="no-liquid p-1.5 rounded-lg bg-transparent hover:bg-white/12 text-white flex items-center justify-center cursor-pointer active:scale-90 transition"
-                              >
-                                {isFullscreen || isRotatedLandscape ? (
-                                  <Minimize className="w-4 h-4 sm:w-5 sm:h-5" />
-                                ) : (
-                                  <Maximize className="w-4 h-4 sm:w-5 sm:h-5" />
-                                )}
-                              </button>
-                            </div>
-                          </div>
+                        <div className="bg-black/65 border border-white/15 rounded-full px-3.5 py-2 flex items-center gap-1.5">
+                          {seekFeedback.side === 'left' ? (
+                            <RotateCcw className="w-4 h-4 text-white" />
+                          ) : (
+                            <RotateCw className="w-4 h-4 text-white" />
+                          )}
+                          <span className="text-xs sm:text-sm font-mono font-bold text-white tabular-nums">
+                            {seekFeedback.side === 'left'
+                              ? `-${seekFeedback.amount}s`
+                              : `+${seekFeedback.amount}s`}
+                          </span>
                         </div>
                       </div>
-                    </>
-                  ) : (
-                    <>
-                      {/* VAROM UI: ColorOS 17 Luminous Double-Tap / ±10s Skip Feedback */}
-                      {seekFeedback && (
-                        <div
-                          key={seekFeedback.key}
-                          data-meteor-theme={meteorTheme}
-                          className={`coloros17-skip-burst pointer-events-none absolute inset-y-0 z-20 w-[44%] flex flex-col items-center justify-center drop-shadow-[0_3px_16px_rgba(0,0,0,0.95)] ${
-                            seekFeedback.side === 'left' ? 'left-0' : 'right-0'
-                          }`}
-                        >
-                          <div className="relative flex items-center justify-center mb-1">
-                            {seekFeedback.side === 'left' ? (
-                              <RotateCcw
-                                className={`w-8 h-8 ${
-                                  isAarambhPurpleTheme
-                                    ? 'text-purple-100 drop-shadow-[0_0_14px_rgba(192,132,252,0.95)]'
-                                    : 'text-[#fffaf0] drop-shadow-[0_0_12px_rgba(255,232,190,0.85)]'
-                                }`}
-                              />
-                            ) : (
-                              <RotateCw
-                                className={`w-8 h-8 ${
-                                  isAarambhPurpleTheme
-                                    ? 'text-purple-100 drop-shadow-[0_0_14px_rgba(192,132,252,0.95)]'
-                                    : 'text-[#fffaf0] drop-shadow-[0_0_12px_rgba(255,232,190,0.85)]'
-                                }`}
-                              />
-                            )}
-                          </div>
-                          <span
-                            className={`text-xs font-mono font-bold tabular-nums ${
-                              isAarambhPurpleTheme
-                                ? 'text-purple-100 drop-shadow-[0_0_12px_rgba(192,132,252,0.92)]'
-                                : 'text-[#fffaf0] drop-shadow-[0_0_10px_rgba(255,230,185,0.8)]'
+                    )}
+
+                    {/* Vertical Swipe Brightness / Volume OSD */}
+                    {verticalOsd && (
+                      <div
+                        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 bg-black/75 border border-white/15 rounded-full px-2.5 py-3 flex flex-col items-center gap-2 ${
+                          verticalOsd.kind === 'brightness' ? 'left-3.5 sm:left-6' : 'right-3.5 sm:right-6'
+                        }`}
+                      >
+                        {verticalOsd.kind === 'brightness' ? (
+                          <Sun className="w-4 h-4 text-amber-300 shrink-0" />
+                        ) : verticalOsd.percent === 0 ? (
+                          <VolumeX className="w-4 h-4 text-rose-400 shrink-0" />
+                        ) : (
+                          <Volume2 className="w-4 h-4 text-sky-300 shrink-0" />
+                        )}
+                        <div className="relative w-1.5 h-24 rounded-full bg-white/20 overflow-hidden">
+                          <div
+                            className={`absolute inset-x-0 bottom-0 rounded-full ${
+                              verticalOsd.kind === 'brightness' ? 'bg-amber-400' : 'bg-sky-400'
                             }`}
-                          >
-                            {seekFeedback.side === 'left' ? `-${seekFeedback.amount}s` : `+${seekFeedback.amount}s`}
-                          </span>
+                            style={{
+                              height: '100%',
+                              transformOrigin: 'bottom center',
+                              transform: `scaleY(${Math.max(0.04, verticalOsd.percent / 100)})`,
+                              willChange: 'transform'
+                            }}
+                          />
                         </div>
-                      )}
+                        <span className="text-[10px] font-mono font-bold text-white/95 tabular-nums">
+                          {verticalOsd.percent}%
+                        </span>
+                      </div>
+                    )}
 
-                      {/* Freely Floating Vertical Brightness / Volume Indicator (Zero Pill Box) */}
-                      {verticalOsd && (
-                        <div
-                          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 flex flex-col items-center justify-between gap-2 py-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] ${
-                            verticalOsd.kind === 'brightness' ? 'left-5 sm:left-7' : 'right-5 sm:right-7'
-                          }`}
-                        >
-                          {verticalOsd.kind === 'brightness' ? (
-                            <Sun className="w-4 h-4 text-amber-300 shrink-0" />
-                          ) : verticalOsd.percent === 0 ? (
-                            <VolumeX className="w-4 h-4 text-rose-400 shrink-0" />
-                          ) : (
-                            <Volume2 className={`w-4 h-4 shrink-0 ${ctrlAccentLightTextClass}`} />
-                          )}
-                          <div className="relative w-1 h-24 rounded-full bg-white/25 overflow-hidden">
-                            <div
-                              className={`absolute inset-x-0 bottom-0 rounded-full ${
-                                verticalOsd.kind === 'brightness' ? 'bg-amber-300' : ctrlVolumeFillClass
-                              }`}
-                              style={{
-                                height: '100%',
-                                transformOrigin: 'bottom center',
-                                transform: `scaleY(${Math.max(0.04, verticalOsd.percent / 100)})`,
-                                willChange: 'transform'
-                              }}
-                            />
-                          </div>
-                          <span className="text-[11px] font-mono font-bold text-white tabular-nums">
-                            {verticalOsd.percent}%
-                          </span>
-                        </div>
-                      )}
+                    {/* Clean Circular Buffering Spinner */}
+                    {isBuffering && !videoError && (
+                      <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                        <div className="w-10 h-10 rounded-full border-[2.5px] border-white/25 border-t-white animate-spin" />
+                      </div>
+                    )}
 
-                      {/* Pure SVG Buffering Ring + Buffer Initialization Status */}
-                      {isBuffering && !videoError && (
-                        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 px-4">
-                          <div className={`w-11 h-11 rounded-full border-2 border-white/20 ${ctrlSpinnerClass} animate-spin`} />
-                          <div className="flex items-center gap-1.5 text-[11px] font-mono font-medium tracking-wide text-white/85 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-                            <span>{BUFFER_PHASE_LABELS[bufferPhase] || 'Loading...'}</span>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Freely Floating Recovery Icons (Zero Boxes) */}
-                      {videoError && (
-                        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 gap-5">
-                          <AlertCircle className="w-8 h-8 text-amber-400 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]" />
-                          <div className="flex items-center gap-6">
+                    {/* Playback Error Recovery Card */}
+                    {videoError && (
+                      <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
+                        <div className="bg-[#111520] border border-white/15 rounded-2xl px-6 py-5 flex flex-col items-center gap-4 max-w-xs text-center">
+                          <AlertCircle className="w-7 h-7 text-amber-400" />
+                          <p className="text-xs font-medium text-white/85 leading-relaxed">
+                            Playback interrupted. Retry or switch stream source.
+                          </p>
+                          <div className="flex items-center justify-center gap-2.5">
                             <button
                               type="button"
                               data-hud-control="true"
@@ -6892,9 +6114,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 }
                               }}
                               aria-label="Retry"
-                              className="no-liquid p-2 bg-transparent border-none shadow-none text-white hover:text-sky-400 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
+                              title="Retry"
+                              className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition"
                             >
-                              <RefreshCw className="w-6 h-6" />
+                              <RefreshCw className="w-4 h-4" />
                             </button>
                             {isDriveVideo && extractedDriveFileId && (
                               <button
@@ -6906,9 +6129,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 }}
                                 aria-label="Play in Drive Player"
                                 title="Play in Drive Player"
-                                className="no-liquid p-2 bg-transparent border-none shadow-none text-sky-300 hover:text-sky-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
+                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-sky-300 hover:text-white flex items-center justify-center cursor-pointer transition"
                               >
-                                <ExternalLink className="w-6 h-6" />
+                                <ExternalLink className="w-4 h-4" />
                               </button>
                             )}
                             {isDriveVideo && !driveAccessToken && (
@@ -6930,9 +6153,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                   });
                                 }}
                                 aria-label="Connect Google Drive"
-                                className="no-liquid p-2 bg-transparent border-none shadow-none text-emerald-300 hover:text-emerald-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 disabled:opacity-50 transition"
+                                title="Connect Google Drive"
+                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-emerald-300 hover:text-emerald-200 flex items-center justify-center cursor-pointer disabled:opacity-50 transition"
                               >
-                                <KeyRound className={`w-6 h-6 ${isDriveSigningIn ? 'animate-pulse' : ''}`} />
+                                <KeyRound className={`w-4 h-4 ${isDriveSigningIn ? 'animate-pulse' : ''}`} />
                               </button>
                             )}
                             {extractedDriveFileId && (
@@ -6941,486 +6165,428 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 data-hud-control="true"
                                 onClick={handleStreamInVlc}
                                 aria-label="VLC"
-                                className="no-liquid p-2 bg-transparent border-none shadow-none text-orange-300 hover:text-orange-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] flex items-center justify-center cursor-pointer active:scale-90 transition"
+                                title="Open in VLC"
+                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-amber-300 hover:text-amber-200 flex items-center justify-center cursor-pointer transition"
                               >
-                                <Tv className="w-6 h-6" />
+                                <Tv className="w-4 h-4" />
                               </button>
                             )}
                           </div>
                         </div>
-                      )}
+                      </div>
+                    )}
 
-                      {/* Freely Floating Center Play/Pause Button (Zero Boxes) */}
-                      {!videoError && upNextCountdown === null && (
-                        <div
-                          data-hud-control="true"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          className={`absolute inset-0 z-20 flex items-center justify-center pointer-events-none transition-opacity duration-200 ${
-                            controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
+                    {/* Clean Center Controls (-10s • Play/Pause • +10s) */}
+                    {!videoError && upNextCountdown === null && (
+                      <div
+                        data-hud-control="true"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className={`absolute inset-0 z-20 flex items-center justify-center gap-6 sm:gap-9 pointer-events-none transition-opacity duration-200 ${
+                          controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSeekBy(-10)}
+                          aria-label="Rewind 10 seconds"
+                          title="Rewind 10s"
+                          className={`no-liquid w-11 h-11 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-white flex flex-col items-center justify-center cursor-pointer active:scale-95 transition ${
+                            (controlsVisible || !isPlaying) && !isBuffering
+                              ? 'pointer-events-auto'
+                              : 'opacity-0 pointer-events-none'
                           }`}
                         >
+                          <RotateCcw className="w-4 h-4" />
+                          <span className="text-[9px] font-mono font-bold leading-none mt-0.5 text-white/80">
+                            10
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleTogglePlay}
+                          aria-label={isPlaying ? 'Pause' : 'Play'}
+                          className={`no-liquid w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/60 hover:bg-black/80 border border-white/25 text-white flex items-center justify-center cursor-pointer active:scale-95 transition ${
+                            (controlsVisible || !isPlaying) && !isBuffering
+                              ? 'pointer-events-auto'
+                              : 'opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          {isPlaying ? (
+                            <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
+                          ) : (
+                            <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSeekBy(10)}
+                          aria-label="Forward 10 seconds"
+                          title="Forward 10s"
+                          className={`no-liquid w-11 h-11 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-white flex flex-col items-center justify-center cursor-pointer active:scale-95 transition ${
+                            (controlsVisible || !isPlaying) && !isBuffering
+                              ? 'pointer-events-auto'
+                              : 'opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          <RotateCw className="w-4 h-4" />
+                          <span className="text-[9px] font-mono font-bold leading-none mt-0.5 text-white/80">
+                            10
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Seamless Up Next Card */}
+                    {!videoError && upNextCountdown !== null && nextLecture && (
+                      <div
+                        data-hud-control="true"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="absolute inset-0 z-30 flex items-center justify-center px-4 bg-black/65"
+                      >
+                        <div className="bg-[#111520] border border-white/15 w-full max-w-sm rounded-2xl p-5 space-y-3.5">
+                          <span className="text-xs font-semibold text-sky-400">
+                            Up Next in {upNextCountdown}s
+                          </span>
+                          <p className="text-sm sm:text-base font-bold text-white line-clamp-2 leading-snug">
+                            {nextLecture.title}
+                          </p>
+                          <div className="flex items-center gap-2.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={handleTransitionToNextLecture}
+                              className="no-liquid flex-1 py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 font-bold text-xs sm:text-sm text-slate-950 flex items-center justify-center gap-1.5 cursor-pointer transition"
+                            >
+                              <SkipForward className="w-4 h-4" />
+                              <span>Play Now</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelUpNextCountdown}
+                              className="no-liquid py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 font-semibold text-xs sm:text-sm text-white/90 cursor-pointer transition"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Clean Bottom Contrast Scrim */}
+                    <div
+                      className={`video-player-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-28 z-20 transition-opacity duration-200 ${
+                        controlsVisible || isScrubbing || !isPlaying ? 'opacity-100' : 'opacity-0'
+                      }`}
+                    />
+
+                    {/* Clean Edge-to-Edge Cinema Bottom Control Bar */}
+                    <div
+                      data-hud-control="true"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={`absolute bottom-0 inset-x-0 z-30 px-3 sm:px-5 pb-2.5 sm:pb-3.5 pt-2 space-y-1 transition-opacity duration-200 ${
+                        controlsVisible || isScrubbing || !isPlaying
+                          ? 'opacity-100 pointer-events-auto'
+                          : 'opacity-0 pointer-events-none'
+                      }`}
+                    >
+                      {/* Clean Full-Width Scrubber Bar */}
+                      {(() => {
+                        const activePreviewTime = isScrubbing ? scrubPreviewTime : hoverScrubTime;
+                        const scrubDur =
+                          effectiveTotalDuration > 0
+                            ? effectiveTotalDuration
+                            : lastKnownDurationRef.current;
+                        const isActiveTrack = isScrubbing || Boolean(seekFeedback);
+                        const clampedProgress = Math.max(0, Math.min(100, progressPct));
+                        return (
+                          <div
+                            ref={scrubberTrackRef}
+                            role="slider"
+                            aria-label="Timeline"
+                            aria-valuemin={0}
+                            aria-valuemax={Math.round(scrubDur || 0)}
+                            aria-valuenow={Math.round(effectiveTime || 0)}
+                            onPointerDown={handleScrubberPointerDown}
+                            onPointerMove={handleScrubberPointerMove}
+                            onPointerUp={handleScrubberPointerUp}
+                            onPointerCancel={handleScrubberPointerCancel}
+                            onPointerLeave={() => setHoverScrubTime(null)}
+                            style={{ touchAction: 'none' }}
+                            className="relative w-full h-6 flex items-center cursor-pointer group select-none"
+                          >
+                            {activePreviewTime !== null && scrubDur > 0 && (
+                              <span
+                                className="pointer-events-none absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded bg-black/85 border border-white/15 text-[11px] font-mono font-semibold text-white tabular-nums whitespace-nowrap"
+                                style={{
+                                  left: `${Math.max(
+                                    5,
+                                    Math.min(95, ((activePreviewTime || 0) / scrubDur) * 100)
+                                  )}%`
+                                }}
+                              >
+                                {formatTime(activePreviewTime || 0)}
+                              </span>
+                            )}
+
+                            <div
+                              className={`relative w-full rounded-full bg-white/25 overflow-hidden transition-[height] duration-150 ${
+                                isActiveTrack ? 'h-1.5' : 'h-1 group-hover:h-1.5'
+                              }`}
+                            >
+                              <div
+                                className="absolute inset-0 bg-white/35"
+                                style={{
+                                  transformOrigin: 'left center',
+                                  transform: `scaleX(${Math.max(0, Math.min(1, bufferedPct / 100))})`,
+                                  willChange: 'transform'
+                                }}
+                              />
+                              <div
+                                className="absolute inset-y-0 left-0 rounded-full bg-sky-400"
+                                style={{ width: `${clampedProgress}%` }}
+                              />
+                            </div>
+
+                            <div
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute top-1/2 rounded-full bg-white shadow transition-transform duration-150 ${
+                                isActiveTrack
+                                  ? 'w-3.5 h-3.5 scale-100'
+                                  : 'w-3 h-3 scale-0 group-hover:scale-100'
+                              }`}
+                              style={{
+                                left: `${clampedProgress}%`,
+                                transform: 'translate3d(-50%, -50%, 0)'
+                              }}
+                            />
+                          </div>
+                        );
+                      })()}
+
+                      {/* Clean Action Controls Row */}
+                      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+                        {/* Left Group: Play/Pause, ±10s, Next, Volume, Time */}
+                        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
                           <button
                             type="button"
                             onClick={handleTogglePlay}
                             aria-label={isPlaying ? 'Pause' : 'Play'}
-                            className={`no-liquid p-3.5 bg-transparent border-none shadow-none ${ctrlCenterPlayShadowClass} hover:scale-110 flex items-center justify-center cursor-pointer active:scale-90 transition-transform ${
-                              controlsVisible || !isPlaying
-                                ? isBuffering
-                                  ? 'opacity-0 pointer-events-none'
-                                  : 'pointer-events-auto'
-                                : 'pointer-events-none'
-                            }`}
+                            className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
                           >
                             {isPlaying ? (
-                              <Pause className="w-11 h-11 sm:w-12 sm:h-12 fill-current" />
+                              <Pause className="w-4 h-4 fill-current" />
                             ) : (
-                              <Play className="w-11 h-11 sm:w-12 sm:h-12 fill-current ml-1" />
+                              <Play className="w-4 h-4 fill-current ml-0.5" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSeekBy(-10)}
+                            aria-label="Rewind 10 seconds"
+                            title="Rewind 10s"
+                            className="no-liquid hidden min-[380px]:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white items-center justify-center cursor-pointer shrink-0 transition"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSeekBy(10)}
+                            aria-label="Forward 10 seconds"
+                            title="Forward 10s"
+                            className="no-liquid hidden min-[380px]:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white items-center justify-center cursor-pointer shrink-0 transition"
+                          >
+                            <RotateCw className="w-4 h-4" />
+                          </button>
+
+                          {nextLecture && (
+                            <button
+                              type="button"
+                              onClick={handleTransitionToNextLecture}
+                              aria-label={`Next lecture: ${nextLecture.title}`}
+                              title={`Next: ${nextLecture.title}`}
+                              className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                            >
+                              <SkipForward className="w-4 h-4" />
+                            </button>
+                          )}
+
+                          {/* Mute + Clean Volume Slider */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={handleToggleMute}
+                              aria-label={isMuted ? 'Unmute' : 'Mute'}
+                              className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                            >
+                              {isMuted || volume === 0 ? (
+                                <VolumeX className="w-4 h-4 text-rose-400" />
+                              ) : (
+                                <Volume2 className="w-4 h-4" />
+                              )}
+                            </button>
+
+                            <div
+                              ref={volumeTrackRef}
+                              role="slider"
+                              aria-label="Volume"
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={Math.round((isMuted ? 0 : volume) * 100)}
+                              onPointerDown={handleVolumePointerDown}
+                              onPointerMove={handleVolumePointerMove}
+                              onPointerUp={handleVolumePointerEnd}
+                              onPointerCancel={handleVolumePointerEnd}
+                              onLostPointerCapture={handleVolumePointerEnd}
+                              style={{ touchAction: 'none' }}
+                              className="hidden sm:flex relative w-16 h-6 items-center cursor-pointer select-none group"
+                            >
+                              <div className="relative w-full h-1 rounded-full bg-white/25 overflow-hidden">
+                                <div
+                                  className="absolute inset-0 bg-white"
+                                  style={{
+                                    transformOrigin: 'left center',
+                                    transform: `scaleX(${isMuted ? 0 : volume})`,
+                                    willChange: 'transform'
+                                  }}
+                                />
+                              </div>
+                              <div
+                                className="pointer-events-none absolute top-1/2 w-2.5 h-2.5 rounded-full bg-white shadow"
+                                style={{
+                                  left: `${(isMuted ? 0 : volume) * 100}%`,
+                                  transform: 'translate3d(-50%, -50%, 0)'
+                                }}
+                              />
+                            </div>
+                          </div>
+
+                          <span className="pl-1 text-[11px] sm:text-xs font-mono text-white/90 tabular-nums whitespace-nowrap">
+                            {formatTime(effectiveTime)}
+                            <span className="text-white/45 mx-1">/</span>
+                            <span className="text-white/70">{formatTime(effectiveTotalDuration)}</span>
+                          </span>
+                        </div>
+
+                        {/* Right Group: Quality, Speed, PiP, Fullscreen */}
+                        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                          {canSelectQuality && (
+                            <div className="relative">
+                              {showQualityMenu && (
+                                <div className="absolute bottom-11 right-0 z-40 flex flex-col gap-0.5 p-1.5 min-w-[96px] rounded-xl bg-[#111520]/95 border border-white/15 shadow-xl">
+                                  {VIDEO_QUALITIES.map((q) => (
+                                    <button
+                                      key={q}
+                                      type="button"
+                                      onClick={() => handleSelectQuality(q)}
+                                      className={`no-liquid px-2.5 py-1.5 rounded-lg text-[11px] font-mono tabular-nums flex items-center justify-between gap-2 cursor-pointer transition ${
+                                        videoQuality === q
+                                          ? 'bg-sky-500/20 text-sky-300 font-bold'
+                                          : 'text-white/80 hover:bg-white/10 hover:text-white'
+                                      }`}
+                                    >
+                                      <span>{VIDEO_QUALITY_LABELS[q]}</span>
+                                      {videoQuality === q && (
+                                        <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                      )}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowQualityMenu((prev) => !prev);
+                                  setShowSpeedMenu(false);
+                                  scheduleHideControls();
+                                }}
+                                aria-label="Video Quality"
+                                className={`no-liquid h-8 sm:h-9 px-2 rounded-lg hover:bg-white/15 flex items-center gap-1 cursor-pointer transition ${
+                                  videoQuality !== 'auto'
+                                    ? 'text-sky-300 font-bold'
+                                    : 'text-white/90 hover:text-white'
+                                }`}
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                                <span className="text-[11px] font-mono font-semibold tabular-nums hidden sm:inline">
+                                  {VIDEO_QUALITY_LABELS[videoQuality]}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="relative">
+                            {showSpeedMenu && (
+                              <div className="absolute bottom-11 right-0 z-40 flex flex-col gap-0.5 p-1.5 min-w-[84px] rounded-xl bg-[#111520]/95 border border-white/15 shadow-xl">
+                                {PLAYBACK_RATES.map((rate) => (
+                                  <button
+                                    key={rate}
+                                    type="button"
+                                    onClick={() => handleSelectRate(rate)}
+                                    className={`no-liquid px-2.5 py-1.5 rounded-lg text-[11px] font-mono tabular-nums flex items-center justify-between gap-2 cursor-pointer transition ${
+                                      playbackRate === rate
+                                        ? 'bg-sky-500/20 text-sky-300 font-bold'
+                                        : 'text-white/80 hover:bg-white/10 hover:text-white'
+                                    }`}
+                                  >
+                                    <span>{rate}x</span>
+                                    {playbackRate === rate && (
+                                      <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                    )}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSpeedMenu((prev) => !prev);
+                                setShowQualityMenu(false);
+                                scheduleHideControls();
+                              }}
+                              aria-label="Playback Speed"
+                              className={`no-liquid h-8 sm:h-9 px-2 rounded-lg hover:bg-white/15 flex items-center gap-1 cursor-pointer transition ${
+                                playbackRate !== 1
+                                  ? 'text-sky-300 font-bold'
+                                  : 'text-white/90 hover:text-white'
+                              }`}
+                            >
+                              <Gauge className="w-3.5 h-3.5 shrink-0" />
+                              <span className="text-[11px] font-mono font-semibold tabular-nums">
+                                {playbackRate}x
+                              </span>
+                            </button>
+                          </div>
+
+                          {typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && (
+                            <button
+                              type="button"
+                              onClick={handleTogglePiP}
+                              aria-label="Picture in Picture"
+                              className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                            >
+                              <PictureInPicture2 className="w-4 h-4" />
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={handleToggleFullscreen}
+                            aria-label="Fullscreen"
+                            className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                          >
+                            {isFullscreen || isRotatedLandscape ? (
+                              <Minimize className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                            ) : (
+                              <Maximize className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                             )}
                           </button>
                         </div>
-                      )}
-
-                      {/* Seamless Up Next Auto-Transition Card */}
-                      {!videoError && upNextCountdown !== null && nextLecture && (
-                        <div
-                          data-hud-control="true"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          className="absolute inset-0 z-30 flex items-center justify-center px-4 bg-black/55 backdrop-blur-sm"
-                        >
-                          <div
-                            className={`w-full max-w-sm rounded-2xl p-4 sm:p-5 bg-neutral-950/95 border shadow-2xl space-y-3 ${
-                              isAarambhPurpleTheme ? 'border-purple-400/35' : 'border-white/15'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span
-                                className={`text-[11px] font-bold uppercase tracking-wider ${
-                                  isAarambhPurpleTheme ? 'text-purple-300' : 'text-sky-300'
-                                }`}
-                              >
-                                Up Next in {upNextCountdown}s
-                              </span>
-                            </div>
-                            <p className="text-sm sm:text-base font-bold text-white line-clamp-2 leading-snug">
-                              {nextLecture.title}
-                            </p>
-                            <div className="flex items-center gap-2.5 pt-1">
-                              <button
-                                type="button"
-                                onClick={handleTransitionToNextLecture}
-                                className={`no-liquid flex-1 py-2 px-3.5 rounded-xl font-bold text-xs sm:text-sm text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition ${
-                                  isAarambhPurpleTheme
-                                    ? 'bg-purple-600 hover:bg-purple-500'
-                                    : 'bg-sky-600 hover:bg-sky-500'
-                                }`}
-                              >
-                                <SkipForward className="w-4 h-4" />
-                                <span>Play Now</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={cancelUpNextCountdown}
-                                className="no-liquid py-2 px-3.5 rounded-xl font-semibold text-xs sm:text-sm text-white/85 hover:text-white bg-white/10 hover:bg-white/15 cursor-pointer active:scale-95 transition"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Black-Accent Feathered Blur Bottom Scrim (Locks Scrubber Visibility Over Bright Slides) */}
-                      <div
-                        className={`video-player-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-32 z-20 transition-opacity duration-300 ${
-                          controlsVisible || isScrubbing || !isPlaying ? 'opacity-100' : 'opacity-0'
-                        }`}
-                      />
-
-                      {/* Box-Free Floating Bottom Playback Bar & Controls */}
-                      <div
-                        data-hud-control="true"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className={`absolute bottom-2.5 sm:bottom-3.5 inset-x-3 sm:inset-x-6 z-30 flex justify-center pointer-events-none ${
-                          controlsVisible || isScrubbing || !isPlaying
-                            ? 'opacity-100 translate-y-0'
-                            : 'opacity-0 translate-y-3'
-                        }`}
-                        style={{
-                          transition:
-                            'opacity 0.25s cubic-bezier(0.22, 1, 0.36, 1), transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)'
-                        }}
-                      >
-                        <div
-                          className={`w-full px-1 sm:px-3 py-0.5 ${
-                            controlsVisible || isScrubbing || !isPlaying ? 'pointer-events-auto' : 'pointer-events-none'
-                          }`}
-                        >
-                          {/* ColorOS 17 Living Flow — Slim Long Foggy Timeline Scrubber (Zero Effect at Start; Ignites When Video Plays) */}
-                          {(() => {
-                            const isLightSurging = isScrubbing || Boolean(seekFeedback);
-                            const isEffectIgnited =
-                              (isPlaying || isLightSurging) && effectiveTime > 0.08 && progressPct > 0.08;
-                            const isEffectVisible =
-                              isEffectIgnited || (effectiveTime > 0.25 && progressPct > 0.2);
-                            const fogIgnitionOpacity = isEffectVisible
-                              ? Math.min(1, progressPct / 2.2) * (isPlaying || isLightSurging ? 1 : 0.45)
-                              : 0;
-                            const activePreviewTime = isScrubbing ? scrubPreviewTime : hoverScrubTime;
-                            const previewTextClass =
-                              meteorTheme === 'purple' ? 'text-purple-100' : 'text-[#fffaf0]';
-                            return (
-                              <div className="flex items-center gap-2.5 sm:gap-3.5 w-full select-none">
-                                <span
-                                  className={`text-[11px] sm:text-xs font-mono font-semibold tabular-nums whitespace-nowrap drop-shadow-[0_1px_8px_rgba(0,0,0,1)] min-w-[38px] sm:min-w-[44px] text-left ${
-                                    isAarambhPurpleTheme ? 'text-purple-100/95' : 'text-white/90'
-                                  }`}
-                                >
-                                  {formatTime(effectiveTime)}
-                                </span>
-
-                                <div
-                                  ref={scrubberTrackRef}
-                                  role="slider"
-                                  aria-label="Timeline"
-                                  aria-valuemin={0}
-                                  aria-valuemax={Math.round(effectiveTotalDuration || lastKnownDurationRef.current || 0)}
-                                  aria-valuenow={Math.round(effectiveTime || 0)}
-                                  onPointerDown={handleScrubberPointerDown}
-                                  onPointerMove={handleScrubberPointerMove}
-                                  onPointerUp={handleScrubberPointerUp}
-                                  onPointerCancel={handleScrubberPointerCancel}
-                                  onPointerLeave={() => setHoverScrubTime(null)}
-                                  style={{ touchAction: 'none' }}
-                                  className="relative flex-1 h-8 flex items-center cursor-pointer group select-none"
-                                >
-                                  {/* Live Drag / Hover Floating Timestamp Tooltip */}
-                                  {activePreviewTime !== null &&
-                                    (effectiveTotalDuration > 0 || lastKnownDurationRef.current > 0) && (
-                                      <span
-                                        className={`pointer-events-none absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded-md bg-black/80 border border-white/15 text-[11px] font-mono font-bold tabular-nums whitespace-nowrap shadow-lg ${previewTextClass}`}
-                                        style={{
-                                          left: `${Math.max(
-                                            6,
-                                            Math.min(
-                                              94,
-                                              ((activePreviewTime || 0) /
-                                                (effectiveTotalDuration || lastKnownDurationRef.current)) *
-                                                100
-                                            )
-                                          )}%`
-                                        }}
-                                      >
-                                        {formatTime(activePreviewTime || 0)}
-                                      </span>
-                                    )}
-
-                                  {/* Slim, Long Flowing Light-Fog Wake (Zero Effect at Starting Point; Ignites When Playback Starts) */}
-                                  <div
-                                    aria-hidden="true"
-                                    className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-8 overflow-hidden"
-                                  >
-                                    <div
-                                      className="absolute top-1/2 w-0 h-0 transition-opacity duration-300"
-                                      style={{
-                                        left: `${progressPct}%`,
-                                        opacity: fogIgnitionOpacity
-                                      }}
-                                    >
-                                      {/* Subtle dark contrast veil behind the long fog */}
-                                      <div className="coloros17-fog-shadow" />
-
-                                      {/* Long, slim dispersed light-fog comet wake */}
-                                      <div
-                                        className="coloros17-long-fog"
-                                        data-meteor-theme={meteorTheme}
-                                        data-flowing={isEffectIgnited ? 'true' : 'false'}
-                                        data-active={isLightSurging ? 'true' : 'false'}
-                                      />
-
-                                      {/* Continuous one-way gliding mist ribbons flowing smoothly off the lit tip */}
-                                      <div
-                                        className="coloros17-mist-ribbon"
-                                        data-meteor-theme={meteorTheme}
-                                        data-flowing={isEffectIgnited ? 'true' : 'false'}
-                                      />
-                                      <div
-                                        className="coloros17-mist-ribbon"
-                                        data-phase="b"
-                                        data-meteor-theme={meteorTheme}
-                                        data-flowing={isEffectIgnited ? 'true' : 'false'}
-                                      />
-                                    </div>
-                                  </div>
-
-                                  {/* Clean Outline-Free Slim Capsule Track */}
-                                  <div
-                                    data-meteor-theme={meteorTheme}
-                                    className={`coloros17-scrubber-bar relative w-full rounded-full overflow-hidden transition-[height] duration-150 ${
-                                      isLightSurging ? 'h-[7px]' : 'h-[5px] group-hover:h-[6px]'
-                                    }`}
-                                  >
-                                    <div
-                                      className="absolute inset-0 bg-white/25"
-                                      style={{
-                                        transformOrigin: 'left center',
-                                        transform: `scaleX(${Math.max(0, Math.min(1, bufferedPct / 100))})`,
-                                        willChange: 'transform'
-                                      }}
-                                    />
-                                    <div
-                                      className="coloros17-played-fill absolute inset-y-0 left-0 rounded-full"
-                                      data-ignited={isEffectVisible ? 'true' : 'false'}
-                                      data-active={isLightSurging && isEffectVisible ? 'true' : 'false'}
-                                      data-meteor-theme={meteorTheme}
-                                      style={{
-                                        width: `${Math.max(0, Math.min(100, progressPct))}%`
-                                      }}
-                                    />
-                                  </div>
-
-                                  {/* Incandescent White Leading Tip (Zero Effect at Starting Point; Ignites on Play) */}
-                                  <div
-                                    aria-hidden="true"
-                                    className="coloros17-meteor-nose"
-                                    data-active={isLightSurging ? 'true' : 'false'}
-                                    data-meteor-theme={meteorTheme}
-                                    style={{
-                                      left: `${progressPct}%`,
-                                      opacity: fogIgnitionOpacity
-                                    }}
-                                  />
-                                </div>
-
-                                <span
-                                  className={`text-[11px] sm:text-xs font-mono font-semibold tabular-nums whitespace-nowrap drop-shadow-[0_1px_8px_rgba(0,0,0,1)] min-w-[38px] sm:min-w-[44px] text-right ${
-                                    isAarambhPurpleTheme ? 'text-purple-200/85' : 'text-white/80'
-                                  }`}
-                                >
-                                  {formatTime(effectiveTotalDuration)}
-                                </span>
-                              </div>
-                            );
-                          })()}
-
-                          {/* Clean & Intuitive Floating Controls Row (Zero Boxes / Pills) */}
-                          <div className="flex items-center justify-between gap-2 pt-0.5 drop-shadow-[0_2px_10px_rgba(0,0,0,0.98)]">
-                            {/* Left Group: -10s, Play/Pause, +10s, Mute + Pointer Volume Bar */}
-                            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                              <button
-                                type="button"
-                                onClick={() => handleSeekBy(-10)}
-                                aria-label="Rewind 10 seconds"
-                                title="Rewind 10s"
-                                className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
-                              >
-                                <RotateCcw className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={handleTogglePlay}
-                                aria-label={isPlaying ? 'Pause' : 'Play'}
-                                className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
-                              >
-                                {isPlaying ? (
-                                  <Pause className="w-5 h-5 fill-current" />
-                                ) : (
-                                  <Play className="w-5 h-5 fill-current ml-0.5" />
-                                )}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleSeekBy(10)}
-                                aria-label="Forward 10 seconds"
-                                title="Forward 10s"
-                                className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
-                              >
-                                <RotateCw className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-                              </button>
-
-                              {nextLecture && (
-                                <button
-                                  type="button"
-                                  onClick={handleTransitionToNextLecture}
-                                  aria-label={`Next lecture: ${nextLecture.title}`}
-                                  title={`Next: ${nextLecture.title}`}
-                                  className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
-                                >
-                                  <SkipForward className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-                                </button>
-                              )}
-
-                              {/* Mute Button + Custom Pointer-Capture Volume Track */}
-                              <div className="flex items-center gap-1.5 shrink-0 ml-0.5 sm:ml-1">
-                                <button
-                                  type="button"
-                                  onClick={handleToggleMute}
-                                  aria-label={isMuted ? 'Unmute' : 'Mute'}
-                                  className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition shrink-0`}
-                                >
-                                  {isMuted || volume === 0 ? (
-                                    <VolumeX className="w-4 h-4 text-rose-400" />
-                                  ) : (
-                                    <Volume2 className="w-4 h-4" />
-                                  )}
-                                </button>
-
-                                <div
-                                  ref={volumeTrackRef}
-                                  role="slider"
-                                  aria-label="Volume"
-                                  aria-valuemin={0}
-                                  aria-valuemax={100}
-                                  aria-valuenow={Math.round((isMuted ? 0 : volume) * 100)}
-                                  onPointerDown={handleVolumePointerDown}
-                                  onPointerMove={handleVolumePointerMove}
-                                  onPointerUp={handleVolumePointerEnd}
-                                  onPointerCancel={handleVolumePointerEnd}
-                                  onLostPointerCapture={handleVolumePointerEnd}
-                                  style={{ touchAction: 'none' }}
-                                  className="relative w-12 sm:w-20 h-6 flex items-center cursor-pointer select-none"
-                                >
-                                  <div className="relative w-full h-1 rounded-full bg-white/30 overflow-hidden">
-                                    <div
-                                      className={`absolute inset-0 ${ctrlVolumeFillClass}`}
-                                      style={{
-                                        transformOrigin: 'left center',
-                                        transform: `scaleX(${isMuted ? 0 : volume})`,
-                                        willChange: 'transform'
-                                      }}
-                                    />
-                                  </div>
-                                  <div
-                                    className={`pointer-events-none absolute top-1/2 w-2.5 h-2.5 rounded-full ${ctrlVolumeThumbClass}`}
-                                    style={{
-                                      left: `${(isMuted ? 0 : volume) * 100}%`,
-                                      transform: 'translate3d(-50%, -50%, 0)'
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Right Group: Quality, Speed, PiP, Fullscreen */}
-                            <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
-                              {/* Video Quality Selector (Auto, 1080p, 720p, 480p, 360p, 240p) */}
-                              {canSelectQuality && (
-                                <div className="relative">
-                                  {showQualityMenu && (
-                                    <div className="absolute bottom-10 right-0 z-40 flex flex-col items-end gap-1.5 px-3 py-2 min-w-[78px] rounded-xl bg-black/75 backdrop-blur-xl border border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
-                                      {VIDEO_QUALITIES.map((q) => (
-                                        <button
-                                          key={q}
-                                          type="button"
-                                          onClick={() => handleSelectQuality(q)}
-                                          className={`no-liquid py-0.5 bg-transparent border-none shadow-none text-[12px] font-mono tabular-nums flex items-center gap-1 cursor-pointer transition ${
-                                            videoQuality === q
-                                              ? `${ctrlAccentTextClass} font-black scale-105`
-                                              : 'text-white/85 font-semibold hover:text-white'
-                                          }`}
-                                        >
-                                          {videoQuality === q && <Check className="w-3 h-3" />}
-                                          <span>{VIDEO_QUALITY_LABELS[q]}</span>
-                                        </button>
-                                      ))}
-                                    </div>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setShowQualityMenu((prev) => !prev);
-                                      setShowSpeedMenu(false);
-                                      scheduleHideControls();
-                                    }}
-                                    aria-label="Video Quality"
-                                    className={`no-liquid p-1 bg-transparent border-none shadow-none flex items-center gap-1 cursor-pointer active:scale-90 transition ${
-                                      videoQuality !== 'auto'
-                                        ? ctrlButtonActiveClass
-                                        : ctrlButtonHoverClass
-                                    }`}
-                                  >
-                                    <SlidersHorizontal className="w-4 h-4" />
-                                    <span className="text-[11px] font-mono font-bold tabular-nums">
-                                      {VIDEO_QUALITY_LABELS[videoQuality]}
-                                    </span>
-                                  </button>
-                                </div>
-                              )}
-
-                              {/* Floating Speed Selector */}
-                              <div className="relative">
-                                {showSpeedMenu && (
-                                  <div className="absolute bottom-10 right-0 z-40 flex flex-col items-end gap-1.5 px-3 py-2 min-w-[68px] rounded-xl bg-black/75 backdrop-blur-xl border border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
-                                    {PLAYBACK_RATES.map((rate) => (
-                                      <button
-                                        key={rate}
-                                        type="button"
-                                        onClick={() => handleSelectRate(rate)}
-                                        className={`no-liquid py-0.5 bg-transparent border-none shadow-none text-[12px] font-mono tabular-nums flex items-center gap-1 cursor-pointer transition ${
-                                          playbackRate === rate
-                                            ? `${ctrlAccentTextClass} font-black scale-105`
-                                            : 'text-white/85 font-semibold hover:text-white'
-                                        }`}
-                                      >
-                                        {playbackRate === rate && <Check className="w-3 h-3" />}
-                                        <span>{rate}x</span>
-                                      </button>
-                                    ))}
-                                  </div>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setShowSpeedMenu((prev) => !prev);
-                                    setShowQualityMenu(false);
-                                    scheduleHideControls();
-                                  }}
-                                  aria-label="Playback Speed"
-                                  className={`no-liquid p-1 bg-transparent border-none shadow-none flex items-center gap-1 cursor-pointer active:scale-90 transition ${
-                                    playbackRate !== 1
-                                      ? ctrlButtonActiveClass
-                                      : ctrlButtonHoverClass
-                                  }`}
-                                >
-                                  <Gauge className="w-4 h-4" />
-                                  <span className="text-[11px] font-mono font-bold tabular-nums">
-                                    {playbackRate}x
-                                  </span>
-                                </button>
-                              </div>
-
-                              {/* Picture-in-Picture */}
-                              {typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && (
-                                <button
-                                  type="button"
-                                  onClick={handleTogglePiP}
-                                  aria-label="Picture in Picture"
-                                  className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition`}
-                                >
-                                  <PictureInPicture2 className="w-4 h-4" />
-                                </button>
-                              )}
-
-                              {/* Fullscreen (Forces Landscape Mode) */}
-                              <button
-                                type="button"
-                                onClick={handleToggleFullscreen}
-                                aria-label="Fullscreen"
-                                className={`no-liquid p-1 bg-transparent border-none shadow-none ${ctrlButtonHoverClass} flex items-center justify-center cursor-pointer active:scale-90 transition`}
-                              >
-                                {isFullscreen || isRotatedLandscape ? (
-                                  <Minimize className="w-5 h-5" />
-                                ) : (
-                                  <Maximize className="w-5 h-5" />
-                                )}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
                       </div>
-                    </>
-                  )}
+                    </div>
+                  </>
                 </>
               ) : youtubeEmbedUrl ? (
                 <div className="relative w-full h-full bg-black overflow-hidden">

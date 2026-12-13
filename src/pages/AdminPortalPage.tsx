@@ -1282,7 +1282,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
       { id: 'mps', title: 'MPS Works', kindLabel: 'Root Batch', defaultDp: '/mps-poster.jpg', isCustom: false },
       { id: 'aarambh', title: '10TH AARAMBH BATCH 2.0', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.aarambh, isCustom: false },
       { id: 'abhay_26', title: '10TH ABHAY BATCH 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.abhay_26, isCustom: false },
-      { id: 'udaan_10', title: '10th Udaan Batch 2027', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.udaan_10, isCustom: false },
       { id: 'project_45', title: 'Project 45 Class 10th', kindLabel: 'Sub-Batch', defaultDp: EXTRA_BATCH_DPS.project_45, isCustom: false }
     ];
 
@@ -1868,7 +1867,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                     1
                   </span>
                   <Layers className="w-4 h-4 text-sky-500" />
-                  <span>Choose Batch / Section</span>
+                  <span>Choose Batch</span>
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                   {batchCategoryGroups.map((group) => {
@@ -2429,7 +2428,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
                     {[
                       { id: 'aarambh', title: '10th Aarambh Batch 2.0' },
                       { id: 'abhay_26', title: '10th Abhay Batch 2027' },
-                      { id: 'udaan_10', title: '10th Udaan Batch 2027' },
                       { id: 'project_45', title: 'Project 45 Class 10th' },
                       { id: 'next_toppers', title: 'Next Toppers' },
                       { id: 'pw', title: 'Physics Wallah' },
@@ -2679,7 +2677,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({ onSwitchToLive
 
             <div className="space-y-2.5">
               <label className="text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] block">
-                1. Pick Batch / Section
+                1. Pick Batch
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
                 {batchCategoryGroups.map((group) => {

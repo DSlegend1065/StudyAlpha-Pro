@@ -33,7 +33,6 @@ const ROOT_MAIN_FOLDER_DPS = [
   EXTRA_BATCH_DPS.pw,
   EXTRA_BATCH_DPS.science_and_fun,
   EXTRA_BATCH_DPS.abhay_26,
-  EXTRA_BATCH_DPS.udaan_10,
   EXTRA_BATCH_DPS.project_45
 ];
 

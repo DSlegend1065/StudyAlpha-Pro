@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <linearGradient id="ntHeaderGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#991B1B" />
+      <stop offset="55%" stop-color="#7F1D1D" />
+      <stop offset="100%" stop-color="#00896B" />
+    </linearGradient>
+    <style>
+      .title { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; font-weight: 800; }
+      .heading { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; font-weight: 700; }
+      .body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; font-weight: 600; }
+    </style>
+  </defs>
+
+  <!-- Crisp White Poster Background -->
+  <rect width="1280" height="720" fill="#FFFFFF" />
+
+  <!-- Top Official Banner Ribbon -->
+  <polygon points="150,24 1130,24 1106,92 126,92" fill="#00A884" transform="translate(8, 6)" />
+  <polygon points="150,24 1130,24 1106,92 126,92" fill="#991B1B" />
+  <text x="640" y="70" text-anchor="middle" fill="#FFFFFF" font-size="38" letter-spacing="1.2" class="title">
+    RECORDED CLASSES &amp; TEST SCHEDULE
+  </text>
+
+  <!-- Subtitle -->
+  <text x="640" y="138" text-anchor="middle" fill="#111827" font-size="29" letter-spacing="0.6" class="title">
+    NEXT TOPPERS - CLASS 10TH ABHAY BATCH 2027
+  </text>
+
+  <!-- Main Table Frame -->
+  <rect x="44" y="164" width="1192" height="474" fill="#FFFFFF" stroke="#111827" stroke-width="2.5" />
+
+  <!-- Table Header Background -->
+  <rect x="45.25" y="165.25" width="1189.5" height="62" fill="#F8FAFC" />
+
+  <!-- Horizontal Grid Lines -->
+  <line x1="44" y1="227" x2="1236" y2="227" stroke="#111827" stroke-width="2.2" />
+  <line x1="44" y1="296" x2="1236" y2="296" stroke="#111827" stroke-width="1.8" />
+  <line x1="44" y1="365" x2="1236" y2="365" stroke="#111827" stroke-width="1.8" />
+  <line x1="44" y1="434" x2="1236" y2="434" stroke="#111827" stroke-width="1.8" />
+  <line x1="44" y1="503" x2="1236" y2="503" stroke="#111827" stroke-width="1.8" />
+  <line x1="44" y1="572" x2="1236" y2="572" stroke="#111827" stroke-width="1.8" />
+
+  <!-- Vertical Grid Lines -->
+  <line x1="330" y1="164" x2="330" y2="638" stroke="#111827" stroke-width="2.2" />
+  <line x1="784" y1="164" x2="784" y2="638" stroke="#111827" stroke-width="2.2" />
+
+  <!-- Header Labels -->
+  <text x="187" y="206" text-anchor="middle" fill="#111827" font-size="25" class="title">SUBJECT</text>
+  <text x="557" y="206" text-anchor="middle" fill="#111827" font-size="25" class="title">FORMAT &amp; COVERAGE</text>
+  <text x="1010" y="206" text-anchor="middle" fill="#111827" font-size="25" class="title">AVAILABILITY</text>
+
+  <!-- Row 1: English -->
+  <text x="187" y="271" text-anchor="middle" fill="#111827" font-size="23" class="title">ENGLISH</text>
+  <text x="557" y="271" text-anchor="middle" fill="#1E293B" font-size="22" class="body">Course A &amp; B (Recorded Lectures)</text>
+  <text x="1010" y="271" text-anchor="middle" fill="#00896B" font-size="22" class="heading">App &amp; Website</text>
+
+  <!-- Row 2: Hindi -->
+  <text x="187" y="340" text-anchor="middle" fill="#111827" font-size="23" class="title">HINDI</text>
+  <text x="557" y="340" text-anchor="middle" fill="#1E293B" font-size="22" class="body">Course A &amp; B (Recorded Lectures)</text>
+  <text x="1010" y="340" text-anchor="middle" fill="#00896B" font-size="22" class="heading">App &amp; Website</text>
+
+  <!-- Row 3: Sanskrit -->
+  <text x="187" y="409" text-anchor="middle" fill="#111827" font-size="23" class="title">SANSKRIT</text>
+  <text x="557" y="409" text-anchor="middle" fill="#1E293B" font-size="22" class="body">Complete Syllabus (Recorded)</text>
+  <text x="1010" y="409" text-anchor="middle" fill="#00896B" font-size="22" class="heading">App &amp; Website</text>
+
+  <!-- Row 4: IT & AI -->
+  <text x="187" y="478" text-anchor="middle" fill="#111827" font-size="23" class="title">IT &amp; AI</text>
+  <text x="557" y="478" text-anchor="middle" fill="#1E293B" font-size="22" class="body">IT-402 &amp; AI-417 (Recorded)</text>
+  <text x="1010" y="478" text-anchor="middle" fill="#00896B" font-size="22" class="heading">App &amp; Website</text>
+
+  <!-- Row 5: Class Notes -->
+  <text x="187" y="547" text-anchor="middle" fill="#111827" font-size="23" class="title">CLASS NOTES</text>
+  <text x="557" y="547" text-anchor="middle" fill="#1E293B" font-size="22" class="body">PDF Notes After Every Class</text>
+  <text x="1010" y="547" text-anchor="middle" fill="#00896B" font-size="22" class="heading">All Subjects</text>
+
+  <!-- Row 6: Weekly Tests -->
+  <text x="187" y="616" text-anchor="middle" fill="#991B1B" font-size="23" class="title">PROGRESS TESTS</text>
+  <text x="557" y="616" text-anchor="middle" fill="#1E293B" font-size="22" class="body">Weekly Chapter &amp; Revision Tests</text>
+  <text x="1010" y="616" text-anchor="middle" fill="#991B1B" font-size="22" class="heading">Every Sunday</text>
+
+  <!-- Bottom Notice Line -->
+  <text x="640" y="684" text-anchor="middle" fill="#111827" font-size="24" class="title">
+    Classes Commence: 1st Dec 2026  |  Syllabus Completion: Mid January  |  Access Till Board Exams 2027
+  </text>
+</svg>

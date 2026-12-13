@@ -81,7 +81,7 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = ({
     return (
       <div
         aria-hidden="true"
-        className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none nt-viewport-dotted-bg"
+        className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-[#F7F8FA]"
         style={{ contain: 'strict' }}
       />
     );

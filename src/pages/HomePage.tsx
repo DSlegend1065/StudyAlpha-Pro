@@ -32,6 +32,10 @@ import { InstagramLiveFollowersCard } from '../components/InstagramLiveFollowers
 import { useMotionBlur } from '../context/MotionBlurContext';
 import { SubjectMaterialsPage } from './SubjectMaterialsPage';
 import {
+  NextToppersBatchCourseTabs,
+  NextToppersCourseTab
+} from '../components/NextToppersBatchCourseTabs';
+import {
   saveNavLevelScrollPosition,
   restoreNavLevelScrollPosition
 } from '../App';
@@ -62,7 +66,11 @@ interface SubBatchCardItem {
   languageTag?: string;
   subtitleLine1?: string;
   subtitleLine2?: string;
+  externalUrl?: string;
 }
+
+const PROJECT_45_EXTERNAL_URL =
+  'https://vidcloud.eu.org/#BatchDetails/batch/6b0164724ccb8d05f6644d1d';
 
 
 const CATEGORY_TABS = [
@@ -97,13 +105,14 @@ const AARAMBH_EXACT_FOLDER_ORDER = [
 ] as const;
 
 const ABHAY_EXACT_FOLDER_ORDER = [
-  'abhay_it',
-  'abhay_ai',
+  'abhay_science',
+  'abhay_math',
+  'abhay_sst',
   'abhay_english',
   'abhay_hindi',
-  'abhay_math',
-  'abhay_science',
-  'abhay_sst'
+  'abhay_sanskrit',
+  'abhay_it',
+  'abhay_ai'
 ] as const;
 
 const BASE_ROOT_STUDY_BATCHES = [
@@ -171,6 +180,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('All (Class 10th)');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [ntBatchTab, setNtBatchTab] = useState<'all' | 'my'>('all');
+  const [ntCourseTab, setNtCourseTab] = useState<NextToppersCourseTab>('content');
   const [enrolledNtBatches, setEnrolledNtBatches] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('sapro_nt_enrolled_batches_v1');
@@ -276,6 +286,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [customFolders, folderDpOverrides]);
 
   const effectiveBatchView: BatchViewId = useMemo(() => {
+    if (currentView === 'udaan_10' || currentView === 'project_45') return 'pw';
     if (currentView !== 'root') return currentView;
     if (!selectedSubjectId) return 'root';
     if (selectedSubjectId === 'mps_works' || selectedSubjectId === 'mps') return 'mps';
@@ -287,8 +298,9 @@ export const HomePage: React.FC<HomePageProps> = ({
       return selectedSubjectId;
     }
 
-    if (selectedSubjectId.startsWith('udaan_')) return 'udaan_10';
-    if (selectedSubjectId.startsWith('p45_')) return 'project_45';
+    if (selectedSubjectId.startsWith('udaan_') || selectedSubjectId.startsWith('p45_')) {
+      return 'pw';
+    }
     if (selectedSubjectId.startsWith('abhay_')) return 'abhay_26';
 
     const matchingCustomFolder = customFolders.find((f) => f.id === selectedSubjectId);
@@ -459,42 +471,30 @@ export const HomePage: React.FC<HomePageProps> = ({
         },
         {
           id: 'abhay_26',
-          title: '10TH ABHAY BATCH 2027',
+          title: '10TH Abhay Batch 2027 (Without Brahmastra)',
           image: folderDpOverrides['abhay_26'] || EXTRA_BATCH_DPS.abhay_26,
           languageTag: 'Hinglish',
-          subtitleLine1: `${abhayFolderCount} Study Folders • Lectures & Notes`,
-          subtitleLine2: 'Full Access • Watch Anytime'
+          subtitleLine1: `${abhayFolderCount} Subjects · Live & Recorded · Valid till 30 Apr 2027`,
+          subtitleLine2: 'Without Brahmastra • Free Digital Access'
         },
         ...customSubBatches
       ];
     }
     if (effectiveBatchView === 'pw') {
-      const udaanOverride = folderDpOverrides['udaan_10'];
-      const udaanImage =
-        udaanOverride &&
-        !udaanOverride.includes('udaan-10th-batch') &&
-        !udaanOverride.includes('/assets/aistudio/') &&
-        !udaanOverride.includes('ytimg.com')
-          ? udaanOverride
-          : EXTRA_BATCH_DPS.udaan_10;
+      const pwCustomSubBatches = customSubBatches.filter(
+        (f) => f.id.toLowerCase() !== 'udaan_10'
+      );
       return [
-        {
-          id: 'udaan_10',
-          title: '10TH UDAAN BATCH 2027',
-          image: udaanImage,
-          languageTag: 'Hinglish',
-          subtitleLine1: 'Complete Batch Lectures & Notes',
-          subtitleLine2: 'Full Access • Watch Anytime'
-        },
         {
           id: 'project_45',
           title: 'PROJECT 45 CLASS 10TH 2027',
           image: folderDpOverrides['project_45'] || EXTRA_BATCH_DPS.project_45,
           languageTag: 'Hinglish',
           subtitleLine1: 'Complete Batch Lectures & Notes',
-          subtitleLine2: 'Full Access • Watch Anytime'
+          subtitleLine2: 'Full Access • Watch Anytime',
+          externalUrl: PROJECT_45_EXTERNAL_URL
         },
-        ...customSubBatches
+        ...pwCustomSubBatches
       ];
     }
     return customSubBatches;
@@ -585,11 +585,21 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const handleOpenBatch = (batch: BatchViewId) => {
-    if (batch === 'root') return;
+    if (batch === 'root' || batch === 'udaan_10') return;
+    if (batch === 'project_45') {
+      playSound('click', soundEnabled);
+      triggerHaptic('light', hapticsEnabled);
+      const link = document.createElement('a');
+      link.href = PROJECT_45_EXTERNAL_URL;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
     if (batch === 'aarambh' || batch === 'abhay_26') {
       saveNavLevelScrollPosition('batch-next_toppers');
-    } else if (batch === 'udaan_10' || batch === 'project_45') {
-      saveNavLevelScrollPosition('batch-pw');
     } else {
       saveNavLevelScrollPosition('batch-root');
     }
@@ -609,6 +619,8 @@ export const HomePage: React.FC<HomePageProps> = ({
     );
 
     openFolderWithLoading(() => {
+      setSearchQuery('');
+      setSelectedCategory('All (Class 10th)');
       setCurrentView(batch);
       if (batch === 'mps') {
         onSelectSubject('mps_works');
@@ -625,6 +637,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   const handleResetToAllBatches = () => {
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
+    setSearchQuery('');
+    setSelectedCategory('All (Class 10th)');
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
     setCurrentView('root');
@@ -634,6 +648,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   const handleNavigateToParentBatch = (parentId: BatchViewId) => {
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
+    setSearchQuery('');
+    setSelectedCategory('All (Class 10th)');
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
     setCurrentView(parentId);
@@ -643,6 +659,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   const handleBackOneBatchLevel = () => {
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
+    setSearchQuery('');
+    setSelectedCategory('All (Class 10th)');
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
     if (effectiveBatchView === 'aarambh' || effectiveBatchView === 'abhay_26') {
@@ -762,129 +780,173 @@ export const HomePage: React.FC<HomePageProps> = ({
     return null;
   }, [effectiveBatchView, customFolders, rootStudyBatches]);
 
-  // Renders sub-batch cards (Aarambh 2.0, Abhay 2027, Aarambh 2027, Udaan 2027, Project 45, S&F Topper Batch)
-  // in the exact shape & layout of the provided screenshot
+  // Renders sub-batch cards (Aarambh 2.0, Abhay 2027, Project 45, etc.)
   const renderScreenshotStyledBatchCards = () => (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto">
-      {subBatchFolders.map((sb, idx) => (
-        <motion.div
-          key={sb.id}
-          {...getFolderPopMotion(idx)}
-          onClick={() => handleOpenBatch(sb.id)}
-          className={`sapro-fast-pop-card group relative rounded-[28px] overflow-hidden cursor-pointer flex flex-col justify-between ${
-            isOldUi
-              ? 'bg-[#111111] border border-zinc-800/90 hover:border-emerald-500/55 shadow-[0_16px_40px_rgba(0,0,0,0.65)]'
-              : isSudharshanUi
-              ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/70 shadow-[0_18px_42px_rgba(0,0,0,0.68)]'
-              : 'bg-white border border-slate-200/95 hover:border-indigo-300 shadow-[0_12px_36px_-10px_rgba(30,41,59,0.12)]'
-          }`}
-        >
-          {/* Top 16:9 Banner Media */}
-          <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100">
-            <ProgressiveFolderImage
-              src={sb.image}
-              fallbackSrc={EXTRA_BATCH_DPS.aarambh}
-              alt={sb.title}
-              priority="high"
-              className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
-            />
+    <div
+      className={
+        subBatchFolders.length === 1
+          ? 'grid grid-cols-1 gap-6 max-w-xl mx-auto'
+          : 'grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto'
+      }
+    >
+      {subBatchFolders.map((sb, idx) => {
+        const cardClassName = `sapro-fast-pop-card group relative rounded-[28px] overflow-hidden cursor-pointer flex flex-col justify-between ${
+          isOldUi
+            ? 'bg-[#111111] border border-zinc-800/90 hover:border-emerald-500/55 shadow-[0_16px_40px_rgba(0,0,0,0.65)]'
+            : isSudharshanUi
+            ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/70 shadow-[0_18px_42px_rgba(0,0,0,0.68)]'
+            : 'bg-white border border-slate-200/95 hover:border-indigo-300 shadow-[0_12px_36px_-10px_rgba(30,41,59,0.12)]'
+        }`;
 
-            {/* Bottom-Left Hinglish Pill */}
-            <span className="absolute bottom-3.5 left-3.5 z-10 px-3.5 py-1 rounded-xl bg-black/75 backdrop-blur-md border border-white/25 text-white text-xs font-bold">
-              {sb.languageTag || 'Hinglish'}
-            </span>
-          </div>
+        const ctaClassName = `no-liquid w-full rounded-[16px] py-3.5 px-4 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98] ${
+          isOldUi
+            ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-[0_6px_18px_rgba(16,185,129,0.28)]'
+            : isSudharshanUi
+            ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:brightness-105 text-[#09090B] shadow-[0_8px_20px_rgba(245,158,11,0.3)]'
+            : 'bg-[#4353FF] hover:bg-[#3544E8] text-white shadow-[0_8px_20px_rgba(67,83,255,0.28)]'
+        }`;
 
-          {/* Bottom Content Body */}
-          <div className="p-5 sm:p-6 space-y-4">
-            <h3
-              className={`text-lg sm:text-xl font-black tracking-tight uppercase ${
-                isOldUi
-                  ? 'text-white group-hover:text-emerald-400'
-                  : isSudharshanUi
-                  ? 'text-white group-hover:text-amber-300'
-                  : 'text-[#1E1B4B]'
-              } transition-colors`}
-            >
-              {sb.title}
-            </h3>
+        const cardBody = (
+          <>
+            {/* Top 16:9 Banner Media */}
+            <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100">
+              <ProgressiveFolderImage
+                src={sb.image}
+                fallbackSrc={EXTRA_BATCH_DPS.aarambh}
+                alt={sb.title}
+                priority="high"
+                className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
+              />
 
-            <div className="space-y-2">
-              <div
-                className={`flex items-center gap-2.5 text-xs sm:text-sm font-semibold ${
-                  isOldUi || isSudharshanUi ? 'text-zinc-300' : 'text-[#5A657D]'
-                }`}
-              >
-                <User className="w-4 h-4 shrink-0 text-slate-400" />
-                <span>{sb.subtitleLine1 || 'Complete Batch Lectures & Notes'}</span>
-              </div>
-              <div
-                className={`flex items-center gap-2.5 text-xs sm:text-sm font-semibold ${
-                  isOldUi || isSudharshanUi ? 'text-zinc-300' : 'text-[#5A657D]'
-                }`}
-              >
-                <Calendar className="w-4 h-4 shrink-0 text-slate-400" />
-                <span>{sb.subtitleLine2 || 'Full Access • Watch Anytime'}</span>
-              </div>
-            </div>
-
-            {/* Dashed Divider + FREE Row */}
-            <div
-              className={`pt-3.5 border-t border-dashed flex items-center justify-between ${
-                isOldUi
-                  ? 'border-zinc-800'
-                  : isSudharshanUi
-                  ? 'border-amber-500/20'
-                  : 'border-slate-200'
-              }`}
-            >
-              <span
-                className={`text-xl sm:text-2xl font-black tracking-tight ${
-                  isOldUi
-                    ? 'text-emerald-400'
-                    : isSudharshanUi
-                    ? 'text-amber-400'
-                    : 'text-[#16A34A]'
-                }`}
-              >
-                FREE
-              </span>
-              <span
-                className={`px-3.5 py-1 rounded-full text-xs font-extrabold border ${
-                  isOldUi
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                    : isSudharshanUi
-                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                    : 'bg-[#ECFDF3] border-[#86EFAC] text-[#15803D]'
-                }`}
-              >
-                100% Free
+              {/* Bottom-Left Hinglish Pill */}
+              <span className="absolute bottom-3.5 left-3.5 z-10 px-3.5 py-1 rounded-xl bg-black/75 backdrop-blur-md border border-white/25 text-white text-xs font-bold">
+                {sb.languageTag || 'Hinglish'}
               </span>
             </div>
 
-            {/* Action Button: Study Now */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleOpenBatch(sb.id);
-                }}
-                className={`no-liquid w-full rounded-[16px] py-3.5 px-4 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98] ${
+            {/* Bottom Content Body */}
+            <div className="p-5 sm:p-6 space-y-4">
+              <h3
+                className={`text-lg sm:text-xl font-black tracking-tight uppercase ${
                   isOldUi
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-[0_6px_18px_rgba(16,185,129,0.28)]'
+                    ? 'text-white group-hover:text-emerald-400'
                     : isSudharshanUi
-                    ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:brightness-105 text-[#09090B] shadow-[0_8px_20px_rgba(245,158,11,0.3)]'
-                    : 'bg-[#4353FF] hover:bg-[#3544E8] text-white shadow-[0_8px_20px_rgba(67,83,255,0.28)]'
+                    ? 'text-white group-hover:text-amber-300'
+                    : 'text-[#1E1B4B]'
+                } transition-colors`}
+              >
+                {sb.title}
+              </h3>
+
+              <div className="space-y-2">
+                <div
+                  className={`flex items-center gap-2.5 text-xs sm:text-sm font-semibold ${
+                    isOldUi || isSudharshanUi ? 'text-zinc-300' : 'text-[#5A657D]'
+                  }`}
+                >
+                  <User className="w-4 h-4 shrink-0 text-slate-400" />
+                  <span>{sb.subtitleLine1 || 'Complete Batch Lectures & Notes'}</span>
+                </div>
+                <div
+                  className={`flex items-center gap-2.5 text-xs sm:text-sm font-semibold ${
+                    isOldUi || isSudharshanUi ? 'text-zinc-300' : 'text-[#5A657D]'
+                  }`}
+                >
+                  <Calendar className="w-4 h-4 shrink-0 text-slate-400" />
+                  <span>{sb.subtitleLine2 || 'Full Access • Watch Anytime'}</span>
+                </div>
+              </div>
+
+              {/* Dashed Divider + FREE Row */}
+              <div
+                className={`pt-3.5 border-t border-dashed flex items-center justify-between ${
+                  isOldUi
+                    ? 'border-zinc-800'
+                    : isSudharshanUi
+                    ? 'border-amber-500/20'
+                    : 'border-slate-200'
                 }`}
               >
-                <GraduationCap className="w-4 h-4 shrink-0" />
-                <span>Study Now</span>
-              </button>
+                <span
+                  className={`text-xl sm:text-2xl font-black tracking-tight ${
+                    isOldUi
+                      ? 'text-emerald-400'
+                      : isSudharshanUi
+                      ? 'text-amber-400'
+                      : 'text-[#16A34A]'
+                  }`}
+                >
+                  FREE
+                </span>
+                <span
+                  className={`px-3.5 py-1 rounded-full text-xs font-extrabold border ${
+                    isOldUi
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : isSudharshanUi
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                      : 'bg-[#ECFDF3] border-[#86EFAC] text-[#15803D]'
+                  }`}
+                >
+                  100% Free
+                </span>
+              </div>
+
+              {/* Action Button: Study Now */}
+              <div className="pt-1">
+                {sb.externalUrl ? (
+                  <span className={ctaClassName}>
+                    <GraduationCap className="w-4 h-4 shrink-0" />
+                    <span>Study Now</span>
+                    <ArrowUpRight className="w-4 h-4 shrink-0" />
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleOpenBatch(sb.id);
+                    }}
+                    className={ctaClassName}
+                  >
+                    <GraduationCap className="w-4 h-4 shrink-0" />
+                    <span>Study Now</span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        </motion.div>
-      ))}
+          </>
+        );
+
+        if (sb.externalUrl) {
+          return (
+            <motion.a
+              key={sb.id}
+              {...getFolderPopMotion(idx)}
+              href={sb.externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => {
+                playSound('click', soundEnabled);
+                triggerHaptic('light', hapticsEnabled);
+              }}
+              className={`${cardClassName} no-underline`}
+            >
+              {cardBody}
+            </motion.a>
+          );
+        }
+
+        return (
+          <motion.div
+            key={sb.id}
+            {...getFolderPopMotion(idx)}
+            onClick={() => handleOpenBatch(sb.id)}
+            className={cardClassName}
+          >
+            {cardBody}
+          </motion.div>
+        );
+      })}
     </div>
   );
 
@@ -1179,10 +1241,10 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key="root-view"
               {...gpuViewMotion}
-              className="space-y-6"
+              className="space-y-6 sm:space-y-7"
             >
-              {/* Simple Clean Light Solid Hero */}
-              <div className="pt-4 sm:pt-6 pb-1 flex flex-col items-center text-center space-y-2.5">
+              {/* Clean Minimal Hero */}
+              <div className="pt-3 sm:pt-5 pb-1 flex flex-col items-center text-center space-y-2.5">
                 <div className="solid-liquid-glass-card w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-[22px] p-1.5 overflow-hidden">
                   <ProgressiveFolderImage
                     src="/a_polished_high_contrast_futuristic_neon_gaming.png"
@@ -1194,7 +1256,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </div>
 
                 <div className="space-y-1 max-w-xl">
-                  <h1 className="text-2xl xs:text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 text-balance">
+                  <h1 className="text-2xl xs:text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 text-balance">
                     Study Alpha Pro
                   </h1>
                   <p className="text-xs sm:text-sm text-slate-500 font-medium">
@@ -1203,17 +1265,20 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </div>
               </div>
 
-              {/* Real-Time Instagram Followers Live Box */}
+              {/* Real-Time Instagram & Telegram Live Box */}
               <InstagramLiveFollowersCard />
 
               {/* Clean Section Label */}
               <div className="flex items-center justify-between px-1">
-                <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-800">
+                <h2 className="text-sm sm:text-base font-bold tracking-tight text-slate-900">
                   Study Batches
                 </h2>
+                <span className="text-xs font-medium text-slate-500 tabular-nums">
+                  {rootStudyBatches.length} Batches
+                </span>
               </div>
 
-              {/* Clean Light Solid Batch Grid */}
+              {/* Clean Elevated Batch Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
                 {rootStudyBatches.map((batch, idx) => (
                   <motion.div
@@ -1221,9 +1286,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                     {...getRootFolderPopMotion(idx)}
                     data-cursor-target="card"
                     onClick={() => handleOpenBatch(batch.id)}
-                    className="solid-liquid-glass-card group relative aspect-square w-full rounded-[26px] sm:rounded-[28px] p-2.5 sm:p-3 flex flex-col justify-between cursor-pointer overflow-hidden"
+                    className="solid-liquid-glass-card group relative aspect-square w-full rounded-[24px] sm:rounded-[26px] p-2.5 sm:p-3 flex flex-col justify-between cursor-pointer overflow-hidden"
                   >
-                    <div className="relative flex-1 min-h-0 w-full rounded-[18px] sm:rounded-[20px] overflow-hidden flex items-center justify-center bg-slate-100 border border-slate-200/80">
+                    <div className="relative flex-1 min-h-0 w-full rounded-[16px] sm:rounded-[18px] overflow-hidden flex items-center justify-center bg-slate-100 border border-slate-200/75">
                       {batch.isVideo ? (
                         <MpsDpVideo
                           alt={batch.title}
@@ -1241,10 +1306,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
 
                     <div className="pt-2.5 px-1 flex items-center justify-between gap-2 shrink-0">
-                      <h3 className="text-sm sm:text-[15px] font-semibold tracking-tight text-slate-900 group-hover:text-blue-700 truncate transition-colors">
+                      <h3 className="text-sm sm:text-[15px] font-bold tracking-tight text-slate-900 group-hover:text-blue-600 truncate transition-colors">
                         {batch.title}
                       </h3>
-                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-100 border border-slate-200 group-hover:bg-blue-50 group-hover:border-blue-200 text-slate-700 group-hover:text-blue-700 flex items-center justify-center shrink-0 transition-transform group-hover:translate-x-0.5">
+                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-100 border border-slate-200/90 group-hover:bg-blue-50 group-hover:border-blue-200 text-slate-700 group-hover:text-blue-600 flex items-center justify-center shrink-0 transition-all group-hover:translate-x-0.5">
                         <ArrowUpRight className="w-3.5 h-3.5" />
                       </span>
                     </div>
@@ -1267,9 +1332,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             </motion.div>
           ) : isNextToppersView ? (
             <motion.div
-              key={`nt-neo-view-${effectiveBatchView}`}
+              key={`nt-web-view-${effectiveBatchView}`}
               {...gpuViewMotion}
-              className="nt-dotted-canvas rounded-[20px] sm:rounded-[28px] border-[2.5px] sm:border-[3px] border-[#111322] shadow-[4px_4px_0_#111322] sm:shadow-[6px_6px_0_#111322] p-3 sm:p-6 space-y-3.5 sm:space-y-5 text-[#111322] overflow-hidden"
+              className="space-y-4 sm:space-y-6 text-[#111827]"
             >
               {effectiveBatchView === 'next_toppers' ? (() => {
                 const enrolledNtCount = subBatchFolders.filter((sb) =>
@@ -1287,128 +1352,117 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 return (
                 <>
-                  {/* Next Toppers Neo-Brutalist Top Bar — Strict Single-Row Horizontal */}
-                  <div className="bg-white border-[2.5px] sm:border-[3px] border-[#111322] rounded-[16px] sm:rounded-[20px] px-2.5 py-2 sm:px-4 sm:py-3 shadow-[3px_3px_0_#111322] sm:shadow-[4px_4px_0_#111322] flex flex-nowrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {/* Clean White Top Navigation Bar */}
+                  <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar rounded-2xl px-3 sm:px-4 py-2 flex flex-nowrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
                       <button
                         type="button"
                         onClick={handleBackOneBatchLevel}
-                        className="no-liquid inline-flex items-center justify-center gap-1 rounded-xl bg-[#FFD43B] hover:bg-[#FCC419] border-[2px] sm:border-[2.5px] border-[#111322] h-8 sm:h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs font-black text-[#111322] shadow-[2px_2px_0_#111322] sm:shadow-[3px_3px_0_#111322] active:translate-x-[1.5px] active:translate-y-[1.5px] active:shadow-none transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                        className="no-liquid inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 h-9 px-3 sm:px-3.5 text-xs font-semibold text-slate-800 active:scale-[0.97] transition-all cursor-pointer shrink-0 whitespace-nowrap"
                       >
-                        <ArrowLeft className="w-3.5 h-3.5 stroke-[2.8]" />
+                        <ArrowLeft className="w-3.5 h-3.5 text-slate-700" />
                         <span>Back</span>
                       </button>
-                      <div className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-[#111322] min-w-0 overflow-hidden">
+
+                      <div className="flex items-center gap-1.5 text-xs min-w-0 overflow-hidden">
                         <button
                           type="button"
                           onClick={handleResetToAllBatches}
-                          className="no-liquid hidden min-[370px]:inline text-[#4B5563] hover:text-[#7C3AED] transition-colors cursor-pointer shrink-0"
+                          className="no-liquid hidden min-[370px]:inline text-slate-500 hover:text-slate-900 font-medium transition-colors cursor-pointer shrink-0"
                         >
                           Batches
                         </button>
-                        <ChevronRight className="hidden min-[370px]:inline w-3.5 h-3.5 text-[#111322] shrink-0" />
-                        <span className="truncate font-black text-[#111322]">Next Toppers</span>
+                        <ChevronRight className="hidden min-[370px]:inline w-3.5 h-3.5 text-emerald-500 drop-shadow-[0_0_5px_rgba(16,185,129,0.7)] shrink-0" />
+                        <span className="inline-flex items-center gap-1 truncate font-extrabold text-slate-900 tracking-tight">
+                          <span>
+                            Next<span className="text-[#00A884]">Toppers</span>
+                          </span>
+                        </span>
                       </div>
                     </div>
-                    <span className="inline-flex items-center justify-center h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-[#DDD6FE] border-[2px] border-[#111322] text-[11px] sm:text-xs font-black text-[#111322] shadow-[2px_2px_0_#111322] tabular-nums whitespace-nowrap shrink-0">
+
+                    <span className="text-[11px] sm:text-xs font-semibold text-slate-500 tabular-nums whitespace-nowrap shrink-0 pr-1">
                       {visibleNtBatches.length} {visibleNtBatches.length === 1 ? 'Batch' : 'Batches'}
                     </span>
                   </div>
 
-                  {/* Next Toppers Compact Hero + Segmented Tabs (All Batches / My Batches) & Search */}
-                  <div className="bg-white border-[2.5px] sm:border-[3px] border-[#111322] rounded-[18px] sm:rounded-[22px] shadow-[4px_4px_0_#111322] sm:shadow-[5px_5px_0_#111322] overflow-hidden">
-                    <div className="h-[5px] sm:h-[6px] w-full bg-gradient-to-r from-[#7C3AED] via-[#FF6B2C] to-[#FFD43B] border-b-[2.5px] sm:border-b-[3px] border-[#111322]" />
-                    <div className="p-3 sm:p-5 space-y-3 sm:space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                        <div className="flex items-center justify-between sm:flex-col sm:items-start gap-2 min-w-0">
-                          <h2 className="text-base min-[380px]:text-lg sm:text-2xl font-black tracking-tight text-[#111322] truncate sm:order-2">
-                            Next Toppers Batches
-                          </h2>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[#FFD43B] border-[2px] border-[#111322] text-[10px] sm:text-[11px] font-black uppercase tracking-wide text-[#111322] whitespace-nowrap shrink-0 sm:order-1">
-                            10th • 2026-27
-                          </span>
-                        </div>
+                  {/* Clean Next Toppers Header + Search + Tabs */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 truncate">
+                        Next <span className="text-[#00A884]">Toppers</span>
+                      </h2>
 
-                        <div className="relative w-full sm:w-64 shrink-0">
-                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#111322]" />
-                          <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search batches..."
-                            className="w-full h-10 sm:h-11 rounded-xl bg-[#F5F3FF] focus:bg-white border-[2px] sm:border-[2.5px] border-[#111322] focus:border-[#7C3AED] focus:shadow-[3px_3px_0_#7C3AED] pl-9 pr-8 text-xs sm:text-sm font-bold text-[#111322] placeholder:text-[#6B7280] focus:outline-none transition-all"
-                          />
-                          {searchQuery && (
-                            <button
-                              type="button"
-                              onClick={() => setSearchQuery('')}
-                              aria-label="Clear search"
-                              className="no-liquid absolute right-2.5 top-1/2 -translate-y-1/2 text-[#111322] hover:text-[#7C3AED] cursor-pointer"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
+                      <div className="relative w-full sm:w-72 shrink-0">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search courses..."
+                          className="nt-web-input w-full h-10 rounded-lg pl-10 pr-9 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all"
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            aria-label="Clear search"
+                            className="no-liquid absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
+                    </div>
 
-                      {/* StudyBeePro-Style All Batches / My Batches — Perfectly Balanced 2-Col Horizontal Row on Mobile */}
-                      <div className="grid grid-cols-2 sm:inline-flex items-center gap-2 w-full sm:w-auto">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNtBatchTab('all');
-                            playSound('click', soundEnabled);
-                          }}
-                          className={`no-liquid inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl h-10 sm:h-11 px-2.5 sm:px-4 text-xs sm:text-sm font-black border-[2px] sm:border-[2.5px] border-[#111322] transition-all cursor-pointer whitespace-nowrap ${
-                            ntBatchTab === 'all'
-                              ? 'bg-[#FFD43B] text-[#111322] shadow-[2.5px_2.5px_0_#111322] sm:shadow-[3px_3px_0_#111322]'
-                              : 'bg-[#F5F3FF] text-[#374151] hover:bg-white'
-                          }`}
-                        >
-                          <span className="truncate">All Batches</span>
-                          <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-white border-[2px] border-[#111322] text-[10px] sm:text-[11px] font-black text-[#111322] tabular-nums shrink-0">
-                            {subBatchFolders.length}
-                          </span>
-                        </button>
+                    {/* Clean Segmented Switcher */}
+                    <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 p-1 rounded-lg bg-slate-100 border border-slate-200 w-full sm:w-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNtBatchTab('all');
+                          playSound('click', soundEnabled);
+                        }}
+                        className={`no-liquid inline-flex items-center justify-center gap-2 rounded-md h-9 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                          ntBatchTab === 'all'
+                            ? 'bg-[#00A884] text-white'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                        }`}
+                      >
+                        <span className="truncate">All Courses</span>
+                        <span className="text-xs font-semibold tabular-nums opacity-85">
+                          ({subBatchFolders.length})
+                        </span>
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNtBatchTab('my');
-                            playSound('click', soundEnabled);
-                          }}
-                          className={`no-liquid inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl h-10 sm:h-11 px-2.5 sm:px-4 text-xs sm:text-sm font-black border-[2px] sm:border-[2.5px] border-[#111322] transition-all cursor-pointer whitespace-nowrap ${
-                            ntBatchTab === 'my'
-                              ? 'bg-[#34D399] text-[#111322] shadow-[2.5px_2.5px_0_#111322] sm:shadow-[3px_3px_0_#111322]'
-                              : 'bg-[#F5F3FF] text-[#374151] hover:bg-white'
-                          }`}
-                        >
-                          <BookmarkCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.6] shrink-0" />
-                          <span className="truncate">My Batches</span>
-                          <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-white border-[2px] border-[#111322] text-[10px] sm:text-[11px] font-black text-[#111322] tabular-nums shrink-0">
-                            {enrolledNtCount}
-                          </span>
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNtBatchTab('my');
+                          playSound('click', soundEnabled);
+                        }}
+                        className={`no-liquid inline-flex items-center justify-center gap-2 rounded-md h-9 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                          ntBatchTab === 'my'
+                            ? 'bg-[#00A884] text-white'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                        }`}
+                      >
+                        <span className="truncate">My Courses</span>
+                        <span className="text-xs font-semibold tabular-nums opacity-85">
+                          ({enrolledNtCount})
+                        </span>
+                      </button>
                     </div>
                   </div>
 
-                  {/* Next Toppers Compact Batch Cards (or Empty State) */}
+                  {/* Clean White Next Toppers Batch Cards */}
                   {visibleNtBatches.length === 0 ? (
-                    <div className="bg-white border-[2.5px] sm:border-[3px] border-[#111322] rounded-[18px] sm:rounded-[22px] shadow-[4px_4px_0_#111322] sm:shadow-[5px_5px_0_#111322] p-6 sm:p-10 text-center space-y-3">
-                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#DDD6FE] border-[2.5px] border-[#111322] shadow-[3px_3px_0_#111322] flex items-center justify-center mx-auto">
-                        <BookmarkPlus className="w-5 h-5 sm:w-6 sm:h-6 text-[#111322]" />
-                      </div>
-                      <h3 className="text-base sm:text-lg font-black text-[#111322]">
+                    <div className="bg-white border border-slate-200 rounded-xl p-8 sm:p-12 text-center space-y-3">
+                      <h3 className="text-base font-bold text-slate-900">
                         {ntBatchTab === 'my' && !searchQuery.trim()
-                          ? 'No Enrolled Batches Yet'
-                          : 'No Matching Batches'}
+                          ? 'No Enrolled Courses'
+                          : 'No Courses Found'}
                       </h3>
-                      <p className="text-xs sm:text-sm font-semibold text-[#4B5563] max-w-md mx-auto">
-                        {ntBatchTab === 'my' && !searchQuery.trim()
-                          ? 'Tap Enroll on any batch in All Batches to save it here inside My Batches.'
-                          : 'Try clearing your search filter to view your available batches.'}
-                      </p>
                       <button
                         type="button"
                         onClick={() => {
@@ -1418,81 +1472,51 @@ export const HomePage: React.FC<HomePageProps> = ({
                             setSearchQuery('');
                           }
                         }}
-                        className="no-liquid inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFD43B] hover:bg-[#FCC419] border-[2.5px] border-[#111322] shadow-[3px_3px_0_#111322] h-10 px-5 text-xs sm:text-sm font-black text-[#111322] cursor-pointer transition-all"
+                        className="no-liquid inline-flex items-center justify-center rounded-lg bg-[#00A884] hover:bg-[#009474] h-10 px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer transition-colors"
                       >
-                        <span>
-                          {ntBatchTab === 'my' && !searchQuery.trim()
-                            ? 'Explore All Batches'
-                            : 'Clear Search'}
-                        </span>
+                        {ntBatchTab === 'my' && !searchQuery.trim()
+                          ? 'Explore All Courses'
+                          : 'Clear Search'}
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                       {visibleNtBatches.map((sb, idx) => {
-                        const isAarambhCard = sb.id === 'aarambh';
                         const isEnrolled = enrolledNtBatches.includes(sb.id);
                         return (
                           <motion.div
                             key={sb.id}
                             {...getFolderPopMotion(idx)}
                             onClick={() => handleOpenBatch(sb.id)}
-                            className="group bg-white border-[2.5px] sm:border-[3px] border-[#111322] rounded-[18px] sm:rounded-[20px] shadow-[4px_4px_0_#111322] sm:shadow-[5px_5px_0_#111322] hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#111322] transition-all duration-150 overflow-hidden cursor-pointer flex flex-col"
+                            className="group bg-white border border-slate-200 hover:border-[#00A884] rounded-xl overflow-hidden cursor-pointer flex flex-col transition-colors"
                           >
-                            <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#F5F3FF] border-b-[2.5px] sm:border-b-[3px] border-[#111322]">
+                            {/* Pure Unobstructed 16:9 Official Batch Poster */}
+                            <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100 border-b border-slate-200">
                               <ProgressiveFolderImage
                                 src={sb.image}
                                 fallbackSrc={EXTRA_BATCH_DPS.aarambh}
                                 alt={sb.title}
                                 priority="high"
-                                className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
+                                className="w-full h-full object-cover object-center"
                               />
-                              <span
-                                className={`absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 px-2 py-0.5 rounded-lg border-[2px] border-[#111322] shadow-[2px_2px_0_#111322] text-[10px] font-black uppercase tracking-wide ${
-                                  isAarambhCard
-                                    ? 'bg-[#FF6B2C] text-white'
-                                    : 'bg-[#FFD43B] text-[#111322]'
-                                }`}
-                              >
-                                {isAarambhCard ? 'Trending' : '2027 Batch'}
-                              </span>
-                              {isEnrolled && (
-                                <span className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#34D399] border-[2px] border-[#111322] shadow-[2px_2px_0_#111322] text-[10px] font-black text-[#111322]">
-                                  <Check className="w-3 h-3 stroke-[3]" />
-                                  <span>Enrolled</span>
-                                </span>
-                              )}
-                              <span className="absolute bottom-2 left-2 sm:bottom-2.5 sm:left-2.5 z-10 px-2 py-0.5 rounded-lg bg-white border-[2px] border-[#111322] shadow-[2px_2px_0_#111322] text-[#111322] text-[10px] font-black">
-                                {sb.languageTag || 'Hinglish'}
-                              </span>
                             </div>
 
-                            <div className="p-3 sm:p-4 space-y-2.5 sm:space-y-3">
-                              <div className="space-y-1">
-                                <h3 className="text-[15px] sm:text-lg font-black tracking-tight uppercase text-[#111322] group-hover:text-[#7C3AED] transition-colors truncate">
-                                  {sb.title}
-                                </h3>
-                                <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs font-bold text-[#4B5563]">
-                                  <span className="truncate">
-                                    {sb.subtitleLine1 || 'Complete Batch Lectures & Notes'}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-lg bg-[#D1FAE5] border-[2px] border-[#111322] text-[10px] font-black text-[#065F46] shrink-0 whitespace-nowrap">
-                                    100% Free
-                                  </span>
-                                </div>
-                              </div>
+                            {/* Clean Course Title & Actions */}
+                            <div className="p-4 flex-1 flex flex-col justify-between gap-3.5">
+                              <h3 className="text-base font-bold tracking-tight text-slate-900 group-hover:text-[#00A884] transition-colors leading-snug">
+                                {sb.title}
+                              </h3>
 
-                              <div className="grid grid-cols-[1.3fr_1fr] sm:flex sm:items-center gap-2 sm:gap-2.5 pt-0.5">
+                              <div className="grid grid-cols-[1.35fr_1fr] sm:flex sm:items-center gap-2.5">
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     handleOpenBatch(sb.id);
                                   }}
-                                  className="no-liquid sm:flex-1 rounded-xl sm:rounded-[14px] h-10 sm:h-11 px-2.5 sm:px-4 text-xs sm:text-sm font-black uppercase tracking-wide text-white bg-gradient-to-r from-[#7C3AED] via-[#EC4899] to-[#FF6B2C] border-[2px] sm:border-[2.5px] border-[#111322] shadow-[2.5px_2.5px_0_#111322] sm:shadow-[3px_3px_0_#111322] active:translate-x-[1.5px] active:translate-y-[1.5px] active:shadow-none flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
+                                  className="no-liquid sm:flex-1 rounded-lg h-10 px-4 text-xs sm:text-sm font-semibold text-white bg-[#00A884] hover:bg-[#009474] active:scale-[0.98] flex items-center justify-center cursor-pointer transition-all whitespace-nowrap"
                                 >
-                                  <GraduationCap className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                                  <span>Study Now</span>
+                                  <span>Let&apos;s Study</span>
                                 </button>
 
                                 <button
@@ -1501,18 +1525,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                                     e.stopPropagation();
                                     toggleEnrollNtBatch(sb.id, sb.title);
                                   }}
-                                  className={`no-liquid sm:shrink-0 rounded-xl sm:rounded-[14px] h-10 sm:h-11 px-2.5 sm:px-4 text-xs sm:text-sm font-black border-[2px] sm:border-[2.5px] border-[#111322] shadow-[2.5px_2.5px_0_#111322] sm:shadow-[3px_3px_0_#111322] active:translate-x-[1.5px] active:translate-y-[1.5px] active:shadow-none inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+                                  className={`no-liquid sm:shrink-0 rounded-lg h-10 px-4 text-xs sm:text-sm font-semibold border active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                                     isEnrolled
-                                      ? 'bg-[#FEE2E2] hover:bg-[#FECACA] text-[#991B1B]'
-                                      : 'bg-white hover:bg-[#FFD43B] text-[#111322]'
+                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                                   }`}
                                 >
                                   {isEnrolled ? (
-                                    <BookmarkCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                                    <BookmarkCheck className="w-4 h-4 shrink-0" />
                                   ) : (
-                                    <BookmarkPlus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                                    <BookmarkPlus className="w-4 h-4 shrink-0" />
                                   )}
-                                  <span>{isEnrolled ? 'Unenroll' : 'Enroll'}</span>
+                                  <span>{isEnrolled ? 'Saved' : 'Enroll'}</span>
                                 </button>
                               </div>
                             </div>
@@ -1530,172 +1554,139 @@ export const HomePage: React.FC<HomePageProps> = ({
                     : s.title.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
                       s.code.toLowerCase().includes(searchQuery.trim().toLowerCase())
                 );
+                let totalBatchLectures = 0;
+                let totalBatchDocs = 0;
+                for (const s of batchSubjectList) {
+                  const st = getNextToppersFolderStats(s.id);
+                  totalBatchLectures += st.lectures;
+                  totalBatchDocs += st.docs;
+                }
+
+                const ntContentSlot = (
+                  <>
+                    {/* Clean White Subject Search Bar */}
+                    <div className="relative">
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search..."
+                        className="nt-web-input w-full h-11 rounded-xl pl-10 pr-9 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Clear search"
+                          className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Clean Official Next Toppers Subject Folder List */}
+                    {filteredNtSubjects.length === 0 ? (
+                      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
+                        <p className="text-sm font-medium text-slate-500">No subjects found</p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {filteredNtSubjects.map((s, idx) => {
+                          const stats = getNextToppersFolderStats(s.id);
+                          const customOverrideDp = folderDpOverrides[s.id];
+                          const officialNtDp = NEXT_TOPPERS_SUBJECT_DPS[s.id.toLowerCase()];
+                          const dpImage =
+                            customOverrideDp || officialNtDp || s.avatarUrl || EXTRA_BATCH_DPS.aarambh;
+
+                          const countParts = [
+                            stats.lectures > 0
+                              ? `${stats.lectures} ${stats.lectures === 1 ? 'Video' : 'Videos'}`
+                              : null,
+                            stats.docs > 0
+                              ? `${stats.docs} ${stats.docs === 1 ? 'PDF' : 'PDFs'}`
+                              : null
+                          ].filter(Boolean);
+
+                          return (
+                            <motion.div
+                              key={s.id}
+                              {...getFolderPopMotion(idx)}
+                              data-cursor-target="card"
+                              onClick={() => handleSelectSubject(s.id)}
+                              className="group bg-white border border-slate-200 hover:border-[#00A884] rounded-xl p-2.5 sm:p-3 flex items-center gap-3 sm:gap-4 cursor-pointer transition-colors"
+                            >
+                              <div className="relative w-[118px] sm:w-[140px] aspect-[16/9] overflow-hidden rounded-lg border border-slate-200 bg-slate-100 shrink-0">
+                                <ProgressiveFolderImage
+                                  src={dpImage}
+                                  fallbackSrc={EXTRA_BATCH_DPS.aarambh}
+                                  alt={s.title}
+                                  priority="high"
+                                  className="w-full h-full object-cover object-center"
+                                />
+                              </div>
+
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <h4 className="text-sm sm:text-[15px] font-bold text-slate-900 group-hover:text-[#00A884] transition-colors leading-snug break-words">
+                                  {s.title}
+                                </h4>
+                                {countParts.length > 0 && (
+                                  <p className="text-xs font-medium text-slate-500 tabular-nums truncate">
+                                    {countParts.join(' · ')}
+                                  </p>
+                                )}
+                              </div>
+
+                              <span className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-600 shadow-[0_0_12px_rgba(16,185,129,0.28)] group-hover:bg-emerald-100 group-hover:border-emerald-400 group-hover:text-emerald-700 group-hover:shadow-[0_0_16px_rgba(16,185,129,0.48)] flex items-center justify-center shrink-0 transition-all">
+                                <ChevronRight className="w-4 h-4 drop-shadow-[0_0_5px_rgba(16,185,129,0.75)]" />
+                              </span>
+                            </motion.div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                );
+
                 return (
                 <>
-                  {/* Inside Aarambh 2.0 or Abhay 2027 — Clean Single-Row Mobile Top Bar */}
-                  <div className="bg-white border-[2.5px] sm:border-[3px] border-[#111322] rounded-[16px] sm:rounded-[20px] px-2.5 py-2 sm:px-4 sm:py-3 shadow-[3px_3px_0_#111322] sm:shadow-[4px_4px_0_#111322] flex flex-nowrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-x-auto scrollbar-none whitespace-nowrap">
+                  {/* Clean White Sticky Course Header Bar */}
+                  <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar rounded-xl px-3 sm:px-4 py-2.5 flex flex-nowrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <button
                         type="button"
                         onClick={handleBackOneBatchLevel}
-                        className="no-liquid inline-flex items-center justify-center gap-1 rounded-xl bg-[#FFD43B] hover:bg-[#FCC419] border-[2px] sm:border-[2.5px] border-[#111322] h-8 sm:h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs font-black text-[#111322] shadow-[2px_2px_0_#111322] sm:shadow-[3px_3px_0_#111322] active:translate-x-[1.5px] active:translate-y-[1.5px] active:shadow-none transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                        className="no-liquid inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 h-9 w-9 text-slate-800 active:scale-[0.97] transition-all cursor-pointer shrink-0"
+                        aria-label="Back"
                       >
-                        <ArrowLeft className="w-3.5 h-3.5 stroke-[2.8]" />
-                        <span>Back</span>
+                        <ArrowLeft className="w-4 h-4 text-slate-700" />
                       </button>
 
-                      <div className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-[#111322] min-w-0">
-                        <button
-                          type="button"
-                          onClick={handleResetToAllBatches}
-                          className="no-liquid hidden sm:inline text-[#4B5563] hover:text-[#7C3AED] cursor-pointer shrink-0"
-                        >
-                          Batches
-                        </button>
-                        <ChevronRight className="hidden sm:inline w-3.5 h-3.5 shrink-0" />
-                        <button
-                          type="button"
-                          onClick={() => handleNavigateToParentBatch('next_toppers')}
-                          className="no-liquid text-[#4B5563] hover:text-[#7C3AED] cursor-pointer shrink-0"
-                        >
-                          Next Toppers
-                        </button>
-                        <ChevronRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                        <span className="font-black text-[#7C3AED] truncate">
-                          {effectiveBatchView === 'aarambh' ? 'Aarambh 2.0' : 'Abhay 2027'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <span className="inline-flex items-center justify-center h-7 sm:h-8 px-2.5 rounded-lg sm:rounded-xl bg-[#DDD6FE] border-[2px] border-[#111322] text-[11px] sm:text-xs font-black text-[#111322] shadow-[2px_2px_0_#111322] tabular-nums whitespace-nowrap shrink-0">
-                      {searchQuery.trim()
-                        ? `${filteredNtSubjects.length}/${batchSubjectList.length}`
-                        : `${batchSubjectList.length} Folders`}
-                    </span>
-                  </div>
-
-                  {/* Inside Aarambh 2.0 or Abhay 2027 — Compact Horizontal Hero Banner */}
-                  <div className="bg-white border-[2.5px] sm:border-[3px] border-[#111322] rounded-[18px] sm:rounded-[22px] shadow-[4px_4px_0_#111322] sm:shadow-[5px_5px_0_#111322] overflow-hidden">
-                    <div className="h-[5px] sm:h-[6px] w-full bg-gradient-to-r from-[#7C3AED] via-[#FF6B2C] to-[#FFD43B] border-b-[2.5px] sm:border-b-[3px] border-[#111322]" />
-                    <div className="p-3 sm:p-5 flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <h2 className="text-[15px] min-[380px]:text-base sm:text-2xl font-black tracking-tight uppercase text-[#111322] leading-snug truncate">
-                          {activeParentBatchMeta?.title || 'Batch'}
-                        </h2>
-                        <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-lg bg-[#FEF3C7] border-[2px] border-[#111322] text-[10px] sm:text-xs font-black text-[#111322] whitespace-nowrap">
-                            Class 10th
-                          </span>
-                          <span className="px-2 py-0.5 rounded-lg bg-[#D1FAE5] border-[2px] border-[#111322] text-[10px] sm:text-xs font-black text-[#065F46] whitespace-nowrap">
-                            100% Free
-                          </span>
-                        </div>
-                      </div>
-
-                      {activeParentBatchMeta?.image && (
-                        <div className="w-20 sm:w-40 aspect-[16/9] rounded-xl sm:rounded-2xl border-[2px] sm:border-[3px] border-[#111322] shadow-[2.5px_2.5px_0_#111322] sm:shadow-[4px_4px_0_#111322] overflow-hidden bg-[#F5F3FF] shrink-0">
-                          <ProgressiveFolderImage
-                            src={activeParentBatchMeta.image}
-                            fallbackSrc={EXTRA_BATCH_DPS.aarambh}
-                            alt={activeParentBatchMeta.title}
-                            priority="high"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      )}
+                      <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                        {effectiveBatchView === 'aarambh'
+                          ? '10TH Aarambh Batch 2.0'
+                          : '10TH Abhay Batch 2027 (Without Brahmastra)'}
+                      </h1>
                     </div>
                   </div>
 
-                  {/* Neo-Brutalist Folder Search Bar */}
-                  <div className="relative">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#111322]" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={`Search inside ${effectiveBatchView === 'aarambh' ? 'Aarambh 2.0' : 'Abhay 2027'}...`}
-                      className="w-full h-10 sm:h-12 rounded-[14px] sm:rounded-2xl bg-white border-[2.5px] sm:border-[3px] border-[#111322] shadow-[3px_3px_0_#111322] sm:shadow-[4px_4px_0_#111322] focus:border-[#7C3AED] focus:shadow-[3px_3px_0_#7C3AED] pl-10 pr-9 text-xs sm:text-sm font-bold text-[#111322] placeholder:text-[#6B7280] focus:outline-none transition-all"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        aria-label="Clear search"
-                        className="no-liquid absolute right-3 top-1/2 -translate-y-1/2 text-[#111322] hover:text-[#7C3AED] cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Compact Non-Elongated Landscape Folder Grid */}
-                  {filteredNtSubjects.length === 0 ? (
-                    <div className="bg-white border-[2.5px] sm:border-[3px] border-[#111322] rounded-[18px] sm:rounded-[20px] shadow-[4px_4px_0_#111322] p-6 sm:p-8 text-center space-y-2">
-                      <Folder className="w-8 h-8 mx-auto text-[#7C3AED]" />
-                      <h3 className="text-sm sm:text-base font-black text-[#111322]">No Matching Folders</h3>
-                      <p className="text-xs font-semibold text-[#4B5563]">
-                        Try clearing your search filter to see all batch folders.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="nt-folder-grid">
-                      {filteredNtSubjects.map((s, idx) => {
-                        const stats = getNextToppersFolderStats(s.id);
-                        const customOverrideDp = folderDpOverrides[s.id];
-                        const officialNtDp = NEXT_TOPPERS_SUBJECT_DPS[s.id.toLowerCase()];
-                        const dpImage =
-                          customOverrideDp || officialNtDp || s.avatarUrl || EXTRA_BATCH_DPS.aarambh;
-
-                        const summaryLabel =
-                          stats.total > 0
-                            ? [
-                                stats.lectures > 0
-                                  ? `${stats.lectures} ${stats.lectures === 1 ? 'Lec' : 'Lecs'}`
-                                  : null,
-                                stats.docs > 0
-                                  ? `${stats.docs} ${stats.docs === 1 ? 'PDF' : 'PDFs'}`
-                                  : null
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')
-                            : 'Empty';
-
-                        return (
-                          <motion.div
-                            key={s.id}
-                            {...getFolderPopMotion(idx)}
-                            data-cursor-target="card"
-                            onClick={() => handleSelectSubject(s.id)}
-                            className="group nt-folder-card p-1.5 sm:p-2.5 gap-1.5 sm:gap-2 cursor-pointer"
-                          >
-                            <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[10px] sm:rounded-[12px] border-[2px] border-[#111322] bg-[#F5F3FF] shrink-0">
-                              <ProgressiveFolderImage
-                                src={dpImage}
-                                fallbackSrc={EXTRA_BATCH_DPS.aarambh}
-                                alt={s.title}
-                                priority="high"
-                                className="w-full h-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-150"
-                              />
-                            </div>
-
-                            <div className="pt-0.5 px-0.5 flex items-center justify-between gap-1.5 min-w-0">
-                              <div className="min-w-0 flex-1">
-                                <h4 className="text-xs sm:text-sm font-black text-[#111322] group-hover:text-[#7C3AED] transition-colors truncate leading-tight">
-                                  {s.title}
-                                </h4>
-                                <p className="text-[10px] sm:text-[11px] font-bold text-[#4B5563] tabular-nums truncate mt-0.5">
-                                  {summaryLabel}
-                                </p>
-                              </div>
-                              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[#F5F3FF] group-hover:bg-[#FFD43B] border-[2px] border-[#111322] flex items-center justify-center shrink-0 transition-colors">
-                                <ChevronRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#111322] stroke-[2.8]" />
-                              </span>
-                            </div>
-                          </motion.div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {/* Official Next Toppers Course Tabs (Description | Content | Time Table) */}
+                  <NextToppersBatchCourseTabs
+                    batchId={effectiveBatchView}
+                    batchTitle={activeParentBatchMeta?.title || 'Batch'}
+                    batchImage={activeParentBatchMeta?.image}
+                    subjects={batchSubjectList}
+                    totalLectures={totalBatchLectures}
+                    totalDocs={totalBatchDocs}
+                    activeTab={ntCourseTab}
+                    onTabChange={(nextTab) => {
+                      setNtCourseTab(nextTab);
+                      playSound('click', soundEnabled);
+                    }}
+                    onSelectSubject={handleSelectSubject}
+                    contentSlot={ntContentSlot}
+                  />
                 </>
                 );
               })()}

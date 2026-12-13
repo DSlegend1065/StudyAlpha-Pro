@@ -57,7 +57,6 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   const [uploadMode, setUploadMode] = useState<'file' | 'link'>('link');
 
   const [title, setTitle] = useState<string>('');
-  const [chapter, setChapter] = useState<string>('');
   const [subFolderId, setSubFolderId] = useState<string>(
     currentSubFolderId || 'notes'
   );
@@ -89,7 +88,6 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       setUploadProgressPct(0);
       setUploadStatusText('');
       setSubFolderId(currentSubFolderId || 'notes');
-      setChapter('');
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, currentSubFolderId]);
@@ -249,7 +247,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         driveUrl: finalDriveUrl,
         thumbnailUrl: recognizedThumbnail || undefined,
         type: detectedType,
-        chapter: chapter.trim(),
+        chapter: '',
         size: sizeString,
         description: `${targetSubjectTitle || effectiveSubjectId} study resource.`
       });
@@ -425,7 +423,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Chapter 1 Notes"
+                placeholder="e.g. Chemical Reactions Lecture 1"
                 className="w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none border-sky-500/35 focus:border-sky-400"
               />
             </div>
@@ -454,19 +452,6 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                   </>
                 )}
               </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wide">
-                Chapter / Topic
-              </label>
-              <input
-                type="text"
-                value={chapter}
-                onChange={(e) => setChapter(e.target.value)}
-                placeholder="e.g. Chapter 1"
-                className="w-full rounded-xl border bg-slate-950/80 px-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none border-sky-500/35 focus:border-sky-400"
-              />
             </div>
           </div>
 

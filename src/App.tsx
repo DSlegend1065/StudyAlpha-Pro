@@ -53,7 +53,23 @@ function readCachedNavTree(): CachedNavTreeState {
   try {
     const raw = sessionStorage.getItem(NAV_TREE_STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw) as CachedNavTreeState;
+    const parsed = JSON.parse(raw) as CachedNavTreeState;
+    const rawView = (parsed.homeView || '').toLowerCase();
+    const rawSub = (parsed.selectedSubjectId || '').toLowerCase();
+    if (
+      rawView === 'udaan_10' ||
+      rawView === 'project_45' ||
+      rawSub.startsWith('udaan_') ||
+      rawSub.startsWith('p45_')
+    ) {
+      return {
+        ...parsed,
+        homeView: 'pw',
+        selectedSubjectId: null,
+        selectedSubFolderId: null
+      };
+    }
+    return parsed;
   } catch {
     return {};
   }
@@ -421,8 +437,10 @@ const MainAppContent: React.FC = () => {
         isOldUi
           ? 'old-ui-active font-sans bg-[#F5F7FA] text-[#111827]'
           : `varom-ui-active font-sans ${
-              isNextToppersViewportActive ? 'bg-[#EDE9FE]' : 'bg-[#F5F7FA]'
-            } text-[#111827] selection:bg-blue-500/20 selection:text-blue-900 transition-colors duration-300`
+              isNextToppersViewportActive
+                ? 'bg-[#F7F8FA] text-[#111827] selection:bg-emerald-500/20 selection:text-emerald-950'
+                : 'bg-[#F5F7FA] text-[#111827] selection:bg-blue-500/20 selection:text-blue-900'
+            } transition-colors duration-300`
       }`}
     >
       {/* Static Backdrop */}
@@ -541,7 +559,9 @@ const MainAppContent: React.FC = () => {
           </motion.div>
         </main>
 
-        {!(activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) && <Footer />}
+        {!(activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) && (
+          <Footer forceDarkCanvas={false} />
+        )}
       </div>
 
       {!(activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) && (

@@ -1,19 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useStudy } from '../context/StudyContext';
 
-const ANONYMOUS_LIGHT_COLORS = [
-  'text-red-600',
-  'text-emerald-600',
-  'text-orange-500',
-  'text-blue-600'
-] as const;
-
-const ANONYMOUS_DARK_COLORS = [
-  'text-red-400',
-  'text-emerald-400',
-  'text-orange-400',
-  'text-blue-400'
-] as const;
+interface FooterProps {
+  forceDarkCanvas?: boolean;
+}
 
 const GlowingPinkHeart: React.FC = () => (
   <span
@@ -37,31 +27,21 @@ const GlowingPinkHeart: React.FC = () => (
   </span>
 );
 
-export const Footer: React.FC = () => {
+export const Footer: React.FC<FooterProps> = ({ forceDarkCanvas = false }) => {
   const { uiMode } = useStudy();
-  const isDarkCanvas = uiMode === 'old' || uiMode === 'sudharshan';
-  const [colorIndex, setColorIndex] = useState(0);
+  const isDarkCanvas = forceDarkCanvas || uiMode === 'old' || uiMode === 'sudharshan';
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setColorIndex((prev) => (prev + 1) % 4);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const anonymousColorClass = isDarkCanvas
-    ? ANONYMOUS_DARK_COLORS[colorIndex]
-    : ANONYMOUS_LIGHT_COLORS[colorIndex];
-
+  const anonymousColorClass = isDarkCanvas ? 'text-blue-400' : 'text-blue-600';
   const primaryText = isDarkCanvas ? 'text-zinc-300/90' : 'text-[#4B5568]';
   const secondaryText = isDarkCanvas ? 'text-zinc-400/80' : 'text-[#6B7488]';
   const subtleText = isDarkCanvas ? 'text-zinc-500/85' : 'text-[#818A9E]';
   const ruhiHighlight = isDarkCanvas
     ? 'text-pink-300 font-semibold drop-shadow-[0_0_10px_rgba(244,114,182,0.55)]'
     : 'text-pink-600 font-semibold drop-shadow-[0_0_10px_rgba(244,114,182,0.4)]';
-  const copyrightTone =
-    uiMode === 'old'
-      ? 'text-emerald-400/90 drop-shadow-[0_0_10px_rgba(16,185,129,0.3)]'
+  const copyrightTone = forceDarkCanvas
+    ? 'text-blue-400'
+    : uiMode === 'old'
+      ? 'text-emerald-400/90'
       : uiMode === 'sudharshan'
         ? 'text-amber-400/90'
         : 'text-[#1A73E8]';
@@ -78,7 +58,7 @@ export const Footer: React.FC = () => {
       <div className="max-w-4xl mx-auto flex flex-col items-center justify-center gap-2 leading-relaxed">
         <p className={`text-xs sm:text-[13px] font-medium tracking-wide ${primaryText}`}>
           All rights reserved · Designed and Developed by{' '}
-          <span className={`font-bold transition-colors duration-300 ${anonymousColorClass}`}>
+          <span className={`font-bold ${anonymousColorClass}`}>
             Anonymous
           </span>{' '}
           and{' '}

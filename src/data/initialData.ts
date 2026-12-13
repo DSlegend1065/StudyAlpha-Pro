@@ -8,7 +8,7 @@ export const EXTRA_BATCH_DPS = {
   pw: pwBatchDp,
   science_and_fun: scienceAndFunDp,
   aarambh: '/aarambh-2-batch-hd.jpg',
-  abhay_26: '/abhay-26-batch.png',
+  abhay_26: '/abhay-2027-without-brahmastra.jpg',
   udaan_10: '/udaan-2027-hd.png',
   project_45: '/project-45-batch.png'
 } as const;
@@ -32,7 +32,8 @@ export const NEXT_TOPPERS_SUBJECT_DPS: Record<string, string> = {
   abhay_hindi: '/covers/nt/abhay_hindi.jpg',
   abhay_math: '/covers/nt/abhay_math.jpg',
   abhay_science: '/covers/nt/abhay_science.jpg',
-  abhay_sst: '/covers/nt/abhay_sst.jpg'
+  abhay_sst: '/covers/nt/abhay_sst.jpg',
+  abhay_sanskrit: '/covers/nt/aarambh_sanskrit.jpg'
 };
 
 export const MASTER_DRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/1XlJ77JjON81nu5oXEjpoilqrI6WjQ1nr';
@@ -519,6 +520,21 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
     symbol: 'SST',
     avatarUrl: '/covers/nt/abhay_sst.jpg',
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+  },
+  {
+    id: 'abhay_sanskrit',
+    title: 'Sanskrit',
+    code: 'ABHAY-SAN',
+    description: 'Shemushi, Abhyaswaan Bhav, Vyakaran & Sanskrit Board Exam Practice.',
+    gradient: 'from-yellow-600 via-amber-600 to-orange-500',
+    accentHex: '#eab308',
+    badgeBg: 'bg-yellow-500/15 border-yellow-500/30',
+    badgeText: 'text-yellow-400',
+    iconName: 'BookOpen',
+    dpGradient: 'from-yellow-600 via-amber-700 to-orange-800',
+    symbol: 'सं',
+    avatarUrl: '/covers/nt/aarambh_sanskrit.jpg',
     allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
   }
 ];

@@ -21,6 +21,8 @@ import lectureFallbackFrame from '../assets/images/lecture_video_fallback_179581
 interface LectureThumbnailProps {
   url?: string;
   thumbnailUrl?: string;
+  fallbackImageUrl?: string;
+  showFallbackOverlayText?: boolean;
   title: string;
   chapter?: string;
   isExclusive?: boolean;
@@ -128,6 +130,8 @@ function isAutoDriveThumbnailUrl(src: string | undefined | null): boolean {
 const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
   url,
   thumbnailUrl,
+  fallbackImageUrl,
+  showFallbackOverlayText = true,
   title,
   chapter,
   isExclusive = false,
@@ -159,7 +163,9 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
   );
   const [midframeSeekFailed, setMidframeSeekFailed] = useState<boolean>(false);
 
-  const aiPlaceholderSrc = isExclusive ? exclusiveFallbackFrame : lectureFallbackFrame;
+  const aiPlaceholderSrc =
+    (fallbackImageUrl && fallbackImageUrl.trim()) ||
+    (isExclusive ? exclusiveFallbackFrame : lectureFallbackFrame);
 
   // Keep extractedFrame & failure state strictly in sync whenever url or isExclusive changes
   useEffect(() => {
@@ -329,7 +335,9 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-55"
+            className={`absolute inset-0 w-full h-full object-cover ${
+              fallbackImageUrl ? 'opacity-95' : 'opacity-55'
+            }`}
           />
         )}
 
@@ -384,24 +392,28 @@ const LectureThumbnailInner: React.FC<LectureThumbnailProps> = ({
         referrerPolicy="no-referrer"
         className={className}
       />
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"
-      />
-      <div className="absolute inset-x-0 bottom-0 z-10 p-1.5 sm:p-2.5 text-left pointer-events-none">
-        {chapter && chapter.trim().toLowerCase() !== 'general' && (
-          <span
-            className={`hidden sm:block text-[9px] font-black tracking-wide uppercase line-clamp-1 ${
-              isExclusive ? 'text-pink-300/95' : 'text-sky-300/95'
-            }`}
-          >
-            {chapter}
-          </span>
-        )}
-        <span className="block text-[9px] sm:text-xs font-extrabold text-white/95 tracking-tight line-clamp-1 drop-shadow">
-          {title}
-        </span>
-      </div>
+      {showFallbackOverlayText && (
+        <>
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"
+          />
+          <div className="absolute inset-x-0 bottom-0 z-10 p-1.5 sm:p-2.5 text-left pointer-events-none">
+            {chapter && chapter.trim().toLowerCase() !== 'general' && (
+              <span
+                className={`hidden sm:block text-[9px] font-black tracking-wide uppercase line-clamp-1 ${
+                  isExclusive ? 'text-pink-300/95' : 'text-sky-300/95'
+                }`}
+              >
+                {chapter}
+              </span>
+            )}
+            <span className="block text-[9px] sm:text-xs font-extrabold text-white/95 tracking-tight line-clamp-1 drop-shadow">
+              {title}
+            </span>
+          </div>
+        </>
+      )}
     </div>
   );
 };

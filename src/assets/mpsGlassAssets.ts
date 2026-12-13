@@ -80,15 +80,7 @@ const BUNDLED_MAP = new Map<string, OptimizedImageSource>([
   [studyMeme1Jpg, { avif: studyMeme1Avif, webp: studyMeme1Webp, fallback: studyMeme1Jpg }],
   [batchDpLectureJpg, { fallback: batchDpLectureJpg }],
   [batchDpNotesJpg, { fallback: batchDpNotesJpg }],
-  [batchDpQnaJpg, { fallback: batchDpQnaJpg }],
-  [
-    '/assets/aistudio/image_379a9d7d_92b7634e.jpg',
-    {
-      avif: '/study-material-dp.avif',
-      webp: '/study-material-dp.webp',
-      fallback: '/assets/aistudio/image_379a9d7d_92b7634e.jpg'
-    }
-  ]
+  [batchDpQnaJpg, { fallback: batchDpQnaJpg }]
 ]);
 
 const SKIP_PUBLIC_OPTIMIZATION = new Set([
@@ -97,6 +89,10 @@ const SKIP_PUBLIC_OPTIMIZATION = new Set([
   '/pwa-512x512.png',
   '/aarambh-batch.jpeg',
   '/aarambh-2-batch-hd.jpg',
+  '/aarambh-2027-batch.jpg',
+  '/abhay-2027-without-brahmastra.jpg',
+  '/snf-10th-batch.jpg',
+  '/udaan-10th-batch.jpg',
   '/udaan-2027-hd.png',
   '/abhay-26-batch.png',
   '/project-45-batch.png'

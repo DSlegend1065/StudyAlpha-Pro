@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import ruuhhhhiiiiDpImg from '../assets/images/ruuhhhhiiii_dp.jpg';
 
-export const YUKI_DP_URL = '/assets/aistudio/004d6c986cad99ef3aac18f88d4cc314_787fcd31.jpg';
+export const YUKI_DP_URL = ruuhhhhiiiiDpImg;
 
 export type YukiAvatarState = 'idle' | 'listening' | 'thinking' | 'speaking';
 export type YukiEmotion = 'calm' | 'romantic' | 'happy' | 'sad' | 'angry';

@@ -4830,6 +4830,530 @@ app.get('/api/video/duration', async (req, res) => {
 });
 
 // ============================================================================
+// REAL-TIME NEXT TOPPERS LECTURE DP & METADATA SYNC API
+// Matches lectures by batch/subject/title against live Next Toppers catalog
+// (when configured/reachable) + verified Abhay/Aarambh batch subject DPs.
+// ============================================================================
+interface NextToppersCatalogEntry {
+  title: string;
+  normalizedTitle: string;
+  tokens: string[];
+  subjectKey: string;
+  batchKey: string;
+  thumbnailUrl: string;
+  teacher?: string;
+  duration?: string;
+}
+
+interface NextToppersCatalogCache {
+  fetchedAt: number;
+  entries: NextToppersCatalogEntry[];
+  liveConnected: boolean;
+}
+
+const NT_CATALOG_TTL_MS = 5 * 60 * 1000;
+const NT_DP_RESPONSE_CACHE = new Map<string, { cachedAt: number; payload: Record<string, unknown> }>();
+let ntCatalogCache: NextToppersCatalogCache = {
+  fetchedAt: 0,
+  entries: [],
+  liveConnected: false
+};
+let ntCatalogInflight: Promise<NextToppersCatalogCache> | null = null;
+
+const NT_ABHAY_2027_COURSE_BANNER =
+  'https://dylnd2lqy6eys.cloudfront.net/1770981347/admin_v2/uploads/courses/thumbnail/2653919_125_abhay%2010th%20banner%20app%20without%20brahmastra.png';
+
+const NT_ALLOWED_THUMB_HOST_SUFFIXES = [
+  'cloudfront.net',
+  'nexttoppers.com',
+  'img.youtube.com',
+  'i.ytimg.com',
+  'lh3.googleusercontent.com',
+  'drive.google.com'
+];
+
+const NT_SUBJECT_DP_PROFILES: Record<
+  string,
+  { dpUrl: string; teacher: string; subjectLabel: string; accent: string }
+> = {
+  abhay_math: {
+    dpUrl: '/covers/nt/abhay_math.jpg',
+    teacher: 'Shobhit Nirwan',
+    subjectLabel: 'Maths',
+    accent: '#3b82f6'
+  },
+  abhay_science: {
+    dpUrl: '/covers/nt/abhay_science.jpg',
+    teacher: 'Prashant Kirad',
+    subjectLabel: 'Science',
+    accent: '#10b981'
+  },
+  abhay_sst: {
+    dpUrl: '/covers/nt/abhay_sst.jpg',
+    teacher: 'Digraj Singh Rajput',
+    subjectLabel: 'Social Science',
+    accent: '#f59e0b'
+  },
+  abhay_english: {
+    dpUrl: '/covers/nt/abhay_english.jpg',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'English',
+    accent: '#a855f7'
+  },
+  abhay_hindi: {
+    dpUrl: '/covers/nt/abhay_hindi.jpg',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'Hindi',
+    accent: '#f43f5e'
+  },
+  abhay_it: {
+    dpUrl: '/covers/nt/abhay_it.png',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'Information Technology',
+    accent: '#06b6d4'
+  },
+  abhay_ai: {
+    dpUrl: '/covers/nt/abhay_ai.png',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'Artificial Intelligence',
+    accent: '#6366f1'
+  },
+  abhay_sanskrit: {
+    dpUrl: '/covers/nt/aarambh_sanskrit.jpg',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'Sanskrit',
+    accent: '#eab308'
+  },
+  math: {
+    dpUrl: '/covers/nt/aarambh_math.jpg',
+    teacher: 'Shobhit Nirwan',
+    subjectLabel: 'Maths',
+    accent: '#3b82f6'
+  },
+  science: {
+    dpUrl: '/covers/nt/aarambh_science.jpg',
+    teacher: 'Prashant Kirad',
+    subjectLabel: 'Science',
+    accent: '#10b981'
+  },
+  sst: {
+    dpUrl: '/covers/nt/aarambh_sst.jpg',
+    teacher: 'Digraj Singh Rajput',
+    subjectLabel: 'Social Science',
+    accent: '#f59e0b'
+  },
+  english: {
+    dpUrl: '/covers/nt/aarambh_english.jpg',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'English',
+    accent: '#a855f7'
+  },
+  hindi: {
+    dpUrl: '/covers/nt/aarambh_hindi.jpg',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'Hindi',
+    accent: '#f43f5e'
+  },
+  sanskrit: {
+    dpUrl: '/covers/nt/aarambh_sanskrit.jpg',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'Sanskrit',
+    accent: '#eab308'
+  },
+  it: {
+    dpUrl: '/covers/nt/aarambh_it.png',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'IT',
+    accent: '#06b6d4'
+  },
+  ai: {
+    dpUrl: '/covers/nt/aarambh_ai.png',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'AI',
+    accent: '#6366f1'
+  },
+  marathon: {
+    dpUrl: '/covers/nt/aarambh_marathon.png',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'Marathon',
+    accent: '#f59e0b'
+  },
+  next_chapter_talks: {
+    dpUrl: '/covers/nt/aarambh_next_chapter_talks.png',
+    teacher: 'Next Toppers Mentors',
+    subjectLabel: 'Next Chapter Talks',
+    accent: '#8b5cf6'
+  },
+  it_ai_doubt_test: {
+    dpUrl: '/covers/nt/aarambh_it_ai_doubt_test.jpg',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: 'IT & AI',
+    accent: '#f97316'
+  }
+};
+
+function sanitizeNtQueryField(value: unknown, maxLen: number = 220): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u001F\u007F<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function tokenizeLectureTitle(raw: string): string[] {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !['the', 'and', 'for', 'with', 'class', '10th', '10'].includes(w));
+}
+
+function isAllowedNtThumbnailUrl(rawUrl: string): boolean {
+  const clean = rawUrl.trim();
+  if (!clean) return false;
+  if (clean.startsWith('/covers/') || clean.startsWith('/abhay-') || clean.startsWith('/aarambh-')) {
+    return !clean.includes('..');
+  }
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return NT_ALLOWED_THUMB_HOST_SUFFIXES.some(
+      (suffix) => host === suffix || host.endsWith(`.${suffix}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function extractLectureIndexBadge(title: string): string | null {
+  const clean = title.trim();
+  if (!clean) return null;
+  const lecMatch = clean.match(/\b(?:lec(?:ture)?|l)\s*[-#:.]?\s*0*(\d{1,3})\b/i);
+  if (lecMatch?.[1]) {
+    return `L-${lecMatch[1].padStart(2, '0')}`;
+  }
+  const partMatch = clean.match(/\b(?:part|ep|episode|class)\s*[-#:.]?\s*0*(\d{1,3})\b/i);
+  if (partMatch?.[1]) {
+    return `P-${partMatch[1].padStart(2, '0')}`;
+  }
+  if (/\bone\s*shot\b/i.test(clean)) return 'ONE SHOT';
+  if (/\bmarathon\b/i.test(clean)) return 'MARATHON';
+  if (/\bdoubt\b/i.test(clean)) return 'DOUBT';
+  if (/\bstrategy|orientation\b/i.test(clean)) return 'SESSION';
+  return null;
+}
+
+function extractNtYouTubeId(rawUrl: string): string | null {
+  if (!rawUrl) return null;
+  const match = rawUrl.match(
+    /(?:youtube\.com\/(?:watch\?.*v=|embed\/|live\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i
+  );
+  return match?.[1] || null;
+}
+
+function collectNtCatalogEntriesFromPayload(
+  node: unknown,
+  out: NextToppersCatalogEntry[],
+  inheritedSubject: string = '',
+  inheritedBatch: string = 'abhay_26',
+  depth: number = 0
+): void {
+  if (!node || depth > 7 || out.length >= 400) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectNtCatalogEntriesFromPayload(item, out, inheritedSubject, inheritedBatch, depth + 1);
+    }
+    return;
+  }
+  if (typeof node !== 'object') return;
+  const rec = node as Record<string, unknown>;
+
+  const rawTitle =
+    typeof rec.title === 'string'
+      ? rec.title
+      : typeof rec.name === 'string'
+      ? rec.name
+      : typeof rec.lecture_name === 'string'
+      ? rec.lecture_name
+      : '';
+  const rawThumb =
+    typeof rec.thumbnail === 'string'
+      ? rec.thumbnail
+      : typeof rec.thumbnail_url === 'string'
+      ? rec.thumbnail_url
+      : typeof rec.thumbnailUrl === 'string'
+      ? rec.thumbnailUrl
+      : typeof rec.image === 'string'
+      ? rec.image
+      : typeof rec.dp === 'string'
+      ? rec.dp
+      : '';
+
+  const nextSubject =
+    typeof rec.subject === 'string'
+      ? rec.subject.toLowerCase()
+      : typeof rec.subject_name === 'string'
+      ? rec.subject_name.toLowerCase()
+      : inheritedSubject;
+
+  if (rawTitle && rawThumb && isAllowedNtThumbnailUrl(rawThumb)) {
+    const cleanTitle = sanitizeNtQueryField(rawTitle, 200);
+    const tokens = tokenizeLectureTitle(cleanTitle);
+    if (tokens.length > 0) {
+      out.push({
+        title: cleanTitle,
+        normalizedTitle: cleanTitle.toLowerCase(),
+        tokens,
+        subjectKey: nextSubject,
+        batchKey: inheritedBatch,
+        thumbnailUrl: rawThumb.trim(),
+        teacher: typeof rec.teacher === 'string' ? sanitizeNtQueryField(rec.teacher, 80) : undefined,
+        duration: typeof rec.duration === 'string' ? sanitizeNtQueryField(rec.duration, 24) : undefined
+      });
+    }
+  }
+
+  for (const key of ['data', 'list', 'items', 'contents', 'lectures', 'videos', 'folders', 'children', 'courses']) {
+    if (rec[key]) {
+      collectNtCatalogEntriesFromPayload(rec[key], out, nextSubject, inheritedBatch, depth + 1);
+    }
+  }
+}
+
+async function refreshNextToppersCatalog(): Promise<NextToppersCatalogCache> {
+  if (Date.now() - ntCatalogCache.fetchedAt < NT_CATALOG_TTL_MS) {
+    return ntCatalogCache;
+  }
+  if (ntCatalogInflight) return ntCatalogInflight;
+
+  ntCatalogInflight = (async (): Promise<NextToppersCatalogCache> => {
+    const entries: NextToppersCatalogEntry[] = [];
+    let liveConnected = false;
+
+    const configuredFeedUrl = (process.env.NEXTTOPPERS_API_URL || '').trim();
+    const configuredToken = (process.env.NEXTTOPPERS_API_TOKEN || '').trim();
+    const configuredAppVersion = (process.env.NEXTTOPPERS_APP_VERSION || '2.0.6').trim();
+
+    const candidateEndpoints: string[] = [];
+    if (configuredFeedUrl) {
+      const safeCustom = await assertSafePublicHttpUrl(configuredFeedUrl).catch(() => null);
+      if (safeCustom) {
+        candidateEndpoints.push(safeCustom.toString());
+      }
+    }
+    // Public Next Toppers Abhay Batch 2027 course endpoint probe (safe hardcoded origin)
+    candidateEndpoints.push('https://course.nexttoppers.com/api/v1/course/course-details?course_id=264');
+
+    for (const endpoint of candidateEndpoints) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
+      try {
+        const headers: Record<string, string> = {
+          Accept: 'application/json',
+          'User-Agent': 'StudyAlphaPro/2.0',
+          'app-version': configuredAppVersion
+        };
+        if (configuredToken) {
+          headers.Authorization = configuredToken.startsWith('Bearer ')
+            ? configuredToken
+            : `Bearer ${configuredToken}`;
+        }
+        const resp = await fetch(endpoint, { headers, signal: ctrl.signal });
+        if (resp.ok) {
+          const contentType = resp.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            const json = await resp.json().catch(() => null);
+            if (json) {
+              collectNtCatalogEntriesFromPayload(json, entries);
+              if (entries.length > 0) {
+                liveConnected = true;
+                break;
+              }
+            }
+          }
+        }
+      } catch {
+        // Non-blocking fallback when upstream requires auth headers or times out
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    ntCatalogCache = {
+      fetchedAt: Date.now(),
+      entries,
+      liveConnected
+    };
+    return ntCatalogCache;
+  })().finally(() => {
+    ntCatalogInflight = null;
+  });
+
+  return ntCatalogInflight;
+}
+
+function resolveBestNtSubjectProfile(subjectId: string, subjectTitle: string, batchId: string) {
+  const idLower = subjectId.toLowerCase().trim();
+  if (NT_SUBJECT_DP_PROFILES[idLower]) {
+    return NT_SUBJECT_DP_PROFILES[idLower];
+  }
+
+  const combined = `${idLower} ${subjectTitle.toLowerCase()}`;
+  const isAbhay =
+    batchId.toLowerCase().includes('abhay') || idLower.startsWith('abhay_') || combined.includes('abhay');
+  const prefix = isAbhay ? 'abhay_' : '';
+
+  if (/\bmath|maths|mathematics\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES[`${prefix}math`] || NT_SUBJECT_DP_PROFILES.abhay_math;
+  }
+  if (/\bscience|physics|chemistry|biology|sci\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES[`${prefix}science`] || NT_SUBJECT_DP_PROFILES.abhay_science;
+  }
+  if (/\bsst|social\s*science|history|geography|civics|economics\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES[`${prefix}sst`] || NT_SUBJECT_DP_PROFILES.abhay_sst;
+  }
+  if (/\benglish|eng\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES[`${prefix}english`] || NT_SUBJECT_DP_PROFILES.abhay_english;
+  }
+  if (/\bhindi|hin\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES[`${prefix}hindi`] || NT_SUBJECT_DP_PROFILES.abhay_hindi;
+  }
+  if (/\bsanskrit\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES.abhay_sanskrit;
+  }
+  if (/\b(artificial\s*intelligence|ai)\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES[`${prefix}ai`] || NT_SUBJECT_DP_PROFILES.abhay_ai;
+  }
+  if (/\b(information\s*technology|it)\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES[`${prefix}it`] || NT_SUBJECT_DP_PROFILES.abhay_it;
+  }
+  if (/\bmarathon\b/.test(combined)) {
+    return NT_SUBJECT_DP_PROFILES.marathon;
+  }
+
+  return {
+    dpUrl: isAbhay ? '/abhay-26-batch.png' : '/aarambh-2-batch-hd.jpg',
+    teacher: 'Next Toppers Faculty',
+    subjectLabel: subjectTitle || 'Lecture',
+    accent: '#38bdf8'
+  };
+}
+
+app.get('/api/nexttoppers/catalog', async (req, res) => {
+  try {
+    setStreamCorsHeaders(res, req, false);
+    const catalog = await refreshNextToppersCatalog();
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).json({
+      ok: true,
+      batchName: '10th Abhay Batch 2027 (Without Brahmastra)',
+      courseBannerUrl: NT_ABHAY_2027_COURSE_BANNER,
+      liveConnected: catalog.liveConnected,
+      syncedCount: catalog.entries.length,
+      syncedAt: catalog.fetchedAt
+    });
+  } catch {
+    if (!res.headersSent) {
+      res.status(502).json({ ok: false, error: 'CATALOG_SYNC_ERROR' });
+    }
+  }
+});
+
+app.get('/api/nexttoppers/lecture-dp', async (req, res) => {
+  try {
+    setStreamCorsHeaders(res, req, false);
+    const title = sanitizeNtQueryField(req.query.title, 220);
+    const subjectId = sanitizeNtQueryField(req.query.subjectId, 80);
+    const subjectTitle = sanitizeNtQueryField(req.query.subjectTitle, 100);
+    const batchId = sanitizeNtQueryField(req.query.batchId, 60);
+    const chapter = sanitizeNtQueryField(req.query.chapter, 120);
+    const videoUrl = sanitizeNtQueryField(req.query.videoUrl, 600);
+
+    const cacheKey = `${batchId}|${subjectId}|${title.toLowerCase()}|${videoUrl.slice(0, 120)}`;
+    const cached = NT_DP_RESPONSE_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < NT_CATALOG_TTL_MS) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.status(200).json(cached.payload);
+      return;
+    }
+
+    const catalog = await refreshNextToppersCatalog();
+    const profile = resolveBestNtSubjectProfile(subjectId, subjectTitle, batchId);
+    const isAbhay =
+      batchId.toLowerCase().includes('abhay') ||
+      subjectId.toLowerCase().startsWith('abhay_') ||
+      title.toLowerCase().includes('abhay');
+
+    const batchLabel = isAbhay
+      ? 'Abhay Batch 2027'
+      : batchId.toLowerCase().includes('udaan')
+      ? 'Udaan Class 10'
+      : batchId.toLowerCase().includes('project_45')
+      ? 'Project 45'
+      : 'Next Toppers';
+
+    const lectureBadge = extractLectureIndexBadge(title);
+
+    // 1. Try real-time fuzzy match against synced Next Toppers catalog entries
+    let matchedEntry: NextToppersCatalogEntry | null = null;
+    if (catalog.entries.length > 0 && title) {
+      const queryTokens = new Set(tokenizeLectureTitle(`${title} ${chapter}`));
+      let bestScore = 0;
+      for (const entry of catalog.entries) {
+        if (entry.normalizedTitle === title.toLowerCase()) {
+          matchedEntry = entry;
+          bestScore = 1;
+          break;
+        }
+        let overlap = 0;
+        for (const tok of entry.tokens) {
+          if (queryTokens.has(tok)) overlap++;
+        }
+        const unionSize = new Set([...queryTokens, ...entry.tokens]).size;
+        const score = unionSize > 0 ? overlap / unionSize : 0;
+        if (score > bestScore && score >= 0.45) {
+          bestScore = score;
+          matchedEntry = entry;
+        }
+      }
+    }
+
+    // 2. Check YouTube instant HD thumbnail if lecture points to YouTube
+    const ytId = extractNtYouTubeId(videoUrl);
+    const ytThumb = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : null;
+
+    const thumbnailUrl =
+      matchedEntry?.thumbnailUrl ||
+      ytThumb ||
+      profile.dpUrl;
+
+    const payload = {
+      ok: true,
+      thumbnailUrl,
+      fallbackDpUrl: profile.dpUrl,
+      courseBannerUrl: isAbhay ? NT_ABHAY_2027_COURSE_BANNER : '/aarambh-2-batch-hd.jpg',
+      teacher: matchedEntry?.teacher || profile.teacher,
+      subjectLabel: profile.subjectLabel,
+      batchLabel,
+      lectureBadge,
+      accent: profile.accent,
+      source: matchedEntry ? 'live_catalog' : ytThumb ? 'youtube' : 'batch_dp',
+      syncedAt: Date.now()
+    };
+
+    if (NT_DP_RESPONSE_CACHE.size > 600) {
+      NT_DP_RESPONSE_CACHE.clear();
+    }
+    NT_DP_RESPONSE_CACHE.set(cacheKey, { cachedAt: Date.now(), payload });
+
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).json(payload);
+  } catch {
+    if (!res.headersSent) {
+      res.status(502).json({ ok: false, error: 'LECTURE_DP_RESOLVE_ERROR' });
+    }
+  }
+});
+
+// ============================================================================
 // ULTRA-FAST PDF STREAMING & BOUNDED LRU RAM CACHE (/api/pdf/stream)
 // + Static PDF.js v6 WASM / CMap / Standard Fonts / ICC Assets (/pdfjs/*)
 // ============================================================================
