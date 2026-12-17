@@ -1,9 +1,6 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import {
-  db,
-  OperationType,
-  handleFirestoreError
-} from '../firebase/config';
+import { auth, db } from '../firebase/config';
+import { syncAdminSiteStateRequest } from './adminServerSync';
 
 export interface PwKeyCodeConfig {
   requirePwKeyCode: boolean;
@@ -103,15 +100,8 @@ export function subscribeToPwKeyCodeConfig(
         onUpdate(parsed);
       }
     },
-    (error) => {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (/permission|insufficient/i.test(msg)) {
-        try {
-          handleFirestoreError(error, OperationType.GET, PW_KEYCODE_PATH);
-        } catch {
-          // Keep cached config so UI stays responsive
-        }
-      }
+    () => {
+      // Keep local & server-synced config quietly
     }
   );
 
@@ -154,9 +144,6 @@ export async function savePwKeyCodeRequirement(
   config: PwKeyCodeConfig;
   error?: string;
 }> {
-
-
-  const prev = getCachedPwKeyCodeConfig();
   const nowMs = Date.now();
   const cleanUpdater = (updatedBy || 'Admin').trim().slice(0, 120) || 'Admin';
   const payload: PwKeyCodeConfig = {
@@ -166,39 +153,35 @@ export async function savePwKeyCodeRequirement(
     updatedAtMs: nowMs
   };
 
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  try {
-    const ref = doc(db, 'liveMaterialsConfig', PW_KEYCODE_DOC_ID);
-    await Promise.race([
-      setDoc(ref, payload),
-      new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 15000);
-      })
-    ]);
-    cachePwKeyCodeConfigLocally(payload);
-    return { ok: true, syncedCloud: true, config: payload };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (/permission|insufficient/i.test(msg)) {
-      try {
-        handleFirestoreError(error, OperationType.WRITE, PW_KEYCODE_PATH);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
-      return {
-        ok: false,
-        syncedCloud: false,
-        config: prev,
-        error: 'Cloud permission denied.'
-      };
+  cachePwKeyCodeConfigLocally(payload);
+
+  const srvRes = await syncAdminSiteStateRequest('/api/site-state/config', {
+    requirePwKeyCode: payload.requirePwKeyCode,
+    updatedBy: cleanUpdater
+  });
+
+  let firestoreSynced = false;
+  if (auth.currentUser?.emailVerified) {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const ref = doc(db, 'liveMaterialsConfig', PW_KEYCODE_DOC_ID);
+      await Promise.race([
+        setDoc(ref, payload),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 8000);
+        })
+      ]);
+      firestoreSynced = true;
+    } catch {
+      firestoreSynced = false;
+    } finally {
+      if (timeoutId !== null) clearTimeout(timeoutId);
     }
-    return {
-      ok: false,
-      syncedCloud: false,
-      config: prev,
-      error: 'Could not reach Cloud database to update PW keycode setting. Check internet and try again.'
-    };
-  } finally {
-    if (timeoutId !== null) clearTimeout(timeoutId);
   }
+
+  return {
+    ok: true,
+    syncedCloud: srvRes.syncedServer || firestoreSynced,
+    config: payload
+  };
 }

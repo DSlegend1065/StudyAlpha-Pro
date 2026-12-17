@@ -43,7 +43,6 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
       if (res.success) {
         playSound('success', soundEnabled);
         triggerHaptic('heavy', hapticsEnabled);
-        showToast('Welcome to Admin Portal!', 'success');
         setPin('');
         setError(false);
         onClose();

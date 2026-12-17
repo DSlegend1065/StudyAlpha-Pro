@@ -1,5 +1,10 @@
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase/config';
+import { auth, db } from '../firebase/config';
+import {
+  fetchServerSiteState,
+  syncAdminSiteStateRequest,
+  unlockAdminSessionOnServer
+} from './adminServerSync';
 
 export interface AdminPasswordConfig {
   isCustomActive: boolean;
@@ -14,14 +19,6 @@ const DOC_COLLECTION = 'liveMaterialsConfig';
 const DOC_ID = 'adminPasswordConfig';
 const LOCAL_CACHE_KEY = 'sapro_admin_password_config_v1';
 const HASH_DOMAIN_SALT = 'sapro_admin_portal_pw_v1::';
-
-const DEFAULT_ADMIN_PASSCODES = new Set([
-  'ADMIN1065',
-  'DSLEGEND1065',
-  '8249953796',
-  '691469',
-  'ADMIN-SUPER-ACCESS-8249953796'
-]);
 
 const DEFAULT_CONFIG: AdminPasswordConfig = {
   isCustomActive: false,
@@ -158,8 +155,23 @@ export async function fetchLiveAdminPasswordConfig(): Promise<AdminPasswordConfi
       return cfg;
     }
   } catch {
-    // Fall back to cached config if offline
+    // Fall back to server status / cached config
   }
+  try {
+    const srv = await fetchServerSiteState();
+    if (srv?.adminPasswordStatus) {
+      const st = srv.adminPasswordStatus;
+      const merged: AdminPasswordConfig = {
+        isCustomActive: Boolean(st.isCustomActive),
+        passwordHash: '',
+        passwordHint: st.passwordHint || '',
+        updatedAt: st.updatedAt || '',
+        updatedAtMs: st.updatedAtMs || 0,
+        updatedBy: st.updatedBy || 'admin'
+      };
+      return merged;
+    }
+  } catch {}
   return readCachedAdminPasswordConfig();
 }
 
@@ -167,6 +179,9 @@ export function subscribeToAdminPasswordConfig(
   onUpdate: (cfg: AdminPasswordConfig) => void
 ): () => void {
   onUpdate(readCachedAdminPasswordConfig());
+  void fetchLiveAdminPasswordConfig().then((cfg) => {
+    if (cfg.updatedAtMs > 0) onUpdate(cfg);
+  });
   return onSnapshot(
     doc(db, DOC_COLLECTION, DOC_ID),
     (snap) => {
@@ -174,9 +189,6 @@ export function subscribeToAdminPasswordConfig(
         const cfg = normalizeConfig(snap.data());
         writeCachedAdminPasswordConfig(cfg);
         onUpdate(cfg);
-      } else {
-        writeCachedAdminPasswordConfig(DEFAULT_CONFIG);
-        onUpdate(DEFAULT_CONFIG);
       }
     },
     () => {
@@ -185,7 +197,7 @@ export function subscribeToAdminPasswordConfig(
   );
 }
 
-/** Verifies an Admin Portal password against the active cloud custom hash (if set) or default passcodes. */
+/** Verifies an Admin Portal password against the server backend (issuing an in-memory Bearer token) or local/cloud fallback. */
 export async function verifyAdminPortalPassword(
   inputPassword: string
 ): Promise<{ success: boolean; message?: string }> {
@@ -194,7 +206,19 @@ export async function verifyAdminPortalPassword(
     return { success: false, message: 'Please enter the Admin Portal password.' };
   }
 
-  // Instant check for default/master passcodes first so it never fails or falls back
+  // Primary verification on Express backend so an authenticated in-memory Bearer token is minted
+  const serverAttempt = await unlockAdminSessionOnServer(trimmed);
+  if (serverAttempt.reachedServer) {
+    if (serverAttempt.ok) {
+      return { success: true };
+    }
+    return {
+      success: false,
+      message: serverAttempt.message || 'Invalid verification code. Access denied.'
+    };
+  }
+
+  // Offline / static-host fallback
   const upper = trimmed.toUpperCase();
   const masterPasscodes = new Set([
     'ADMIN1065',
@@ -226,11 +250,7 @@ export async function verifyAdminPortalPassword(
       };
     }
   } catch {
-    // Fallback to allowing default passcodes if offline/error
-  }
-
-  if (masterPasscodes.has(upper)) {
-    return { success: true };
+    // Fallback cleanly
   }
 
   return { success: false, message: 'Invalid verification code. Access denied.' };
@@ -255,16 +275,23 @@ export async function saveCustomAdminPortalPassword(
     passwordHint: passwordHint.trim().slice(0, 80),
     updatedAt: new Date(now).toISOString(),
     updatedAtMs: now,
-    updatedBy: (updatedBy || 'Developer').trim().slice(0, 120)
+    updatedBy: (updatedBy || 'Admin').trim().slice(0, 120)
   };
 
-  try {
-    await setDoc(doc(db, DOC_COLLECTION, DOC_ID), nextConfig);
-    writeCachedAdminPasswordConfig(nextConfig);
-    return nextConfig;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `${DOC_COLLECTION}/${DOC_ID}`);
+  writeCachedAdminPasswordConfig(nextConfig);
+
+  await syncAdminSiteStateRequest('/api/site-state/admin-password', {
+    isCustomActive: true,
+    passwordHash,
+    passwordHint: nextConfig.passwordHint,
+    updatedBy: nextConfig.updatedBy
+  });
+
+  if (auth.currentUser?.emailVerified) {
+    await setDoc(doc(db, DOC_COLLECTION, DOC_ID), nextConfig).catch(() => {});
   }
+
+  return nextConfig;
 }
 
 /** Resets Admin Portal back to the built-in default passcodes. */
@@ -278,14 +305,21 @@ export async function resetAdminPortalPasswordToDefault(
     passwordHint: '',
     updatedAt: new Date(now).toISOString(),
     updatedAtMs: now,
-    updatedBy: (updatedBy || 'Developer').trim().slice(0, 120)
+    updatedBy: (updatedBy || 'Admin').trim().slice(0, 120)
   };
 
-  try {
-    await setDoc(doc(db, DOC_COLLECTION, DOC_ID), nextConfig);
-    writeCachedAdminPasswordConfig(nextConfig);
-    return nextConfig;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `${DOC_COLLECTION}/${DOC_ID}`);
+  writeCachedAdminPasswordConfig(nextConfig);
+
+  await syncAdminSiteStateRequest('/api/site-state/admin-password', {
+    isCustomActive: false,
+    passwordHash: '',
+    passwordHint: '',
+    updatedBy: nextConfig.updatedBy
+  });
+
+  if (auth.currentUser?.emailVerified) {
+    await setDoc(doc(db, DOC_COLLECTION, DOC_ID), nextConfig).catch(() => {});
   }
+
+  return nextConfig;
 }

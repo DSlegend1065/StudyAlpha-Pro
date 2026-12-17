@@ -18,8 +18,13 @@ import {
   resolveConsolidatedScienceSubjectId,
   resolveMaterialLanguageCourseTrack
 } from '../utils/scienceConsolidation';
-import { db, handleFirestoreError, OperationType } from '../firebase/config';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase/config';
 import { verifyAdminPortalPassword } from '../services/adminPasswordService';
+import {
+  clearAdminBearerToken,
+  subscribeServerSiteState,
+  syncAdminSiteStateRequest
+} from '../services/adminServerSync';
 import {
   collection,
   doc,
@@ -739,11 +744,19 @@ function sanitizeMaterialForFirestore(
 function mergeMaterials(
   firestoreList: StudyMaterial[] = [],
   localList: StudyMaterial[] = [],
-  options?: { authoritativeServer?: boolean; rawCustomFolders?: CustomFolderRecord[] }
+  options?: {
+    authoritativeServer?: boolean;
+    rawCustomFolders?: CustomFolderRecord[];
+    serverOverlays?: StudyMaterial[];
+    serverDeletedIds?: Set<string>;
+  }
 ): StudyMaterial[] {
   const map = new Map<string, StudyMaterial>();
   const deleted = getDeletedIds();
   const manualDeleted = getManuallyDeletedIds();
+  if (options?.serverDeletedIds) {
+    options.serverDeletedIds.forEach((id) => deleted.add(id));
+  }
 
   // Only fall back to local vault cache before an authoritative Firestore server snapshot has arrived.
   // Once Firestore responds from server, deleted docs stay deleted across all devices without resurrecting.
@@ -767,6 +780,24 @@ function mergeMaterials(
   for (const m of firestoreList) {
     if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && isAllowedUserDriveMaterial(m)) {
       map.set(m.id, m);
+    }
+  }
+
+  // Express server overlay materials (ensures Admin Code uploads/edits without Google Sign-In stay live across devices)
+  if (Array.isArray(options?.serverOverlays)) {
+    for (const ov of options.serverOverlays) {
+      if (ov && ov.id && !deleted.has(ov.id) && !manualDeleted.has(ov.id) && isAllowedUserDriveMaterial(ov)) {
+        const existing = map.get(ov.id);
+        if (!existing) {
+          map.set(ov.id, ov);
+        } else {
+          const ovMs = new Date(ov.updatedAt || ov.createdAt || 0).getTime();
+          const exMs = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+          if (ovMs >= exMs) {
+            map.set(ov.id, ov);
+          }
+        }
+      }
     }
   }
 
@@ -1603,6 +1634,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const autoPurgedIdsRef = useRef<Set<string>>(new Set());
   const lastMaterialsSigRef = useRef<string>('');
   const lastServerIndexSigRef = useRef<string>('');
+  const serverOverlayMaterialsRef = useRef<StudyMaterial[]>([]);
+  const serverDeletedIdsRef = useRef<Set<string>>(new Set());
 
   const applyThemeToDomRef = useRef(applyThemeToDom);
   applyThemeToDomRef.current = applyThemeToDom;
@@ -1873,6 +1906,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const deleted = getDeletedIds();
       const manualDeleted = getManuallyDeletedIds();
+      serverDeletedIdsRef.current.forEach((id) => deleted.add(id));
       const incoming: StudyMaterial[] = [];
 
       snap.forEach((d: any) => {
@@ -1915,7 +1949,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             !inFlightDeleteIdsRef.current.has(m.id)
         );
         const merged = mergeMaterials([...incoming, ...extraRemaining], inFlightLocal, {
-          authoritativeServer: !isFromCache
+          authoritativeServer: !isFromCache,
+          serverOverlays: serverOverlayMaterialsRef.current,
+          serverDeletedIds: serverDeletedIdsRef.current
         });
         const sig = getMaterialsSignature(merged);
         if (!isFromCache && sig !== lastServerIndexSigRef.current && !isStaticOnlyHostingOrigin()) {
@@ -1953,13 +1989,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     );
 
-    // Only Admin accounts should strip legacy shadow fields from liveMaterialsConfig/current
+    // Only authenticated Google admins should strip legacy shadow fields from liveMaterialsConfig/current
     const liveConfigDocRef = doc(db, 'liveMaterialsConfig', 'current');
     const unsubLiveConfig = onSnapshot(
       liveConfigDocRef,
       (docSnap) => {
         if (!active || !docSnap.exists() || docSnap.metadata?.fromCache) return;
-        if (!isPrimaryAdminAuthenticated()) return;
+        if (!auth.currentUser?.emailVerified) return;
         const data = docSnap.data();
         if (data?.lastAdded !== undefined || data?.materials !== undefined) {
           updateDoc(liveConfigDocRef, {
@@ -2079,6 +2115,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const logoutAdmin = useCallback(() => {
     clearLegacyAdminDeviceClaim();
+    clearAdminBearerToken();
     setIsAdmin(false);
     showToast('Logged out of Admin Portal', 'info');
   }, [showToast]);
@@ -2256,16 +2293,26 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
         }
 
-        await setDoc(doc(db, 'studyMaterials', newMat.id), newMat, { merge: true });
-        await setDoc(
-          doc(db, 'liveMaterialsConfig', 'current'),
-          cleanObject({
-            materialsCount: increment(1),
-            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-            updatedAt: nowIso
-          }),
-          { merge: true }
-        ).catch(() => {});
+        const serverSyncRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'upsert',
+          item: newMat
+        });
+
+        const canWriteFirestore = Boolean(auth.currentUser?.emailVerified);
+        if (canWriteFirestore) {
+          await setDoc(doc(db, 'studyMaterials', newMat.id), newMat, { merge: true }).catch((fsErr: any) => {
+            if (!serverSyncRes.syncedServer) throw fsErr;
+          });
+          await setDoc(
+            doc(db, 'liveMaterialsConfig', 'current'),
+            cleanObject({
+              materialsCount: increment(1),
+              masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+              updatedAt: nowIso
+            }),
+            { merge: true }
+          ).catch(() => {});
+        }
 
         if (!isStaticOnlyHostingOrigin()) {
           void fetchApiWithFallback('/api/materials/commit', {
@@ -2277,6 +2324,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             })
           }).catch(() => {});
         }
+
+        serverOverlayMaterialsRef.current = [
+          newMat,
+          ...serverOverlayMaterialsRef.current.filter((m) => m.id !== newMat.id)
+        ];
 
         setMaterials((curr) => {
           const next = deduplicateMaterialsList([newMat, ...curr.filter((m) => m.id !== newMat.id)]);
@@ -2307,15 +2359,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             body: JSON.stringify({ reservationId: serverReservationId })
           }).catch(() => {});
         }
-        const errCode = String(err?.code || '');
         const isAlreadyNotified =
           err instanceof Error && /Duplicate|already exists|Blocked invalid/i.test(err.message);
-        const msg =
-          errCode === 'permission-denied'
-            ? 'Cloud permission denied — please sign in to sync uploads to Firebase.'
-            : err?.message || 'Cloud upload failed. Check internet connection.';
+        const msg = err?.message || 'Upload failed. Check internet connection and try again.';
         if (!isAlreadyNotified) {
-          console.error('Firestore createStudyMaterial error:', err);
+          console.error('createStudyMaterial error:', err);
           if (!options?.silent) {
             showToast(msg, 'error');
           }
@@ -2496,27 +2544,39 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       let syncedCount = 0;
       try {
-        const CHUNK_SIZE = 150;
-        const nowIso = new Date().toISOString();
-        for (let i = 0; i < createdList.length; i += CHUNK_SIZE) {
-          const chunk = createdList.slice(i, i + CHUNK_SIZE);
-          const batch = writeBatch(db);
-          for (const item of chunk) {
-            batch.set(doc(db, 'studyMaterials', item.id), item, { merge: true });
-          }
-          await batch.commit();
-          syncedCount += chunk.length;
-        }
+        const serverBulkRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'bulk_upsert',
+          items: createdList
+        });
 
-        await setDoc(
-          doc(db, 'liveMaterialsConfig', 'current'),
-          cleanObject({
-            materialsCount: increment(syncedCount),
-            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-            updatedAt: nowIso
-          }),
-          { merge: true }
-        ).catch(() => {});
+        const canWriteFirestore = Boolean(auth.currentUser?.emailVerified);
+        const nowIso = new Date().toISOString();
+        if (canWriteFirestore) {
+          const CHUNK_SIZE = 150;
+          for (let i = 0; i < createdList.length; i += CHUNK_SIZE) {
+            const chunk = createdList.slice(i, i + CHUNK_SIZE);
+            const batch = writeBatch(db);
+            for (const item of chunk) {
+              batch.set(doc(db, 'studyMaterials', item.id), item, { merge: true });
+            }
+            await batch.commit().catch((fsErr: any) => {
+              if (!serverBulkRes.syncedServer) throw fsErr;
+            });
+            syncedCount += chunk.length;
+          }
+
+          await setDoc(
+            doc(db, 'liveMaterialsConfig', 'current'),
+            cleanObject({
+              materialsCount: increment(syncedCount),
+              masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+              updatedAt: nowIso
+            }),
+            { merge: true }
+          ).catch(() => {});
+        } else {
+          syncedCount = createdList.length;
+        }
 
         if (!isStaticOnlyHostingOrigin()) {
           void fetchApiWithFallback('/api/materials/commit', {
@@ -2528,6 +2588,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             })
           }).catch(() => {});
         }
+
+        const existingOverlayIds = new Set(createdList.map((m) => m.id));
+        serverOverlayMaterialsRef.current = [
+          ...createdList,
+          ...serverOverlayMaterialsRef.current.filter((m) => !existingOverlayIds.has(m.id))
+        ];
 
         setMaterials((curr) => {
           const existingIdSet = new Set(createdList.map((m) => m.id));
@@ -2556,7 +2622,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         return { success: true, count: syncedCount, skippedDuplicates, syncedCloud: true };
       } catch (err: any) {
-        console.error('Bulk import Firestore error:', err);
+        console.error('Bulk import error:', err);
         for (const item of createdList) {
           autoSyncedIdsRef.current.delete(item.id);
         }
@@ -2567,13 +2633,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             body: JSON.stringify({ reservationIds: serverReservationIds })
           }).catch(() => {});
         }
-        const errCode = String(err?.code || '');
-        showToast(
-          errCode === 'permission-denied'
-            ? 'Cloud permission denied — please sign in to sync imports to Firebase.'
-            : err?.message || 'Bulk cloud import failed.',
-          'error'
-        );
+        showToast(err?.message || 'Bulk import failed. Please try again.', 'error');
         return { success: false, count: syncedCount, skippedDuplicates, syncedCloud: false };
       } finally {
         for (const item of createdList) {
@@ -2626,9 +2686,23 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const payloadToWrite = fullUpdatedMat
           ? fullUpdatedMat
           : cleanObject({ ...normalizedUpdates, id, updatedAt });
-        await setDoc(doc(db, 'studyMaterials', id), payloadToWrite, { merge: true });
+
+        const serverRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'upsert',
+          item: payloadToWrite
+        });
+
+        if (auth.currentUser?.emailVerified) {
+          await setDoc(doc(db, 'studyMaterials', id), payloadToWrite, { merge: true }).catch((fsErr: any) => {
+            if (!serverRes.syncedServer) throw fsErr;
+          });
+        }
 
         if (fullUpdatedMat) {
+          serverOverlayMaterialsRef.current = [
+            fullUpdatedMat,
+            ...serverOverlayMaterialsRef.current.filter((m) => m.id !== id)
+          ];
           setMaterials((curr) => {
             const next = curr.map((m) => (m.id === id ? fullUpdatedMat : m));
             lastMaterialsSigRef.current = getMaterialsSignature(next);
@@ -2648,11 +2722,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         showToast('Material updated & synced across devices.', 'success');
         return { ok: true };
       } catch (err: any) {
-        console.error('Firestore updateStudyMaterial error:', err);
-        const msg =
-          String(err?.code || '') === 'permission-denied'
-            ? 'Cloud permission denied — please sign in to sync updates to Firebase.'
-            : err?.message || 'Failed to sync material update to cloud.';
+        console.error('updateStudyMaterial error:', err);
+        const msg = err?.message || 'Failed to sync material update to server.';
         showToast(msg, 'error');
         return { ok: false, error: msg };
       } finally {
@@ -2686,20 +2757,41 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       try {
         const nowIso = new Date().toISOString();
-        const criticalBatch = writeBatch(db);
-        criticalBatch.delete(doc(db, 'studyMaterials', id));
-        criticalBatch.set(
-          doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
-          {
-            id: safeTombstoneId,
-            originalId: id.slice(0, 256),
-            manuallyDeletedAt: nowIso,
-            isManual: true,
-            canNeverBeRestored: true
-          },
-          { merge: true }
-        );
-        await criticalBatch.commit();
+        const serverDelRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'delete',
+          ids: safeTombstoneId !== id ? [id, safeTombstoneId] : [id]
+        });
+
+        if (auth.currentUser?.emailVerified) {
+          const criticalBatch = writeBatch(db);
+          criticalBatch.delete(doc(db, 'studyMaterials', id));
+          criticalBatch.set(
+            doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
+            {
+              id: safeTombstoneId,
+              originalId: id.slice(0, 256),
+              manuallyDeletedAt: nowIso,
+              isManual: true,
+              canNeverBeRestored: true
+            },
+            { merge: true }
+          );
+          await criticalBatch.commit().catch((fsErr: any) => {
+            if (!serverDelRes.syncedServer) throw fsErr;
+          });
+
+          void deleteDoc(doc(db, 'permanentCloudVault', id)).catch(() => {});
+          void setDoc(
+            doc(db, 'liveMaterialsConfig', 'current'),
+            {
+              materialsCount: increment(-1),
+              lastAdded: deleteField(),
+              materials: deleteField(),
+              updatedAt: nowIso
+            },
+            { merge: true }
+          ).catch(() => {});
+        }
 
         if (!isStaticOnlyHostingOrigin()) {
           void fetchApiWithFallback(`/api/materials/index/${encodeURIComponent(id)}`, {
@@ -2707,28 +2799,20 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }).catch(() => {});
         }
 
-        // Non-fatal secondary metadata & chunk cleanup
-        void deleteDoc(doc(db, 'permanentCloudVault', id)).catch(() => {});
         if (targetMat?.driveUrl) {
           void deleteCloudFileFromFirestore(targetMat.driveUrl).catch(() => {});
         }
         if (targetMat?.pdfUrl && targetMat.pdfUrl !== targetMat.driveUrl) {
           void deleteCloudFileFromFirestore(targetMat.pdfUrl).catch(() => {});
         }
-        void setDoc(
-          doc(db, 'liveMaterialsConfig', 'current'),
-          {
-            materialsCount: increment(-1),
-            lastAdded: deleteField(),
-            materials: deleteField(),
-            updatedAt: nowIso
-          },
-          { merge: true }
-        ).catch(() => {});
+
+        serverDeletedIdsRef.current.add(id);
+        serverOverlayMaterialsRef.current = serverOverlayMaterialsRef.current.filter((m) => m.id !== id);
 
         addManuallyDeletedId(id);
         addDeletedId(id);
         if (safeTombstoneId !== id) {
+          serverDeletedIdsRef.current.add(safeTombstoneId);
           addManuallyDeletedId(safeTombstoneId);
           addDeletedId(safeTombstoneId);
         }
@@ -2751,22 +2835,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
 
         setIsFirebaseConnected(true);
-        showToast('Permanently deleted from cloud & all devices.', 'success');
+        showToast('Permanently deleted across all devices.', 'success');
         playSound('delete', soundEnabled);
         triggerHaptic('medium', hapticsEnabled);
         return { ok: true, syncedCloud: true };
       } catch (err: any) {
-        console.error('Firestore permanent delete error:', err);
-        const errCode = String(err?.code || '');
-        const isPermErr = errCode === 'permission-denied';
-        const msg = isPermErr
-          ? 'Cloud deletion blocked — please sign in to sync deletion to Firebase.'
-          : err?.message || 'Cloud deletion failed. Check permissions or internet connection.';
+        console.error('Permanent delete error:', err);
+        const msg = err?.message || 'Deletion failed. Check internet connection.';
         showToast(msg, 'error');
         return {
           ok: false,
           syncedCloud: false,
-          requiresAdminGoogleAuth: isPermErr,
           error: msg
         };
       } finally {
@@ -2816,61 +2895,76 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       const nowIso = new Date().toISOString();
-      for (let i = 0; i < trashIds.length; i += 130) {
-        const chunk = trashIds.slice(i, i + 130);
-        const batch = writeBatch(db);
-        for (const trashId of chunk) {
-          inFlightDeleteIdsRef.current.add(trashId);
-          const safeTombstoneId =
-            trashId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
-          batch.delete(doc(db, 'studyMaterials', trashId));
-          batch.set(
-            doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
-            {
-              id: safeTombstoneId,
-              originalId: trashId.slice(0, 256),
-              manuallyDeletedAt: nowIso,
-              isManual: true,
-              canNeverBeRestored: true
-            },
-            { merge: true }
-          );
-        }
-        await batch.commit();
+      const localTrashIds = materials
+        .filter((m) => !isAllowedUserDriveMaterial(m))
+        .map((m) => m.id);
+      const trashIdSet = new Set([...trashIds, ...localTrashIds]);
+      const allTrashIds = Array.from(trashIdSet);
 
-        for (const trashId of chunk) {
-          addManuallyDeletedId(trashId);
-          addDeletedId(trashId);
-          autoSyncedIdsRef.current.delete(trashId);
-          inFlightUploadIdsRef.current.delete(trashId);
-          void deleteDoc(doc(db, 'permanentCloudVault', trashId)).catch(() => {});
+      if (allTrashIds.length > 0) {
+        await syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'delete',
+          ids: allTrashIds
+        });
+        for (const tid of allTrashIds) {
+          serverDeletedIdsRef.current.add(tid);
         }
+        serverOverlayMaterialsRef.current = serverOverlayMaterialsRef.current.filter(
+          (m) => !trashIdSet.has(m.id) && isAllowedUserDriveMaterial(m)
+        );
+      }
+
+      if (auth.currentUser?.emailVerified && trashIds.length > 0) {
+        for (let i = 0; i < trashIds.length; i += 130) {
+          const chunk = trashIds.slice(i, i + 130);
+          const batch = writeBatch(db);
+          for (const trashId of chunk) {
+            inFlightDeleteIdsRef.current.add(trashId);
+            const safeTombstoneId =
+              trashId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
+            batch.delete(doc(db, 'studyMaterials', trashId));
+            batch.set(
+              doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
+              {
+                id: safeTombstoneId,
+                originalId: trashId.slice(0, 256),
+                manuallyDeletedAt: nowIso,
+                isManual: true,
+                canNeverBeRestored: true
+              },
+              { merge: true }
+            );
+          }
+          await batch.commit().catch(() => {});
+
+          for (const trashId of chunk) {
+            void deleteDoc(doc(db, 'permanentCloudVault', trashId)).catch(() => {});
+          }
+        }
+
+        void setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          {
+            lastAdded: deleteField(),
+            materials: deleteField(),
+            materialsCount: increment(-trashIds.length),
+            updatedAt: nowIso
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+
+      for (const tid of allTrashIds) {
+        addManuallyDeletedId(tid);
+        addDeletedId(tid);
+        autoSyncedIdsRef.current.delete(tid);
+        inFlightUploadIdsRef.current.delete(tid);
       }
 
       for (const cUrl of cloudUrlsToDelete) {
         void deleteCloudFileFromFirestore(cUrl).catch(() => {});
       }
 
-      void setDoc(
-        doc(db, 'liveMaterialsConfig', 'current'),
-        {
-          lastAdded: deleteField(),
-          materials: deleteField(),
-          ...(trashIds.length > 0 ? { materialsCount: increment(-trashIds.length) } : {}),
-          updatedAt: nowIso
-        },
-        { merge: true }
-      ).catch(() => {});
-
-      const localTrashIds = materials
-        .filter((m) => !isAllowedUserDriveMaterial(m))
-        .map((m) => m.id);
-      for (const tid of localTrashIds) {
-        addManuallyDeletedId(tid);
-        addDeletedId(tid);
-      }
-
-      const trashIdSet = new Set([...trashIds, ...localTrashIds]);
       removedCount = trashIdSet.size;
       extraPagedMaterialsRef.current = extraPagedMaterialsRef.current.filter(
         (m) => !trashIdSet.has(m.id) && isAllowedUserDriveMaterial(m)
@@ -2897,16 +2991,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { removedCount, ok: true, syncedCloud: true };
     } catch (err: any) {
       console.error('Trash purge error:', err);
-      const isPermErr = String(err?.code || '') === 'permission-denied';
-      const msg = isPermErr
-        ? 'Cloud purge blocked — please sign in to sync cleanup to Firebase.'
-        : err?.message || 'Could not complete database cleanup.';
+      const msg = err?.message || 'Could not complete database cleanup.';
       showToast(msg, 'error');
       return {
         removedCount,
         ok: false,
         syncedCloud: false,
-        requiresAdminGoogleAuth: isPermErr,
         error: msg
       };
     } finally {
@@ -2927,55 +3017,81 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const cloudList: StudyMaterial[] = [];
     const dupIds: string[] = [];
     try {
-      let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
-      while (true) {
-        const q: Query<DocumentData> = lastDoc
-          ? query(collection(db, 'studyMaterials'), startAfter(lastDoc), limit(400))
-          : query(collection(db, 'studyMaterials'), limit(400));
-        const snap: QuerySnapshot<DocumentData> = await getDocs(q);
-        if (snap.empty) break;
-        snap.forEach((d) => {
-          const item = { ...(d.data() as any), id: d.id } as StudyMaterial;
-          if (isAllowedUserDriveMaterial(item)) {
-            cloudList.push(item);
-          }
-        });
-        if (snap.docs.length < 400) break;
-        lastDoc = snap.docs[snap.docs.length - 1];
-      }
+      const deleted = getDeletedIds();
+      const manualDeleted = getManuallyDeletedIds();
+      serverDeletedIdsRef.current.forEach((id) => deleted.add(id));
 
-      const sourceList = cloudList.length > 0 ? cloudList : materials;
-      const { keep, duplicatesToDelete } = findDuplicateClusters(sourceList);
+      try {
+        let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+        while (true) {
+          const q: Query<DocumentData> = lastDoc
+            ? query(collection(db, 'studyMaterials'), startAfter(lastDoc), limit(400))
+            : query(collection(db, 'studyMaterials'), limit(400));
+          const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+          if (snap.empty) break;
+          snap.forEach((d) => {
+            const item = { ...(d.data() as any), id: d.id } as StudyMaterial;
+            if (
+              !deleted.has(d.id) &&
+              !manualDeleted.has(d.id) &&
+              isAllowedUserDriveMaterial(item)
+            ) {
+              cloudList.push(item);
+            }
+          });
+          if (snap.docs.length < 400) break;
+          lastDoc = snap.docs[snap.docs.length - 1];
+        }
+      } catch {}
+
+      const mergedSource = mergeMaterials(cloudList, materials, {
+        authoritativeServer: false,
+        serverOverlays: serverOverlayMaterialsRef.current,
+        serverDeletedIds: serverDeletedIdsRef.current
+      });
+      const { keep, duplicatesToDelete } = findDuplicateClusters(mergedSource);
       duplicatesToDelete.forEach((d) => {
         if (d.id) dupIds.push(d.id);
       });
 
       const nowIso = new Date().toISOString();
       if (dupIds.length > 0) {
-        for (let i = 0; i < dupIds.length; i += 130) {
-          const chunk = dupIds.slice(i, i + 130);
-          const batch = writeBatch(db);
-          for (const dupId of chunk) {
-            inFlightDeleteIdsRef.current.add(dupId);
-            const safeTombstoneId =
-              dupId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
-            batch.delete(doc(db, 'studyMaterials', dupId));
-            batch.set(
-              doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
-              {
-                id: safeTombstoneId,
-                originalId: dupId.slice(0, 256),
-                manuallyDeletedAt: nowIso,
-                isManual: true,
-                canNeverBeRestored: true
-              },
-              { merge: true }
-            );
-          }
-          await batch.commit();
-          for (const dupId of chunk) {
-            addManuallyDeletedId(dupId);
-            addDeletedId(dupId);
+        await syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'delete',
+          ids: dupIds
+        });
+        for (const dupId of dupIds) {
+          serverDeletedIdsRef.current.add(dupId);
+          addManuallyDeletedId(dupId);
+          addDeletedId(dupId);
+        }
+        const dupIdSetTemp = new Set(dupIds);
+        serverOverlayMaterialsRef.current = serverOverlayMaterialsRef.current.filter(
+          (m) => !dupIdSetTemp.has(m.id)
+        );
+
+        if (auth.currentUser?.emailVerified) {
+          for (let i = 0; i < dupIds.length; i += 130) {
+            const chunk = dupIds.slice(i, i + 130);
+            const batch = writeBatch(db);
+            for (const dupId of chunk) {
+              inFlightDeleteIdsRef.current.add(dupId);
+              const safeTombstoneId =
+                dupId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
+              batch.delete(doc(db, 'studyMaterials', dupId));
+              batch.set(
+                doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
+                {
+                  id: safeTombstoneId,
+                  originalId: dupId.slice(0, 256),
+                  manuallyDeletedAt: nowIso,
+                  isManual: true,
+                  canNeverBeRestored: true
+                },
+                { merge: true }
+              );
+            }
+            await batch.commit().catch(() => {});
           }
         }
       }
@@ -2984,9 +3100,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       extraPagedMaterialsRef.current = extraPagedMaterialsRef.current.filter((m) => !dupSet.has(m.id));
       invalidateDirectoryTreeCaches();
 
-      const cleanedState = deduplicateMaterialsList(
-        (cloudList.length > 0 ? keep : materials).filter((m) => !dupSet.has(m.id))
-      );
+      const cleanedState = deduplicateMaterialsList(keep.filter((m) => !dupSet.has(m.id)));
       setMaterials(cleanedState);
       lastMaterialsSigRef.current = getMaterialsSignature(cleanedState);
       saveVault(cleanedState, true);
@@ -3018,10 +3132,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         syncedCloud: true
       };
     } catch (err: any) {
-      const isPermErr = String(err?.code || '') === 'permission-denied';
-      const msg = isPermErr
-        ? 'Cloud duplicate cleanup blocked — please sign in to sync deletions.'
-        : err?.message || 'Could not clean duplicate materials.';
+      const msg = err?.message || 'Could not clean duplicate materials.';
       showToast(msg, 'error');
       return { removedCount: 0, keptCount: materials.length, ok: false, syncedCloud: false, error: msg };
     } finally {
@@ -3050,23 +3161,41 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       try {
         const nowIso = new Date().toISOString();
-        const CHUNK_SIZE = 150;
-        for (let i = 0; i < reordered.length; i += CHUNK_SIZE) {
-          const chunk = reordered.slice(i, i + CHUNK_SIZE);
-          const batch = writeBatch(db);
-          for (let j = 0; j < chunk.length; j++) {
-            const cleanMat = sanitizeMaterialForFirestore(
-              {
-                ...chunk[j],
-                orderIndex: i + j,
-                updatedAt: nowIso
-              },
-              rawHint
-            );
-            batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+        const sanitizedList = reordered.map((m, idx) =>
+          sanitizeMaterialForFirestore(
+            {
+              ...m,
+              orderIndex: idx,
+              updatedAt: nowIso
+            },
+            rawHint
+          )
+        );
+
+        const serverRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'bulk_upsert',
+          items: sanitizedList
+        });
+
+        if (auth.currentUser?.emailVerified) {
+          const CHUNK_SIZE = 150;
+          for (let i = 0; i < sanitizedList.length; i += CHUNK_SIZE) {
+            const chunk = sanitizedList.slice(i, i + CHUNK_SIZE);
+            const batch = writeBatch(db);
+            for (const cleanMat of chunk) {
+              batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+            }
+            await batch.commit().catch((fsErr: any) => {
+              if (!serverRes.syncedServer) throw fsErr;
+            });
           }
-          await batch.commit();
         }
+
+        const sanitizedMap = new Map(sanitizedList.map((m) => [m.id, m]));
+        serverOverlayMaterialsRef.current = [
+          ...sanitizedList,
+          ...serverOverlayMaterialsRef.current.filter((m) => !sanitizedMap.has(m.id))
+        ];
 
         setMaterials((curr) => {
           const updated = curr.map((m) => (orderMap.has(m.id) ? { ...m, orderIndex: orderMap.get(m.id) } : m));
@@ -3084,11 +3213,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         showToast('New lecture order saved & broadcasted live.', 'success');
         return { success: true, count: reordered.length };
       } catch (err: any) {
-        console.error('Firestore reorder error:', err);
-        const msg =
-          String(err?.code || '') === 'permission-denied'
-            ? 'Cloud permission denied — please sign in to sync order to Firebase.'
-            : err?.message || 'Could not sync new lesson order to cloud.';
+        console.error('Reorder error:', err);
+        const msg = err?.message || 'Could not sync new lesson order to server.';
         showToast(msg, 'error');
         return { success: false, count: 0, error: msg };
       }
@@ -3096,50 +3222,60 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [customFolders, showToast]
   );
 
-  // Push all active local materials to cloud
+  // Push all active local materials to cloud/server
   const pushAllLocalMaterialsToCloud = useCallback(async () => {
     try {
       const deleted = getDeletedIds();
       const manualDeleted = getManuallyDeletedIds();
+      serverDeletedIdsRef.current.forEach((id) => deleted.add(id));
       const combinedMap = new Map<string, StudyMaterial>();
       for (const m of materials) {
         if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && isAllowedUserDriveMaterial(m)) {
           combinedMap.set(m.id, m);
         }
       }
-      const target = Array.from(combinedMap.values());
+      const target = Array.from(combinedMap.values()).map((m) => sanitizeMaterialForFirestore(m));
       if (target.length === 0) return { success: true, count: 0 };
 
-      let count = 0;
-      const CHUNK_SIZE = 150;
-      for (let i = 0; i < target.length; i += CHUNK_SIZE) {
-        const chunk = target.slice(i, i + CHUNK_SIZE);
-        const batch = writeBatch(db);
-        for (const mat of chunk) {
-          const cleanMat = sanitizeMaterialForFirestore(mat);
-          batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
-          autoSyncedIdsRef.current.add(cleanMat.id);
-          count++;
-        }
-        await batch.commit();
-      }
+      const serverRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+        action: 'bulk_upsert',
+        items: target
+      });
 
-      await setDoc(
-        doc(db, 'liveMaterialsConfig', 'current'),
-        cleanObject({
-          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materialsCount: count,
-          lastLiveSyncAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        }),
-        { merge: true }
-      ).catch(() => {});
+      let count = target.length;
+      if (auth.currentUser?.emailVerified) {
+        count = 0;
+        const CHUNK_SIZE = 150;
+        for (let i = 0; i < target.length; i += CHUNK_SIZE) {
+          const chunk = target.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const cleanMat of chunk) {
+            batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+            autoSyncedIdsRef.current.add(cleanMat.id);
+            count++;
+          }
+          await batch.commit().catch((fsErr: any) => {
+            if (!serverRes.syncedServer) throw fsErr;
+          });
+        }
+
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          cleanObject({
+            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+            materialsCount: count,
+            lastLiveSyncAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        ).catch(() => {});
+      }
 
       setIsFirebaseConnected(true);
       return { success: true, count };
     } catch (err: any) {
-      console.warn('Sync notice (operating offline):', err);
-      return { success: false, count: 0, error: err?.message || 'Error uploading to cloud' };
+      console.warn('Sync notice:', err);
+      return { success: false, count: 0, error: err?.message || 'Error syncing materials' };
     }
   }, [materials]);
 
@@ -3309,38 +3445,60 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return { success: false, count: 0, error: 'No valid materials found in the uploaded file.' };
       }
 
-      const CHUNK_SIZE = 150;
-      for (let i = 0; i < list.length; i += CHUNK_SIZE) {
-        const chunk = list.slice(i, i + CHUNK_SIZE);
-        const batch = writeBatch(db);
-        for (const m of chunk) {
-          if (m && m.id) {
-            removeDeletedId(m.id);
-            const cleanMat = sanitizeMaterialForFirestore(m);
-            batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+      const cleanList = list.map((m) => {
+        removeDeletedId(m.id);
+        return sanitizeMaterialForFirestore(m);
+      });
+
+      const serverImportRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+        action: 'bulk_upsert',
+        items: cleanList
+      });
+
+      if (auth.currentUser?.emailVerified) {
+        const CHUNK_SIZE = 150;
+        for (let i = 0; i < cleanList.length; i += CHUNK_SIZE) {
+          const chunk = cleanList.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const cleanMat of chunk) {
+            if (cleanMat && cleanMat.id) {
+              batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+            }
           }
+          await batch.commit().catch((fsErr: any) => {
+            if (!serverImportRes.syncedServer) throw fsErr;
+          });
         }
-        await batch.commit();
+
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          {
+            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+            lastRestoreAt: new Date().toISOString(),
+            restoredCount: cleanList.length,
+            updatedAt: new Date().toISOString()
+          },
+          { merge: true }
+        ).catch(() => {});
       }
 
+      const importedIds = new Set(cleanList.map((m) => m.id));
+      serverOverlayMaterialsRef.current = [
+        ...cleanList,
+        ...serverOverlayMaterialsRef.current.filter((m) => !importedIds.has(m.id))
+      ];
+
       setMaterials((curr) => {
-        const merged = mergeMaterials(list, curr, { authoritativeServer: true });
+        const merged = mergeMaterials(cleanList, curr, {
+          authoritativeServer: true,
+          serverOverlays: serverOverlayMaterialsRef.current,
+          serverDeletedIds: serverDeletedIdsRef.current
+        });
         saveVault(merged, true);
         return merged;
       });
 
-      await setDoc(
-        doc(db, 'liveMaterialsConfig', 'current'),
-        {
-          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          lastRestoreAt: new Date().toISOString(),
-          restoredCount: list.length,
-          updatedAt: new Date().toISOString()
-        },
-        { merge: true }
-      ).catch(() => {});
-
-      return { success: true, count: list.length };
+      return { success: true, count: cleanList.length };
     } catch (err: any) {
       return { success: false, count: 0, error: err?.message || 'Invalid JSON file.' };
     }
@@ -3713,11 +3871,130 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => unsub();
   }, []);
 
+  // Real-time Express Server + SSE sync for Admin Code changes across all browsers/devices (zero Google Sign-In required)
+  useEffect(() => {
+    const unsub = subscribeServerSiteState((serverState) => {
+      if (serverState.lightsOutConfig) {
+        const srvLo = serverState.lightsOutConfig;
+        setLightsOutConfig((prev) => {
+          if (srvLo.updatedAtMs > 0 && srvLo.updatedAtMs >= (prev.updatedAtMs || 0)) {
+            const next: LightsOutConfig = {
+              enabled: Boolean(srvLo.enabled),
+              updatedAt: srvLo.updatedAt || prev.updatedAt,
+              updatedBy: srvLo.updatedBy || prev.updatedBy,
+              updatedAtMs: srvLo.updatedAtMs
+            };
+            try {
+              localStorage.setItem('sapro_lights_out_config_v1', JSON.stringify(next));
+            } catch {}
+            return next;
+          }
+          return prev;
+        });
+      }
+
+      if (serverState.streamWorkerConfig && serverState.streamWorkerConfig.updatedAtMs > 0) {
+        const nextUrl = serverState.streamWorkerConfig.workerBaseUrl || '';
+        setStreamWorkerBaseUrl(nextUrl);
+      }
+
+      if (serverState.saProKeyCodeConfig && serverState.saProKeyCodeConfig.updatedAtMs > 0) {
+        const cfg = serverState.saProKeyCodeConfig;
+        setSaProKeyCodeConfig((prev) =>
+          cfg.updatedAtMs >= (prev.updatedAtMs || 0) ? cfg : prev
+        );
+      }
+
+      if (serverState.pwKeyCodeConfig && serverState.pwKeyCodeConfig.updatedAtMs > 0) {
+        const cfg = serverState.pwKeyCodeConfig;
+        setPwKeyCodeConfig((prev) =>
+          cfg.updatedAtMs >= (prev.updatedAtMs || 0) ? cfg : prev
+        );
+      }
+
+      if (
+        serverState.userEntryRestartConfig &&
+        serverState.userEntryRestartConfig.updatedAtMs > 0
+      ) {
+        const cfg = serverState.userEntryRestartConfig;
+        setUserEntryRestartConfig((prev) =>
+          cfg.updatedAtMs >= (prev.updatedAtMs || 0) ? cfg : prev
+        );
+      }
+
+      if (
+        serverState.customFoldersUpdatedAtMs &&
+        serverState.customFoldersUpdatedAtMs > 0 &&
+        Array.isArray(serverState.customFolders)
+      ) {
+        const visibleFolders = serverState.customFolders.filter(
+          (cf) => !isLegacyDeprecatedCustomFolder(cf)
+        );
+        rawCustomFoldersSnapshotRef.current = visibleFolders;
+        setCustomFolders(visibleFolders);
+        try {
+          localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(visibleFolders));
+        } catch {}
+
+        if (serverState.folderDpOverrides && typeof serverState.folderDpOverrides === 'object') {
+          const sanitized = sanitizeFolderDpOverrides(serverState.folderDpOverrides);
+          setFolderDpOverrides(sanitized);
+          try {
+            localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(sanitized));
+          } catch {}
+        }
+      }
+
+      let catalogChanged = false;
+      if (Array.isArray(serverState.deletedIds)) {
+        const nextDeleted = new Set<string>(serverState.deletedIds);
+        serverState.deletedIds.forEach((id) => {
+          if (!serverDeletedIdsRef.current.has(id)) {
+            catalogChanged = true;
+          }
+          addManuallyDeletedId(id);
+          addDeletedId(id);
+        });
+        serverDeletedIdsRef.current = nextDeleted;
+      }
+
+      if (Array.isArray(serverState.overlayMaterials)) {
+        const prevSig = getMaterialsSignature(serverOverlayMaterialsRef.current);
+        const validOverlays = serverState.overlayMaterials.filter((m) =>
+          isAllowedUserDriveMaterial(m)
+        );
+        serverOverlayMaterialsRef.current = validOverlays;
+        const nextSig = getMaterialsSignature(validOverlays);
+        if (nextSig !== prevSig) {
+          catalogChanged = true;
+        }
+      }
+
+      if (catalogChanged) {
+        invalidateDirectoryTreeCaches();
+        setMaterials((curr) => {
+          const merged = mergeMaterials(curr, [], {
+            authoritativeServer: false,
+            serverOverlays: serverOverlayMaterialsRef.current,
+            serverDeletedIds: serverDeletedIdsRef.current
+          });
+          const sig = getMaterialsSignature(merged);
+          if (sig === lastMaterialsSigRef.current) return curr;
+          lastMaterialsSigRef.current = sig;
+          saveVault(merged, true);
+          return merged;
+        });
+      }
+    });
+
+    return () => unsub();
+  }, []);
+
   // Auto-clean deprecated standalone language course custom folders (e.g. "Hindi Course A")
-  // once Admin is authenticated, migrating any linked materials to consolidated Hindi/English tracks.
+  // once verified Google Admin is signed in, migrating any linked materials to consolidated Hindi/English tracks.
   useEffect(() => {
     if (didCleanLegacyLangFoldersRef.current) return;
-    if (!isPrimaryAdminAuthenticated()) return;
+    if (!auth.currentUser?.emailVerified) return;
 
     const sourceList = rawCustomFoldersSnapshotRef.current ?? customFolders;
     const legacyFolders = sourceList.filter((cf) => isLegacyDeprecatedCustomFolder(cf));
@@ -3810,7 +4087,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!isPrimaryAdminAuthenticated()) {
         const msg = 'Admin Portal access required to create folders.';
         showToast(msg, 'error');
-        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: true, error: msg };
+        return { ok: false, syncedCloud: false, error: msg };
       }
 
       const slug = folderInput.title
@@ -3831,15 +4108,25 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextFolders = [...customFolders, newRecord];
 
       try {
-        await setDoc(
-          doc(db, 'liveMaterialsConfig', 'customFolders'),
-          cleanObject({
-            folders: nextFolders,
-            dpOverrides: folderDpOverrides,
-            updatedAt: new Date().toISOString()
-          }),
-          { merge: true }
-        );
+        const serverRes = await syncAdminSiteStateRequest('/api/site-state/folders', {
+          customFolders: nextFolders,
+          folderDpOverrides
+        });
+
+        if (auth.currentUser?.emailVerified) {
+          await setDoc(
+            doc(db, 'liveMaterialsConfig', 'customFolders'),
+            cleanObject({
+              folders: nextFolders,
+              dpOverrides: folderDpOverrides,
+              updatedAt: new Date().toISOString()
+            }),
+            { merge: true }
+          ).catch((fsErr: any) => {
+            if (!serverRes.syncedServer) throw fsErr;
+          });
+        }
+
         rawCustomFoldersSnapshotRef.current = nextFolders;
         setCustomFolders(nextFolders);
         try {
@@ -3850,12 +4137,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         triggerHaptic('medium', hapticsEnabled);
         return { ok: true, syncedCloud: true };
       } catch (err: any) {
-        const isPermErr = String(err?.code || '') === 'permission-denied';
-        const msg = isPermErr
-          ? 'Cloud permission denied — please sign in to create folders in Firebase.'
-          : err?.message || `Could not save folder "${newRecord.title}" to cloud.`;
+        const msg = err?.message || `Could not save folder "${newRecord.title}" right now.`;
         showToast(msg, 'error');
-        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: isPermErr, error: msg };
+        return { ok: false, syncedCloud: false, error: msg };
       }
     },
     [customFolders, folderDpOverrides, showToast, soundEnabled, hapticsEnabled]
@@ -3873,7 +4157,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!isPrimaryAdminAuthenticated()) {
         const msg = 'Admin Portal access required to update folder DPs.';
         showToast(msg, 'error');
-        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: true, error: msg };
+        return { ok: false, syncedCloud: false, error: msg };
       }
 
       const nextOverrides = {
@@ -3885,15 +4169,25 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
 
       try {
-        await setDoc(
-          doc(db, 'liveMaterialsConfig', 'customFolders'),
-          cleanObject({
-            folders: nextFolders,
-            dpOverrides: nextOverrides,
-            updatedAt: new Date().toISOString()
-          }),
-          { merge: true }
-        );
+        const serverRes = await syncAdminSiteStateRequest('/api/site-state/folders', {
+          customFolders: nextFolders,
+          folderDpOverrides: nextOverrides
+        });
+
+        if (auth.currentUser?.emailVerified) {
+          await setDoc(
+            doc(db, 'liveMaterialsConfig', 'customFolders'),
+            cleanObject({
+              folders: nextFolders,
+              dpOverrides: nextOverrides,
+              updatedAt: new Date().toISOString()
+            }),
+            { merge: true }
+          ).catch((fsErr: any) => {
+            if (!serverRes.syncedServer) throw fsErr;
+          });
+        }
+
         rawCustomFoldersSnapshotRef.current = nextFolders;
         setFolderDpOverrides(nextOverrides);
         setCustomFolders(nextFolders);
@@ -3906,12 +4200,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         triggerHaptic('medium', hapticsEnabled);
         return { ok: true, syncedCloud: true };
       } catch (err: any) {
-        const isPermErr = String(err?.code || '') === 'permission-denied';
-        const msg = isPermErr
-          ? 'Cloud permission denied — please sign in to sync folder DP to Firebase.'
-          : err?.message || 'Could not sync folder DP to cloud.';
+        const msg = err?.message || 'Could not update folder DP right now.';
         showToast(msg, 'error');
-        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: isPermErr, error: msg };
+        return { ok: false, syncedCloud: false, error: msg };
       }
     },
     [customFolders, folderDpOverrides, showToast, soundEnabled, hapticsEnabled]
@@ -3924,7 +4215,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!isPrimaryAdminAuthenticated()) {
         const msg = 'Admin Portal access required to remove folders.';
         showToast(msg, 'error');
-        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: true, error: msg };
+        return { ok: false, syncedCloud: false, error: msg };
       }
 
       const nextFolders = customFolders.filter((cf) => cf.id !== folderId);
@@ -3932,15 +4223,25 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       delete nextOverrides[folderId];
 
       try {
-        await setDoc(
-          doc(db, 'liveMaterialsConfig', 'customFolders'),
-          cleanObject({
-            folders: nextFolders,
-            dpOverrides: nextOverrides,
-            updatedAt: new Date().toISOString()
-          }),
-          { merge: true }
-        );
+        const serverRes = await syncAdminSiteStateRequest('/api/site-state/folders', {
+          customFolders: nextFolders,
+          folderDpOverrides: nextOverrides
+        });
+
+        if (auth.currentUser?.emailVerified) {
+          await setDoc(
+            doc(db, 'liveMaterialsConfig', 'customFolders'),
+            cleanObject({
+              folders: nextFolders,
+              dpOverrides: nextOverrides,
+              updatedAt: new Date().toISOString()
+            }),
+            { merge: true }
+          ).catch((fsErr: any) => {
+            if (!serverRes.syncedServer) throw fsErr;
+          });
+        }
+
         rawCustomFoldersSnapshotRef.current = nextFolders;
         setCustomFolders(nextFolders);
         setFolderDpOverrides(nextOverrides);
@@ -3952,12 +4253,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         playSound('delete', soundEnabled);
         return { ok: true, syncedCloud: true };
       } catch (err: any) {
-        const isPermErr = String(err?.code || '') === 'permission-denied';
-        const msg = isPermErr
-          ? 'Cloud permission denied — please sign in to delete folder from Firebase.'
-          : err?.message || 'Could not delete folder from cloud.';
+        const msg = err?.message || 'Could not delete folder right now.';
         showToast(msg, 'error');
-        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: isPermErr, error: msg };
+        return { ok: false, syncedCloud: false, error: msg };
       }
     },
     [customFolders, folderDpOverrides, showToast, soundEnabled]

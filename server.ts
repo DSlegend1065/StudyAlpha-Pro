@@ -38,6 +38,7 @@ import { loadServerEnvFiles } from './server/geminiConfig.ts';
 import { registerInstagramLiveRoutes } from './server/instagramLive.ts';
 import { registerTelegramLiveRoutes } from './server/telegramLive.ts';
 import { registerMaterialValidationRoutes } from './server/materialDedupeBackend.ts';
+import { registerSiteStateRoutes } from './server/siteStateBackend.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -249,7 +250,9 @@ app.use((req, res, next) => {
     req.path === '/api/ai/yuki-transcribe' ||
     req.path === '/api/ai/yuki-tts' ||
     req.path === '/api/ai/yuki-generate-image' ||
-    req.path.startsWith('/api/materials/')
+    req.path.startsWith('/api/materials/') ||
+    req.path.startsWith('/api/site-state/') ||
+    req.path === '/api/admin/unlock'
   ) {
     next();
     return;
@@ -7034,6 +7037,7 @@ registerUniversalUrlRoutes(app, assertSafePublicHttpUrl);
 registerInstagramLiveRoutes(app);
 registerTelegramLiveRoutes(app);
 registerMaterialValidationRoutes(app, PROJECT_ROOT);
+registerSiteStateRoutes(app, PROJECT_ROOT);
 
 async function startServer() {
   const isProd =

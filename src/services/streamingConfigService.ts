@@ -1,5 +1,6 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { auth, db } from '../firebase/config';
+import { syncAdminSiteStateRequest } from './adminServerSync';
 
 export const STREAM_WORKER_STORAGE_KEY = 'sapro_cf_worker_url_v1';
 export const DEFAULT_WORKER_EXAMPLE_URL = 'https://studyalpha-stream.workers.dev';
@@ -241,30 +242,37 @@ export async function saveWorkerBaseUrlToCloudAndLocal(
     };
   }
 
-  try {
-    const ref = doc(db, 'liveMaterialsConfig', STREAMING_CONFIG_DOC_ID);
-    await setDoc(
-      ref,
-      {
-        workerBaseUrl: check.normalized,
-        updatedBy: updatedBy.slice(0, 120),
-        updatedAt: new Date().toISOString()
-      },
-      { merge: true }
-    );
-    cacheWorkerBaseUrlLocally(check.normalized);
-    return { ok: true, normalized: check.normalized, syncedCloud: true };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      normalized: '',
-      syncedCloud: false,
-      error: /permission|insufficient/i.test(msg)
-        ? 'Cloud permission denied.'
-        : 'Could not sync Worker URL to Cloud Firestore. Check connection.'
-    };
+  cacheWorkerBaseUrlLocally(check.normalized);
+
+  const srvRes = await syncAdminSiteStateRequest('/api/site-state/config', {
+    workerBaseUrl: check.normalized,
+    updatedBy: updatedBy.slice(0, 120)
+  });
+
+  let firestoreSynced = false;
+  if (auth.currentUser?.emailVerified) {
+    try {
+      const ref = doc(db, 'liveMaterialsConfig', STREAMING_CONFIG_DOC_ID);
+      await setDoc(
+        ref,
+        {
+          workerBaseUrl: check.normalized,
+          updatedBy: updatedBy.slice(0, 120),
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
+      firestoreSynced = true;
+    } catch {
+      firestoreSynced = false;
+    }
   }
+
+  return {
+    ok: true,
+    normalized: check.normalized,
+    syncedCloud: srvRes.syncedServer || firestoreSynced
+  };
 }
 
 /**

@@ -1,9 +1,6 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import {
-  db,
-  OperationType,
-  handleFirestoreError
-} from '../firebase/config';
+import { auth, db } from '../firebase/config';
+import { syncAdminSiteStateRequest } from './adminServerSync';
 
 export interface UserEntryRestartConfig {
   enabled: boolean;
@@ -146,15 +143,8 @@ export function subscribeToUserEntryRestartConfig(
       cacheUserEntryRestartConfigLocally(parsed);
       onUpdate(parsed);
     },
-    (error) => {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (/permission|insufficient/i.test(msg)) {
-        try {
-          handleFirestoreError(error, OperationType.GET, USER_ENTRY_RESTART_PATH);
-        } catch {
-          // Keep cached config so UI remains responsive
-        }
-      }
+    () => {
+      // Keep local & server-synced config quietly
     }
   );
 
@@ -197,8 +187,6 @@ export async function saveUserEntryRestartState(
   config: UserEntryRestartConfig;
   error?: string;
 }> {
-
-
   const prev = getCachedUserEntryRestartConfig();
   const nowMs = Date.now();
   const cleanUpdater = (updatedBy || 'Admin').trim().slice(0, 120) || 'Admin';
@@ -212,44 +200,39 @@ export async function saveUserEntryRestartState(
     updatedAtMs: nowMs
   };
 
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  try {
-    if (enabled) {
-      // Acknowledge on this Admin device first so Admin never resets its own session on snapshot
-      setEntryRestartAckTs(payload.triggeredAt);
-    }
-    const ref = doc(db, 'liveMaterialsConfig', USER_ENTRY_RESTART_DOC_ID);
-    await Promise.race([
-      setDoc(ref, payload),
-      new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 15000);
-      })
-    ]);
-    lastLocalMutationAtMs = nowMs;
-    cacheUserEntryRestartConfigLocally(payload);
-    return { ok: true, syncedCloud: true, config: payload };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (/permission|insufficient/i.test(msg)) {
-      try {
-        handleFirestoreError(error, OperationType.WRITE, USER_ENTRY_RESTART_PATH);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
-      return {
-        ok: false,
-        syncedCloud: false,
-        config: prev,
-        error: 'Cloud permission denied.'
-      };
-    }
-    return {
-      ok: false,
-      syncedCloud: false,
-      config: prev,
-      error: 'Could not reach Cloud database to update entry restart mode. Check internet and try again.'
-    };
-  } finally {
-    if (timeoutId !== null) clearTimeout(timeoutId);
+  if (enabled) {
+    setEntryRestartAckTs(payload.triggeredAt);
   }
+  lastLocalMutationAtMs = nowMs;
+  cacheUserEntryRestartConfigLocally(payload);
+
+  const srvRes = await syncAdminSiteStateRequest('/api/site-state/config', {
+    userEntryRestartConfig: payload,
+    updatedBy: cleanUpdater
+  });
+
+  let firestoreSynced = false;
+  if (auth.currentUser?.emailVerified) {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const ref = doc(db, 'liveMaterialsConfig', USER_ENTRY_RESTART_DOC_ID);
+      await Promise.race([
+        setDoc(ref, payload),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 8000);
+        })
+      ]);
+      firestoreSynced = true;
+    } catch {
+      firestoreSynced = false;
+    } finally {
+      if (timeoutId !== null) clearTimeout(timeoutId);
+    }
+  }
+
+  return {
+    ok: true,
+    syncedCloud: srvRes.syncedServer || firestoreSynced,
+    config: payload
+  };
 }

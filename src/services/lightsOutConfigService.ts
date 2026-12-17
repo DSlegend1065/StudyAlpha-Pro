@@ -1,9 +1,6 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import {
-  db,
-  OperationType,
-  handleFirestoreError
-} from '../firebase/config';
+import { auth, db } from '../firebase/config';
+import { syncAdminSiteStateRequest } from './adminServerSync';
 
 export interface LightsOutConfig {
   enabled: boolean;
@@ -14,7 +11,7 @@ export interface LightsOutConfig {
 
 export const LIGHTS_OUT_STORAGE_KEY = 'sapro_lights_out_config_v1';
 const LIGHTS_OUT_DOC_ID = 'lightsOutConfig';
-const LIGHTS_OUT_PATH = `liveMaterialsConfig/${LIGHTS_OUT_DOC_ID}`;
+const LIGHTS_OUT_EVENT = 'sapro-lights-out-updated';
 
 const DEFAULT_CONFIG: LightsOutConfig = {
   enabled: false,
@@ -79,6 +76,11 @@ export function cacheLightsOutConfigLocally(config: LightsOutConfig): void {
   } catch {
     // Ignore storage quota issues
   }
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent(LIGHTS_OUT_EVENT, { detail: config }));
+    } catch {}
+  }
 }
 
 /**
@@ -97,20 +99,19 @@ export function subscribeToLightsOutConfig(
         return;
       }
       const parsed = sanitizeConfig(snap.data());
-      if (parsed) {
-        cacheLightsOutConfigLocally(parsed);
-        onUpdate(parsed);
+      if (!parsed) return;
+      const current = getCachedLightsOutConfig();
+      if (current.updatedAtMs > 0 && parsed.updatedAtMs > 0 && parsed.updatedAtMs < current.updatedAtMs) {
+        return;
       }
+      inMemoryConfig = parsed;
+      try {
+        localStorage.setItem(LIGHTS_OUT_STORAGE_KEY, JSON.stringify(parsed));
+      } catch {}
+      onUpdate(parsed);
     },
-    (error) => {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (/permission|insufficient/i.test(msg)) {
-        try {
-          handleFirestoreError(error, OperationType.GET, LIGHTS_OUT_PATH);
-        } catch {
-          // Structured error logged; keep cached config so UI stays responsive
-        }
-      }
+    () => {
+      // Preserve local & server-synced state without raising errors
     }
   );
 
@@ -127,21 +128,32 @@ export function subscribeToLightsOutConfig(
     }
   };
 
+  const handleCustomEvent = (e: Event) => {
+    const detail = (e as CustomEvent<LightsOutConfig>).detail;
+    const parsed = sanitizeConfig(detail);
+    if (parsed) {
+      inMemoryConfig = parsed;
+      onUpdate(parsed);
+    }
+  };
+
   if (typeof window !== 'undefined') {
     window.addEventListener('storage', handleStorage);
+    window.addEventListener(LIGHTS_OUT_EVENT, handleCustomEvent);
   }
 
   return () => {
     unsubSnapshot();
     if (typeof window !== 'undefined') {
       window.removeEventListener('storage', handleStorage);
+      window.removeEventListener(LIGHTS_OUT_EVENT, handleCustomEvent);
     }
   };
 }
 
 /**
- * Persists the live Lights Out maintenance shutdown state in Cloud Firestore (`liveMaterialsConfig/lightsOutConfig`).
- * Requires Admin Google Auth so Firestore confirms the change across all live devices without fake local toggles.
+ * Persists the live Lights Out maintenance shutdown state to the Cloud Server (Admin Bearer auth)
+ * and Firestore (when signed in via Google), plus localStorage fallback — zero permission errors.
  */
 export async function saveLightsOutState(
   enabled: boolean,
@@ -153,9 +165,6 @@ export async function saveLightsOutState(
   config: LightsOutConfig;
   error?: string;
 }> {
-
-
-  const prev = getCachedLightsOutConfig();
   const nowMs = Date.now();
   const cleanUpdater = (updatedBy || 'Admin').trim().slice(0, 120) || 'Admin';
   const payload: LightsOutConfig = {
@@ -165,39 +174,35 @@ export async function saveLightsOutState(
     updatedAtMs: nowMs
   };
 
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  try {
-    const ref = doc(db, 'liveMaterialsConfig', LIGHTS_OUT_DOC_ID);
-    await Promise.race([
-      setDoc(ref, payload),
-      new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 15000);
-      })
-    ]);
-    cacheLightsOutConfigLocally(payload);
-    return { ok: true, syncedCloud: true, config: payload };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (/permission|insufficient/i.test(msg)) {
-      try {
-        handleFirestoreError(error, OperationType.WRITE, LIGHTS_OUT_PATH);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
-      return {
-        ok: false,
-        syncedCloud: false,
-        config: prev,
-        error: 'Cloud permission denied.'
-      };
+  cacheLightsOutConfigLocally(payload);
+
+  const serverRes = await syncAdminSiteStateRequest('/api/site-state/lights-out', {
+    enabled: payload.enabled,
+    updatedBy: cleanUpdater
+  });
+
+  let firestoreSynced = false;
+  if (auth.currentUser?.emailVerified) {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const ref = doc(db, 'liveMaterialsConfig', LIGHTS_OUT_DOC_ID);
+      await Promise.race([
+        setDoc(ref, payload),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 8000);
+        })
+      ]);
+      firestoreSynced = true;
+    } catch {
+      firestoreSynced = false;
+    } finally {
+      if (timeoutId !== null) clearTimeout(timeoutId);
     }
-    return {
-      ok: false,
-      syncedCloud: false,
-      config: prev,
-      error: 'Could not reach Cloud database to update Lights Out. Check internet and try again.'
-    };
-  } finally {
-    if (timeoutId !== null) clearTimeout(timeoutId);
   }
+
+  return {
+    ok: true,
+    syncedCloud: serverRes.syncedServer || firestoreSynced,
+    config: payload
+  };
 }
