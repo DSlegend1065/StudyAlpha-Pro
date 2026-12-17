@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { WifiOff, Check } from 'lucide-react';
+import { WifiOff, Wifi } from 'lucide-react';
+import { useStudy } from '../context/StudyContext';
 
 export const OfflineStatusIndicator: React.FC = () => {
+  const { uiMode } = useStudy();
+  const isOldUi = uiMode === 'old';
   const [isOffline, setIsOffline] = useState<boolean>(() => {
     return typeof navigator !== 'undefined' ? !navigator.onLine : false;
   });
@@ -18,7 +21,7 @@ export const OfflineStatusIndicator: React.FC = () => {
       reconnectTimerRef.current = window.setTimeout(() => {
         setShowReconnected(false);
         reconnectTimerRef.current = null;
-      }, 2500);
+      }, 2800);
     };
 
     const handleOffline = () => {
@@ -49,23 +52,51 @@ export const OfflineStatusIndicator: React.FC = () => {
   return (
     <div
       style={{
-        top: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)'
+        top: 'calc(env(safe-area-inset-top, 0px) + 0.85rem)'
       }}
-      className="fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-[opacity,transform] duration-200 ease-out animate-fadeIn"
+      className="fixed left-1/2 -translate-x-1/2 z-[2147483635] w-[calc(100%-1.5rem)] max-w-xs pointer-events-none transition-[opacity,transform] duration-200 ease-out animate-fadeIn"
       role="status"
       aria-live="polite"
     >
       {isOffline ? (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#0F172A] border border-amber-500/60 shadow-xl text-amber-700 dark:text-amber-300 text-[11px] font-mono font-bold select-none">
-          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-          <WifiOff className="w-3.5 h-3.5 shrink-0" />
-          <span>Offline Mode · Cached Vault Active</span>
+        <div
+          className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border backdrop-blur-2xl select-none ${
+            isOldUi
+              ? 'bg-[#101413]/95 border-amber-500/45 text-zinc-100 shadow-[0_18px_42px_rgba(0,0,0,0.85)]'
+              : 'bg-white/94 dark:bg-[#0F172A]/94 border-amber-500/35 text-slate-900 dark:text-slate-100 shadow-[0_16px_40px_-10px_rgba(15,23,42,0.22)]'
+          }`}
+        >
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
+            <WifiOff className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400 leading-none">
+              Offline Mode
+            </div>
+            <div className={`text-xs font-medium mt-0.5 truncate ${isOldUi ? 'text-zinc-300' : 'text-slate-600 dark:text-slate-300'}`}>
+              Using saved offline library
+            </div>
+          </div>
         </div>
       ) : showReconnected ? (
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#0F172A] border border-emerald-500/60 shadow-xl text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold select-none">
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          <Check className="w-3.5 h-3.5 shrink-0" />
-          <span>Back Online · Cloud Synced</span>
+        <div
+          className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border backdrop-blur-2xl select-none ${
+            isOldUi
+              ? 'bg-[#101413]/95 border-emerald-500/45 text-zinc-100 shadow-[0_18px_42px_rgba(0,0,0,0.85)]'
+              : 'bg-white/94 dark:bg-[#0F172A]/94 border-emerald-500/35 text-slate-900 dark:text-slate-100 shadow-[0_16px_40px_-10px_rgba(15,23,42,0.22)]'
+          }`}
+        >
+          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 flex items-center justify-center shrink-0">
+            <Wifi className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 leading-none">
+              Back Online
+            </div>
+            <div className={`text-xs font-medium mt-0.5 truncate ${isOldUi ? 'text-zinc-300' : 'text-slate-600 dark:text-slate-300'}`}>
+              Cloud library synced
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

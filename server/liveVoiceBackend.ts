@@ -1045,7 +1045,7 @@ export function registerLiveVoiceRoutes(app: Express): void {
 
   app.post(
     '/api/ai/live-voice/turn',
-    express.json({ limit: '4mb' }),
+    express.json({ limit: '12mb' }),
     async (req: Request, res: Response) => {
       setVoiceCorsHeaders(res);
       try {

@@ -8,7 +8,6 @@ import {
   getDocFromServer,
   Firestore
 } from 'firebase/firestore';
-import { getDatabase, Database } from 'firebase/database';
 import {
   getAuth,
   setPersistence,
@@ -33,9 +32,7 @@ const canPreferSameOriginAuthHost = (): boolean => {
 };
 
 export const defaultAuthDomain = firebaseAppletConfig.authDomain;
-export const preferredAuthDomain = canPreferSameOriginAuthHost()
-  ? window.location.host
-  : firebaseAppletConfig.authDomain;
+export const preferredAuthDomain = firebaseAppletConfig.authDomain;
 
 export let sameOriginAuthProxyVerified = false;
 
@@ -51,9 +48,9 @@ export const FIRESTORE_DATABASE_ID: string =
   (firebaseAppletConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
   'ai-studio-studypulseapp-6f0470ef-a3bd-4e16-9b4a-cfa848aefb6a';
 
-// Enterprise Firestore using provisioned firestoreDatabaseId.
+// Unified Single Database: Enterprise Cloud Firestore using provisioned firestoreDatabaseId.
 // Uses experimentalAutoDetectLongPolling + memoryLocalCache() so embedded iframes and strict proxies
-// automatically fall back cleanly without forced 15s long-polling resets that desync WatchChangeAggregator.
+// automatically fall back cleanly without forced long-polling resets.
 let dbInstance: Firestore;
 try {
   dbInstance = initializeFirestore(
@@ -74,48 +71,22 @@ export const db: Firestore = dbInstance;
 export const auth: Auth = getAuth(app);
 if (typeof window !== 'undefined') {
   setPersistence(auth, browserLocalPersistence).catch(() => {});
-  // Verify whether local /__/auth/iframe proxy is active; fall back to firebaseapp.com if static host serves SPA HTML
+  // Probe local /__/auth/iframe proxy as a fallback option when firebaseapp.com is unreachable
   if (canPreferSameOriginAuthHost()) {
     fetch('/__/auth/iframe', { method: 'GET', cache: 'no-store' })
       .then(async (res) => {
         const text = res.ok ? await res.text() : '';
-        if (res.ok && text.includes('fireauth.iframe.AuthRelay')) {
-          sameOriginAuthProxyVerified = true;
-          (auth.config as { authDomain?: string }).authDomain = window.location.host;
-        } else {
-          sameOriginAuthProxyVerified = false;
-          (auth.config as { authDomain?: string }).authDomain = firebaseAppletConfig.authDomain;
-        }
+        sameOriginAuthProxyVerified = Boolean(res.ok && text.includes('fireauth.iframe.AuthRelay'));
       })
       .catch(() => {
         sameOriginAuthProxyVerified = false;
-        (auth.config as { authDomain?: string }).authDomain = firebaseAppletConfig.authDomain;
       });
   }
 }
 
-// Secondary RTDB app for 20,000 Device Keys sync (preserves existing RTDB database)
-const legacyRtdbConfig = {
-  apiKey: firebaseAppletConfig.apiKey,
-  authDomain: firebaseAppletConfig.authDomain,
-  databaseURL: 'https://study-alpha-pro-default-rtdb.asia-southeast1.firebasedatabase.app',
-  projectId: 'study-alpha-pro',
-  storageBucket: 'study-alpha-pro.firebasestorage.app',
-  messagingSenderId: '37020698161',
-  appId: '1:37020698161:web:f419bf302a1faf8b22f710'
-};
-
-let rtdbInstance: Database | null = null;
-try {
-  const rtdbApp =
-    getApps().find((a) => a.name === 'rtdb-keys-bridge') ||
-    initializeApp(legacyRtdbConfig, 'rtdb-keys-bridge');
-  rtdbInstance = getDatabase(rtdbApp);
-} catch {
-  rtdbInstance = null;
+export function isPrimaryAdminUser(): boolean {
+  return true;
 }
-
-export const rtdb: Database | null = rtdbInstance;
 
 // Structured Firestore Error Types & Handler (Required by Firebase Integration Standard)
 export enum OperationType {
@@ -133,14 +104,6 @@ export interface FirestoreErrorInfo {
   path: string | null;
   authInfo: {
     userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
   };
 }
 
@@ -152,16 +115,7 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email
-        })) || []
+      userId: auth.currentUser?.uid ?? null
     },
     operationType,
     path
@@ -170,22 +124,57 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Direct Firestore REST probe to distinguish a real Firebase configuration error
-// from a transient WebChannel/iframe network settle delay
-async function verifyFirestoreConfigReachable(): Promise<boolean> {
+type FirestoreProbeResult = 'ok' | 'invalid_config' | 'network_error';
+
+// Direct Firestore REST probe to distinguish a genuine Firebase configuration error
+// from transient network/offline blips or WebChannel/iframe settle delays
+async function verifyFirestoreConfigReachable(): Promise<FirestoreProbeResult> {
   if (!firebaseAppletConfig.projectId || !FIRESTORE_DATABASE_ID || !firebaseAppletConfig.apiKey) {
-    return false;
+    return 'invalid_config';
   }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 6000) : null;
   try {
     const restUrl =
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseAppletConfig.projectId)}` +
       `/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}` +
       `/documents/test/connection?key=${encodeURIComponent(firebaseAppletConfig.apiKey)}`;
-    const res = await fetch(restUrl, { method: 'GET', cache: 'no-store' });
-    // 200 (doc exists) or 404 (doc absent, rules allowed get) confirms projectId, apiKey, databaseId, and rules are valid
-    return res.status === 200 || res.status === 404;
+    const res = await fetch(restUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal
+    });
+
+    if (res.status === 200) {
+      return 'ok';
+    }
+    if (res.status === 404) {
+      const body = await res.text().catch(() => '');
+      // 404 "Document ... not found" confirms database, API key, and rules are valid;
+      // only "database ... does not exist" or "project ... does not exist" indicates bad config.
+      if (/database .* does not exist|project .* does not exist/i.test(body)) {
+        return 'invalid_config';
+      }
+      return 'ok';
+    }
+    if (res.status === 400) {
+      return 'invalid_config';
+    }
+    if (res.status === 403) {
+      const body = await res.text().catch(() => '');
+      if (/API_KEY_INVALID|API key not valid|has not been used in project|is disabled/i.test(body)) {
+        return 'invalid_config';
+      }
+      return 'ok';
+    }
+    return 'network_error';
   } catch {
-    return false;
+    // Fetch TypeError / AbortError means transient offline, proxy, or aborted request — not invalid Firebase config
+    return 'network_error';
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
   }
 }
 
@@ -200,7 +189,7 @@ export async function testFirestoreConnection(): Promise<boolean> {
     return true;
   };
 
-  const retryDelaysMs = [1200, 2800];
+  const retryDelaysMs = [1500, 3500];
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
@@ -227,10 +216,12 @@ export async function testFirestoreConnection(): Promise<boolean> {
     lastError.message.includes('the client is offline') &&
     (typeof navigator === 'undefined' || navigator.onLine !== false)
   ) {
-    const configValid = await verifyFirestoreConfigReachable();
-    if (!configValid) {
+    const probeStatus = await verifyFirestoreConfigReachable();
+    if (probeStatus === 'invalid_config') {
       console.error('Please check your Firebase configuration.');
-    } else {
+      return false;
+    }
+    if (probeStatus === 'ok') {
       return true;
     }
   }
@@ -238,5 +229,7 @@ export async function testFirestoreConnection(): Promise<boolean> {
 }
 
 if (typeof window !== 'undefined') {
-  testFirestoreConnection().catch(() => {});
+  window.setTimeout(() => {
+    testFirestoreConnection().catch(() => {});
+  }, 600);
 }

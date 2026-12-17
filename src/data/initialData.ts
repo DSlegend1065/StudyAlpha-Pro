@@ -319,19 +319,11 @@ const CORE_BATCH_SUBJECT_TEMPLATES: BatchSubjectTemplate[] = [
   },
   {
     baseId: 'hindi',
-    title: 'Hindi A',
-    codePrefix: 'HIN-A',
-    description: 'क्षितिज, कृतिका, व्याकरण, गद्यांश तथा महत्वपूर्ण प्रश्नोत्तर।',
+    title: 'Hindi',
+    codePrefix: 'HIN',
+    description: 'क्षितिज, कृतिका, स्पर्श, संचयन, व्याकरण तथा महत्वपूर्ण प्रश्नोत्तर।',
     iconName: 'Feather',
-    symbol: 'HIN-A'
-  },
-  {
-    baseId: 'hindi_b',
-    title: 'Hindi B',
-    codePrefix: 'HIN-B',
-    description: 'स्पर्श, संचयन, व्याकरण, पाठ्य पुस्तक सारांश तथा महत्वपूर्ण प्रश्नोत्तर।',
-    iconName: 'Feather',
-    symbol: 'HIN-B'
+    symbol: 'HIN'
   },
   {
     baseId: 'sanskrit',

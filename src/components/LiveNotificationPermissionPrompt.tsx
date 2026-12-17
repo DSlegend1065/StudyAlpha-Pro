@@ -169,23 +169,26 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
     <>
       {/* 1. Real-time In-App Live Class Alert Banner */}
       {activeLiveAlert && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[2147483645] w-[95%] max-w-lg">
+        <div
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 0.85rem)' }}
+          className="fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-[2147483645] sm:w-full max-w-md"
+        >
           <motion.div
-            initial={{ opacity: 0, y: -14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
-            className={`relative p-4 overflow-hidden shadow-2xl ${
+            initial={{ opacity: 0, y: -14, scale: 0.96, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.72 }}
+            className={`relative p-4 overflow-hidden backdrop-blur-2xl ${
               isOldUi
-                ? 'rounded-2xl bg-[#111111] border border-emerald-500/45 text-zinc-100'
-                : 'rounded-[24px] bg-white dark:bg-[#0F172A] border-2 border-rose-500/75 text-[#14171F] dark:text-[#F2F4F8]'
+                ? 'rounded-2xl bg-[#101413]/95 border border-emerald-500/45 text-zinc-100 shadow-[0_22px_56px_rgba(0,0,0,0.88)]'
+                : 'rounded-[22px] bg-white/95 dark:bg-[#0F172A]/95 border border-rose-500/35 ring-1 ring-slate-900/[0.05] text-[#14171F] dark:text-[#F2F4F8] shadow-[0_20px_52px_-12px_rgba(15,23,42,0.28)]'
             }`}
           >
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3.5">
               {activeLiveAlert.customImageUrl ? (
                 <img
                   src={activeLiveAlert.customImageUrl}
                   alt={activeLiveAlert.subjectName}
-                  className={`w-12 h-12 rounded-[14px] object-cover shrink-0 ${
+                  className={`w-12 h-12 rounded-2xl object-cover shrink-0 ${
                     isOldUi ? 'border border-zinc-800' : 'border border-black/10 dark:border-white/15'
                   }`}
                   onError={(e) => {
@@ -193,14 +196,14 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
                   }}
                 />
               ) : (
-                <div className="w-12 h-12 rounded-[14px] bg-rose-500/15 border border-rose-500/35 flex items-center justify-center shrink-0 text-rose-500">
+                <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center shrink-0 text-rose-500">
                   <Radio className="w-6 h-6" />
                 </div>
               )}
 
-              <div className="flex-1 min-w-0 pr-6">
-                <div className="flex items-center gap-2 mb-0.5">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500 text-white">
+              <div className="flex-1 min-w-0 pr-7">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-rose-500 text-white">
                     Live Now
                   </span>
                   <span
@@ -211,18 +214,18 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
                     {activeLiveAlert.subjectName}
                   </span>
                 </div>
-                <h4 className="text-sm font-bold leading-tight line-clamp-1">
+                <h4 className="text-sm font-extrabold leading-snug line-clamp-1">
                   {activeLiveAlert.title}
                 </h4>
                 <p
-                  className={`text-xs mt-1 line-clamp-2 ${
-                    isOldUi ? 'text-zinc-400' : 'text-[#5A6275] dark:text-[#9AA3B8]'
+                  className={`text-xs mt-1 leading-relaxed line-clamp-2 ${
+                    isOldUi ? 'text-zinc-300' : 'text-[#5A6275] dark:text-[#9AA3B8]'
                   }`}
                 >
                   {activeLiveAlert.body}
                 </p>
 
-                <div className="mt-3 flex items-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   {(activeLiveAlert.classroomUrl || activeLiveAlert.meetUrl) && (
                     <a
                       href={activeLiveAlert.classroomUrl || activeLiveAlert.meetUrl}
@@ -234,10 +237,10 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
                           onJoinLiveClass(targetUrl);
                         }
                       }}
-                      className={`inline-flex items-center gap-1.5 px-4 py-1.5 font-semibold text-xs shadow-sm cursor-pointer transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 font-bold text-xs shadow-sm cursor-pointer transition-colors ${
                         isOldUi
-                          ? 'no-liquid rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold'
-                          : 'rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white'
+                          ? 'no-liquid rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black'
+                          : 'rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] text-white'
                       }`}
                     >
                       <Radio className="w-3.5 h-3.5" />
@@ -250,8 +253,8 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
                     onClick={() => setActiveLiveAlert(null)}
                     className={
                       isOldUi
-                        ? 'no-liquid px-3.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-semibold cursor-pointer transition-colors'
-                        : 'px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-[#475569] dark:text-[#CBD5E1] text-xs font-semibold cursor-pointer'
+                        ? 'no-liquid px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-xs font-semibold cursor-pointer transition-colors'
+                        : 'px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-[#475569] dark:text-[#CBD5E1] text-xs font-semibold cursor-pointer'
                     }
                   >
                     Dismiss
@@ -263,10 +266,10 @@ export const LiveNotificationPermissionPrompt: React.FC<LiveNotificationPermissi
                 type="button"
                 onClick={() => setActiveLiveAlert(null)}
                 aria-label="Dismiss"
-                className={`no-liquid absolute top-3 right-3 p-1.5 rounded-full cursor-pointer transition-colors ${
+                className={`no-liquid absolute top-3 right-3 w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
                   isOldUi
-                    ? 'text-zinc-400 hover:text-white hover:bg-zinc-800'
-                    : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white'
+                    ? 'text-zinc-400 hover:text-white hover:bg-white/10'
+                    : 'text-[#5A6275] dark:text-[#9AA3B8] hover:text-[#14171F] dark:hover:text-white hover:bg-slate-900/[0.06]'
                 }`}
               >
                 <X className="w-4 h-4" />

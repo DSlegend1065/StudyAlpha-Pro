@@ -1,14 +1,20 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  writeBatch,
+  type Query,
+  type QuerySnapshot,
+  type QueryDocumentSnapshot,
+  type DocumentData,
   type Timestamp
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
@@ -42,6 +48,14 @@ export interface YukiMessageRecord {
   createdAtMs: number;
 }
 
+export type FirestorePageCursor = QueryDocumentSnapshot<DocumentData> | null;
+
+export interface PaginatedResult<T> {
+  items: T[];
+  nextCursor: FirestorePageCursor;
+  hasMore: boolean;
+}
+
 const LEGACY_LOCAL_CHAT_STORAGE_KEYS = [
   'study_alpha_student_ai_chats_v1',
   'study_alpha_ai_voice_indicator_v1'
@@ -62,6 +76,12 @@ function safeFirestoreId(raw: string): string {
   return cleaned || `id_${Date.now()}`;
 }
 
+function isMissingIndexError(err: unknown): boolean {
+  const code = String((err as { code?: string })?.code || '').toLowerCase();
+  const msg = String((err as { message?: string })?.message || '').toLowerCase();
+  return code === 'failed-precondition' || msg.includes('requires an index') || msg.includes('failed-precondition');
+}
+
 function toMillis(val: unknown): number {
   if (!val) return Date.now();
   if (typeof val === 'number') return val;
@@ -76,6 +96,38 @@ function normalizeMode(raw: unknown): YukiChatMode {
     return raw;
   }
   return 'solve';
+}
+
+function mapChatDoc(d: QueryDocumentSnapshot<DocumentData>, fallbackUid = ''): YukiChatRecord {
+  const data = d.data();
+  return {
+    id: d.id,
+    userId: String(data.userId || fallbackUid),
+    userEmail: String(data.userEmail || ''),
+    userName: String(data.userName || 'Student'),
+    userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : null,
+    title: String(data.title || 'Chat with Ruuhhhhiiii'),
+    subject: String(data.subject || 'All Subjects'),
+    mode: normalizeMode(data.mode),
+    messageCount: typeof data.messageCount === 'number' ? data.messageCount : 0,
+    lastMessagePreview: typeof data.lastMessagePreview === 'string' ? data.lastMessagePreview : null,
+    createdAtMs: toMillis(data.createdAt),
+    updatedAtMs: toMillis(data.updatedAt)
+  };
+}
+
+function mapMessageDoc(d: QueryDocumentSnapshot<DocumentData>, safeChatId: string): YukiMessageRecord {
+  const data = d.data();
+  return {
+    id: d.id,
+    chatId: safeChatId,
+    userId: String(data.userId || ''),
+    role: data.role === 'model' ? 'model' : 'user',
+    text: String(data.text || ''),
+    generatedImageUrl: typeof data.generatedImageUrl === 'string' ? data.generatedImageUrl : null,
+    generatedImagePrompt: typeof data.generatedImagePrompt === 'string' ? data.generatedImagePrompt : null,
+    createdAtMs: toMillis(data.createdAt)
+  };
 }
 
 export function createYukiChatId(userId: string): string {
@@ -181,105 +233,181 @@ export async function appendYukiChatMessage(params: {
 }
 
 /**
- * Strictly isolated per-user fetch: returns ONLY chats owned by the signed-in userId.
+ * Strictly isolated per-user cursor-paginated fetch (uses composite index: userId ASC, updatedAt DESC,
+ * with automatic fallback to single-field userId query if composite index is not provisioned yet).
  */
-export async function fetchUserOwnYukiChats(userId: string): Promise<YukiChatRecord[]> {
+export async function fetchUserOwnYukiChatsPage(
+  userId: string,
+  pageSize = 15,
+  cursor: FirestorePageCursor = null
+): Promise<PaginatedResult<YukiChatRecord>> {
   const uid = safeFirestoreId(userId);
-  const q = query(collection(db, 'yukiChats'), where('userId', '==', uid), limit(30));
+  const colRef = collection(db, 'yukiChats');
+  const constraints = cursor
+    ? [where('userId', '==', uid), orderBy('updatedAt', 'desc'), startAfter(cursor), limit(pageSize)]
+    : [where('userId', '==', uid), orderBy('updatedAt', 'desc'), limit(pageSize)];
+  const q = query(colRef, ...constraints);
   try {
     const snap = await getDocs(q);
-    const items: YukiChatRecord[] = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        userId: String(data.userId || uid),
-        userEmail: String(data.userEmail || ''),
-        userName: String(data.userName || 'Student'),
-        userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : null,
-        title: String(data.title || 'Chat with Ruuhhhhiiii'),
-        subject: String(data.subject || 'All Subjects'),
-        mode: normalizeMode(data.mode),
-        messageCount: typeof data.messageCount === 'number' ? data.messageCount : 0,
-        lastMessagePreview: typeof data.lastMessagePreview === 'string' ? data.lastMessagePreview : null,
-        createdAtMs: toMillis(data.createdAt),
-        updatedAtMs: toMillis(data.updatedAt)
-      };
-    });
-    return items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    const items = snap.docs.map((d) => mapChatDoc(d, uid));
+    const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    return {
+      items,
+      nextCursor,
+      hasMore: snap.docs.length === pageSize
+    };
   } catch (err) {
+    if (isMissingIndexError(err)) {
+      try {
+        const fallbackConstraints = cursor
+          ? [where('userId', '==', uid), startAfter(cursor), limit(pageSize)]
+          : [where('userId', '==', uid), limit(pageSize)];
+        const fallbackSnap = await getDocs(query(colRef, ...fallbackConstraints));
+        const items = fallbackSnap.docs
+          .map((d) => mapChatDoc(d, uid))
+          .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+        const nextCursor =
+          fallbackSnap.docs.length > 0 ? fallbackSnap.docs[fallbackSnap.docs.length - 1] : null;
+        return {
+          items,
+          nextCursor,
+          hasMore: fallbackSnap.docs.length === pageSize
+        };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, 'yukiChats');
+      }
+    }
     handleFirestoreError(err, OperationType.LIST, 'yukiChats');
   }
 }
 
+export async function fetchUserOwnYukiChats(userId: string): Promise<YukiChatRecord[]> {
+  const res = await fetchUserOwnYukiChatsPage(userId, 15, null);
+  return res.items;
+}
+
 /**
- * Fetches messages for a specific chat (Firestore rules enforce owner OR admin only).
+ * Cursor-paginated message fetch (latest page first in Firestore via createdAt DESC,
+ * reversed to chronological ASC for rendering, with automatic fallback to single-field userId query).
  */
-export async function fetchYukiChatMessages(chatId: string, ownerUserId?: string): Promise<YukiMessageRecord[]> {
+export async function fetchYukiChatMessagesPage(
+  chatId: string,
+  ownerUserId?: string,
+  pageSize = 30,
+  cursor: FirestorePageCursor = null
+): Promise<PaginatedResult<YukiMessageRecord>> {
   const safeChatId = safeFirestoreId(chatId);
   const colRef = collection(db, 'yukiChats', safeChatId, 'messages');
-  const q = ownerUserId
-    ? query(colRef, where('userId', '==', safeFirestoreId(ownerUserId)), limit(80))
-    : query(colRef, limit(80));
+  const baseConstraints = ownerUserId
+    ? [where('userId', '==', safeFirestoreId(ownerUserId)), orderBy('createdAt', 'desc')]
+    : [orderBy('createdAt', 'desc')];
+  const q = cursor
+    ? query(colRef, ...baseConstraints, startAfter(cursor), limit(pageSize))
+    : query(colRef, ...baseConstraints, limit(pageSize));
   try {
     const snap = await getDocs(q);
-    const items: YukiMessageRecord[] = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        chatId: safeChatId,
-        userId: String(data.userId || ''),
-        role: data.role === 'model' ? 'model' : 'user',
-        text: String(data.text || ''),
-        generatedImageUrl: typeof data.generatedImageUrl === 'string' ? data.generatedImageUrl : null,
-        generatedImagePrompt: typeof data.generatedImagePrompt === 'string' ? data.generatedImagePrompt : null,
-        createdAtMs: toMillis(data.createdAt)
-      };
-    });
-    return items.sort((a, b) => a.createdAtMs - b.createdAtMs);
+    const items = snap.docs.map((d) => mapMessageDoc(d, safeChatId)).reverse();
+    const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    return {
+      items,
+      nextCursor,
+      hasMore: snap.docs.length === pageSize
+    };
   } catch (err) {
+    if (isMissingIndexError(err) && ownerUserId) {
+      try {
+        const safeUid = safeFirestoreId(ownerUserId);
+        const fallbackQ = cursor
+          ? query(colRef, where('userId', '==', safeUid), startAfter(cursor), limit(pageSize))
+          : query(colRef, where('userId', '==', safeUid), limit(pageSize));
+        const fallbackSnap = await getDocs(fallbackQ);
+        const items = fallbackSnap.docs
+          .map((d) => mapMessageDoc(d, safeChatId))
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        const nextCursor =
+          fallbackSnap.docs.length > 0 ? fallbackSnap.docs[fallbackSnap.docs.length - 1] : null;
+        return {
+          items,
+          nextCursor,
+          hasMore: fallbackSnap.docs.length === pageSize
+        };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, `yukiChats/${safeChatId}/messages`);
+      }
+    }
     handleFirestoreError(err, OperationType.LIST, `yukiChats/${safeChatId}/messages`);
   }
 }
 
+export async function fetchYukiChatMessages(
+  chatId: string,
+  ownerUserId?: string
+): Promise<YukiMessageRecord[]> {
+  const res = await fetchYukiChatMessagesPage(chatId, ownerUserId, 30, null);
+  return res.items;
+}
+
 /**
- * Admin-only global fetch: lists all users' Yuki chats inside Admin Portal.
- * Enforced by Firestore rules (non-admin requests receive PERMISSION_DENIED).
+ * Admin-only paginated global fetch of Yuki chats (sorted by updatedAt DESC).
  */
-export async function fetchAllUsersYukiChatsForAdmin(): Promise<YukiChatRecord[]> {
-  const q = query(collection(db, 'yukiChats'), limit(120));
+export async function fetchAllUsersYukiChatsForAdminPage(
+  pageSize = 25,
+  cursor: FirestorePageCursor = null
+): Promise<PaginatedResult<YukiChatRecord>> {
+  const colRef = collection(db, 'yukiChats');
+  const q = cursor
+    ? query(colRef, orderBy('updatedAt', 'desc'), startAfter(cursor), limit(pageSize))
+    : query(colRef, orderBy('updatedAt', 'desc'), limit(pageSize));
   try {
     const snap = await getDocs(q);
-    const items: YukiChatRecord[] = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        userId: String(data.userId || ''),
-        userEmail: String(data.userEmail || ''),
-        userName: String(data.userName || 'Student'),
-        userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : null,
-        title: String(data.title || 'Chat with Ruuhhhhiiii'),
-        subject: String(data.subject || 'All Subjects'),
-        mode: normalizeMode(data.mode),
-        messageCount: typeof data.messageCount === 'number' ? data.messageCount : 0,
-        lastMessagePreview: typeof data.lastMessagePreview === 'string' ? data.lastMessagePreview : null,
-        createdAtMs: toMillis(data.createdAt),
-        updatedAtMs: toMillis(data.updatedAt)
-      };
-    });
-    return items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    const items = snap.docs.map((d) => mapChatDoc(d));
+    const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    return {
+      items,
+      nextCursor,
+      hasMore: snap.docs.length === pageSize
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'yukiChats');
   }
 }
 
+export async function fetchAllUsersYukiChatsForAdmin(): Promise<YukiChatRecord[]> {
+  const res = await fetchAllUsersYukiChatsForAdminPage(25, null);
+  return res.items;
+}
+
+/**
+ * Deletes a chat and its messages atomically using chunked writeBatch operations (no composite index needed).
+ */
 export async function deleteYukiChatAndMessages(chatId: string, ownerUserId?: string): Promise<void> {
   const safeChatId = safeFirestoreId(chatId);
+  const colRef = collection(db, 'yukiChats', safeChatId, 'messages');
   try {
-    const msgs = await fetchYukiChatMessages(safeChatId, ownerUserId);
-    for (const m of msgs) {
-      await deleteDoc(doc(db, 'yukiChats', safeChatId, 'messages', m.id));
+    const BATCH_LIMIT = 400;
+
+    while (true) {
+      const q: Query<DocumentData> = ownerUserId
+        ? query(colRef, where('userId', '==', safeFirestoreId(ownerUserId)), limit(BATCH_LIMIT))
+        : query(colRef, limit(BATCH_LIMIT));
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      if (snap.empty) break;
+
+      const batch = writeBatch(db);
+      snap.docs.forEach((msgDoc) => {
+        batch.delete(msgDoc.ref);
+      });
+      if (snap.docs.length < BATCH_LIMIT) {
+        batch.delete(doc(db, 'yukiChats', safeChatId));
+        await batch.commit();
+        return;
+      }
+      await batch.commit();
     }
-    await deleteDoc(doc(db, 'yukiChats', safeChatId));
+
+    const finalBatch = writeBatch(db);
+    finalBatch.delete(doc(db, 'yukiChats', safeChatId));
+    await finalBatch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `yukiChats/${safeChatId}`);
   }

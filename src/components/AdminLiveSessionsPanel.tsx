@@ -74,6 +74,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
   const adminLabel = authUser?.displayName || authUser?.email || 'Admin';
 
   const handleResetOne = async (session: LiveClientSessionRecord) => {
+
     setResettingId(session.sessionId);
     playSound('click', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);
@@ -89,6 +90,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
   };
 
   const handleBulkReset = async () => {
+
     if (!confirmBulk) {
       setConfirmBulk(true);
       window.setTimeout(() => setConfirmBulk(false), 3500);
@@ -110,6 +112,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
   };
 
   const handleClearAllDevices = async () => {
+
     setClearingAll(true);
     playSound('click', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);

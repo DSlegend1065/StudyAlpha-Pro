@@ -26,6 +26,9 @@ import {
   formatVideoDuration
 } from '../utils/videoDurationService';
 import { useModalScrollLock } from '../utils/useModalScrollLock';
+import { findDuplicateMatch } from '../utils/materialDedupe';
+
+import { LanguageCourseTrackId, LanguageCourseTrackMeta } from '../utils/scienceConsolidation';
 
 interface ExclusiveVideoUploadModalProps {
   isOpen: boolean;
@@ -33,6 +36,8 @@ interface ExclusiveVideoUploadModalProps {
   currentSubFolderId?: string | null;
   targetSubjectId?: string;
   targetSubjectTitle?: string;
+  targetCourseTrackId?: LanguageCourseTrackId | null;
+  courseTrackOptions?: LanguageCourseTrackMeta[];
   availableSubFolders?: Array<{ id: string; title: string }>;
 }
 
@@ -42,9 +47,12 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   currentSubFolderId,
   targetSubjectId,
   targetSubjectTitle,
+  targetCourseTrackId,
+  courseTrackOptions = [],
   availableSubFolders
 }) => {
   const {
+    studyMaterials,
     createStudyMaterial,
     showToast,
     soundEnabled,
@@ -57,6 +65,9 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
   const [uploadMode, setUploadMode] = useState<'file' | 'link'>('link');
 
   const [title, setTitle] = useState<string>('');
+  const [courseTrackId, setCourseTrackId] = useState<LanguageCourseTrackId | ''>(
+    targetCourseTrackId || courseTrackOptions[0]?.id || ''
+  );
   const [subFolderId, setSubFolderId] = useState<string>(
     currentSubFolderId || 'notes'
   );
@@ -87,10 +98,11 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       setIsRecognizing(false);
       setUploadProgressPct(0);
       setUploadStatusText('');
+      setCourseTrackId(targetCourseTrackId || courseTrackOptions[0]?.id || '');
       setSubFolderId(currentSubFolderId || 'notes');
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, currentSubFolderId]);
+  }, [isOpen, currentSubFolderId, targetCourseTrackId, courseTrackOptions]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -239,17 +251,36 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         finalSize ||
         (detectedType === 'photo' ? 'Photo' : detectedType === 'video' ? 'HD Video' : 'PDF');
 
+      const dup = findDuplicateMatch(
+        {
+          title: title.trim(),
+          subjectId: effectiveSubjectId,
+          categoryFolderId: courseTrackId || undefined,
+          subFolderId: finalSubFolder,
+          driveUrl: finalDriveUrl
+        },
+        studyMaterials
+      );
+      if (dup.isDuplicate) {
+        showToast(
+          `Duplicate blocked: "${dup.matchedItem?.title || title.trim()}" already exists in this folder.`,
+          'error'
+        );
+        return;
+      }
+
       setUploadStatusText('Syncing live to all devices...');
       await createStudyMaterial({
         title: title.trim(),
         subjectId: effectiveSubjectId,
+        categoryFolderId: courseTrackId || undefined,
         subFolderId: finalSubFolder,
         driveUrl: finalDriveUrl,
         thumbnailUrl: recognizedThumbnail || undefined,
         type: detectedType,
         chapter: '',
         size: sizeString,
-        description: `${targetSubjectTitle || effectiveSubjectId} study resource.`
+        description: ''
       });
 
       showToast(`Uploaded "${title}" live to all devices!`, 'success');
@@ -454,6 +485,37 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
               </select>
             </div>
           </div>
+
+          {courseTrackOptions.length > 0 && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-300 uppercase tracking-wide">
+                Course Folder (A / B Division)
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {courseTrackOptions.map((track) => {
+                  const isActive = courseTrackId === track.id;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => {
+                        setCourseTrackId(track.id);
+                        playSound('pop', soundEnabled);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-xl border text-left transition cursor-pointer ${
+                        isActive
+                          ? 'bg-sky-500/20 border-sky-400 text-white shadow-sm'
+                          : 'bg-slate-950/70 border-sky-500/25 text-slate-300 hover:border-sky-400/60'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">{track.title}</div>
+                      <div className="text-[10px] text-slate-400 truncate mt-0.5">{track.subtitle}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {isSubmitting && uploadStatusText && (
             <div className="rounded-xl border p-3 space-y-2 bg-sky-950/70 border-sky-500/40">

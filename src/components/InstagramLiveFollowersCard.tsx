@@ -173,7 +173,7 @@ export const InstagramLiveFollowersCard: React.FC = () => {
     >
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
         {/* Instagram Curved Rectangular Card */}
-        <div className="solid-liquid-glass-card relative w-full rounded-[22px] sm:rounded-[24px] bg-white border border-slate-200/90 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.16)] px-3.5 py-3 sm:px-4 sm:py-3.5">
+        <div className="solid-liquid-glass-card relative w-full rounded-[22px] sm:rounded-[24px] px-3.5 py-3 sm:px-4 sm:py-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <a
@@ -247,7 +247,7 @@ export const InstagramLiveFollowersCard: React.FC = () => {
         </div>
 
         {/* Telegram Channel Curved Rectangular Card */}
-        <div className="solid-liquid-glass-card relative w-full rounded-[22px] sm:rounded-[24px] bg-white border border-slate-200/90 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.16)] px-3.5 py-3 sm:px-4 sm:py-3.5">
+        <div className="solid-liquid-glass-card relative w-full rounded-[22px] sm:rounded-[24px] px-3.5 py-3 sm:px-4 sm:py-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <a

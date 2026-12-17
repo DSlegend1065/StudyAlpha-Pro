@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'framer-motion';
 import { StudyMaterial } from '../types';
 import { useStudy } from '../context/StudyContext';
+import { emitCrispBlurTransition } from '../context/MotionBlurContext';
 import { X, Image as ImageIcon, Download } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
@@ -98,6 +100,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
   const handleClose = () => {
     playSound('pop', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
+    emitCrispBlurTransition('micro');
     onClose();
   };
 
@@ -124,24 +127,27 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
       }}
       data-modal="true"
       data-modal-root="true"
-      className={`study-modal-overlay modal-backdrop fixed inset-0 z-[2147483647] flex items-center justify-center select-none overflow-hidden overscroll-none ${
-        isOldUi ? 'p-0 bg-[#090d16]' : 'p-3 sm:p-4 bg-black/90'
+      className={`study-modal-overlay modal-backdrop animate-backdropFade fixed inset-0 z-[2147483647] flex items-center justify-center select-none overflow-hidden overscroll-none ${
+        isOldUi ? 'p-0 bg-[#090d16]' : 'p-3 sm:p-4'
       }`}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(16px)' }}
+        animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
         data-modal-card="true"
         className={`relative w-full overflow-hidden flex flex-col ${
           isOldUi
             ? 'h-[100dvh] bg-[#090d16] text-white'
-            : 'max-w-4xl h-[86dvh] rounded-[22px] bg-white dark:bg-[#0B0F19] border border-black/[0.08] dark:border-white/15 shadow-2xl text-[#14171F] dark:text-white'
+            : 'max-w-4xl h-[86dvh] rounded-[24px] bg-white/90 dark:bg-[#0B0F19]/90 backdrop-blur-2xl border border-white/80 dark:border-white/15 shadow-2xl text-[#14171F] dark:text-white'
         }`}
       >
         {/* Header: Title + Download + Close */}
         <div
           className={`h-13 px-4 sm:px-5 flex items-center justify-between gap-3 shrink-0 ${
             isOldUi
-              ? 'bg-[#090d16] border-b border-zinc-800/90'
-              : 'bg-white/95 dark:bg-[#0F1523] border-b border-black/[0.08] dark:border-white/10'
+              ? 'bg-[#090d16]/90 backdrop-blur-xl border-b border-emerald-500/15'
+              : 'bg-white/78 dark:bg-[#0F1523]/85 backdrop-blur-xl border-b border-black/[0.08] dark:border-white/10'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -244,7 +250,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </motion.div>
     </div>,
     document.body
   );

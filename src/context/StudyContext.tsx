@@ -10,23 +10,46 @@ import React, {
 } from 'react';
 import { User } from 'firebase/auth';
 import { StudyMaterial, Subject, SubFolder, CustomFolderRecord } from '../types';
+import { emitCrispBlurTransition } from './MotionBlurContext';
 import { INITIAL_SUBJECTS, SUB_FOLDERS, MASTER_DRIVE_FOLDER_URL, INITIAL_MATERIALS } from '../data/initialData';
 import {
   isSeparateScienceBranch,
-  resolveConsolidatedScienceSubjectId
+  isSeparateLanguageCourseFolder,
+  resolveConsolidatedScienceSubjectId,
+  resolveMaterialLanguageCourseTrack
 } from '../utils/scienceConsolidation';
-import { db } from '../firebase/config';
+import { db, handleFirestoreError, OperationType } from '../firebase/config';
+import { verifyAdminPortalPassword } from '../services/adminPasswordService';
 import {
   collection,
   doc,
   onSnapshot,
   setDoc,
+  updateDoc,
   deleteDoc,
+  deleteField,
   getDocs,
   query,
+  orderBy,
   limit,
-  writeBatch
+  startAfter,
+  increment,
+  writeBatch,
+  type Query,
+  type QuerySnapshot,
+  type QueryDocumentSnapshot,
+  type DocumentData
 } from 'firebase/firestore';
+import { isAllowedUserDriveMaterial } from '../utils/materialFilter';
+import {
+  deduplicateMaterialsList,
+  findDuplicateClusters,
+  findDuplicateMatch,
+  getMaterialCanonicalKeys,
+  toCompactDedupeRecord
+} from '../utils/materialDedupe';
+import { fetchApiWithFallback, isStaticOnlyHostingOrigin } from '../utils/liveVoiceClient';
+import { deleteCloudFileFromFirestore } from '../utils/cloudFileStorage';
 import {
   UiExperienceMode,
   DeviceKeyMismatchDetails,
@@ -50,7 +73,9 @@ import {
   purgeLegacyAndPreEpochDevicesOnBoot,
   subscribeToGlobalDeviceRestart,
   clearLocalStateForFullDeviceRestart,
-  removeOwnLiveSessionDoc
+  removeOwnLiveSessionDoc,
+  isPrimaryAdminAuthenticated,
+  removeAndRestartAllDevices
 } from '../services/authAndDeviceService';
 import {
   getYouTubeThumbnail,
@@ -63,8 +88,7 @@ import {
   getCachedMaterialsFromIndexedDB,
   saveMaterialsToIndexedDB
 } from '../utils/indexedDbCache';
-import { detectUserDeviceName } from '../utils/deviceKeyVerification';
-import { clearAllLocalKeyActivations } from '../utils/twentyThousandKeys';
+import { detectUserDeviceName, clearAllLocalKeyActivations } from '../utils/deviceKeyVerification';
 import { clearFolderDpIndexedDbCache } from '../utils/imagePreloader';
 import {
   getStoredWorkerBaseUrl,
@@ -90,7 +114,14 @@ import {
   saveLightsOutState
 } from '../services/lightsOutConfigService';
 import {
-  DEFAULT_DRIVE_GMAIL,
+  UserEntryRestartConfig,
+  getCachedUserEntryRestartConfig,
+  subscribeToUserEntryRestartConfig,
+  saveUserEntryRestartState,
+  getEntryRestartAckTs,
+  setEntryRestartAckTs
+} from '../services/userEntryRestartConfigService';
+import {
   getAccessTokenSync,
   subscribeToDriveTokenState,
   signInForGoogleDrive,
@@ -101,12 +132,18 @@ export interface ToastMessage {
   id: string;
   message: string;
   type: 'info' | 'success' | 'error' | 'theme';
+  title?: string;
+  durationMs?: number;
+  createdAt?: number;
 }
 
 interface StudyContextType {
   subjects: Subject[];
   subFolders: SubFolder[];
   studyMaterials: StudyMaterial[];
+  hasMoreMaterials: boolean;
+  isLoadingMoreMaterials: boolean;
+  loadMoreMaterials: () => Promise<void>;
   materialsBySubject: Record<string, StudyMaterial[]>;
   deletedMaterials: StudyMaterial[];
   selectedSubjectId: string | null;
@@ -133,12 +170,33 @@ interface StudyContextType {
   ) => Promise<void>;
   bulkCreateStudyMaterials: (
     items: Array<Omit<StudyMaterial, 'id' | 'createdAt'>>
-  ) => Promise<{ success: boolean; count: number; syncedCloud: boolean }>;
-  updateStudyMaterial: (id: string, updates: Partial<StudyMaterial>) => Promise<void>;
-  deleteStudyMaterial: (id: string) => Promise<void>;
+  ) => Promise<{ success: boolean; count: number; skippedDuplicates?: number; syncedCloud: boolean }>;
+  updateStudyMaterial: (
+    id: string,
+    updates: Partial<StudyMaterial>
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deleteStudyMaterial: (
+    id: string
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
+  purgeTrashAndDummyMaterials: () => Promise<{
+    removedCount: number;
+    ok: boolean;
+    syncedCloud: boolean;
+    requiresAdminGoogleAuth?: boolean;
+    error?: string;
+  }>;
+  cleanDuplicateMaterials: () => Promise<{
+    removedCount: number;
+    keptCount: number;
+    ok: boolean;
+    syncedCloud: boolean;
+    error?: string;
+  }>;
   restoreStudyMaterial: (id: string) => Promise<void>;
   restoreAllDeletedMaterials: () => Promise<{ success: boolean; count: number; error?: string }>;
-  reorderStudyMaterials: (reordered: StudyMaterial[]) => Promise<{ success: boolean; count: number }>;
+  reorderStudyMaterials: (
+    reordered: StudyMaterial[]
+  ) => Promise<{ success: boolean; count: number; error?: string }>;
   pushAllLocalMaterialsToCloud: () => Promise<{ success: boolean; count: number; error?: string }>;
   restoreAllDataFromGoogleDriveBackup: () => Promise<{ success: boolean; count: number; error?: string }>;
   restoreAutoErasedData: () => Promise<{ success: boolean; restoredCount: number; skippedManualCount: number; message?: string; error?: string }>;
@@ -147,7 +205,11 @@ interface StudyContextType {
   importBackupJson: (jsonString: string) => Promise<{ success: boolean; count: number; error?: string }>;
   masterDriveFolderUrl: string;
   toasts: ToastMessage[];
-  showToast: (message: string, type?: 'info' | 'success' | 'error' | 'theme') => void;
+  showToast: (
+    message: string,
+    type?: 'info' | 'success' | 'error' | 'theme',
+    options?: { title?: string; durationMs?: number }
+  ) => void;
   removeToast: (id: string) => void;
   isFirebaseConnected: boolean;
   isCatalogSyncing: boolean;
@@ -161,6 +223,13 @@ interface StudyContextType {
   isSignInDeferred: boolean;
   uiMode: UiExperienceMode;
   modeSwitchTransition: UiExperienceMode | null;
+  modeSwitchRequiresContinue: boolean;
+  triggerModeSwitchIntro: (
+    mode: UiExperienceMode,
+    durationMs?: number,
+    requireContinue?: boolean
+  ) => void;
+  clearModeSwitchTransition: () => void;
   onboardingRequired: boolean;
   deviceDecisionLoading: boolean;
   recognizedDeviceName: string;
@@ -173,16 +242,26 @@ interface StudyContextType {
   completeOnboardingChoice: (choice: UiExperienceMode) => Promise<void>;
   switchUiMode: (mode: UiExperienceMode) => void;
   streamWorkerBaseUrl: string;
-  updateStreamWorkerBaseUrl: (url: string) => Promise<{ ok: boolean; normalized: string; syncedCloud: boolean; error?: string }>;
+  updateStreamWorkerBaseUrl: (url: string) => Promise<{ ok: boolean; normalized: string; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
   saProKeyCodeRequired: boolean;
   saProKeyCodeConfig: SaProKeyCodeConfig;
-  setSaProKeyCodeRequired: (required: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
+  setSaProKeyCodeRequired: (required: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
   pwKeyCodeRequired: boolean;
   pwKeyCodeConfig: PwKeyCodeConfig;
-  setPwKeyCodeRequired: (required: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
+  setPwKeyCodeRequired: (required: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
   lightsOutEnabled: boolean;
   lightsOutConfig: LightsOutConfig;
-  setLightsOutEnabled: (enabled: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
+  setLightsOutEnabled: (enabled: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
+  userEntryRestartEnabled: boolean;
+  userEntryRestartConfig: UserEntryRestartConfig;
+  setUserEntryRestartEnabled: (enabled: boolean) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
+  restartAllUsersEntryNow: () => Promise<{
+    ok: boolean;
+    syncedCloud: boolean;
+    requiresAdminGoogleAuth?: boolean;
+    config?: UserEntryRestartConfig;
+    error?: string;
+  }>;
   driveAccessToken: string | null;
   driveConnectedEmail: string | null;
   isDriveSigningIn: boolean;
@@ -190,9 +269,16 @@ interface StudyContextType {
   disconnectGoogleDriveAccount: () => Promise<void>;
   customFolders: CustomFolderRecord[];
   folderDpOverrides: Record<string, string>;
-  createCustomFolderLive: (folder: Omit<CustomFolderRecord, 'id' | 'createdAt'>) => Promise<void>;
-  updateFolderDpLive: (folderId: string, avatarUrl: string) => Promise<void>;
-  deleteCustomFolderLive: (folderId: string) => Promise<void>;
+  createCustomFolderLive: (
+    folder: Omit<CustomFolderRecord, 'id' | 'createdAt'>
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
+  updateFolderDpLive: (
+    folderId: string,
+    avatarUrl: string
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
+  deleteCustomFolderLive: (
+    folderId: string
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
@@ -211,7 +297,7 @@ const HAPTICS_KEY = 'study_alpha_haptics_enabled';
 const THEME_KEY = 'study_alpha_theme';
 const ADMIN_PIN_KEY = 'study_alpha_admin_pin_unlocked';
 const ADMIN_DEVICE_CLAIMED_KEY = 'study_alpha_admin_device_claimed_v1';
-const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v8';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v9';
 const CUSTOM_FOLDERS_STORAGE_KEY = 'study_alpha_custom_folders_v1';
 const FOLDER_DP_OVERRIDES_STORAGE_KEY = 'study_alpha_folder_dp_overrides_v1';
 
@@ -249,7 +335,30 @@ function sanitizeFolderDpOverrides(raw: Record<string, string>): Record<string, 
   return next;
 }
 
-function getStoredCustomFolders(): CustomFolderRecord[] {
+function isLegacyDeprecatedCustomFolder(cf: CustomFolderRecord | null | undefined): boolean {
+  if (!cf || typeof cf !== 'object') return true;
+  const idLow = (cf.id || '').trim().toLowerCase();
+  if (
+    idLow === 'exclusive' ||
+    idLow.startsWith('exclusive_') ||
+    idLow === 'corn' ||
+    idLow === 'leaks'
+  ) {
+    return true;
+  }
+  if (isSeparateLanguageCourseFolder(cf.id) || isSeparateLanguageCourseFolder(cf.title)) {
+    return true;
+  }
+  if (
+    cf.kind === 'subject' &&
+    (isSeparateScienceBranch(cf.id) || isSeparateScienceBranch(cf.title))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getStoredRawCustomFolders(): CustomFolderRecord[] {
   try {
     const raw = localStorage.getItem(CUSTOM_FOLDERS_STORAGE_KEY);
     if (raw) {
@@ -258,6 +367,10 @@ function getStoredCustomFolders(): CustomFolderRecord[] {
     }
   } catch {}
   return [];
+}
+
+function getStoredCustomFolders(): CustomFolderRecord[] {
+  return getStoredRawCustomFolders().filter((cf) => !isLegacyDeprecatedCustomFolder(cf));
 }
 
 function getStoredFolderDpOverrides(): Record<string, string> {
@@ -278,50 +391,6 @@ function clearLegacyAdminDeviceClaim(): void {
     localStorage.removeItem(ADMIN_DEVICE_CLAIMED_KEY);
     localStorage.removeItem(ADMIN_PIN_KEY);
   } catch {}
-}
-
-/**
- * Filter that allows genuine user/admin-uploaded media (Google Drive, YouTube, Cloud files, direct streams)
- * and rejects pre-seeded demo/mock placeholder items.
- */
-function isAllowedUserDriveMaterial(mat: Partial<StudyMaterial> | null | undefined): boolean {
-  if (!mat || !mat.id) return false;
-  const id = String(mat.id).toLowerCase();
-  const title = String(mat.title || '').toLowerCase();
-  const driveUrl = String(mat.driveUrl || '');
-  const pdfUrl = String(mat.pdfUrl || '');
-  const thumbUrl = String(mat.thumbnailUrl || '');
-  const combinedUrls = `${driveUrl} ${pdfUrl} ${thumbUrl}`.toLowerCase();
-
-  // Reject only known sample/demo placeholder links
-  if (
-    combinedUrls.includes('1bximvs0xra5nfmdkvbdbzjgmllqptlbs') ||
-    combinedUrls.includes('1bximvs0xra5nfmdkvbdbzjgmuuqptlbs') ||
-    combinedUrls.includes('1xlj77jjon81nu5oxejpoilqri6wjq1nr')
-  ) {
-    return false;
-  }
-
-  // Reject any dummy, mock, or sample seeded items
-  if (
-    id.includes('dummy') ||
-    id.includes('mock_mat') ||
-    id.startsWith('sample_') ||
-    id.startsWith('extra_') ||
-    id.startsWith('init_') ||
-    id.startsWith('yt_') ||
-    title.includes('dummy') ||
-    title.includes('sample mock lecture') ||
-    title.includes('test sample')
-  ) {
-    return false;
-  }
-
-  // Must have a real link or direct uploaded file URL
-  const primaryUrl = (driveUrl || pdfUrl).trim();
-  if (!primaryUrl) return false;
-
-  return true;
 }
 
 // Ensure v2 epoch cleanup executes once synchronously before any state reads localStorage
@@ -462,9 +531,19 @@ function getStoredVault(): StudyMaterial[] {
 let vaultPersistTimer: number | null = null;
 let pendingVaultMaterials: StudyMaterial[] | null = null;
 
+function invalidateDirectoryTreeCaches() {
+  RAM_DIRECTORY_TREE_CACHE = null;
+  try {
+    sessionStorage.removeItem(SESSION_DIR_TREE_CACHE_KEY);
+  } catch {}
+}
+
 function flushVaultToStorage() {
   const clean = pendingVaultMaterials;
   pendingVaultMaterials = null;
+  if (vaultPersistTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(vaultPersistTimer);
+  }
   vaultPersistTimer = null;
   if (!clean) return;
   try {
@@ -478,16 +557,18 @@ function flushVaultToStorage() {
   }
 }
 
-function saveVault(materials: StudyMaterial[]) {
+function saveVault(materials: StudyMaterial[], immediate: boolean = false) {
   try {
     const deleted = getDeletedIds();
+    const manualDeleted = getManuallyDeletedIds();
     const clean = materials.filter(
-      (m) => m && m.id && !deleted.has(m.id) && isAllowedUserDriveMaterial(m)
+      (m) => m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && isAllowedUserDriveMaterial(m)
     );
-    // Keep RAM cache 100% synchronous for instant reads, defer heavy JSON serialization off the render frame
+    // Keep RAM caches 100% synchronous and purge stale folder trees immediately
     RAM_MATERIALS_CACHE = clean;
+    invalidateDirectoryTreeCaches();
     pendingVaultMaterials = clean;
-    if (typeof window === 'undefined') {
+    if (immediate || typeof window === 'undefined') {
       flushVaultToStorage();
       return;
     }
@@ -556,14 +637,36 @@ function isSubFolderAllowedForSubject(subjectId: string | undefined | null, subF
   return allowed.has(subFolderId.toLowerCase());
 }
 
-function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
+function sanitizeMaterialForFirestore(
+  mat: StudyMaterial,
+  rawCustomFoldersHint?: CustomFolderRecord[]
+): StudyMaterial {
   const safeId = String(mat.id || `mat_${Date.now()}`)
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 120);
   const safeTitle = String(mat.title || 'Untitled Study Material').trim().slice(0, 295) || 'Untitled Study Material';
   const rawSubjectId = String(mat.subjectId || 'science').trim().slice(0, 95) || 'science';
+  const customFoldersHint =
+    rawCustomFoldersHint && rawCustomFoldersHint.length > 0
+      ? rawCustomFoldersHint
+      : getStoredRawCustomFolders();
   const safeSubjectId =
-    resolveConsolidatedScienceSubjectId(rawSubjectId, getStoredCustomFolders()).slice(0, 95) || 'science';
+    resolveConsolidatedScienceSubjectId(rawSubjectId, customFoldersHint).slice(0, 95) || 'science';
+  const resolvedTrack = resolveMaterialLanguageCourseTrack(
+    {
+      subjectId: rawSubjectId,
+      categoryFolderId: mat.categoryFolderId,
+      title: mat.title,
+      chapter: mat.chapter,
+      description: mat.description
+    },
+    customFoldersHint
+  );
+  const safeCategoryFolderId = resolvedTrack
+    ? resolvedTrack
+    : mat.categoryFolderId
+    ? String(mat.categoryFolderId).trim().toLowerCase().slice(0, 60)
+    : undefined;
   const sub = mat.subFolderId ? String(mat.subFolderId).trim().toLowerCase().slice(0, 95) : undefined;
   const rawType = String(mat.type || 'notes').toLowerCase();
   const primaryUrl = sanitizeInputUrl(mat.driveUrl || mat.pdfUrl || '').slice(0, 700000) || undefined;
@@ -620,6 +723,7 @@ function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
     id: safeId,
     title: safeTitle,
     subjectId: safeSubjectId,
+    categoryFolderId: safeCategoryFolderId,
     subFolderId: sub || (isPhoto ? 'photos' : isYouTube ? 'lecture' : 'notes'),
     type: safeType,
     driveUrl: primaryUrl,
@@ -632,27 +736,34 @@ function sanitizeMaterialForFirestore(mat: StudyMaterial): StudyMaterial {
   });
 }
 
-function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMaterial[] = []): StudyMaterial[] {
+function mergeMaterials(
+  firestoreList: StudyMaterial[] = [],
+  localList: StudyMaterial[] = [],
+  options?: { authoritativeServer?: boolean; rawCustomFolders?: CustomFolderRecord[] }
+): StudyMaterial[] {
   const map = new Map<string, StudyMaterial>();
   const deleted = getDeletedIds();
   const manualDeleted = getManuallyDeletedIds();
 
-  // Load vault (filtered to user's Google Drive / uploaded materials only)
-  const vault = getStoredVault();
-  for (const m of vault) {
-    if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && isAllowedUserDriveMaterial(m)) {
-      map.set(m.id, m);
+  // Only fall back to local vault cache before an authoritative Firestore server snapshot has arrived.
+  // Once Firestore responds from server, deleted docs stay deleted across all devices without resurrecting.
+  if (!options?.authoritativeServer) {
+    const vault = getStoredVault();
+    for (const m of vault) {
+      if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && isAllowedUserDriveMaterial(m)) {
+        map.set(m.id, m);
+      }
     }
   }
 
-  // Local list
+  // Pending / in-flight local items
   for (const m of localList) {
     if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && isAllowedUserDriveMaterial(m)) {
       map.set(m.id, m);
     }
   }
 
-  // Firestore list takes precedence
+  // Authoritative Firestore list takes precedence
   for (const m of firestoreList) {
     if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && isAllowedUserDriveMaterial(m)) {
       map.set(m.id, m);
@@ -665,10 +776,14 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
     return subj === 'exclusive' || subj.startsWith('exclusive_') || sub === 'corn' || sub === 'leaks';
   };
 
-  const customFoldersHint = getStoredCustomFolders();
+  const customFoldersHint =
+    options?.rawCustomFolders && options.rawCustomFolders.length > 0
+      ? options.rawCustomFolders
+      : getStoredRawCustomFolders();
   const result = Array.from(map.values())
     .filter((mat) => !isRemovedExclusiveMaterial(mat))
     .map((mat) => {
+    const resolvedTrack = resolveMaterialLanguageCourseTrack(mat, customFoldersHint);
     const consolidatedSubjectId = resolveConsolidatedScienceSubjectId(mat.subjectId, customFoldersHint);
     const cleanDriveUrl = mat.driveUrl ? sanitizeInputUrl(mat.driveUrl) : mat.driveUrl;
     const cleanPdfUrl = mat.pdfUrl ? sanitizeInputUrl(mat.pdfUrl) : mat.pdfUrl;
@@ -711,6 +826,7 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
     return {
       ...mat,
       subjectId: consolidatedSubjectId,
+      categoryFolderId: resolvedTrack || mat.categoryFolderId,
       driveUrl: cleanDriveUrl,
       pdfUrl: cleanPdfUrl,
       subFolderId: sub || (isPhoto ? 'photos' : isLectureSub || isYouTube ? 'lecture' : 'notes'),
@@ -720,7 +836,8 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
     };
   });
 
-  result.sort((a, b) => {
+  const dedupedResult = deduplicateMaterialsList(result);
+  dedupedResult.sort((a, b) => {
     const orderA = typeof a.orderIndex === 'number' ? a.orderIndex : Infinity;
     const orderB = typeof b.orderIndex === 'number' ? b.orderIndex : Infinity;
     if (orderA !== orderB) return orderA - orderB;
@@ -729,10 +846,11 @@ function mergeMaterials(firestoreList: StudyMaterial[] = [], localList: StudyMat
     return timeB - timeA;
   });
 
-  return result;
+  return dedupedResult;
 }
 
 export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const rawCustomFoldersSnapshotRef = useRef<CustomFolderRecord[] | null>(null);
   const [customFolders, setCustomFolders] = useState<CustomFolderRecord[]>(() => getStoredCustomFolders());
   const [folderDpOverrides, setFolderDpOverrides] = useState<Record<string, string>>(() => getStoredFolderDpOverrides());
 
@@ -750,7 +868,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           idLow !== 'exclusive' &&
           !idLow.startsWith('exclusive_') &&
           !isSeparateScienceBranch(cf.id) &&
-          !isSeparateScienceBranch(cf.title)
+          !isSeparateScienceBranch(cf.title) &&
+          !isSeparateLanguageCourseFolder(cf.id) &&
+          !isSeparateLanguageCourseFolder(cf.title)
         );
       })
       .map((cf) => ({
@@ -783,7 +903,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           cf.kind === 'sub_folder' &&
           !existingIds.has(idLow) &&
           idLow !== 'corn' &&
-          idLow !== 'leaks'
+          idLow !== 'leaks' &&
+          !isSeparateLanguageCourseFolder(cf.id) &&
+          !isSeparateLanguageCourseFolder(cf.title) &&
+          !isSeparateScienceBranch(cf.id) &&
+          !isSeparateScienceBranch(cf.title)
         );
       })
       .map((cf) => ({
@@ -804,6 +928,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [customFolders, folderDpOverrides]);
 
   const [materials, setMaterials] = useState<StudyMaterial[]>(() => mergeMaterials([]));
+  const [hasMoreMaterials, setHasMoreMaterials] = useState<boolean>(false);
+  const [isLoadingMoreMaterials, setIsLoadingMoreMaterials] = useState<boolean>(false);
+  const lastMaterialCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const extraPagedMaterialsRef = useRef<StudyMaterial[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedSubFolderId, setSelectedSubFolderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -818,6 +946,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [lightsOutConfig, setLightsOutConfig] = useState<LightsOutConfig>(() =>
     getCachedLightsOutConfig()
   );
+  const [userEntryRestartConfig, setUserEntryRestartConfig] = useState<UserEntryRestartConfig>(() =>
+    getCachedUserEntryRestartConfig()
+  );
+
   const [driveAccessToken, setDriveAccessToken] = useState<string | null>(() => getAccessTokenSync());
   const [driveConnectedEmail, setDriveConnectedEmail] = useState<string | null>(null);
   const [isDriveSigningIn, setIsDriveSigningIn] = useState<boolean>(false);
@@ -862,6 +994,45 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     clearLegacyAdminDeviceClaim();
     return false;
   });
+  const isAdminRef = useRef<boolean>(false);
+  isAdminRef.current = isAdmin;
+
+  useEffect(() => {
+    const unsub = subscribeToUserEntryRestartConfig((nextConfig) => {
+      setUserEntryRestartConfig(nextConfig);
+
+      if (!nextConfig.enabled || !nextConfig.triggeredAt) return;
+
+      const ackTs = getEntryRestartAckTs();
+      if (nextConfig.triggeredAt <= ackTs) return;
+
+      // Never restart or fall back an open Admin Portal session
+      if (isAdminRef.current || isPrimaryAdminAuthenticated()) {
+        setEntryRestartAckTs(nextConfig.triggeredAt);
+        return;
+      }
+
+      setEntryRestartAckTs(nextConfig.triggeredAt);
+      clearLocalStateForFullDeviceRestart(nextConfig.triggeredAt);
+      clearAllLocalKeyActivations();
+      void signOutGoogleAccount().catch(() => {});
+      setActivePreviewMaterial(null);
+      setSelectedSubjectId(null);
+      setSelectedSubFolderId(null);
+      setSearchQuery('');
+      setUiModeState('varom');
+      setThemeState('light');
+      applyThemeToDomRef.current('light', 'varom');
+      setIsSignInDeferred(false);
+      setOnboardingRequired(true);
+      showToastRef.current(
+        'App entry restarted — please sign in and choose your interface.',
+        'info'
+      );
+      playSound('pop', soundEnabledRef.current);
+    });
+    return () => unsub();
+  }, []);
 
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
     try {
@@ -887,6 +1058,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       playSound('pop', soundEnabled);
       triggerHaptic('light', hapticsEnabled);
+      emitCrispBlurTransition('hard');
     } catch {}
     onLoadAction();
   }, [soundEnabled, hapticsEnabled]);
@@ -904,11 +1076,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [recognizedDeviceName, setRecognizedDeviceName] = useState<string>('Recognizing Device...');
   const [uniqueDeviceKey, setUniqueDeviceKey] = useState<string>(() => getOrCreateUniqueDeviceKey());
   const [deviceKeyMismatch, setDeviceKeyMismatch] = useState<DeviceKeyMismatchDetails | null>(null);
-  const [uiMode, setUiModeState] = useState<UiExperienceMode>('varom');
+  const [uiMode, setUiModeState] = useState<UiExperienceMode>(() => {
+    const cached = getCachedLockedUiMode();
+    return cached === 'old' ? 'old' : 'varom';
+  });
   const [modeSwitchTransition, setModeSwitchTransition] = useState<UiExperienceMode | null>(null);
+  const [modeSwitchRequiresContinue, setModeSwitchRequiresContinue] = useState<boolean>(false);
   const modeSwitchTimerRef = useRef<number | null>(null);
 
-  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>('light');
+  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>(() =>
+    getCachedLockedUiMode() === 'old' ? 'dark' : 'light'
+  );
 
   const pendingEpochSignOutRef = useRef<boolean>(DID_EPOCH_RESET_ON_BOOT);
   const authSeqRef = useRef<number>(0);
@@ -924,18 +1102,71 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
+  const lastToastMetaRef = useRef<{ msg: string; type: string; at: number }>({
+    msg: '',
+    type: '',
+    at: 0
+  });
 
-  const showToast = useCallback((message: string, type: 'info' | 'success' | 'error' | 'theme' = 'info') => {
-    const id = `${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
   }, []);
 
   const removeToast = useCallback((id: string) => {
+    const timerId = toastTimersRef.current.get(id);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      toastTimersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      type: 'info' | 'success' | 'error' | 'theme' = 'info',
+      options?: { title?: string; durationMs?: number }
+    ) => {
+      const now = Date.now();
+      if (
+        lastToastMetaRef.current.msg === message &&
+        lastToastMetaRef.current.type === type &&
+        now - lastToastMetaRef.current.at < 750
+      ) {
+        return;
+      }
+      lastToastMetaRef.current = { msg: message, type, at: now };
+
+      const durationMs = options?.durationMs ?? (type === 'error' ? 4600 : 3800);
+      const id = `${now}-${Math.random().toString(36).slice(2, 7)}`;
+      const defaultTitle =
+        options?.title ||
+        (type === 'success'
+          ? 'Saved & Synced'
+          : type === 'error'
+          ? 'Action Failed'
+          : type === 'theme'
+          ? 'Appearance'
+          : 'Notification');
+
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        { id, message, type, title: defaultTitle, durationMs, createdAt: now }
+      ]);
+
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
 
   const setSoundEnabled = useCallback((val: boolean) => {
     setSoundEnabledState(val);
@@ -951,31 +1182,47 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
   }, []);
 
-  const applyThemeToDom = useCallback((_nextTheme: 'amoled' | 'dark' | 'light', _mode: UiExperienceMode = uiMode) => {
+  const applyThemeToDom = useCallback((_nextTheme: 'amoled' | 'dark' | 'light', mode: UiExperienceMode = uiMode) => {
     try {
       const root = document.documentElement;
-      root.setAttribute('data-ui-mode', 'varom');
-      root.classList.add('varom-ui-active');
-      root.classList.remove('sudharshan-ui-active', 'old-ui-active', 'studyos-ui-active', 'dark', 'amoled');
+      const effectiveMode: UiExperienceMode = mode === 'old' ? 'old' : 'varom';
+      const isOld = effectiveMode === 'old';
+      root.setAttribute('data-ui-mode', effectiveMode);
+      root.classList.remove(
+        'varom-ui-active',
+        'sudharshan-ui-active',
+        'old-ui-active',
+        'studyos-ui-active',
+        'dark',
+        'amoled'
+      );
+      if (isOld) {
+        root.classList.add('old-ui-active', 'dark');
+        root.style.colorScheme = 'dark';
+      } else {
+        root.classList.add('varom-ui-active');
+        root.style.colorScheme = 'light';
+      }
       root.removeAttribute('data-studyos-tone');
       root.removeAttribute('data-sos-wobble');
       root.removeAttribute('data-sos-jiggle');
       const metaTheme = document.querySelector('meta[name="theme-color"]');
-      root.style.colorScheme = 'light';
-      if (metaTheme) metaTheme.setAttribute('content', '#F5F7FA');
+      if (metaTheme) metaTheme.setAttribute('content', isOld ? '#020504' : '#F5F7FA');
     } catch {}
   }, [uiMode]);
 
-  const setTheme = useCallback((_nextTheme: 'amoled' | 'dark' | 'light') => {
-    setThemeState('light');
+  const setTheme = useCallback((nextTheme: 'amoled' | 'dark' | 'light') => {
+    const resolvedTheme = uiMode === 'old' ? 'dark' : nextTheme === 'light' ? 'light' : 'light';
+    setThemeState(resolvedTheme);
     try {
-      localStorage.setItem(THEME_KEY, 'light');
+      localStorage.setItem(THEME_KEY, resolvedTheme);
     } catch {}
-    applyThemeToDom('light', 'varom');
-  }, [applyThemeToDom]);
+    applyThemeToDom(resolvedTheme, uiMode);
+  }, [applyThemeToDom, uiMode]);
 
   useLayoutEffect(() => {
-    applyThemeToDom('light', 'varom');
+    const resolvedTheme = uiMode === 'old' ? 'dark' : 'light';
+    applyThemeToDom(resolvedTheme, uiMode);
   }, [theme, uiMode, applyThemeToDom]);
 
   // Real Firebase Auth Listener + Atomic Initial Boot & Device Resolution
@@ -989,12 +1236,14 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (active && name) setRecognizedDeviceName(name);
     }).catch(() => {});
 
-    const applyResolvedMode = (_mode: UiExperienceMode) => {
+    const applyResolvedMode = (mode: UiExperienceMode) => {
+      const resolvedMode: UiExperienceMode = mode === 'old' ? 'old' : 'varom';
+      const resolvedTheme = resolvedMode === 'old' ? 'dark' : 'light';
       hasCompletedSessionIntroRef.current = true;
-      setUiModeState('varom');
+      setUiModeState(resolvedMode);
       setOnboardingRequired(false);
-      setThemeState('light');
-      applyThemeToDom('light', 'varom');
+      setThemeState(resolvedTheme);
+      applyThemeToDom(resolvedTheme, resolvedMode);
     };
 
     const resolveFallbackWithoutUser = () => {
@@ -1195,10 +1444,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsSignInDeferred(true);
     setAuthError(null);
 
-    setUiModeState('varom');
-    setOnboardingRequired(false);
-    setThemeState('light');
-    applyThemeToDom('light', 'varom');
+    const cached = getCachedLockedUiMode();
+    const resolvedMode: UiExperienceMode = cached === 'old' ? 'old' : 'varom';
+    const resolvedTheme = resolvedMode === 'old' ? 'dark' : 'light';
+    setUiModeState(resolvedMode);
+    setOnboardingRequired(!cached);
+    setThemeState(resolvedTheme);
+    applyThemeToDom(resolvedTheme, resolvedMode);
 
     playSound('pop', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
@@ -1233,41 +1485,85 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [showToast]);
 
-  const completeOnboardingChoice = useCallback(
-    async (choice: UiExperienceMode) => {
-      const res = authUser
-        ? await lockPermanentUiDecision(authUser, choice)
-        : lockLocalUiDecisionDeferred(choice, recognizedDeviceName);
-      saveActiveUiOverride('varom', authUser?.uid);
-      hasCompletedSessionIntroRef.current = true;
-      setUiModeState('varom');
-      setOnboardingRequired(false);
-      setModeSwitchTransition(null);
+  const clearModeSwitchTransition = useCallback(() => {
+    if (modeSwitchTimerRef.current) {
+      window.clearTimeout(modeSwitchTimerRef.current);
+      modeSwitchTimerRef.current = null;
+    }
+    setModeSwitchRequiresContinue(false);
+    setModeSwitchTransition(null);
+  }, []);
+
+  const triggerModeSwitchIntro = useCallback(
+    (mode: UiExperienceMode, durationMs = 1350, requireContinue = false) => {
       if (modeSwitchTimerRef.current) {
         window.clearTimeout(modeSwitchTimerRef.current);
         modeSwitchTimerRef.current = null;
       }
-      setThemeState('light');
-      applyThemeToDom('light', 'varom');
+      setModeSwitchRequiresContinue(requireContinue);
+      setModeSwitchTransition(mode);
+      if (!requireContinue && durationMs > 0) {
+        modeSwitchTimerRef.current = window.setTimeout(() => {
+          setModeSwitchRequiresContinue(false);
+          setModeSwitchTransition(null);
+          modeSwitchTimerRef.current = null;
+        }, durationMs);
+      }
+    },
+    []
+  );
+
+  const completeOnboardingChoice = useCallback(
+    async (choice: UiExperienceMode) => {
+      const normalizedChoice: UiExperienceMode = choice === 'old' ? 'old' : 'varom';
+      saveActiveUiOverride(normalizedChoice, authUser?.uid);
+      const res = authUser
+        ? await lockPermanentUiDecision(authUser, normalizedChoice)
+        : lockLocalUiDecisionDeferred(normalizedChoice, recognizedDeviceName);
+      const finalMode: UiExperienceMode =
+        res?.uiMode === 'old' ? 'old' : normalizedChoice;
+      const finalTheme = finalMode === 'old' ? 'dark' : 'light';
+      saveActiveUiOverride(finalMode, authUser?.uid);
+      hasCompletedSessionIntroRef.current = true;
+      setUiModeState(finalMode);
+      setOnboardingRequired(false);
+      setThemeState(finalTheme);
+      applyThemeToDom(finalTheme, finalMode);
+      triggerModeSwitchIntro(finalMode, 0, true);
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
-      showToast('Locked & Entered Light Solid UI', 'success');
+      showToast(
+        finalMode === 'old' ? 'Griffin OS selected' : 'Clean UI selected',
+        'success'
+      );
     },
-    [authUser, recognizedDeviceName, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
+    [authUser, recognizedDeviceName, applyThemeToDom, triggerModeSwitchIntro, soundEnabled, hapticsEnabled, showToast]
   );
 
   const switchUiMode = useCallback(
-    (_mode: UiExperienceMode) => {
-      saveActiveUiOverride('varom', authUser?.uid);
-      setUiModeState('varom');
+    (mode: UiExperienceMode) => {
+      const normalizedMode: UiExperienceMode = mode === 'old' ? 'old' : 'varom';
+      const nextTheme = normalizedMode === 'old' ? 'dark' : 'light';
+      saveActiveUiOverride(normalizedMode, authUser?.uid);
+      hasCompletedSessionIntroRef.current = true;
+      setUiModeState(normalizedMode);
       setOnboardingRequired(false);
-      setThemeState('light');
-      applyThemeToDom('light', 'varom');
+      setThemeState(nextTheme);
+      applyThemeToDom(nextTheme, normalizedMode);
+      triggerModeSwitchIntro(normalizedMode, 1450, false);
+      if (authUser) {
+        void lockPermanentUiDecision(authUser, normalizedMode).catch(() => {});
+      } else {
+        lockLocalUiDecisionDeferred(normalizedMode, recognizedDeviceName);
+      }
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
-      showToast('Switched to Light Solid UI', 'success');
+      showToast(
+        normalizedMode === 'old' ? 'Switched to Griffin OS' : 'Switched to Clean UI',
+        'success'
+      );
     },
-    [authUser?.uid, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
+    [authUser, recognizedDeviceName, applyThemeToDom, triggerModeSwitchIntro, soundEnabled, hapticsEnabled, showToast]
   );
 
   // Instant content availability: Pre-warm RAM cache & load high-performance IndexedDB cache in background at startup
@@ -1301,7 +1597,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return initial.length === 0;
   });
   const autoSyncedIdsRef = useRef<Set<string>>(new Set());
+  const inFlightUploadIdsRef = useRef<Set<string>>(new Set());
+  const inFlightMaterialKeysRef = useRef<Set<string>>(new Set());
+  const inFlightDeleteIdsRef = useRef<Set<string>>(new Set());
+  const autoPurgedIdsRef = useRef<Set<string>>(new Set());
   const lastMaterialsSigRef = useRef<string>('');
+  const lastServerIndexSigRef = useRef<string>('');
 
   const applyThemeToDomRef = useRef(applyThemeToDom);
   applyThemeToDomRef.current = applyThemeToDom;
@@ -1310,13 +1611,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
 
-  // Mount-once stable Firestore listeners for Admin remote restart/reset commands.
-  // Isolated from heartbeat state so UI mode or profile updates never churn Firestore watch targets.
+  // Mount-once stable Firestore listener for Admin global restart command + boot cleanup
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let active = true;
 
-    // Automatically purge stale pre-Epoch devices, IndexedDB DP cache & access keys once on startup
     if (!didBootPurgeRef.current) {
       didBootPurgeRef.current = true;
       if (DID_EPOCH_RESET_ON_BOOT) {
@@ -1327,29 +1626,18 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const unsubGlobalRestart = subscribeToGlobalDeviceRestart((triggeredAt, triggeredBy) => {
       if (!active) return;
-      void removeOwnLiveSessionDoc();
+      if (isAdminRef.current || isPrimaryAdminAuthenticated()) {
+        setEntryRestartAckTs(triggeredAt);
+        try {
+          localStorage.setItem('sapro_last_global_restart_ts_v5', String(triggeredAt));
+        } catch {}
+        return;
+      }
+      setEntryRestartAckTs(triggeredAt);
+      void removeOwnLiveSessionDoc(authUser?.uid);
       clearLocalStateForFullDeviceRestart(triggeredAt);
       clearAllLocalKeyActivations();
       void signOutGoogleAccount().catch(() => {});
-      setActivePreviewMaterial(null);
-      setSelectedSubjectId(null);
-      setSelectedSubFolderId(null);
-      setSearchQuery('');
-      setIsSignInDeferred(false);
-      setOnboardingRequired(true);
-      showToastRef.current(
-        `App updated & restarting device${triggeredBy ? ` (${triggeredBy})` : ''}...`,
-        'info'
-      );
-      window.setTimeout(() => {
-        window.location.reload();
-      }, 450);
-    });
-
-    const unsubRemoteReset = subscribeToOwnLiveSessionReset((resetRequestedAt, resetBy) => {
-      if (!active) return;
-      clearLocalUiAndTempStateOnRemoteReset(resetRequestedAt);
-      clearAllLocalKeyActivations();
       setActivePreviewMaterial(null);
       setSelectedSubjectId(null);
       setSelectedSubFolderId(null);
@@ -1359,35 +1647,72 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       applyThemeToDomRef.current('light', 'varom');
       setIsSignInDeferred(false);
       setOnboardingRequired(true);
-
-      try {
-        window.dispatchEvent(
-          new CustomEvent('study-alpha-remote-reset', { detail: { resetRequestedAt, resetBy } })
-        );
-      } catch {}
-
-      showToastRef.current(`Reset to starting screen${resetBy ? ` by ${resetBy}` : ''}`, 'info');
-      playSound('pop', soundEnabledRef.current);
+      showToastRef.current(
+        `App entry restarted${triggeredBy ? ` (${triggeredBy})` : ''} — start fresh.`,
+        'info'
+      );
     });
 
     return () => {
       active = false;
       unsubGlobalRestart();
-      unsubRemoteReset();
     };
-  }, []);
+  }, [authUser?.uid]);
 
-  // Live session heartbeat publisher (writes only; decoupled from onSnapshot listeners)
+  // Verified per-user listener for Admin-triggered "Reset to Start" on this user's own session doc
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (!authUser?.uid || !authUser?.emailVerified) return;
+    let active = true;
+
+    const unsubRemoteReset = subscribeToOwnLiveSessionReset(
+      authUser.uid,
+      (resetRequestedAt, resetBy) => {
+        if (!active) return;
+        if (isAdminRef.current || isPrimaryAdminAuthenticated()) {
+          return;
+        }
+        clearLocalUiAndTempStateOnRemoteReset(resetRequestedAt);
+        clearAllLocalKeyActivations();
+        setActivePreviewMaterial(null);
+        setSelectedSubjectId(null);
+        setSelectedSubFolderId(null);
+        setSearchQuery('');
+        setUiModeState('varom');
+        setThemeState('light');
+        applyThemeToDomRef.current('light', 'varom');
+        setIsSignInDeferred(false);
+        setOnboardingRequired(true);
+
+        try {
+          window.dispatchEvent(
+            new CustomEvent('study-alpha-remote-reset', { detail: { resetRequestedAt, resetBy } })
+          );
+        } catch {}
+
+        showToastRef.current(`Reset to starting screen${resetBy ? ` by ${resetBy}` : ''}`, 'info');
+        playSound('pop', soundEnabledRef.current);
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubRemoteReset();
+    };
+  }, [authUser?.uid, authUser?.emailVerified]);
+
+  // Live session heartbeat publisher (requires verified Firebase Auth; deduplicated writes)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!authUser?.uid || !authUser?.emailVerified) return;
     let active = true;
 
     const pushHeartbeat = (isOnline: boolean) => {
       if (!active) return;
       upsertLiveSessionHeartbeat({
-        uid: authUser?.uid || null,
-        email: authUser?.email || null,
-        displayName: authUser?.displayName || null,
+        uid: authUser.uid,
+        email: authUser.email || null,
+        displayName: authUser.displayName || null,
         deviceName: recognizedDeviceName || 'Smart Device',
         uiMode: onboardingRequired ? 'pending' : uiMode,
         isActive: isOnline
@@ -1397,7 +1722,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pushHeartbeat(true);
     const heartbeatTimer = window.setInterval(() => {
       pushHeartbeat(document.visibilityState !== 'hidden');
-    }, 25000);
+    }, 45000);
 
     const handleVisibility = () => {
       pushHeartbeat(document.visibilityState !== 'hidden');
@@ -1416,6 +1741,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [
     authUser?.uid,
+    authUser?.emailVerified,
     authUser?.email,
     authUser?.displayName,
     recognizedDeviceName,
@@ -1423,7 +1749,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     onboardingRequired
   ]);
 
-  // Real-time Firestore sync across ALL devices and BOTH UI modes (Old UI & Varom UI share 100% identical data)
+  // Real-time Single-Database Firestore Sync (studyMaterials is the authoritative catalog source)
   useEffect(() => {
     let active = true;
 
@@ -1436,19 +1762,22 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const { type, payload } = ev.data || {};
           if (type === 'MATERIALS_SYNC' && Array.isArray(payload)) {
             setMaterials((curr) => {
-              const merged = mergeMaterials(payload, curr);
+              const merged = mergeMaterials(payload, curr, { authoritativeServer: true });
               const sig = getMaterialsSignature(merged);
               if (sig === lastMaterialsSigRef.current) return curr;
               lastMaterialsSigRef.current = sig;
-              saveVault(merged);
+              saveVault(merged, true);
               return merged;
             });
           } else if (type === 'MATERIAL_DELETED' && typeof payload === 'string') {
+            inFlightDeleteIdsRef.current.add(payload);
+            addManuallyDeletedId(payload);
             addDeletedId(payload);
+            setActivePreviewMaterial((curr) => (curr?.id === payload ? null : curr));
             setMaterials((curr) => {
               const filtered = curr.filter((m) => m.id !== payload);
               lastMaterialsSigRef.current = getMaterialsSignature(filtered);
-              saveVault(filtered);
+              saveVault(filtered, true);
               return filtered;
             });
           }
@@ -1464,21 +1793,31 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       snap.docChanges().forEach((change: any) => {
         const docId = change.doc.id;
-        if (change.type === 'removed' && !isManualCollection) {
-          if (!manualDeleted.has(docId) && localDeleted.has(docId)) {
-            localDeleted.delete(docId);
-            changed = true;
+        const origRaw = change.doc.data()?.originalId;
+        const origId = typeof origRaw === 'string' && origRaw.trim() ? origRaw.trim() : '';
+        const targetIds = origId && origId !== docId ? [docId, origId] : [docId];
+
+        if (change.type === 'removed') {
+          for (const tid of targetIds) {
+            if (isManualCollection && manualDeleted.has(tid)) {
+              manualDeleted.delete(tid);
+              changed = true;
+            }
+            if (!manualDeleted.has(tid) && localDeleted.has(tid)) {
+              localDeleted.delete(tid);
+              changed = true;
+            }
           }
         } else {
-          if (!localDeleted.has(docId)) {
-            localDeleted.add(docId);
-            changed = true;
-          }
-          if (isManualCollection && !manualDeleted.has(docId)) {
-            manualDeleted.add(docId);
-            try {
-              localStorage.setItem(MANUALLY_DELETED_KEY, JSON.stringify(Array.from(manualDeleted)));
-            } catch {}
+          for (const tid of targetIds) {
+            if (!localDeleted.has(tid)) {
+              localDeleted.add(tid);
+              changed = true;
+            }
+            if (isManualCollection && !manualDeleted.has(tid)) {
+              manualDeleted.add(tid);
+              changed = true;
+            }
           }
         }
       });
@@ -1486,122 +1825,123 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (changed) {
         try {
           localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(localDeleted)));
+          localStorage.setItem(MANUALLY_DELETED_KEY, JSON.stringify(Array.from(manualDeleted)));
         } catch {}
+        extraPagedMaterialsRef.current = extraPagedMaterialsRef.current.filter(
+          (m) => !localDeleted.has(m.id) && !manualDeleted.has(m.id)
+        );
+        invalidateDirectoryTreeCaches();
         setMaterials((curr) => {
-          const filtered = curr.filter((m) => !localDeleted.has(m.id));
+          const filtered = curr.filter((m) => !localDeleted.has(m.id) && !manualDeleted.has(m.id));
           lastMaterialsSigRef.current = getMaterialsSignature(filtered);
-          saveVault(filtered);
+          saveVault(filtered, true);
           return filtered;
         });
       }
     };
 
-    const unsubDeleted = onSnapshot(
-      query(collection(db, 'deletedMaterials'), limit(250)),
-      (snap) => syncDeletedSnapshot(snap, false),
-      () => {}
-    );
+    const MATERIALS_PAGE_SIZE = 250;
 
     const unsubManualDeleted = onSnapshot(
-      query(collection(db, 'manuallyDeletedMaterials'), limit(250)),
+      query(
+        collection(db, 'manuallyDeletedMaterials'),
+        orderBy('manuallyDeletedAt', 'desc'),
+        limit(250)
+      ),
       (snap) => syncDeletedSnapshot(snap, true),
       () => {}
     );
-
-    // Clear stale automatic-deletion locks that are not developer manual deletions so real cloud docs never vanish
-    try {
-      const manualDeletedSet = getManuallyDeletedIds();
-      const autoDeletedSet = getDeletedIds();
-      let cleanedAutoLocks = false;
-      autoDeletedSet.forEach((id) => {
-        if (!manualDeletedSet.has(id)) {
-          autoDeletedSet.delete(id);
-          cleanedAutoLocks = true;
-        }
-      });
-      if (cleanedAutoLocks) {
-        localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(autoDeletedSet)));
-      }
-    } catch {}
 
     const syncSafetyTimer = window.setTimeout(() => {
       if (active) setIsCatalogSyncing(false);
     }, 700);
 
-    let vaultFallbackRequested = false;
-
     const handleCollectionSnapshot = (snap: any) => {
       if (!active) return;
+      const isFromCache = Boolean(snap.metadata?.fromCache);
       setIsFirebaseConnected(true);
       setIsCatalogSyncing(false);
+
+      if (snap.docs && snap.docs.length > 0) {
+        if (extraPagedMaterialsRef.current.length === 0) {
+          lastMaterialCursorRef.current = snap.docs[snap.docs.length - 1];
+        }
+        setHasMoreMaterials(snap.docs.length >= MATERIALS_PAGE_SIZE);
+      } else {
+        setHasMoreMaterials(false);
+      }
 
       const deleted = getDeletedIds();
       const manualDeleted = getManuallyDeletedIds();
       const incoming: StudyMaterial[] = [];
-      const cloudIds = new Set<string>();
 
       snap.forEach((d: any) => {
         const rawData = { ...(d.data() as any), id: d.id } as StudyMaterial;
         if (!isAllowedUserDriveMaterial(rawData)) {
-          // Purge any pre-seeded dummy or mock item from Firestore automatically
-          deleteDoc(doc(db, 'studyMaterials', d.id)).catch(() => {});
-          deleteDoc(doc(db, 'permanentCloudVault', d.id)).catch(() => {});
           return;
         }
-        cloudIds.add(d.id);
-        if (!deleted.has(d.id) && !manualDeleted.has(d.id)) {
+        if (manualDeleted.has(d.id) || inFlightDeleteIdsRef.current.has(d.id)) {
+          return;
+        }
+        if (!deleted.has(d.id)) {
           incoming.push(rawData);
         }
       });
 
-      setMaterials((curr) => {
-        const aliveCurr = curr.filter((m) => !deleted.has(m.id) && !manualDeleted.has(m.id));
-        const merged = mergeMaterials(incoming, aliveCurr);
-        const sig = getMaterialsSignature(merged);
-        if (sig === lastMaterialsSigRef.current) return curr;
-        lastMaterialsSigRef.current = sig;
-        saveVault(merged);
-        return merged;
-      });
+      if (isFromCache && incoming.length === 0) {
+        return;
+      }
 
-      // Automatic background cloud backfill: push any local vault materials not yet in Firestore
-      const localVault = getStoredVault().filter(
+      const incomingIds = new Set(incoming.map((m) => m.id));
+      const extraRemaining = extraPagedMaterialsRef.current.filter(
         (m) =>
           m &&
           m.id &&
+          !incomingIds.has(m.id) &&
           !deleted.has(m.id) &&
           !manualDeleted.has(m.id) &&
-          !cloudIds.has(m.id) &&
-          !autoSyncedIdsRef.current.has(m.id) &&
-          !(m.driveUrl || '').startsWith('blob:')
+          !inFlightDeleteIdsRef.current.has(m.id) &&
+          isAllowedUserDriveMaterial(m)
       );
 
-      if (localVault.length > 0 && !snap.metadata?.fromCache) {
-        localVault.slice(0, 20).forEach((mat) => {
-          autoSyncedIdsRef.current.add(mat.id);
-          const cleanMat = sanitizeMaterialForFirestore(mat);
-          setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {
-            autoSyncedIdsRef.current.delete(mat.id);
-          });
-          setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
+      setMaterials((curr) => {
+        const inFlightLocal = curr.filter(
+          (m) =>
+            m &&
+            m.id &&
+            inFlightUploadIdsRef.current.has(m.id) &&
+            !deleted.has(m.id) &&
+            !manualDeleted.has(m.id) &&
+            !inFlightDeleteIdsRef.current.has(m.id)
+        );
+        const merged = mergeMaterials([...incoming, ...extraRemaining], inFlightLocal, {
+          authoritativeServer: !isFromCache
         });
-      }
+        const sig = getMaterialsSignature(merged);
+        if (!isFromCache && sig !== lastServerIndexSigRef.current && !isStaticOnlyHostingOrigin()) {
+          lastServerIndexSigRef.current = sig;
+          const compactForServer = merged.slice(0, 1500).map((m) => toCompactDedupeRecord(m));
+          void fetchApiWithFallback('/api/materials/sync-index', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: compactForServer, replace: extraRemaining.length === 0 })
+          }).catch(() => {});
+        }
+        if (sig === lastMaterialsSigRef.current) return curr;
+        lastMaterialsSigRef.current = sig;
+        saveVault(merged, true);
+        return merged;
+      });
     };
 
     const unsubMaterials = onSnapshot(
-      query(collection(db, 'studyMaterials'), limit(600)),
+      query(
+        collection(db, 'studyMaterials'),
+        orderBy('createdAt', 'desc'),
+        limit(MATERIALS_PAGE_SIZE)
+      ),
       (snap) => {
         handleCollectionSnapshot(snap);
-        if (snap.empty && !vaultFallbackRequested && active) {
-          vaultFallbackRequested = true;
-          getDocs(query(collection(db, 'permanentCloudVault'), limit(400)))
-            .then((vaultSnap) => {
-              if (active && !vaultSnap.empty) {
-                handleCollectionSnapshot(vaultSnap);
-              }
-            })
-            .catch(() => {});
-        }
       },
       (err) => {
         setIsCatalogSyncing(false);
@@ -1613,73 +1953,39 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     );
 
+    // Only Admin accounts should strip legacy shadow fields from liveMaterialsConfig/current
     const liveConfigDocRef = doc(db, 'liveMaterialsConfig', 'current');
     const unsubLiveConfig = onSnapshot(
       liveConfigDocRef,
       (docSnap) => {
-        if (!active || !docSnap.exists()) return;
+        if (!active || !docSnap.exists() || docSnap.metadata?.fromCache) return;
+        if (!isPrimaryAdminAuthenticated()) return;
         const data = docSnap.data();
-        const deleted = getDeletedIds();
-        const manualDeleted = getManuallyDeletedIds();
-        const extraItems: StudyMaterial[] = [];
-        if (
-          data?.lastAdded &&
-          data.lastAdded.id &&
-          !deleted.has(data.lastAdded.id) &&
-          !manualDeleted.has(data.lastAdded.id)
-        ) {
-          extraItems.push(data.lastAdded as StudyMaterial);
-        }
-        if (Array.isArray(data?.materials)) {
-          data.materials.forEach((m: StudyMaterial) => {
-            if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id)) {
-              extraItems.push(m);
-            }
-          });
-        }
-        if (extraItems.length > 0) {
-          setMaterials((curr) => {
-            const merged = mergeMaterials(extraItems, curr);
-            const sig = getMaterialsSignature(merged);
-            if (sig === lastMaterialsSigRef.current) return curr;
-            lastMaterialsSigRef.current = sig;
-            saveVault(merged);
-            return merged;
-          });
+        if (data?.lastAdded !== undefined || data?.materials !== undefined) {
+          updateDoc(liveConfigDocRef, {
+            lastAdded: deleteField(),
+            materials: deleteField()
+          }).catch(() => {});
         }
       },
       () => {}
     );
 
-    const handleOnlineSync = () => {
-      if (!active) return;
-      const deleted = getDeletedIds();
-      const manualDeleted = getManuallyDeletedIds();
-      const vault = getStoredVault().filter(
-        (m) => m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && !(m.driveUrl || '').startsWith('blob:')
-      );
-      vault.slice(0, 25).forEach((mat) => {
-        const cleanMat = sanitizeMaterialForFirestore(mat);
-        setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
-        setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
-      });
-    };
-
     const handleStorageEvent = (e: StorageEvent) => {
       if (!active) return;
-      if (e.key === PERMANENT_VAULT_KEY || e.key === SYNCED_MATERIALS_KEY) {
+      if (e.key === DELETED_IDS_KEY || e.key === MANUALLY_DELETED_KEY) {
+        const deleted = getDeletedIds();
+        const manualDeleted = getManuallyDeletedIds();
         setMaterials((curr) => {
-          const merged = mergeMaterials(getStoredVault(), curr);
-          const sig = getMaterialsSignature(merged);
-          if (sig === lastMaterialsSigRef.current) return curr;
-          lastMaterialsSigRef.current = sig;
-          return merged;
+          const filtered = curr.filter((m) => !deleted.has(m.id) && !manualDeleted.has(m.id));
+          lastMaterialsSigRef.current = getMaterialsSignature(filtered);
+          saveVault(filtered, true);
+          return filtered;
         });
       }
     };
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', handleOnlineSync);
       window.addEventListener('storage', handleStorageEvent);
     }
 
@@ -1692,31 +1998,83 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } catch {}
       }
       if (typeof window !== 'undefined') {
-        window.removeEventListener('online', handleOnlineSync);
         window.removeEventListener('storage', handleStorageEvent);
       }
-      unsubDeleted();
       unsubManualDeleted();
       unsubMaterials();
       unsubLiveConfig();
     };
   }, [authUser?.uid]);
 
-  // Admin PIN verification (active session only — never permanently remembered on device)
+  const loadMoreMaterials = useCallback(async () => {
+    if (isLoadingMoreMaterials || !hasMoreMaterials || !lastMaterialCursorRef.current) {
+      return;
+    }
+    setIsLoadingMoreMaterials(true);
+    try {
+      const PAGE_SIZE = 250;
+      const snap = await getDocs(
+        query(
+          collection(db, 'studyMaterials'),
+          orderBy('createdAt', 'desc'),
+          startAfter(lastMaterialCursorRef.current),
+          limit(PAGE_SIZE)
+        )
+      );
+      if (snap.empty) {
+        setHasMoreMaterials(false);
+        return;
+      }
+
+      lastMaterialCursorRef.current = snap.docs[snap.docs.length - 1];
+      setHasMoreMaterials(snap.docs.length >= PAGE_SIZE);
+
+      const deleted = getDeletedIds();
+      const manualDeleted = getManuallyDeletedIds();
+      const pageItems: StudyMaterial[] = [];
+      snap.forEach((d) => {
+        const item = { ...(d.data() as any), id: d.id } as StudyMaterial;
+        if (
+          !deleted.has(d.id) &&
+          !manualDeleted.has(d.id) &&
+          isAllowedUserDriveMaterial(item)
+        ) {
+          pageItems.push(item);
+        }
+      });
+
+      if (pageItems.length > 0) {
+        const seenExtra = new Set(extraPagedMaterialsRef.current.map((m) => m.id));
+        for (const item of pageItems) {
+          if (!seenExtra.has(item.id)) {
+            extraPagedMaterialsRef.current.push(item);
+          }
+        }
+        setMaterials((curr) => {
+          const merged = mergeMaterials([...curr, ...pageItems], [], {
+            authoritativeServer: true
+          });
+          lastMaterialsSigRef.current = getMaterialsSignature(merged);
+          saveVault(merged, true);
+          return merged;
+        });
+      }
+    } catch (err) {
+      console.warn('loadMoreMaterials error:', err);
+    } finally {
+      setIsLoadingMoreMaterials(false);
+    }
+  }, [hasMoreMaterials, isLoadingMoreMaterials]);
+
+  // Admin Portal password verification (supports custom cloud-synced developer password or default codes)
   const unlockAdminWithPin = useCallback(async (pin: string) => {
-    const cleanPin = pin.trim().toUpperCase();
-    if (
-      cleanPin === 'ADMIN1065' ||
-      cleanPin === 'DSLEGEND1065' ||
-      cleanPin === '8249953796' ||
-      cleanPin === '691469' ||
-      cleanPin === 'ADMIN-SUPER-ACCESS-8249953796'
-    ) {
+    const res = await verifyAdminPortalPassword(pin);
+    if (res.success) {
       clearLegacyAdminDeviceClaim();
       setIsAdmin(true);
       return { success: true };
     }
-    return { success: false, message: 'Invalid verification code. Access denied.' };
+    return { success: false, message: res.message || 'Invalid verification code. Access denied.' };
   }, []);
 
   const logoutAdmin = useCallback(() => {
@@ -1725,12 +2083,18 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     showToast('Logged out of Admin Portal', 'info');
   }, [showToast]);
 
-  // Create Material
+  // Create Material (Single authoritative studyMaterials collection + strict client/server dedupe)
   const createStudyMaterial = useCallback(
     async (
       matData: Omit<StudyMaterial, 'id' | 'createdAt'>,
       options?: { silent?: boolean }
     ) => {
+      if (!isPrimaryAdminAuthenticated()) {
+        const msg = 'Admin Portal access required to publish lessons.';
+        if (!options?.silent) showToast(msg, 'error');
+        throw new Error(msg);
+      }
+
       const cleanSub = (matData.subFolderId || '').trim().toLowerCase();
       const sanitizedDriveUrl = matData.driveUrl ? sanitizeInputUrl(matData.driveUrl) : undefined;
       const sanitizedPdfUrl = matData.pdfUrl ? sanitizeInputUrl(matData.pdfUrl) : undefined;
@@ -1768,116 +2132,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ? getAutoLectureThumbnail(primaryMediaUrl) || getYouTubeThumbnail(primaryMediaUrl, 'hq')
         : undefined;
       const nowIso = new Date().toISOString();
-      const newMat: StudyMaterial = sanitizeMaterialForFirestore({
-        ...matData,
-        subFolderId: sub,
-        type,
-        driveUrl: sanitizedDriveUrl || matData.driveUrl,
-        pdfUrl: sanitizedPdfUrl || (!isPhoto ? sanitizedDriveUrl || matData.driveUrl : undefined),
-        size: isYouTube && (!matData.size || matData.size === 'PDF') ? 'YouTube Video' : matData.size,
-        thumbnailUrl: matData.thumbnailUrl || autoThumb || undefined,
-        id: `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        createdAt: nowIso,
-        updatedAt: nowIso
-      });
-
-      autoSyncedIdsRef.current.add(newMat.id);
-
-      setMaterials((curr) => {
-        const next = [newMat, ...curr.filter((m) => m.id !== newMat.id)];
-        lastMaterialsSigRef.current = getMaterialsSignature(next);
-        saveVault(next);
-        try {
-          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-            const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
-            bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
-            bc.close();
-          }
-        } catch {}
-        return next;
-      });
-
-      try {
-        await setDoc(doc(db, 'studyMaterials', newMat.id), newMat, { merge: true });
-        await setDoc(doc(db, 'permanentCloudVault', newMat.id), newMat, { merge: true }).catch(() => {});
-        // Keep liveMaterialsConfig lightweight (strip large base64 thumbnailUrl so config doc stays tiny)
-        const lightLastAdded = cleanObject({
-          ...newMat,
-          thumbnailUrl:
-            newMat.thumbnailUrl && !newMat.thumbnailUrl.startsWith('data:')
-              ? newMat.thumbnailUrl
-              : undefined
-        });
-        await setDoc(
-          doc(db, 'liveMaterialsConfig', 'current'),
-          cleanObject({
-            lastAdded: lightLastAdded,
-            materialsCount: materials.length + 1,
-            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-            updatedAt: nowIso
-          }),
-          { merge: true }
-        ).catch(() => {});
-        setIsFirebaseConnected(true);
-        if (!options?.silent) {
-          showToast(`Material "${newMat.title}" broadcasted live to all devices!`, 'success');
-          playSound('success', soundEnabled);
-          triggerHaptic('success', hapticsEnabled);
-        }
-      } catch (err) {
-        console.warn('Broadcasting notice (stored locally):', err);
-        autoSyncedIdsRef.current.delete(newMat.id);
-        if (!options?.silent) {
-          showToast('Saved locally in vault; Cloud sync will resume online.', 'info');
-        }
-      }
-    },
-    [materials.length, showToast, soundEnabled, hapticsEnabled]
-  );
-
-  // Bulk Create Materials (atomic batch insert + live cloud sync)
-  const bulkCreateStudyMaterials = useCallback(
-    async (items: Array<Omit<StudyMaterial, 'id' | 'createdAt'>>) => {
-      if (!Array.isArray(items) || items.length === 0) {
-        return { success: false, count: 0, syncedCloud: false };
-      }
-
-      const baseTime = Date.now();
-      const createdList: StudyMaterial[] = items.map((matData, idx) => {
-        const cleanSub = (matData.subFolderId || '').trim().toLowerCase();
-        const sanitizedDriveUrl = matData.driveUrl ? sanitizeInputUrl(matData.driveUrl) : undefined;
-        const sanitizedPdfUrl = matData.pdfUrl ? sanitizeInputUrl(matData.pdfUrl) : undefined;
-        const primaryMediaUrl = sanitizedDriveUrl || sanitizedPdfUrl || '';
-        const isPhoto = cleanSub === 'photos' || matData.type === 'photo';
-        const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryMediaUrl));
-        const isLectureSub =
-          !isPhoto &&
-          (cleanSub === 'lecture' ||
-            cleanSub === 'corn' ||
-            cleanSub === 'leaks' ||
-            (matData.subjectId || '').trim().toLowerCase() === 'marathon');
-
-        const sub = cleanSub || matData.subFolderId || (isPhoto ? 'photos' : isYouTube ? 'lecture' : 'notes');
-        const type = isPhoto
-          ? 'photo'
-          : isYouTube
-          ? 'video'
-          : isLectureSub
-          ? matData.type === 'pdf'
-            ? 'pdf'
-            : 'video'
-          : ['notes', 'acp', 'module'].includes(sub || '')
-          ? 'notes'
-          : ['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')
-          ? 'questions'
-          : matData.type || 'notes';
-
-        const autoThumb = !isPhoto
-          ? getAutoLectureThumbnail(primaryMediaUrl) || getYouTubeThumbnail(primaryMediaUrl, 'hq')
-          : undefined;
-        const itemIso = new Date(baseTime + idx).toISOString();
-
-        return sanitizeMaterialForFirestore({
+      const newMat: StudyMaterial = sanitizeMaterialForFirestore(
+        {
           ...matData,
           subFolderId: sub,
           type,
@@ -1885,85 +2141,459 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           pdfUrl: sanitizedPdfUrl || (!isPhoto ? sanitizedDriveUrl || matData.driveUrl : undefined),
           size: isYouTube && (!matData.size || matData.size === 'PDF') ? 'YouTube Video' : matData.size,
           thumbnailUrl: matData.thumbnailUrl || autoThumb || undefined,
-          id: `mat_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
-          createdAt: itemIso,
-          updatedAt: itemIso
+          id: `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        },
+        rawCustomFoldersSnapshotRef.current ?? customFolders
+      );
+
+      if (!isAllowedUserDriveMaterial(newMat)) {
+        const errMsg = 'Blocked invalid or placeholder link. Only genuine study links/files can be published.';
+        if (!options?.silent) showToast(errMsg, 'error');
+        throw new Error(errMsg);
+      }
+
+      const canonicalKeys = getMaterialCanonicalKeys(newMat);
+      const acquiredLocks: string[] = [];
+      if (canonicalKeys.bucketMediaKey) {
+        if (inFlightMaterialKeysRef.current.has(canonicalKeys.bucketMediaKey)) {
+          const msg = `Duplicate blocked: "${newMat.title}" is already being uploaded.`;
+          if (!options?.silent) showToast(msg, 'error');
+          throw new Error(msg);
+        }
+        acquiredLocks.push(canonicalKeys.bucketMediaKey);
+      }
+      if (canonicalKeys.bucketTitleKey) {
+        if (inFlightMaterialKeysRef.current.has(canonicalKeys.bucketTitleKey)) {
+          const msg = `Duplicate blocked: "${newMat.title}" is already being uploaded.`;
+          if (!options?.silent) showToast(msg, 'error');
+          throw new Error(msg);
+        }
+        acquiredLocks.push(canonicalKeys.bucketTitleKey);
+      }
+      for (const lockKey of acquiredLocks) {
+        inFlightMaterialKeysRef.current.add(lockKey);
+      }
+
+      let serverReservationId: string | undefined;
+      inFlightUploadIdsRef.current.add(newMat.id);
+      autoSyncedIdsRef.current.add(newMat.id);
+
+      try {
+        // 1. Check active local catalog
+        const localDup = findDuplicateMatch(newMat, materials);
+        if (localDup.isDuplicate) {
+          const msg = localDup.reason || `Duplicate blocked: "${newMat.title}" already exists.`;
+          if (!options?.silent) showToast(msg, 'error');
+          throw new Error(msg);
+        }
+
+        // 2. Check authoritative Firestore catalog snapshot so runtime duplicates across devices are caught
+        try {
+          const deleted = getDeletedIds();
+          const manualDeleted = getManuallyDeletedIds();
+          const cloudSnap = await getDocs(
+            query(collection(db, 'studyMaterials'), orderBy('createdAt', 'desc'), limit(400))
+          );
+          const cloudExisting: StudyMaterial[] = [];
+          cloudSnap.forEach((d) => {
+            if (!deleted.has(d.id) && !manualDeleted.has(d.id)) {
+              cloudExisting.push({ ...(d.data() as any), id: d.id } as StudyMaterial);
+            }
+          });
+          const cloudDup = findDuplicateMatch(newMat, cloudExisting);
+          if (cloudDup.isDuplicate) {
+            const msg = cloudDup.reason || `Duplicate blocked: "${newMat.title}" already exists in cloud.`;
+            if (!options?.silent) showToast(msg, 'error');
+            throw new Error(msg);
+          }
+        } catch (dupOrNetErr: any) {
+          if (dupOrNetErr instanceof Error && /Duplicate blocked|already exists/i.test(dupOrNetErr.message)) {
+            throw dupOrNetErr;
+          }
+        }
+
+        // 3. Server-side validation & atomic concurrent lock reservation
+        if (!isStaticOnlyHostingOrigin()) {
+          const compactExisting = materials.slice(0, 1200).map((m) => toCompactDedupeRecord(m));
+          try {
+            const resp = await fetchApiWithFallback(
+              '/api/materials/validate',
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  candidate: toCompactDedupeRecord(newMat),
+                  existingItems: compactExisting,
+                  reserve: true
+                })
+              },
+              { perOriginTimeoutMs: 5000 }
+            );
+            const ct = (resp.headers.get('content-type') || '').toLowerCase();
+            if (ct.includes('application/json')) {
+              const payload = (await resp.json().catch(() => ({}))) as {
+                ok?: boolean;
+                duplicate?: boolean;
+                reason?: string;
+                reservationId?: string;
+              };
+              if (resp.status === 409 || payload.duplicate || resp.status === 400) {
+                const msg = payload.reason || `Server duplicate check blocked "${newMat.title}".`;
+                if (!options?.silent) showToast(msg, 'error');
+                throw new Error(msg);
+              }
+              if (resp.ok && payload.reservationId) {
+                serverReservationId = payload.reservationId;
+              }
+            }
+          } catch (srvErr: any) {
+            if (srvErr instanceof Error && /Duplicate|blocked|already exists|Invalid/i.test(srvErr.message)) {
+              throw srvErr;
+            }
+            // Proceed using Firestore + local validation if static preview origin lacks backend
+          }
+        }
+
+        await setDoc(doc(db, 'studyMaterials', newMat.id), newMat, { merge: true });
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          cleanObject({
+            materialsCount: increment(1),
+            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+            updatedAt: nowIso
+          }),
+          { merge: true }
+        ).catch(() => {});
+
+        if (!isStaticOnlyHostingOrigin()) {
+          void fetchApiWithFallback('/api/materials/commit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              reservationId: serverReservationId,
+              item: toCompactDedupeRecord(newMat)
+            })
+          }).catch(() => {});
+        }
+
+        setMaterials((curr) => {
+          const next = deduplicateMaterialsList([newMat, ...curr.filter((m) => m.id !== newMat.id)]);
+          lastMaterialsSigRef.current = getMaterialsSignature(next);
+          saveVault(next, true);
+          try {
+            if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+              const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
+              bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
+              bc.close();
+            }
+          } catch {}
+          return next;
         });
-      });
+
+        setIsFirebaseConnected(true);
+        if (!options?.silent) {
+          showToast(`"${newMat.title}" is now live on all devices.`, 'success');
+          playSound('success', soundEnabled);
+          triggerHaptic('success', hapticsEnabled);
+        }
+      } catch (err: any) {
+        autoSyncedIdsRef.current.delete(newMat.id);
+        if (serverReservationId && !isStaticOnlyHostingOrigin()) {
+          void fetchApiWithFallback('/api/materials/commit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reservationId: serverReservationId })
+          }).catch(() => {});
+        }
+        const errCode = String(err?.code || '');
+        const isAlreadyNotified =
+          err instanceof Error && /Duplicate|already exists|Blocked invalid/i.test(err.message);
+        const msg =
+          errCode === 'permission-denied'
+            ? 'Cloud permission denied — please sign in to sync uploads to Firebase.'
+            : err?.message || 'Cloud upload failed. Check internet connection.';
+        if (!isAlreadyNotified) {
+          console.error('Firestore createStudyMaterial error:', err);
+          if (!options?.silent) {
+            showToast(msg, 'error');
+          }
+        }
+        throw new Error(msg);
+      } finally {
+        inFlightUploadIdsRef.current.delete(newMat.id);
+        for (const lockKey of acquiredLocks) {
+          inFlightMaterialKeysRef.current.delete(lockKey);
+        }
+      }
+    },
+    [customFolders, materials, showToast, soundEnabled, hapticsEnabled]
+  );
+
+  // Bulk Create Materials (atomic batch insert + client/server duplicate validation)
+  const bulkCreateStudyMaterials = useCallback(
+    async (items: Array<Omit<StudyMaterial, 'id' | 'createdAt'>>) => {
+      if (!isPrimaryAdminAuthenticated()) {
+        showToast('Admin Portal access required to import materials.', 'error');
+        return { success: false, count: 0, skippedDuplicates: 0, syncedCloud: false };
+      }
+
+      if (!Array.isArray(items) || items.length === 0) {
+        return { success: false, count: 0, skippedDuplicates: 0, syncedCloud: false };
+      }
+
+      const rawHint = rawCustomFoldersSnapshotRef.current ?? customFolders;
+      const baseTime = Date.now();
+      const normalizedList: StudyMaterial[] = items
+        .map((matData, idx) => {
+          const cleanSub = (matData.subFolderId || '').trim().toLowerCase();
+          const sanitizedDriveUrl = matData.driveUrl ? sanitizeInputUrl(matData.driveUrl) : undefined;
+          const sanitizedPdfUrl = matData.pdfUrl ? sanitizeInputUrl(matData.pdfUrl) : undefined;
+          const primaryMediaUrl = sanitizedDriveUrl || sanitizedPdfUrl || '';
+          const isPhoto = cleanSub === 'photos' || matData.type === 'photo';
+          const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryMediaUrl));
+          const isLectureSub =
+            !isPhoto &&
+            (cleanSub === 'lecture' ||
+              cleanSub === 'corn' ||
+              cleanSub === 'leaks' ||
+              (matData.subjectId || '').trim().toLowerCase() === 'marathon');
+
+          const sub = cleanSub || matData.subFolderId || (isPhoto ? 'photos' : isYouTube ? 'lecture' : 'notes');
+          const type = isPhoto
+            ? 'photo'
+            : isYouTube
+            ? 'video'
+            : isLectureSub
+            ? matData.type === 'pdf'
+              ? 'pdf'
+              : 'video'
+            : ['notes', 'acp', 'module'].includes(sub || '')
+            ? 'notes'
+            : ['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')
+            ? 'questions'
+            : matData.type || 'notes';
+
+          const autoThumb = !isPhoto
+            ? getAutoLectureThumbnail(primaryMediaUrl) || getYouTubeThumbnail(primaryMediaUrl, 'hq')
+            : undefined;
+          const itemIso = new Date(baseTime + idx).toISOString();
+
+          return sanitizeMaterialForFirestore(
+            {
+              ...matData,
+              subFolderId: sub,
+              type,
+              driveUrl: sanitizedDriveUrl || matData.driveUrl,
+              pdfUrl: sanitizedPdfUrl || (!isPhoto ? sanitizedDriveUrl || matData.driveUrl : undefined),
+              size: isYouTube && (!matData.size || matData.size === 'PDF') ? 'YouTube Video' : matData.size,
+              thumbnailUrl: matData.thumbnailUrl || autoThumb || undefined,
+              id: `mat_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+              createdAt: itemIso,
+              updatedAt: itemIso
+            },
+            rawHint
+          );
+        })
+        .filter((mat) => isAllowedUserDriveMaterial(mat));
+
+      if (normalizedList.length === 0) {
+        showToast('No valid real materials to import (dummy/placeholder links were blocked).', 'error');
+        return { success: false, count: 0, skippedDuplicates: 0, syncedCloud: false };
+      }
+
+      // Filter intra-batch duplicates and items already present in local + Firestore state
+      let existingCatalog: StudyMaterial[] = [...materials];
+      try {
+        const deleted = getDeletedIds();
+        const manualDeleted = getManuallyDeletedIds();
+        const cloudSnap = await getDocs(
+          query(collection(db, 'studyMaterials'), orderBy('createdAt', 'desc'), limit(400))
+        );
+        cloudSnap.forEach((d) => {
+          if (!deleted.has(d.id) && !manualDeleted.has(d.id)) {
+            existingCatalog.push({ ...(d.data() as any), id: d.id } as StudyMaterial);
+          }
+        });
+      } catch {}
+
+      let createdList: StudyMaterial[] = [];
+      let skippedDuplicates = 0;
+
+      for (const candidate of normalizedList) {
+        const dup = findDuplicateMatch(candidate, existingCatalog);
+        if (dup.isDuplicate) {
+          skippedDuplicates += 1;
+          continue;
+        }
+        existingCatalog.push(candidate);
+        createdList.push(candidate);
+      }
+
+      let serverReservationIds: string[] = [];
+      if (createdList.length > 0 && !isStaticOnlyHostingOrigin()) {
+        try {
+          const compactExisting = existingCatalog
+            .filter((item) => !createdList.some((c) => c.id === item.id))
+            .slice(0, 1200)
+            .map((m) => toCompactDedupeRecord(m));
+
+          const resp = await fetchApiWithFallback(
+            '/api/materials/validate-batch',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                candidates: createdList.map((m) => toCompactDedupeRecord(m)),
+                existingItems: compactExisting,
+                reserve: true
+              })
+            },
+            { perOriginTimeoutMs: 7000 }
+          );
+
+          if (resp.ok) {
+            const payload = (await resp.json().catch(() => ({}))) as {
+              ok?: boolean;
+              validItems?: Array<{ __batchIndex?: number }>;
+              duplicateCount?: number;
+              reservationIds?: string[];
+            };
+            if (Array.isArray(payload.validItems)) {
+              const validIndices = new Set(
+                payload.validItems
+                  .map((v) => v.__batchIndex)
+                  .filter((idx): idx is number => typeof idx === 'number')
+              );
+              const beforeLen = createdList.length;
+              createdList = createdList.filter((_, idx) => validIndices.has(idx));
+              skippedDuplicates += Math.max(0, beforeLen - createdList.length);
+            }
+            if (Array.isArray(payload.reservationIds)) {
+              serverReservationIds = payload.reservationIds;
+            }
+          }
+        } catch {
+          // Proceed with client/Firestore dedupe if backend unavailable on static host
+        }
+      }
+
+      if (createdList.length === 0) {
+        showToast(
+          skippedDuplicates > 0
+            ? `All ${skippedDuplicates} item(s) were skipped because they already exist.`
+            : 'No unique materials left to import.',
+          'info'
+        );
+        return { success: false, count: 0, skippedDuplicates, syncedCloud: false };
+      }
 
       for (const m of createdList) {
+        inFlightUploadIdsRef.current.add(m.id);
         autoSyncedIdsRef.current.add(m.id);
       }
 
-      const nextCountRef = { total: materials.length + createdList.length };
-      setMaterials((curr) => {
-        const existingIdSet = new Set(createdList.map((m) => m.id));
-        const next = [...createdList, ...curr.filter((m) => !existingIdSet.has(m.id))];
-        nextCountRef.total = next.length;
-        lastMaterialsSigRef.current = getMaterialsSignature(next);
-        saveVault(next);
-        try {
-          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-            const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
-            bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
-            bc.close();
-          }
-        } catch {}
-        return next;
-      });
-
-      let syncedCloud = false;
+      let syncedCount = 0;
       try {
         const CHUNK_SIZE = 150;
+        const nowIso = new Date().toISOString();
         for (let i = 0; i < createdList.length; i += CHUNK_SIZE) {
           const chunk = createdList.slice(i, i + CHUNK_SIZE);
           const batch = writeBatch(db);
           for (const item of chunk) {
             batch.set(doc(db, 'studyMaterials', item.id), item, { merge: true });
-            batch.set(doc(db, 'permanentCloudVault', item.id), item, { merge: true });
           }
           await batch.commit();
+          syncedCount += chunk.length;
         }
 
-        const lastItem = createdList[createdList.length - 1];
-        const lightLastAdded = cleanObject({
-          ...lastItem,
-          thumbnailUrl:
-            lastItem.thumbnailUrl && !lastItem.thumbnailUrl.startsWith('data:')
-              ? lastItem.thumbnailUrl
-              : undefined
-        });
         await setDoc(
           doc(db, 'liveMaterialsConfig', 'current'),
           cleanObject({
-            lastAdded: lightLastAdded,
-            materialsCount: nextCountRef.total,
+            materialsCount: increment(syncedCount),
             masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-            updatedAt: new Date().toISOString()
+            updatedAt: nowIso
           }),
           { merge: true }
         ).catch(() => {});
 
+        if (!isStaticOnlyHostingOrigin()) {
+          void fetchApiWithFallback('/api/materials/commit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              reservationIds: serverReservationIds,
+              items: createdList.map((m) => toCompactDedupeRecord(m))
+            })
+          }).catch(() => {});
+        }
+
+        setMaterials((curr) => {
+          const existingIdSet = new Set(createdList.map((m) => m.id));
+          const next = deduplicateMaterialsList([
+            ...createdList,
+            ...curr.filter((m) => !existingIdSet.has(m.id))
+          ]);
+          lastMaterialsSigRef.current = getMaterialsSignature(next);
+          saveVault(next, true);
+          try {
+            if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+              const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
+              bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
+              bc.close();
+            }
+          } catch {}
+          return next;
+        });
+
         setIsFirebaseConnected(true);
-        syncedCloud = true;
-      } catch (err) {
-        console.warn('Bulk broadcast notice (stored locally):', err);
+        if (skippedDuplicates > 0) {
+          showToast(
+            `Imported ${syncedCount} unique item${syncedCount === 1 ? '' : 's'} (${skippedDuplicates} duplicate${skippedDuplicates === 1 ? '' : 's'} blocked).`,
+            'success'
+          );
+        }
+        return { success: true, count: syncedCount, skippedDuplicates, syncedCloud: true };
+      } catch (err: any) {
+        console.error('Bulk import Firestore error:', err);
         for (const item of createdList) {
           autoSyncedIdsRef.current.delete(item.id);
         }
+        if (serverReservationIds.length > 0 && !isStaticOnlyHostingOrigin()) {
+          void fetchApiWithFallback('/api/materials/commit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reservationIds: serverReservationIds })
+          }).catch(() => {});
+        }
+        const errCode = String(err?.code || '');
+        showToast(
+          errCode === 'permission-denied'
+            ? 'Cloud permission denied — please sign in to sync imports to Firebase.'
+            : err?.message || 'Bulk cloud import failed.',
+          'error'
+        );
+        return { success: false, count: syncedCount, skippedDuplicates, syncedCloud: false };
+      } finally {
+        for (const item of createdList) {
+          inFlightUploadIdsRef.current.delete(item.id);
+        }
       }
-
-      return { success: true, count: createdList.length, syncedCloud };
     },
-    [materials.length]
+    [customFolders, materials, showToast]
   );
 
   // Update Material
   const updateStudyMaterial = useCallback(
-    async (id: string, updates: Partial<StudyMaterial>) => {
-      const updatedAt = new Date().toISOString();
-      let fullUpdatedMat: StudyMaterial | null = null;
+    async (id: string, updates: Partial<StudyMaterial>): Promise<{ ok: boolean; error?: string }> => {
+      if (!isPrimaryAdminAuthenticated()) {
+        const msg = 'Admin Portal access required to update lessons.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
 
+      const updatedAt = new Date().toISOString();
       const normalizedUpdates: Partial<StudyMaterial> = { ...updates };
       if (typeof updates.driveUrl === 'string' && updates.driveUrl.trim()) {
         const sanitizedDrive = sanitizeInputUrl(updates.driveUrl);
@@ -1983,151 +2613,497 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
 
-      setMaterials((curr) => {
-        const next = curr.map((m) => {
-          if (m.id === id) {
-            fullUpdatedMat = sanitizeMaterialForFirestore({ ...m, ...normalizedUpdates, id, updatedAt });
-            return fullUpdatedMat;
-          }
-          return m;
-        });
-        lastMaterialsSigRef.current = getMaterialsSignature(next);
-        saveVault(next);
-        try {
-          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-            const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
-            bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
-            bc.close();
-          }
-        } catch {}
-        return next;
-      });
+      const existingMat =
+        materials.find((m) => m.id === id) || getStoredVault().find((m) => m.id === id) || null;
+      const rawHint = rawCustomFoldersSnapshotRef.current ?? customFolders;
+      const fullUpdatedMat = existingMat
+        ? sanitizeMaterialForFirestore({ ...existingMat, ...normalizedUpdates, id, updatedAt }, rawHint)
+        : null;
 
-      if (!fullUpdatedMat) {
-        const fromVault = getStoredVault().find((m) => m.id === id);
-        if (fromVault) {
-          fullUpdatedMat = sanitizeMaterialForFirestore({ ...fromVault, ...normalizedUpdates, id, updatedAt });
-        }
-      }
+      inFlightUploadIdsRef.current.add(id);
 
       try {
         const payloadToWrite = fullUpdatedMat
           ? fullUpdatedMat
-          : cleanObject({ ...updates, id, updatedAt });
+          : cleanObject({ ...normalizedUpdates, id, updatedAt });
         await setDoc(doc(db, 'studyMaterials', id), payloadToWrite, { merge: true });
+
         if (fullUpdatedMat) {
-          await setDoc(doc(db, 'permanentCloudVault', id), fullUpdatedMat, { merge: true }).catch(() => {});
+          setMaterials((curr) => {
+            const next = curr.map((m) => (m.id === id ? fullUpdatedMat : m));
+            lastMaterialsSigRef.current = getMaterialsSignature(next);
+            saveVault(next, true);
+            try {
+              if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+                const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
+                bc.postMessage({ type: 'MATERIALS_SYNC', payload: next });
+                bc.close();
+              }
+            } catch {}
+            return next;
+          });
         }
+
         setIsFirebaseConnected(true);
-        showToast('Material updated & synced across devices!', 'success');
-      } catch (err) {
-        console.warn('Update notice (stored locally):', err);
+        showToast('Material updated & synced across devices.', 'success');
+        return { ok: true };
+      } catch (err: any) {
+        console.error('Firestore updateStudyMaterial error:', err);
+        const msg =
+          String(err?.code || '') === 'permission-denied'
+            ? 'Cloud permission denied — please sign in to sync updates to Firebase.'
+            : err?.message || 'Failed to sync material update to cloud.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      } finally {
+        inFlightUploadIdsRef.current.delete(id);
       }
     },
-    [showToast]
+    [customFolders, materials, showToast]
   );
 
-  // Delete Material (Developer Manual Deletion - Never Auto-Restored)
+  // Real Permanent Material Deletion across Firestore, cloudFiles chunks, caches, and all connected devices
   const deleteStudyMaterial = useCallback(
-    async (id: string) => {
-      addManuallyDeletedId(id);
-      addDeletedId(id);
-      setMaterials((curr) => {
-        const next = curr.filter((m) => m.id !== id);
-        lastMaterialsSigRef.current = getMaterialsSignature(next);
-        saveVault(next);
-        try {
-          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-            const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
-            bc.postMessage({ type: 'MATERIAL_DELETED', payload: id });
-            bc.close();
-          }
-        } catch {}
-        return next;
-      });
+    async (
+      id: string
+    ): Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }> => {
+      if (!id) return { ok: false, syncedCloud: false, error: 'Missing material ID.' };
+
+      if (!isPrimaryAdminAuthenticated()) {
+        const msg = 'Admin Portal access required to delete materials.';
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: true, error: msg };
+      }
+
+      const targetMat =
+        materials.find((m) => m.id === id) || getStoredVault().find((m) => m.id === id) || null;
+      const safeTombstoneId =
+        id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
+
+      inFlightDeleteIdsRef.current.add(id);
+      inFlightUploadIdsRef.current.delete(id);
+      autoSyncedIdsRef.current.delete(id);
 
       try {
-        await Promise.all([
-          deleteDoc(doc(db, 'studyMaterials', id)).catch(() => {}),
-          deleteDoc(doc(db, 'permanentCloudVault', id)).catch(() => {}),
-          setDoc(
-            doc(db, 'manuallyDeletedMaterials', id),
+        const nowIso = new Date().toISOString();
+        const criticalBatch = writeBatch(db);
+        criticalBatch.delete(doc(db, 'studyMaterials', id));
+        criticalBatch.set(
+          doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
+          {
+            id: safeTombstoneId,
+            originalId: id.slice(0, 256),
+            manuallyDeletedAt: nowIso,
+            isManual: true,
+            canNeverBeRestored: true
+          },
+          { merge: true }
+        );
+        await criticalBatch.commit();
+
+        if (!isStaticOnlyHostingOrigin()) {
+          void fetchApiWithFallback(`/api/materials/index/${encodeURIComponent(id)}`, {
+            method: 'DELETE'
+          }).catch(() => {});
+        }
+
+        // Non-fatal secondary metadata & chunk cleanup
+        void deleteDoc(doc(db, 'permanentCloudVault', id)).catch(() => {});
+        if (targetMat?.driveUrl) {
+          void deleteCloudFileFromFirestore(targetMat.driveUrl).catch(() => {});
+        }
+        if (targetMat?.pdfUrl && targetMat.pdfUrl !== targetMat.driveUrl) {
+          void deleteCloudFileFromFirestore(targetMat.pdfUrl).catch(() => {});
+        }
+        void setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          {
+            materialsCount: increment(-1),
+            lastAdded: deleteField(),
+            materials: deleteField(),
+            updatedAt: nowIso
+          },
+          { merge: true }
+        ).catch(() => {});
+
+        addManuallyDeletedId(id);
+        addDeletedId(id);
+        if (safeTombstoneId !== id) {
+          addManuallyDeletedId(safeTombstoneId);
+          addDeletedId(safeTombstoneId);
+        }
+        extraPagedMaterialsRef.current = extraPagedMaterialsRef.current.filter((m) => m.id !== id);
+        invalidateDirectoryTreeCaches();
+        setActivePreviewMaterial((curr) => (curr?.id === id ? null : curr));
+
+        setMaterials((curr) => {
+          const next = curr.filter((m) => m.id !== id);
+          lastMaterialsSigRef.current = getMaterialsSignature(next);
+          saveVault(next, true);
+          try {
+            if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+              const bc = new BroadcastChannel('study_alpha_materials_channel_v1');
+              bc.postMessage({ type: 'MATERIAL_DELETED', payload: id });
+              bc.close();
+            }
+          } catch {}
+          return next;
+        });
+
+        setIsFirebaseConnected(true);
+        showToast('Permanently deleted from cloud & all devices.', 'success');
+        playSound('delete', soundEnabled);
+        triggerHaptic('medium', hapticsEnabled);
+        return { ok: true, syncedCloud: true };
+      } catch (err: any) {
+        console.error('Firestore permanent delete error:', err);
+        const errCode = String(err?.code || '');
+        const isPermErr = errCode === 'permission-denied';
+        const msg = isPermErr
+          ? 'Cloud deletion blocked — please sign in to sync deletion to Firebase.'
+          : err?.message || 'Cloud deletion failed. Check permissions or internet connection.';
+        showToast(msg, 'error');
+        return {
+          ok: false,
+          syncedCloud: false,
+          requiresAdminGoogleAuth: isPermErr,
+          error: msg
+        };
+      } finally {
+        inFlightDeleteIdsRef.current.delete(id);
+      }
+    },
+    [materials, showToast, soundEnabled, hapticsEnabled]
+  );
+
+  // Purge all existing dummy, Rickroll, or broken-link items from Firestore using paginated scans & batched deletes
+  const purgeTrashAndDummyMaterials = useCallback(async (): Promise<{
+    removedCount: number;
+    ok: boolean;
+    syncedCloud: boolean;
+    requiresAdminGoogleAuth?: boolean;
+    error?: string;
+  }> => {
+    if (!isPrimaryAdminAuthenticated()) {
+      const msg = 'Admin Portal access required to purge invalid items.';
+      showToast(msg, 'error');
+      return { removedCount: 0, ok: false, syncedCloud: false, requiresAdminGoogleAuth: true, error: msg };
+    }
+
+    let removedCount = 0;
+    const trashIds: string[] = [];
+    const cloudUrlsToDelete: string[] = [];
+    try {
+      let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+      while (true) {
+        const q: Query<DocumentData> = lastDoc
+          ? query(collection(db, 'studyMaterials'), startAfter(lastDoc), limit(400))
+          : query(collection(db, 'studyMaterials'), limit(400));
+        const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+        if (snap.empty) break;
+
+        snap.forEach((docSnap) => {
+          const data = { ...(docSnap.data() as any), id: docSnap.id } as StudyMaterial;
+          if (!isAllowedUserDriveMaterial(data)) {
+            trashIds.push(docSnap.id);
+            if (data.driveUrl) cloudUrlsToDelete.push(data.driveUrl);
+            if (data.pdfUrl && data.pdfUrl !== data.driveUrl) cloudUrlsToDelete.push(data.pdfUrl);
+          }
+        });
+
+        if (snap.docs.length < 400) break;
+        lastDoc = snap.docs[snap.docs.length - 1];
+      }
+
+      const nowIso = new Date().toISOString();
+      for (let i = 0; i < trashIds.length; i += 130) {
+        const chunk = trashIds.slice(i, i + 130);
+        const batch = writeBatch(db);
+        for (const trashId of chunk) {
+          inFlightDeleteIdsRef.current.add(trashId);
+          const safeTombstoneId =
+            trashId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
+          batch.delete(doc(db, 'studyMaterials', trashId));
+          batch.set(
+            doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
             {
-              id,
-              manuallyDeletedAt: new Date().toISOString(),
+              id: safeTombstoneId,
+              originalId: trashId.slice(0, 256),
+              manuallyDeletedAt: nowIso,
               isManual: true,
               canNeverBeRestored: true
             },
             { merge: true }
-          ).catch(() => {}),
-          setDoc(
-            doc(db, 'deletedMaterials', id),
-            { id, deletedAt: new Date().toISOString(), isManual: true },
-            { merge: true }
-          ).catch(() => {})
-        ]);
-        showToast('Material permanently deleted across all devices', 'info');
-        playSound('delete', soundEnabled);
-        triggerHaptic('medium', hapticsEnabled);
-      } catch (err) {
-        console.warn('Delete notice (stored locally):', err);
+          );
+        }
+        await batch.commit();
+
+        for (const trashId of chunk) {
+          addManuallyDeletedId(trashId);
+          addDeletedId(trashId);
+          autoSyncedIdsRef.current.delete(trashId);
+          inFlightUploadIdsRef.current.delete(trashId);
+          void deleteDoc(doc(db, 'permanentCloudVault', trashId)).catch(() => {});
+        }
       }
-    },
-    [showToast, soundEnabled, hapticsEnabled]
-  );
+
+      for (const cUrl of cloudUrlsToDelete) {
+        void deleteCloudFileFromFirestore(cUrl).catch(() => {});
+      }
+
+      void setDoc(
+        doc(db, 'liveMaterialsConfig', 'current'),
+        {
+          lastAdded: deleteField(),
+          materials: deleteField(),
+          ...(trashIds.length > 0 ? { materialsCount: increment(-trashIds.length) } : {}),
+          updatedAt: nowIso
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      const localTrashIds = materials
+        .filter((m) => !isAllowedUserDriveMaterial(m))
+        .map((m) => m.id);
+      for (const tid of localTrashIds) {
+        addManuallyDeletedId(tid);
+        addDeletedId(tid);
+      }
+
+      const trashIdSet = new Set([...trashIds, ...localTrashIds]);
+      removedCount = trashIdSet.size;
+      extraPagedMaterialsRef.current = extraPagedMaterialsRef.current.filter(
+        (m) => !trashIdSet.has(m.id) && isAllowedUserDriveMaterial(m)
+      );
+      invalidateDirectoryTreeCaches();
+      setMaterials((curr) => {
+        const filtered = curr.filter(
+          (m) => !trashIdSet.has(m.id) && isAllowedUserDriveMaterial(m)
+        );
+        lastMaterialsSigRef.current = getMaterialsSignature(filtered);
+        saveVault(filtered, true);
+        return filtered;
+      });
+
+      if (removedCount > 0) {
+        showToast(
+          `Cleaned ${removedCount} dummy or invalid item${removedCount === 1 ? '' : 's'} from database.`,
+          'success'
+        );
+        playSound('delete', soundEnabled);
+      } else {
+        showToast('Database is already 100% clean — no fake or trash links found.', 'success');
+      }
+      return { removedCount, ok: true, syncedCloud: true };
+    } catch (err: any) {
+      console.error('Trash purge error:', err);
+      const isPermErr = String(err?.code || '') === 'permission-denied';
+      const msg = isPermErr
+        ? 'Cloud purge blocked — please sign in to sync cleanup to Firebase.'
+        : err?.message || 'Could not complete database cleanup.';
+      showToast(msg, 'error');
+      return {
+        removedCount,
+        ok: false,
+        syncedCloud: false,
+        requiresAdminGoogleAuth: isPermErr,
+        error: msg
+      };
+    } finally {
+      for (const trashId of trashIds) {
+        inFlightDeleteIdsRef.current.delete(trashId);
+      }
+    }
+  }, [materials, showToast, soundEnabled]);
+
+  // Scan Firestore & local catalog for duplicate lectures/notes and permanently delete redundant copies
+  const cleanDuplicateMaterials = useCallback(async (): Promise<{
+    removedCount: number;
+    keptCount: number;
+    ok: boolean;
+    syncedCloud: boolean;
+    error?: string;
+  }> => {
+    const cloudList: StudyMaterial[] = [];
+    const dupIds: string[] = [];
+    try {
+      let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+      while (true) {
+        const q: Query<DocumentData> = lastDoc
+          ? query(collection(db, 'studyMaterials'), startAfter(lastDoc), limit(400))
+          : query(collection(db, 'studyMaterials'), limit(400));
+        const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+        if (snap.empty) break;
+        snap.forEach((d) => {
+          const item = { ...(d.data() as any), id: d.id } as StudyMaterial;
+          if (isAllowedUserDriveMaterial(item)) {
+            cloudList.push(item);
+          }
+        });
+        if (snap.docs.length < 400) break;
+        lastDoc = snap.docs[snap.docs.length - 1];
+      }
+
+      const sourceList = cloudList.length > 0 ? cloudList : materials;
+      const { keep, duplicatesToDelete } = findDuplicateClusters(sourceList);
+      duplicatesToDelete.forEach((d) => {
+        if (d.id) dupIds.push(d.id);
+      });
+
+      const nowIso = new Date().toISOString();
+      if (dupIds.length > 0) {
+        for (let i = 0; i < dupIds.length; i += 130) {
+          const chunk = dupIds.slice(i, i + 130);
+          const batch = writeBatch(db);
+          for (const dupId of chunk) {
+            inFlightDeleteIdsRef.current.add(dupId);
+            const safeTombstoneId =
+              dupId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
+            batch.delete(doc(db, 'studyMaterials', dupId));
+            batch.set(
+              doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
+              {
+                id: safeTombstoneId,
+                originalId: dupId.slice(0, 256),
+                manuallyDeletedAt: nowIso,
+                isManual: true,
+                canNeverBeRestored: true
+              },
+              { merge: true }
+            );
+          }
+          await batch.commit();
+          for (const dupId of chunk) {
+            addManuallyDeletedId(dupId);
+            addDeletedId(dupId);
+          }
+        }
+      }
+
+      const dupSet = new Set(dupIds);
+      extraPagedMaterialsRef.current = extraPagedMaterialsRef.current.filter((m) => !dupSet.has(m.id));
+      invalidateDirectoryTreeCaches();
+
+      const cleanedState = deduplicateMaterialsList(
+        (cloudList.length > 0 ? keep : materials).filter((m) => !dupSet.has(m.id))
+      );
+      setMaterials(cleanedState);
+      lastMaterialsSigRef.current = getMaterialsSignature(cleanedState);
+      saveVault(cleanedState, true);
+
+      if (!isStaticOnlyHostingOrigin()) {
+        void fetchApiWithFallback('/api/materials/sync-index', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            replace: true,
+            items: cleanedState.slice(0, 1500).map((m) => toCompactDedupeRecord(m))
+          })
+        }).catch(() => {});
+      }
+
+      if (dupIds.length > 0) {
+        showToast(
+          `Removed ${dupIds.length} duplicate lecture/note${dupIds.length === 1 ? '' : 's'} cleanly.`,
+          'success'
+        );
+        playSound('delete', soundEnabled);
+      } else {
+        showToast('No duplicate lectures or notes found — library is already clean!', 'success');
+      }
+      return {
+        removedCount: dupIds.length,
+        keptCount: cleanedState.length,
+        ok: true,
+        syncedCloud: true
+      };
+    } catch (err: any) {
+      const isPermErr = String(err?.code || '') === 'permission-denied';
+      const msg = isPermErr
+        ? 'Cloud duplicate cleanup blocked — please sign in to sync deletions.'
+        : err?.message || 'Could not clean duplicate materials.';
+      showToast(msg, 'error');
+      return { removedCount: 0, keptCount: materials.length, ok: false, syncedCloud: false, error: msg };
+    } finally {
+      for (const dupId of dupIds) {
+        inFlightDeleteIdsRef.current.delete(dupId);
+      }
+    }
+  }, [materials, showToast, soundEnabled]);
 
   // Reorder Materials
   const reorderStudyMaterials = useCallback(
-    async (reordered: StudyMaterial[]) => {
+    async (
+      reordered: StudyMaterial[]
+    ): Promise<{ success: boolean; count: number; error?: string }> => {
       if (!reordered || reordered.length === 0) return { success: true, count: 0 };
+
+      if (!isPrimaryAdminAuthenticated()) {
+        const msg = 'Admin Portal access required to save lesson order.';
+        showToast(msg, 'error');
+        return { success: false, count: 0, error: msg };
+      }
+
       const orderMap = new Map<string, number>();
       reordered.forEach((m, idx) => orderMap.set(m.id, idx));
-
-      setMaterials((curr) => {
-        const updated = curr.map((m) => (orderMap.has(m.id) ? { ...m, orderIndex: orderMap.get(m.id) } : m));
-        updated.sort((a, b) => {
-          const idxA = typeof a.orderIndex === 'number' ? a.orderIndex : Infinity;
-          const idxB = typeof b.orderIndex === 'number' ? b.orderIndex : Infinity;
-          if (idxA !== idxB) return idxA - idxB;
-          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-        });
-        lastMaterialsSigRef.current = getMaterialsSignature(updated);
-        saveVault(updated);
-        return updated;
-      });
+      const rawHint = rawCustomFoldersSnapshotRef.current ?? customFolders;
 
       try {
         const nowIso = new Date().toISOString();
-        const batchUpdates = reordered.map((m, idx) => {
-          const cleanMat = sanitizeMaterialForFirestore({ ...m, orderIndex: idx, updatedAt: nowIso });
-          return Promise.all([
-            setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }),
-            setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {})
-          ]);
+        const CHUNK_SIZE = 150;
+        for (let i = 0; i < reordered.length; i += CHUNK_SIZE) {
+          const chunk = reordered.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (let j = 0; j < chunk.length; j++) {
+            const cleanMat = sanitizeMaterialForFirestore(
+              {
+                ...chunk[j],
+                orderIndex: i + j,
+                updatedAt: nowIso
+              },
+              rawHint
+            );
+            batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+          }
+          await batch.commit();
+        }
+
+        setMaterials((curr) => {
+          const updated = curr.map((m) => (orderMap.has(m.id) ? { ...m, orderIndex: orderMap.get(m.id) } : m));
+          updated.sort((a, b) => {
+            const idxA = typeof a.orderIndex === 'number' ? a.orderIndex : Infinity;
+            const idxB = typeof b.orderIndex === 'number' ? b.orderIndex : Infinity;
+            if (idxA !== idxB) return idxA - idxB;
+            return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+          });
+          lastMaterialsSigRef.current = getMaterialsSignature(updated);
+          saveVault(updated, true);
+          return updated;
         });
-        await Promise.all(batchUpdates);
-        showToast('New lecture order saved & broadcasted live!', 'success');
+
+        showToast('New lecture order saved & broadcasted live.', 'success');
         return { success: true, count: reordered.length };
-      } catch (err) {
-        console.warn('Reorder notice (saved locally):', err);
-        return { success: true, count: reordered.length };
+      } catch (err: any) {
+        console.error('Firestore reorder error:', err);
+        const msg =
+          String(err?.code || '') === 'permission-denied'
+            ? 'Cloud permission denied — please sign in to sync order to Firebase.'
+            : err?.message || 'Could not sync new lesson order to cloud.';
+        showToast(msg, 'error');
+        return { success: false, count: 0, error: msg };
       }
     },
-    [showToast]
+    [customFolders, showToast]
   );
 
-  // Push all local materials to cloud
+  // Push all active local materials to cloud
   const pushAllLocalMaterialsToCloud = useCallback(async () => {
     try {
       const deleted = getDeletedIds();
       const manualDeleted = getManuallyDeletedIds();
-      const vault = getStoredVault().filter(
-        (m) => m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id)
-      );
       const combinedMap = new Map<string, StudyMaterial>();
-      for (const m of vault) combinedMap.set(m.id, m);
       for (const m of materials) {
-        if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id)) {
+        if (m && m.id && !deleted.has(m.id) && !manualDeleted.has(m.id) && isAllowedUserDriveMaterial(m)) {
           combinedMap.set(m.id, m);
         }
       }
@@ -2135,15 +3111,18 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (target.length === 0) return { success: true, count: 0 };
 
       let count = 0;
-      await Promise.all(
-        target.map(async (mat) => {
+      const CHUNK_SIZE = 150;
+      for (let i = 0; i < target.length; i += CHUNK_SIZE) {
+        const chunk = target.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const mat of chunk) {
           const cleanMat = sanitizeMaterialForFirestore(mat);
-          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
-          await setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
+          batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
           autoSyncedIdsRef.current.add(cleanMat.id);
           count++;
-        })
-      );
+        }
+        await batch.commit();
+      }
 
       await setDoc(
         doc(db, 'liveMaterialsConfig', 'current'),
@@ -2164,35 +3143,48 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [materials]);
 
-  // Restore all data from Google Drive Backup
+  const fetchAllPaginatedCollectionDocs = async (collectionName: string) => {
+    const docs: QueryDocumentSnapshot<DocumentData>[] = [];
+    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+    while (true) {
+      const q: Query<DocumentData> = lastDoc
+        ? query(collection(db, collectionName), startAfter(lastDoc), limit(400))
+        : query(collection(db, collectionName), limit(400));
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      if (snap.empty) break;
+      docs.push(...snap.docs);
+      if (snap.docs.length < 400) break;
+      lastDoc = snap.docs[snap.docs.length - 1];
+    }
+    return docs;
+  };
+
+  // Reload active materials from Firestore using paginated reads (respects manual deletions & dummy filtering)
   const restoreAllDataFromGoogleDriveBackup = useCallback(async () => {
     try {
+      const manualDeleted = getManuallyDeletedIds();
       try {
-        localStorage.removeItem(DELETED_IDS_KEY);
-      } catch {}
-      const snap = await getDocs(collection(db, 'studyMaterials'));
-      const list: StudyMaterial[] = [];
-      snap.forEach((d) => list.push({ ...(d.data() as any), id: d.id }));
-
-      let backupConfigList: StudyMaterial[] = [];
-      try {
-        const configSnap = await getDocs(collection(db, 'liveMaterialsConfig'));
-        configSnap.forEach((d) => {
-          const data = d.data();
-          if (Array.isArray(data?.materials)) backupConfigList = [...backupConfigList, ...data.materials];
+        const manualDocs = await fetchAllPaginatedCollectionDocs('manuallyDeletedMaterials');
+        manualDocs.forEach((d) => {
+          manualDeleted.add(d.id);
+          const orig = (d.data() as any)?.originalId;
+          if (typeof orig === 'string' && orig.trim()) manualDeleted.add(orig.trim());
         });
       } catch {}
 
-      const restored = mergeMaterials([...list, ...backupConfigList]);
-      setMaterials(restored);
-      saveVault(restored);
-
-      for (const m of restored) {
-        if (m && m.id) {
-          const cleanMat = sanitizeMaterialForFirestore(m);
-          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
+      const studyDocs = await fetchAllPaginatedCollectionDocs('studyMaterials');
+      const list: StudyMaterial[] = [];
+      studyDocs.forEach((d) => {
+        const item = { ...(d.data() as any), id: d.id } as StudyMaterial;
+        if (!manualDeleted.has(d.id) && isAllowedUserDriveMaterial(item)) {
+          list.push(item);
         }
-      }
+      });
+
+      invalidateDirectoryTreeCaches();
+      const restored = mergeMaterials(list, [], { authoritativeServer: true });
+      setMaterials(restored);
+      saveVault(restored, true);
 
       await setDoc(
         doc(db, 'liveMaterialsConfig', 'current'),
@@ -2207,23 +3199,24 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       return { success: true, count: restored.length };
     } catch (err: any) {
-      console.warn('Google Drive restore notice (offline/empty):', err);
-      return { success: false, count: 0, error: err?.message || 'Error restoring from cloud backup.' };
+      console.warn('Cloud reload notice:', err);
+      return { success: false, count: 0, error: err?.message || 'Error reloading from cloud database.' };
     }
   }, []);
 
-  // Live Cloud Auto-Recovery: Restores all automatically deleted / erased data from real-time cloud database
-  // while strictly ensuring that files manually deleted by the developer can NEVER be restored.
+  // Cloud Recovery: Restores any cloud studyMaterials accidentally hidden locally while keeping manual deletions dead
   const restoreAutoErasedData = useCallback(async () => {
     try {
-      // 1. Collect all developer manual deletion IDs
       const manualDeletedSet = getManuallyDeletedIds();
       try {
-        const manualSnap = await getDocs(collection(db, 'manuallyDeletedMaterials'));
-        manualSnap.forEach((d) => manualDeletedSet.add(d.id));
+        const manualDocs = await fetchAllPaginatedCollectionDocs('manuallyDeletedMaterials');
+        manualDocs.forEach((d) => {
+          manualDeletedSet.add(d.id);
+          const orig = (d.data() as any)?.originalId;
+          if (typeof orig === 'string' && orig.trim()) manualDeletedSet.add(orig.trim());
+        });
       } catch {}
 
-      // 2. Clear any accidental automatic deletion locks from standard deleted list
       const autoDeletedSet = getDeletedIds();
       let hadAutoDeleted = false;
       autoDeletedSet.forEach((id) => {
@@ -2238,59 +3231,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } catch {}
       }
 
-      // 3. Load all candidates from Permanent Cloud Vault in Firestore
       const masterCloudMap = new Map<string, StudyMaterial>();
+      const studyDocs = await fetchAllPaginatedCollectionDocs('studyMaterials');
+      studyDocs.forEach((d) => {
+        const data = { ...(d.data() as any), id: d.id } as StudyMaterial;
+        if (!manualDeletedSet.has(data.id) && isAllowedUserDriveMaterial(data)) {
+          masterCloudMap.set(data.id, data);
+        }
+      });
 
-      // A: Initial pre-seeded materials
-      if (Array.isArray(INITIAL_MATERIALS)) {
-        INITIAL_MATERIALS.forEach((m) => {
-          if (m && m.id && !manualDeletedSet.has(m.id)) {
-            masterCloudMap.set(m.id, m);
-          }
-        });
-      }
-
-      // B: Permanent Cloud Vault collection in Firestore
-      try {
-        const vaultSnap = await getDocs(collection(db, 'permanentCloudVault'));
-        vaultSnap.forEach((d) => {
-          const data = d.data() as StudyMaterial;
-          if (data && data.id && !manualDeletedSet.has(data.id)) {
-            masterCloudMap.set(data.id, { ...data, id: data.id });
-          }
-        });
-      } catch {}
-
-      // C: Live Materials Config document in Firestore
-      try {
-        const configSnap = await getDocs(collection(db, 'liveMaterialsConfig'));
-        configSnap.forEach((d) => {
-          const data = d.data();
-          if (Array.isArray(data?.materials)) {
-            data.materials.forEach((m: StudyMaterial) => {
-              if (m && m.id && !manualDeletedSet.has(m.id)) {
-                masterCloudMap.set(m.id, m);
-              }
-            });
-          }
-        });
-      } catch {}
-
-      // D: Active Study Materials collection in Firestore
-      try {
-        const studySnap = await getDocs(collection(db, 'studyMaterials'));
-        studySnap.forEach((d) => {
-          const data = d.data() as StudyMaterial;
-          if (data && data.id && !manualDeletedSet.has(data.id)) {
-            masterCloudMap.set(data.id, { ...data, id: data.id });
-          }
-        });
-      } catch {}
-
-      // 4. Compare with current in-memory materials to find what was auto-erased
       const activeIds = new Set(materials.map((m) => m.id));
       const toRestore: StudyMaterial[] = [];
-
       masterCloudMap.forEach((mat) => {
         if (!activeIds.has(mat.id) && !manualDeletedSet.has(mat.id)) {
           toRestore.push(mat);
@@ -2298,44 +3249,23 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
 
       const skippedManualCount = manualDeletedSet.size;
-
       if (toRestore.length === 0) {
-        showToast('All cloud data is already intact. 0 auto-erased files found.', 'info');
+        showToast('All cloud data is intact. Deleted items remain permanently deleted.', 'info');
         return {
           success: true,
           restoredCount: 0,
           skippedManualCount,
-          message: 'All cloud data is already live. 0 auto-erased files detected.'
+          message: 'All cloud data is intact.'
         };
       }
 
-      // 5. Restore missing materials live into Firestore studyMaterials and cloud vault
-      for (const mat of toRestore) {
-        const cleanMat = sanitizeMaterialForFirestore(mat);
-        await Promise.all([
-          setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {}),
-          setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {})
-        ]);
-      }
-
-      // 6. Update local state and vault
-      const nextMaterials = mergeMaterials([...materials, ...toRestore]);
+      const nextMaterials = mergeMaterials([...materials, ...toRestore], [], {
+        authoritativeServer: true
+      });
       setMaterials(nextMaterials);
-      saveVault(nextMaterials);
+      saveVault(nextMaterials, true);
 
-      // 7. Update Live Materials Config so all other devices receive the live real-time restore
-      await setDoc(
-        doc(db, 'liveMaterialsConfig', 'current'),
-        cleanObject({
-          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materialsCount: nextMaterials.length,
-          lastAutoCloudRestoredAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        }),
-        { merge: true }
-      ).catch(() => {});
-
-      showToast(`Restored ${toRestore.length} auto-erased materials live from Cloud!`, 'success');
+      showToast(`Recovered ${toRestore.length} missing cloud items.`, 'success');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
 
@@ -2343,7 +3273,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         success: true,
         restoredCount: toRestore.length,
         skippedManualCount,
-        message: `Restored ${toRestore.length} auto-erased items live! (${skippedManualCount} manually deleted files kept permanently removed).`
+        message: `Recovered ${toRestore.length} items (${skippedManualCount} manually deleted items stayed removed).`
       };
     } catch (err: any) {
       console.error('Cloud auto-restoration error:', err);
@@ -2352,7 +3282,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         success: false,
         restoredCount: 0,
         skippedManualCount: 0,
-        error: err?.message || 'Error auto-restoring from cloud database.'
+        error: err?.message || 'Error recovering from cloud database.'
       };
     }
   }, [materials, soundEnabled, hapticsEnabled, showToast]);
@@ -2373,24 +3303,31 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const importBackupJson = useCallback(async (jsonString: string) => {
     try {
       const parsed = JSON.parse(jsonString);
-      const list: StudyMaterial[] = Array.isArray(parsed) ? parsed : parsed?.materials || [];
+      const rawList: StudyMaterial[] = Array.isArray(parsed) ? parsed : parsed?.materials || [];
+      const list = rawList.filter((m) => isAllowedUserDriveMaterial(m));
       if (!Array.isArray(list) || list.length === 0) {
         return { success: false, count: 0, error: 'No valid materials found in the uploaded file.' };
       }
 
+      const CHUNK_SIZE = 150;
+      for (let i = 0; i < list.length; i += CHUNK_SIZE) {
+        const chunk = list.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const m of chunk) {
+          if (m && m.id) {
+            removeDeletedId(m.id);
+            const cleanMat = sanitizeMaterialForFirestore(m);
+            batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+          }
+        }
+        await batch.commit();
+      }
+
       setMaterials((curr) => {
-        const merged = mergeMaterials(list, curr);
-        saveVault(merged);
+        const merged = mergeMaterials(list, curr, { authoritativeServer: true });
+        saveVault(merged, true);
         return merged;
       });
-
-      for (const m of list) {
-        if (m && m.id) {
-          const cleanMat = sanitizeMaterialForFirestore(m);
-          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
-          await setDoc(doc(db, 'permanentCloudVault', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
-        }
-      }
 
       await setDoc(
         doc(db, 'liveMaterialsConfig', 'current'),
@@ -2409,34 +3346,16 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, []);
 
-  // Reset entire materials library to full default subjects & subfolders catalog
+  // Reset materials library (clean slate — does not inject fake samples)
   const resetToDefaultLibrary = useCallback(async () => {
     try {
-      localStorage.removeItem(DELETED_IDS_KEY);
-      localStorage.removeItem(MANUALLY_DELETED_KEY);
-      const defaults = [...INITIAL_MATERIALS];
-      setMaterials(defaults);
-      saveVault(defaults);
-
-      for (const m of defaults) {
-        if (m && m.id) {
-          const cleanMat = sanitizeMaterialForFirestore(m);
-          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
-        }
-      }
-
-      await setDoc(
-        doc(db, 'liveMaterialsConfig', 'current'),
-        cleanObject({
-          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materialsCount: defaults.length,
-          lastResetAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        }),
-        { merge: true }
-      ).catch(() => {});
-
-      showToast(`Restored all ${defaults.length} default study materials across all subjects!`, 'success');
+      const defaults = INITIAL_MATERIALS.filter((m) => isAllowedUserDriveMaterial(m));
+      setMaterials((curr) => {
+        const next = defaults.length > 0 ? defaults : curr;
+        saveVault(next, true);
+        return next;
+      });
+      showToast('Folder structure verified cleanly.', 'success');
       return { success: true, count: defaults.length };
     } catch (err: any) {
       console.warn('Error resetting library:', err);
@@ -2447,98 +3366,75 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Restore Single Material
   const restoreStudyMaterial = useCallback(
     async (id: string) => {
+      const safeTombstoneId =
+        id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
       removeDeletedId(id);
+      if (safeTombstoneId !== id) removeDeletedId(safeTombstoneId);
+      inFlightDeleteIdsRef.current.delete(id);
       try {
-        await deleteDoc(doc(db, 'deletedMaterials', id)).catch(() => {});
+        const manualSet = getManuallyDeletedIds();
+        manualSet.delete(id);
+        manualSet.delete(safeTombstoneId);
+        localStorage.setItem(MANUALLY_DELETED_KEY, JSON.stringify(Array.from(manualSet)));
+      } catch {}
+      try {
+        await deleteDoc(doc(db, 'manuallyDeletedMaterials', id)).catch(() => {});
+        if (safeTombstoneId !== id) {
+          await deleteDoc(doc(db, 'manuallyDeletedMaterials', safeTombstoneId)).catch(() => {});
+        }
       } catch {}
 
-      const snap = await getDocs(collection(db, 'studyMaterials')).catch(() => null);
+      invalidateDirectoryTreeCaches();
+      const snapDocs = await fetchAllPaginatedCollectionDocs('studyMaterials').catch(() => []);
       const list: StudyMaterial[] = [];
-      if (snap) snap.forEach((d) => list.push({ ...(d.data() as any), id: d.id }));
+      snapDocs.forEach((d) => list.push({ ...(d.data() as any), id: d.id }));
 
-      const restored = mergeMaterials(list, getStoredVault());
+      const restored = mergeMaterials(list, [], { authoritativeServer: true });
       setMaterials(restored);
-      saveVault(restored);
-      showToast('Material brought back!', 'success');
+      saveVault(restored, true);
+      showToast('Material brought back.', 'success');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
     },
     [showToast, soundEnabled, hapticsEnabled]
   );
 
-  // Restore ALL Deleted Materials & Cloud Sync Across Devices
+  // Sync Cloud Materials (keeps manual deletions permanently deleted!)
   const restoreAllDeletedMaterials = useCallback(async () => {
     try {
       clearDeletedIds();
+      const manualDeletedSet = getManuallyDeletedIds();
       try {
-        const deletedSnap = await getDocs(collection(db, 'deletedMaterials'));
-        const deletePromises: Promise<any>[] = [];
-        deletedSnap.forEach((d) => {
-          deletePromises.push(deleteDoc(doc(db, 'deletedMaterials', d.id)).catch(() => {}));
+        const manualDocs = await fetchAllPaginatedCollectionDocs('manuallyDeletedMaterials');
+        manualDocs.forEach((d) => {
+          manualDeletedSet.add(d.id);
+          const orig = (d.data() as any)?.originalId;
+          if (typeof orig === 'string' && orig.trim()) manualDeletedSet.add(orig.trim());
         });
-        await Promise.all(deletePromises);
-      } catch (err) {
-        console.warn('Note deleting firestore deletedMaterials collection docs:', err);
-      }
+      } catch {}
 
-      const snap = await getDocs(collection(db, 'studyMaterials')).catch(() => null);
+      invalidateDirectoryTreeCaches();
+      const snapDocs = await fetchAllPaginatedCollectionDocs('studyMaterials').catch(() => []);
       const cloudList: StudyMaterial[] = [];
-      if (snap) snap.forEach((d) => cloudList.push({ ...(d.data() as any), id: d.id }));
-
-      let backupConfigList: StudyMaterial[] = [];
-      try {
-        const configSnap = await getDocs(collection(db, 'liveMaterialsConfig'));
-        configSnap.forEach((d) => {
-          const data = d.data();
-          if (Array.isArray(data?.materials)) backupConfigList = [...backupConfigList, ...data.materials];
-        });
-      } catch {}
-
-      let rawVault: StudyMaterial[] = [];
-      try {
-        const raw = localStorage.getItem(PERMANENT_VAULT_KEY) || localStorage.getItem(SYNCED_MATERIALS_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) rawVault = parsed;
+      snapDocs.forEach((d) => {
+        const item = { ...(d.data() as any), id: d.id } as StudyMaterial;
+        if (!manualDeletedSet.has(d.id) && isAllowedUserDriveMaterial(item)) {
+          cloudList.push(item);
         }
-      } catch {}
+      });
 
-      const allCandidate = [...cloudList, ...backupConfigList, ...rawVault, ...INITIAL_MATERIALS];
-      const map = new Map<string, StudyMaterial>();
-      for (const m of allCandidate) {
-        if (m && m.id) map.set(m.id, m);
-      }
-      const restored = Array.from(map.values());
-
+      const restored = mergeMaterials(cloudList, [], { authoritativeServer: true });
       setMaterials(restored);
-      saveVault(restored);
+      saveVault(restored, true);
 
-      for (const m of restored) {
-        if (m && m.id) {
-          const cleanMat = sanitizeMaterialForFirestore(m);
-          await setDoc(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true }).catch(() => {});
-        }
-      }
-
-      await setDoc(
-        doc(db, 'liveMaterialsConfig', 'current'),
-        cleanObject({
-          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-          materialsCount: restored.length,
-          lastRestoredAllAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        }),
-        { merge: true }
-      ).catch(() => {});
-
-      showToast(`Brought back ${restored.length} materials & synced across all devices!`, 'success');
+      showToast(`Synced ${restored.length} active materials from cloud.`, 'success');
       playSound('success', soundEnabled);
       triggerHaptic('success', hapticsEnabled);
       return { success: true, count: restored.length };
     } catch (err: any) {
       console.warn('Restore error:', err);
-      showToast('Error restoring deleted data', 'error');
-      return { success: false, count: 0, error: err?.message || 'Error restoring deleted materials.' };
+      showToast('Error syncing materials from cloud', 'error');
+      return { success: false, count: 0, error: err?.message || 'Error syncing materials.' };
     }
   }, [showToast, soundEnabled, hapticsEnabled]);
 
@@ -2595,7 +3491,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setSaProKeyCodeRequired = useCallback(
     async (
       required: boolean
-    ): Promise<{ ok: boolean; syncedCloud: boolean; error?: string }> => {
+    ): Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }> => {
       if (!isAdmin) {
         return {
           ok: false,
@@ -2611,6 +3507,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return {
         ok: result.ok,
         syncedCloud: result.syncedCloud,
+        requiresAdminGoogleAuth: result.requiresAdminGoogleAuth,
         error: result.error
       };
     },
@@ -2620,7 +3517,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setPwKeyCodeRequired = useCallback(
     async (
       required: boolean
-    ): Promise<{ ok: boolean; syncedCloud: boolean; error?: string }> => {
+    ): Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }> => {
       if (!isAdmin) {
         return {
           ok: false,
@@ -2636,6 +3533,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return {
         ok: result.ok,
         syncedCloud: result.syncedCloud,
+        requiresAdminGoogleAuth: result.requiresAdminGoogleAuth,
         error: result.error
       };
     },
@@ -2645,7 +3543,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setLightsOutEnabled = useCallback(
     async (
       enabled: boolean
-    ): Promise<{ ok: boolean; syncedCloud: boolean; error?: string }> => {
+    ): Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }> => {
       if (!isAdmin) {
         return {
           ok: false,
@@ -2661,19 +3559,78 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return {
         ok: result.ok,
         syncedCloud: result.syncedCloud,
+        requiresAdminGoogleAuth: result.requiresAdminGoogleAuth,
         error: result.error
       };
     },
     [isAdmin, authUser?.displayName, authUser?.email]
   );
 
+  const setUserEntryRestartEnabled = useCallback(
+    async (
+      enabled: boolean
+    ): Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }> => {
+      if (!isAdmin) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          error: 'Only verified admins can toggle User Entry Restart.'
+        };
+      }
+      const updater = authUser?.displayName || authUser?.email || 'Admin';
+      const result = await saveUserEntryRestartState(enabled, updater);
+      if (result.ok && result.syncedCloud) {
+        setUserEntryRestartConfig(result.config);
+        if (enabled) {
+          await removeAndRestartAllDevices(updater).catch(() => {});
+        }
+      }
+      return {
+        ok: result.ok,
+        syncedCloud: result.syncedCloud,
+        requiresAdminGoogleAuth: result.requiresAdminGoogleAuth,
+        error: result.error
+      };
+    },
+    [isAdmin, authUser?.displayName, authUser?.email]
+  );
+
+  const restartAllUsersEntryNow = useCallback(async (): Promise<{
+    ok: boolean;
+    syncedCloud: boolean;
+    requiresAdminGoogleAuth?: boolean;
+    config?: UserEntryRestartConfig;
+    error?: string;
+  }> => {
+    if (!isAdmin) {
+      return {
+        ok: false,
+        syncedCloud: false,
+        error: 'Only verified admins can restart all users entry.'
+      };
+    }
+    const updater = authUser?.displayName || authUser?.email || 'Admin';
+    const result = await saveUserEntryRestartState(true, updater);
+    if (result.ok && result.syncedCloud) {
+      setUserEntryRestartConfig(result.config);
+      await removeAndRestartAllDevices(updater).catch(() => {});
+    }
+    return {
+      ok: result.ok,
+      syncedCloud: result.syncedCloud,
+      requiresAdminGoogleAuth: result.requiresAdminGoogleAuth,
+      config: result.config,
+      error: result.error
+    };
+  }, [isAdmin, authUser?.displayName, authUser?.email]);
+
   const connectGoogleDriveAccount = useCallback(
-    async (preferredEmail: string = DEFAULT_DRIVE_GMAIL): Promise<boolean> => {
+    async (preferredEmail: string = ''): Promise<boolean> => {
       setIsDriveSigningIn(true);
       try {
         const res = await signInForGoogleDrive(preferredEmail);
         setDriveAccessToken(res.accessToken);
-        setDriveConnectedEmail(res.user.email || preferredEmail);
+        setDriveConnectedEmail(res.user.email || preferredEmail || 'Connected Account');
         playSound('success', soundEnabled);
         triggerHaptic('medium', hapticsEnabled);
         showToast(
@@ -2710,6 +3667,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [showToast]);
 
   // Real-time Firestore listener & live mutations for Custom Folders & Folder DP Overrides across all devices
+  const didCleanLegacyLangFoldersRef = useRef(false);
+  const [rawFolderSyncTrigger, setRawFolderSyncTrigger] = useState(0);
+
   useEffect(() => {
     const ref = doc(db, 'liveMaterialsConfig', 'customFolders');
     const unsub = onSnapshot(
@@ -2721,12 +3681,18 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           dpOverrides?: Record<string, string>;
         } | undefined;
         if (Array.isArray(data?.folders)) {
-          setCustomFolders(data.folders);
+          rawCustomFoldersSnapshotRef.current = data.folders;
+          if (data.folders.some((cf) => isLegacyDeprecatedCustomFolder(cf))) {
+            didCleanLegacyLangFoldersRef.current = false;
+            setRawFolderSyncTrigger((n) => n + 1);
+          }
+          const visibleFolders = data.folders.filter((cf) => !isLegacyDeprecatedCustomFolder(cf));
+          setCustomFolders(visibleFolders);
           try {
-            localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(data.folders));
+            localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(visibleFolders));
           } catch {}
           setMaterials((curr) => {
-            const remapped = mergeMaterials([], curr);
+            const remapped = mergeMaterials([], curr, { rawCustomFolders: data.folders });
             const sig = getMaterialsSignature(remapped);
             if (sig === lastMaterialsSigRef.current) return curr;
             lastMaterialsSigRef.current = sig;
@@ -2747,15 +3713,106 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => unsub();
   }, []);
 
-  const createCustomFolderLive = useCallback(
-    async (folderInput: Omit<CustomFolderRecord, 'id' | 'createdAt'>) => {
-      if (folderInput.kind === 'subject' && isSeparateScienceBranch(folderInput.title)) {
-        showToast(
-          'Physics, Chemistry, Biology & combinations belong directly inside the Science folder.',
-          'info'
+  // Auto-clean deprecated standalone language course custom folders (e.g. "Hindi Course A")
+  // once Admin is authenticated, migrating any linked materials to consolidated Hindi/English tracks.
+  useEffect(() => {
+    if (didCleanLegacyLangFoldersRef.current) return;
+    if (!isPrimaryAdminAuthenticated()) return;
+
+    const sourceList = rawCustomFoldersSnapshotRef.current ?? customFolders;
+    const legacyFolders = sourceList.filter((cf) => isLegacyDeprecatedCustomFolder(cf));
+    if (legacyFolders.length === 0) return;
+
+    didCleanLegacyLangFoldersRef.current = true;
+    const legacyIds = new Set(legacyFolders.map((cf) => (cf.id || '').trim().toLowerCase()));
+    const remainingFolders = sourceList.filter((cf) => !isLegacyDeprecatedCustomFolder(cf));
+    const nextOverrides = { ...folderDpOverrides };
+    for (const lf of legacyFolders) {
+      delete nextOverrides[lf.id];
+    }
+
+    setCustomFolders(remainingFolders);
+    setFolderDpOverrides(nextOverrides);
+    try {
+      localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(remainingFolders));
+      localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(nextOverrides));
+    } catch {}
+
+    void (async () => {
+      try {
+        const nowIso = new Date().toISOString();
+        const cloudDocs = await fetchAllPaginatedCollectionDocs('studyMaterials').catch(() => []);
+        const affectedMap = new Map<string, StudyMaterial>();
+
+        for (const docSnap of cloudDocs) {
+          const data = { ...(docSnap.data() as any), id: docSnap.id } as StudyMaterial;
+          const subjLow = (data.subjectId || '').trim().toLowerCase();
+          if (legacyIds.has(subjLow) || isSeparateLanguageCourseFolder(subjLow)) {
+            affectedMap.set(data.id, data);
+          }
+        }
+        for (const m of materials) {
+          const subjLow = (m.subjectId || '').trim().toLowerCase();
+          if (legacyIds.has(subjLow) || isSeparateLanguageCourseFolder(subjLow)) {
+            affectedMap.set(m.id, m);
+          }
+        }
+
+        const affected = Array.from(affectedMap.values());
+        if (affected.length > 0) {
+          for (let i = 0; i < affected.length; i += 150) {
+            const chunk = affected.slice(i, i + 150);
+            const batch = writeBatch(db);
+            for (const mat of chunk) {
+              const migrated = sanitizeMaterialForFirestore(
+                {
+                  ...mat,
+                  updatedAt: nowIso
+                },
+                sourceList
+              );
+              batch.set(doc(db, 'studyMaterials', migrated.id), migrated, { merge: true });
+            }
+            await batch.commit();
+          }
+        }
+
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'customFolders'),
+          cleanObject({
+            folders: remainingFolders,
+            dpOverrides: nextOverrides,
+            updatedAt: nowIso
+          }),
+          { merge: true }
         );
-        return;
+        rawCustomFoldersSnapshotRef.current = remainingFolders;
+      } catch {
+        didCleanLegacyLangFoldersRef.current = false;
       }
+    })();
+  }, [authUser, customFolders, folderDpOverrides, materials, rawFolderSyncTrigger]);
+
+  const createCustomFolderLive = useCallback(
+    async (
+      folderInput: Omit<CustomFolderRecord, 'id' | 'createdAt'>
+    ): Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }> => {
+      if (folderInput.kind === 'subject' && isSeparateScienceBranch(folderInput.title)) {
+        const msg = 'Physics, Chemistry, Biology & combinations belong directly inside the Science folder.';
+        showToast(msg, 'info');
+        return { ok: false, syncedCloud: false, error: msg };
+      }
+      if (isSeparateLanguageCourseFolder(folderInput.title)) {
+        const msg = 'Hindi A / B and English A / B are already organized inside the Hindi and English folders.';
+        showToast(msg, 'info');
+        return { ok: false, syncedCloud: false, error: msg };
+      }
+      if (!isPrimaryAdminAuthenticated()) {
+        const msg = 'Admin Portal access required to create folders.';
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: true, error: msg };
+      }
+
       const slug = folderInput.title
         .trim()
         .toLowerCase()
@@ -2772,10 +3829,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
 
       const nextFolders = [...customFolders, newRecord];
-      setCustomFolders(nextFolders);
-      try {
-        localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
-      } catch {}
 
       try {
         await setDoc(
@@ -2787,21 +3840,41 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }),
           { merge: true }
         );
+        rawCustomFoldersSnapshotRef.current = nextFolders;
+        setCustomFolders(nextFolders);
+        try {
+          localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
+        } catch {}
         showToast(`Folder "${newRecord.title}" created & live across all devices!`, 'success');
         playSound('success', soundEnabled);
         triggerHaptic('medium', hapticsEnabled);
-      } catch {
-        showToast(`Folder "${newRecord.title}" saved locally.`, 'info');
+        return { ok: true, syncedCloud: true };
+      } catch (err: any) {
+        const isPermErr = String(err?.code || '') === 'permission-denied';
+        const msg = isPermErr
+          ? 'Cloud permission denied — please sign in to create folders in Firebase.'
+          : err?.message || `Could not save folder "${newRecord.title}" to cloud.`;
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: isPermErr, error: msg };
       }
     },
     [customFolders, folderDpOverrides, showToast, soundEnabled, hapticsEnabled]
   );
 
   const updateFolderDpLive = useCallback(
-    async (folderId: string, avatarUrl: string) => {
+    async (
+      folderId: string,
+      avatarUrl: string
+    ): Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }> => {
       const cleanId = folderId.trim();
       const cleanAvatar = avatarUrl.trim();
-      if (!cleanId || !cleanAvatar) return;
+      if (!cleanId || !cleanAvatar) return { ok: false, syncedCloud: false, error: 'Missing folder or photo.' };
+
+      if (!isPrimaryAdminAuthenticated()) {
+        const msg = 'Admin Portal access required to update folder DPs.';
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: true, error: msg };
+      }
 
       const nextOverrides = {
         ...folderDpOverrides,
@@ -2811,13 +3884,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         cf.id === cleanId ? { ...cf, avatarUrl: cleanAvatar, updatedAt: new Date().toISOString() } : cf
       );
 
-      setFolderDpOverrides(nextOverrides);
-      setCustomFolders(nextFolders);
-      try {
-        localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(nextOverrides));
-        localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
-      } catch {}
-
       try {
         await setDoc(
           doc(db, 'liveMaterialsConfig', 'customFolders'),
@@ -2828,28 +3894,42 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }),
           { merge: true }
         );
+        rawCustomFoldersSnapshotRef.current = nextFolders;
+        setFolderDpOverrides(nextOverrides);
+        setCustomFolders(nextFolders);
+        try {
+          localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(nextOverrides));
+          localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
+        } catch {}
         showToast('Folder DP updated & synced live across all devices!', 'success');
         playSound('success', soundEnabled);
         triggerHaptic('medium', hapticsEnabled);
-      } catch {
-        showToast('Folder DP saved locally.', 'info');
+        return { ok: true, syncedCloud: true };
+      } catch (err: any) {
+        const isPermErr = String(err?.code || '') === 'permission-denied';
+        const msg = isPermErr
+          ? 'Cloud permission denied — please sign in to sync folder DP to Firebase.'
+          : err?.message || 'Could not sync folder DP to cloud.';
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: isPermErr, error: msg };
       }
     },
     [customFolders, folderDpOverrides, showToast, soundEnabled, hapticsEnabled]
   );
 
   const deleteCustomFolderLive = useCallback(
-    async (folderId: string) => {
+    async (
+      folderId: string
+    ): Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }> => {
+      if (!isPrimaryAdminAuthenticated()) {
+        const msg = 'Admin Portal access required to remove folders.';
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: true, error: msg };
+      }
+
       const nextFolders = customFolders.filter((cf) => cf.id !== folderId);
       const nextOverrides = { ...folderDpOverrides };
       delete nextOverrides[folderId];
-
-      setCustomFolders(nextFolders);
-      setFolderDpOverrides(nextOverrides);
-      try {
-        localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
-        localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(nextOverrides));
-      } catch {}
 
       try {
         await setDoc(
@@ -2861,10 +3941,23 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }),
           { merge: true }
         );
-        showToast('Custom folder removed across all devices.', 'info');
+        rawCustomFoldersSnapshotRef.current = nextFolders;
+        setCustomFolders(nextFolders);
+        setFolderDpOverrides(nextOverrides);
+        try {
+          localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
+          localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(nextOverrides));
+        } catch {}
+        showToast('Custom folder removed across all devices.', 'success');
         playSound('delete', soundEnabled);
-      } catch {
-        showToast('Custom folder removed locally.', 'info');
+        return { ok: true, syncedCloud: true };
+      } catch (err: any) {
+        const isPermErr = String(err?.code || '') === 'permission-denied';
+        const msg = isPermErr
+          ? 'Cloud permission denied — please sign in to delete folder from Firebase.'
+          : err?.message || 'Could not delete folder from cloud.';
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, requiresAdminGoogleAuth: isPermErr, error: msg };
       }
     },
     [customFolders, folderDpOverrides, showToast, soundEnabled]
@@ -2875,6 +3968,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       subjects,
       subFolders,
       studyMaterials: materials,
+      hasMoreMaterials,
+      isLoadingMoreMaterials,
+      loadMoreMaterials,
       materialsBySubject,
       deletedMaterials: [],
       selectedSubjectId,
@@ -2899,6 +3995,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       bulkCreateStudyMaterials,
       updateStudyMaterial,
       deleteStudyMaterial,
+      purgeTrashAndDummyMaterials,
+      cleanDuplicateMaterials,
       restoreStudyMaterial,
       restoreAllDeletedMaterials,
       reorderStudyMaterials,
@@ -2924,6 +4022,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isSignInDeferred,
       uiMode,
       modeSwitchTransition,
+      modeSwitchRequiresContinue,
+      triggerModeSwitchIntro,
+      clearModeSwitchTransition,
       onboardingRequired,
       deviceDecisionLoading,
       recognizedDeviceName,
@@ -2937,15 +4038,19 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       switchUiMode,
       streamWorkerBaseUrl,
       updateStreamWorkerBaseUrl,
-      saProKeyCodeRequired: saProKeyCodeConfig.requireSaProKeyCode,
+      saProKeyCodeRequired: false,
       saProKeyCodeConfig,
       setSaProKeyCodeRequired,
-      pwKeyCodeRequired: pwKeyCodeConfig.requirePwKeyCode,
+      pwKeyCodeRequired: false,
       pwKeyCodeConfig,
       setPwKeyCodeRequired,
       lightsOutEnabled: lightsOutConfig.enabled,
       lightsOutConfig,
       setLightsOutEnabled,
+      userEntryRestartEnabled: userEntryRestartConfig.enabled,
+      userEntryRestartConfig,
+      setUserEntryRestartEnabled,
+      restartAllUsersEntryNow,
       driveAccessToken,
       driveConnectedEmail,
       isDriveSigningIn,
@@ -2961,6 +4066,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       subjects,
       subFolders,
       materials,
+      hasMoreMaterials,
+      isLoadingMoreMaterials,
+      loadMoreMaterials,
       materialsBySubject,
       selectedSubjectId,
       selectedSubFolderId,
@@ -2979,6 +4087,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       bulkCreateStudyMaterials,
       updateStudyMaterial,
       deleteStudyMaterial,
+      purgeTrashAndDummyMaterials,
+      cleanDuplicateMaterials,
       restoreStudyMaterial,
       restoreAllDeletedMaterials,
       reorderStudyMaterials,
@@ -3003,6 +4113,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isSignInDeferred,
       uiMode,
       modeSwitchTransition,
+      modeSwitchRequiresContinue,
+      triggerModeSwitchIntro,
+      clearModeSwitchTransition,
       onboardingRequired,
       deviceDecisionLoading,
       recognizedDeviceName,
@@ -3022,6 +4135,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setPwKeyCodeRequired,
       lightsOutConfig,
       setLightsOutEnabled,
+      userEntryRestartConfig,
+      setUserEntryRestartEnabled,
+      restartAllUsersEntryNow,
       driveAccessToken,
       driveConnectedEmail,
       isDriveSigningIn,

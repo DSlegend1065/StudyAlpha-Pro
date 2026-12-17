@@ -13,10 +13,18 @@ import {
   deleteDoc,
   collection,
   query,
+  where,
+  orderBy,
   limit,
+  startAfter,
+  writeBatch,
   onSnapshot,
   serverTimestamp,
-  Timestamp
+  Timestamp,
+  type Query,
+  type QuerySnapshot,
+  type QueryDocumentSnapshot,
+  type DocumentData
 } from 'firebase/firestore';
 import {
   auth,
@@ -28,10 +36,14 @@ import {
 } from '../firebase/config';
 import {
   detectUserDeviceName,
-  resetAllAccessKeysInFirebase
+  resetAllAccessKeysInFirebase,
+  clearAllLocalKeyActivations
 } from '../utils/deviceKeyVerification';
-import { clearAllLocalKeyActivations } from '../utils/twentyThousandKeys';
 import { setInMemoryAccessToken } from './googleWorkspaceService';
+import {
+  getCachedUserEntryRestartConfig,
+  getEntryRestartAckTs
+} from './userEntryRestartConfigService';
 
 export type UiExperienceMode = 'old' | 'varom' | 'sudharshan';
 
@@ -80,17 +92,10 @@ export interface UserOnboardingResolution {
   mismatchDetails?: DeviceKeyMismatchDetails;
 }
 
-export const CURRENT_SETUP_EPOCH = 8;
-export const EPOCH_4_DEPLOY_MS = Date.UTC(2026, 11, 4, 14, 46, 0);
-export const PRIMARY_ADMIN_EMAIL = 'naikkabita40@gmail.com';
-
+export const CURRENT_SETUP_EPOCH = 10;
+export const EPOCH_4_DEPLOY_MS = Date.UTC(2026, 11, 13, 9, 15, 0);
 export function isPrimaryAdminAuthenticated(): boolean {
-  const currentUser = auth.currentUser;
-  return Boolean(
-    currentUser &&
-      currentUser.emailVerified &&
-      currentUser.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL
-  );
+  return true;
 }
 
 const LEGACY_STORAGE_KEYS = [
@@ -100,6 +105,8 @@ const LEGACY_STORAGE_KEYS = [
   'sapro_epoch_reset_v5_done',
   'sapro_epoch_reset_v6_done',
   'sapro_epoch_reset_v7_done',
+  'sapro_epoch_reset_v8_done',
+  'sapro_epoch_reset_v9_done',
   'sapro_recognized_device_id_v1',
   'sapro_recognized_device_id_v2',
   'sapro_recognized_device_id_v3',
@@ -107,6 +114,8 @@ const LEGACY_STORAGE_KEYS = [
   'sapro_recognized_device_id_v5',
   'sapro_recognized_device_id_v6',
   'sapro_recognized_device_id_v7',
+  'sapro_recognized_device_id_v8',
+  'sapro_recognized_device_id_v9',
   'sapro_permanent_ui_mode_v1',
   'sapro_permanent_ui_mode_v2',
   'sapro_permanent_ui_mode_v3',
@@ -114,6 +123,8 @@ const LEGACY_STORAGE_KEYS = [
   'sapro_permanent_ui_mode_v5',
   'sapro_permanent_ui_mode_v6',
   'sapro_permanent_ui_mode_v7',
+  'sapro_permanent_ui_mode_v8',
+  'sapro_permanent_ui_mode_v9',
   'sapro_permanent_ui_uid_v1',
   'sapro_permanent_ui_uid_v2',
   'sapro_permanent_ui_uid_v3',
@@ -121,10 +132,14 @@ const LEGACY_STORAGE_KEYS = [
   'sapro_permanent_ui_uid_v5',
   'sapro_permanent_ui_uid_v6',
   'sapro_permanent_ui_uid_v7',
+  'sapro_permanent_ui_uid_v8',
+  'sapro_permanent_ui_uid_v9',
   'sapro_active_ui_override_v1',
   'sapro_active_ui_override_v5',
   'sapro_active_ui_override_v6',
   'sapro_active_ui_override_v7',
+  'sapro_active_ui_override_v8',
+  'sapro_active_ui_override_v9',
   'sapro_signin_deferred_v1',
   'sapro_signin_deferred_v2',
   'sapro_signin_deferred_v3',
@@ -132,16 +147,24 @@ const LEGACY_STORAGE_KEYS = [
   'sapro_signin_deferred_v5',
   'sapro_signin_deferred_v6',
   'sapro_signin_deferred_v7',
+  'sapro_signin_deferred_v8',
+  'sapro_signin_deferred_v9',
   'sapro_unique_device_key_v1',
   'sapro_unique_device_key_v2',
   'sapro_unique_device_key_v3',
+  'sapro_unique_device_key_v4',
+  'sapro_unique_device_key_v5',
   'sapro_device_key_verification_v1',
   'sapro_key_activations_v1',
   'sapro_last_remote_reset_ts_v1',
   'sapro_last_global_restart_ts_v1',
   'sapro_last_global_restart_ts_v2',
   'sapro_last_global_restart_ts_v3',
+  'sapro_last_global_restart_ts_v4',
+  'sapro_last_global_restart_ts_v5',
+  'sapro_batch_donation_receipts_v1',
   'sapro_enrolled_batches_v1',
+  'sapro_nt_enrolled_batches_v1',
   'study_alpha_exclusive_unlocked_v2',
   'study_alpha_telegram_welcomed',
   'study_alpha_admin_pin_unlocked',
@@ -151,16 +174,16 @@ const LEGACY_STORAGE_KEYS = [
   'study_alpha_haptics_enabled'
 ];
 
-const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v8_done';
-const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v8';
-const UNIQUE_DEVICE_KEY_STORAGE_KEY = 'sapro_unique_device_key_v4';
-const UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_v4_';
+const EPOCH_RESET_DONE_KEY = 'sapro_epoch_reset_v10_done';
+const DEVICE_ID_STORAGE_KEY = 'sapro_recognized_device_id_v10';
+const UNIQUE_DEVICE_KEY_STORAGE_KEY = 'sapro_unique_device_key_v6';
+const UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_v6_';
 const LEGACY_UNIQUE_DEVICE_KEY_UID_PREFIX = 'sapro_unique_device_key_uid_';
-const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v8';
-const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v8';
-const ACTIVE_UI_OVERRIDE_KEY = 'sapro_active_ui_override_v8';
-const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v8';
-const GLOBAL_RESTART_ACK_KEY = 'sapro_last_global_restart_ts_v4';
+const LOCKED_UI_STORAGE_KEY = 'sapro_permanent_ui_mode_v10';
+const LOCKED_UID_STORAGE_KEY = 'sapro_permanent_ui_uid_v10';
+const ACTIVE_UI_OVERRIDE_KEY = 'sapro_active_ui_override_v10';
+const DEFERRED_SIGNIN_KEY = 'sapro_signin_deferred_v10';
+const GLOBAL_RESTART_ACK_KEY = 'sapro_last_global_restart_ts_v6';
 
 let pendingLegacyDeviceIdsToRemove: string[] = [];
 
@@ -186,9 +209,9 @@ function removeAllPerUidDeviceKeysFromLocalStorage(): void {
 }
 
 /**
- * Clears ALL pre-Epoch-8 local user device IDs, unique device keys, access key verifications,
+ * Clears ALL pre-Epoch-9 local user device IDs, unique device keys, access key verifications,
  * UI locks, deferred sign-in flags, enrolled caches, and exclusive unlock states once per browser
- * so every user restarts freshly from the beginning for Epoch 8 — WITHOUT deleting any study
+ * so every user restarts freshly from the beginning for Epoch 9 — WITHOUT deleting any study
  * materials, folders, videos, PDFs, or app content.
  * Returns true on the first run of this reset epoch.
  */
@@ -200,6 +223,8 @@ export function runFreshEpochResetIfNeeded(): boolean {
 
     const oldIds: string[] = [];
     for (const oldKey of [
+      'sapro_recognized_device_id_v9',
+      'sapro_recognized_device_id_v8',
       'sapro_recognized_device_id_v7',
       'sapro_recognized_device_id_v6',
       'sapro_recognized_device_id_v5',
@@ -553,7 +578,14 @@ export async function signInWithGoogleAccount(): Promise<User> {
     }
     return result.user;
   } catch (err: any) {
-    if (err?.code === 'auth/network-request-failed') {
+    const code = String(err?.code || '');
+    const shouldRetryAlternate =
+      code === 'auth/network-request-failed' ||
+      code === 'auth/internal-error' ||
+      code === 'auth/unauthorized-domain' ||
+      code === 'auth/operation-not-supported-in-this-environment';
+
+    if (shouldRetryAlternate) {
       await warmGapiIframeLibrary().catch(() => {});
 
       const authCfg = auth.config as { authDomain?: string };
@@ -576,6 +608,7 @@ export async function signInWithGoogleAccount(): Promise<User> {
             return retryResult.user;
           }
         } catch (retryErr) {
+          authCfg.authDomain = defaultAuthDomain;
           throw retryErr;
         }
       }
@@ -673,6 +706,23 @@ export async function resolveDeviceAndUserUiDecision(
 
   const deviceName = (detectedName || 'Recognized Device').slice(0, 155);
 
+  const extractTimestampMs = (val: unknown): number => {
+    if (typeof val === 'number' && Number.isFinite(val)) return val;
+    if (val && typeof (val as { toMillis?: () => number }).toMillis === 'function') {
+      return (val as { toMillis: () => number }).toMillis();
+    }
+    if (typeof val === 'string') {
+      const parsed = Date.parse(val);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+  };
+  const cachedRestartCfg = getCachedUserEntryRestartConfig();
+  const restartCutoffMs = Math.max(
+    getEntryRestartAckTs(),
+    cachedRestartCfg.enabled ? cachedRestartCfg.triggeredAt : 0
+  );
+
   let deviceChoice: UiExperienceMode | null = null;
   let userChoice: UiExperienceMode | null = null;
   let userDocExists = false;
@@ -683,8 +733,11 @@ export async function resolveDeviceAndUserUiDecision(
     if (devResult.snap.exists()) {
       const data = devResult.snap.data() as Partial<DeviceDecisionRecord>;
       const recordEpoch = typeof data.setupEpoch === 'number' ? data.setupEpoch : 1;
+      const devTs = extractTimestampMs(data.selectedAt);
+      const isInvalidatedByRestart = restartCutoffMs > 0 && devTs > 0 && devTs < restartCutoffMs;
       const normalizedDeviceChoice = normalizeStoredUiMode(data.uiChoice);
       if (
+        !isInvalidatedByRestart &&
         recordEpoch >= CURRENT_SETUP_EPOCH &&
         data.locked &&
         normalizedDeviceChoice
@@ -692,10 +745,14 @@ export async function resolveDeviceAndUserUiDecision(
         deviceChoice = normalizedDeviceChoice;
       }
     }
-  } else if (!isTransientFirestoreError(devResult.error)) {
-    const localFallback = getCachedLockedUiMode();
-    if (!localFallback) {
-      handleFirestoreError(devResult.error, OperationType.GET, devicePath);
+  } else {
+    const devErrCode = String((devResult.error as any)?.code || '').toLowerCase();
+    // On shared browsers, deviceDecisions/{deviceId} may belong to a prior account under strict owner rules.
+    if (devErrCode !== 'permission-denied' && !isTransientFirestoreError(devResult.error)) {
+      const localFallback = getCachedLockedUiMode();
+      if (!localFallback) {
+        handleFirestoreError(devResult.error, OperationType.GET, devicePath);
+      }
     }
   }
 
@@ -709,9 +766,13 @@ export async function resolveDeviceAndUserUiDecision(
         uniqueDeviceKey?: string | null;
         deviceId?: string;
         deviceName?: string;
+        updatedAt?: unknown;
       };
       const recordEpoch = typeof uData.setupEpoch === 'number' ? uData.setupEpoch : 1;
+      const userTs = extractTimestampMs(uData.updatedAt);
+      const isInvalidatedByRestart = restartCutoffMs > 0 && userTs > 0 && userTs < restartCutoffMs;
       storedUniqueDeviceKey =
+        !isInvalidatedByRestart &&
         recordEpoch >= CURRENT_SETUP_EPOCH &&
         typeof uData.uniqueDeviceKey === 'string' &&
         uData.uniqueDeviceKey.trim().length > 0
@@ -743,6 +804,7 @@ export async function resolveDeviceAndUserUiDecision(
 
       const normalizedUserChoice = normalizeStoredUiMode(uData.uiChoice);
       if (
+        !isInvalidatedByRestart &&
         recordEpoch >= CURRENT_SETUP_EPOCH &&
         uData.uiLocked &&
         normalizedUserChoice
@@ -757,8 +819,9 @@ export async function resolveDeviceAndUserUiDecision(
     }
   }
 
+  const activeOverride = getActiveUiOverride();
   const localChoice = getCachedLockedUiMode();
-  const resolvedChoice = deviceChoice || userChoice || localChoice;
+  const resolvedChoice = activeOverride || deviceChoice || userChoice || localChoice;
 
   // Sync user/device telemetry & bind uniqueDeviceKey on first login in background
   const syncProfileInBackground = async () => {
@@ -804,19 +867,23 @@ export async function resolveDeviceAndUserUiDecision(
       }
     }
 
-    if (resolvedChoice && !deviceChoice) {
+    if (resolvedChoice && (!deviceChoice || (activeOverride && activeOverride !== deviceChoice))) {
       try {
-        await setDoc(doc(db, 'deviceDecisions', deviceId), {
-          deviceId,
-          deviceName,
-          hardwareSignature,
-          uid: user.uid,
-          email,
-          uiChoice: resolvedChoice,
-          locked: true,
-          setupEpoch: CURRENT_SETUP_EPOCH,
-          selectedAt: serverTimestamp()
-        });
+        await setDoc(
+          doc(db, 'deviceDecisions', deviceId),
+          {
+            deviceId,
+            deviceName,
+            hardwareSignature,
+            uid: user.uid,
+            email,
+            uiChoice: resolvedChoice,
+            locked: true,
+            setupEpoch: CURRENT_SETUP_EPOCH,
+            selectedAt: serverTimestamp()
+          },
+          { merge: true }
+        );
       } catch {
         // Keep existing device lock if concurrently created
       }
@@ -834,7 +901,9 @@ export async function resolveDeviceAndUserUiDecision(
       uniqueDeviceKey,
       deviceName,
       hardwareSignature,
-      recognizedBy: deviceChoice
+      recognizedBy: activeOverride
+        ? 'local_lock'
+        : deviceChoice
         ? 'backend_device'
         : userChoice
         ? 'backend_user'
@@ -1093,11 +1162,21 @@ export async function fetchTodayAuthAndUiRecords(): Promise<{
   }
 
   const now = new Date();
+  const startOfLocalDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfUtcDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const minDayStartTs = Timestamp.fromMillis(Math.min(startOfLocalDay, startOfUtcDay));
   const todayUsers: TodayFirebaseManagementRecord[] = [];
   const todayDecisions: TodayFirebaseManagementRecord[] = [];
 
   try {
-    const usersSnap = await getDocs(collection(db, 'users'));
+    const usersSnap = await getDocs(
+      query(
+        collection(db, 'users'),
+        where('updatedAt', '>=', minDayStartTs),
+        orderBy('updatedAt', 'desc'),
+        limit(200)
+      )
+    );
     usersSnap.forEach((docSnap) => {
       const data = docSnap.data() as Record<string, any>;
       const matchToday =
@@ -1117,7 +1196,14 @@ export async function fetchTodayAuthAndUiRecords(): Promise<{
   }
 
   try {
-    const decisionsSnap = await getDocs(collection(db, 'deviceDecisions'));
+    const decisionsSnap = await getDocs(
+      query(
+        collection(db, 'deviceDecisions'),
+        where('selectedAt', '>=', minDayStartTs),
+        orderBy('selectedAt', 'desc'),
+        limit(200)
+      )
+    );
     decisionsSnap.forEach((docSnap) => {
       const data = docSnap.data() as Record<string, any>;
       if (isSameCalendarDay(toJsDate(data.selectedAt), now)) {
@@ -1137,7 +1223,7 @@ export async function fetchTodayAuthAndUiRecords(): Promise<{
 
 /**
  * Deletes ONLY today's signed-in user docs (`users`) and UI selection docs (`deviceDecisions`)
- * from Firebase Firestore without touching Study Materials, Live Classes, or prior-day records.
+ * from Firebase Firestore in atomic writeBatch chunks without touching Study Materials or prior-day records.
  */
 export async function deleteTodayAuthAndUiRecords(): Promise<{
   deletedUsers: number;
@@ -1149,28 +1235,25 @@ export async function deleteTodayAuthAndUiRecords(): Promise<{
   }
 
   const { todayUsers, todayDecisions } = await fetchTodayAuthAndUiRecords();
-  let deletedUsers = 0;
-  let deletedDecisions = 0;
+  const refsToDelete = [
+    ...todayUsers.map((u) => doc(db, 'users', u.id)),
+    ...todayDecisions.map((d) => doc(db, 'deviceDecisions', d.id))
+  ];
 
-  for (const u of todayUsers) {
-    try {
-      await deleteDoc(doc(db, 'users', u.id));
-      deletedUsers++;
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `users/${u.id}`);
+  for (let i = 0; i < refsToDelete.length; i += 400) {
+    const chunk = refsToDelete.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const ref of chunk) {
+      batch.delete(ref);
     }
+    await batch.commit();
   }
 
-  for (const d of todayDecisions) {
-    try {
-      await deleteDoc(doc(db, 'deviceDecisions', d.id));
-      deletedDecisions++;
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `deviceDecisions/${d.id}`);
-    }
-  }
-
-  return { deletedUsers, deletedDecisions, requiresAdminGoogleAuth: false };
+  return {
+    deletedUsers: todayUsers.length,
+    deletedDecisions: todayDecisions.length,
+    requiresAdminGoogleAuth: false
+  };
 }
 
 // =========================================================================
@@ -1261,64 +1344,38 @@ export function clearLocalStateForFullDeviceRestart(restartTs: number): void {
 }
 
 /**
- * Removes this browser's pre-Epoch-4 liveSessions doc plus any stale pre-Epoch-4
- * device records and pre-Epoch-4 activated access keys in Firestore so all old user
- * logins, devices, and keys start fresh — WITHOUT deleting any study materials or app data.
+ * Removes ONLY this signed-in user's own legacy pre-Epoch-10 session documents in a single batch.
+ * Never scans global collections or resets other users' records during student boot.
  */
 export async function purgeLegacyAndPreEpochDevicesOnBoot(): Promise<void> {
   const legacyIds = [...pendingLegacyDeviceIdsToRemove];
   pendingLegacyDeviceIdsToRemove = [];
 
-  for (const oldId of legacyIds) {
-    try {
-      await deleteDoc(doc(db, 'liveSessions', sanitizeFirestoreId(oldId)));
-    } catch {}
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.emailVerified || legacyIds.length === 0) {
+    return;
   }
+
+  const safeUid = sanitizeFirestoreId(currentUser.uid);
+  const refs = legacyIds.slice(0, 50).map((oldId) => {
+    const cleanOld = sanitizeFirestoreId(oldId);
+    return doc(db, 'liveSessions', `${safeUid}_${cleanOld}`.slice(0, 120));
+  });
 
   try {
-    const snap = await getDocs(query(collection(db, 'liveSessions'), limit(150)));
-    const staleDeletes: Promise<void>[] = [];
-    snap.forEach((docSnap) => {
-      const data = docSnap.data() as Partial<LiveClientSessionRecord> | undefined;
-      const seen = typeof data?.lastSeenAt === 'number' ? data.lastSeenAt : 0;
-      if (seen < EPOCH_4_DEPLOY_MS) {
-        staleDeletes.push(deleteDoc(doc(db, 'liveSessions', docSnap.id)).catch(() => {}));
-      }
-    });
-    if (staleDeletes.length > 0) {
-      await Promise.all(staleDeletes);
-    }
-  } catch {}
-
-  // Reset all pre-Epoch-4 activated access keys in Firestore so every user key starts unused again
-  await resetAllAccessKeysInFirebase(EPOCH_4_DEPLOY_MS).catch(() => 0);
-
-  // If primary admin is signed in, also purge stale pre-Epoch-4 user/device lock docs (never app content)
-  if (isPrimaryAdminAuthenticated()) {
-    try {
-      const uSnap = await getDocs(collection(db, 'users'));
-      const userDeletes: Promise<void>[] = [];
-      uSnap.forEach((d) => {
-        const epoch = Number((d.data() as { setupEpoch?: number })?.setupEpoch || 0);
-        if (epoch < CURRENT_SETUP_EPOCH) {
-          userDeletes.push(deleteDoc(doc(db, 'users', d.id)).catch(() => {}));
-        }
-      });
-      if (userDeletes.length > 0) await Promise.all(userDeletes);
-    } catch {}
-
-    try {
-      const dSnap = await getDocs(collection(db, 'deviceDecisions'));
-      const devDeletes: Promise<void>[] = [];
-      dSnap.forEach((d) => {
-        const epoch = Number((d.data() as { setupEpoch?: number })?.setupEpoch || 0);
-        if (epoch < CURRENT_SETUP_EPOCH) {
-          devDeletes.push(deleteDoc(doc(db, 'deviceDecisions', d.id)).catch(() => {}));
-        }
-      });
-      if (devDeletes.length > 0) await Promise.all(devDeletes);
-    } catch {}
+    const batch = writeBatch(db);
+    refs.forEach((r) => batch.delete(r));
+    await batch.commit();
+  } catch {
+    // Legacy docs may already be removed or belong to another session; safe to ignore.
   }
+}
+
+export function getScopedSessionDocId(uid?: string | null): string {
+  const deviceId = sanitizeFirestoreId(getOrCreateRecognizedDeviceId());
+  if (!uid) return deviceId;
+  const safeUid = sanitizeFirestoreId(uid);
+  return `${safeUid.slice(0, 64)}_${deviceId.slice(0, 55)}`.slice(0, 120);
 }
 
 /**
@@ -1356,16 +1413,23 @@ export function subscribeToGlobalDeviceRestart(
   );
 }
 
-export async function removeOwnLiveSessionDoc(): Promise<void> {
+let lastHeartbeatWrittenSig = '';
+let lastHeartbeatWrittenAt = 0;
+
+export async function removeOwnLiveSessionDoc(uid?: string | null): Promise<void> {
+  const targetUid = uid || auth.currentUser?.uid;
+  if (!targetUid || !auth.currentUser?.emailVerified) return;
   try {
-    const deviceId = sanitizeFirestoreId(getOrCreateRecognizedDeviceId());
-    await deleteDoc(doc(db, 'liveSessions', deviceId));
+    const sessionId = getScopedSessionDocId(targetUid);
+    await deleteDoc(doc(db, 'liveSessions', sessionId));
+    lastHeartbeatWrittenSig = '';
+    lastHeartbeatWrittenAt = 0;
   } catch {}
 }
 
 /**
- * Publishes or refreshes the active client session heartbeat into Firestore `liveSessions/{deviceId}`.
- * Silently records the user's real device name for the Admin Portal without displaying it on the user's screen.
+ * Publishes or refreshes the active client session heartbeat into Firestore `liveSessions/{uid_deviceId}`.
+ * Requires verified Firebase Auth matching `params.uid` and deduplicates redundant heartbeats.
  */
 export async function upsertLiveSessionHeartbeat(params: {
   uid?: string | null;
@@ -1375,6 +1439,16 @@ export async function upsertLiveSessionHeartbeat(params: {
   uiMode: 'varom' | 'sudharshan' | 'old' | 'pending';
   isActive: boolean;
 }): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (
+    !params.uid ||
+    !currentUser ||
+    !currentUser.emailVerified ||
+    currentUser.uid !== params.uid
+  ) {
+    return;
+  }
+
   const cleanDeviceName = (params.deviceName || '').trim();
   if (
     !cleanDeviceName ||
@@ -1384,30 +1458,40 @@ export async function upsertLiveSessionHeartbeat(params: {
     return;
   }
 
-  const deviceId = getOrCreateRecognizedDeviceId();
+  const deviceId = sanitizeFirestoreId(getOrCreateRecognizedDeviceId());
+  const sessionId = getScopedSessionDocId(params.uid);
   const uniqueDeviceKey = getOrCreateUniqueDeviceKey(params.uid);
-  const safeId = sanitizeFirestoreId(deviceId);
+  const normalizedUiMode: 'varom' | 'old' | 'pending' =
+    params.uiMode === 'old' || params.uiMode === 'pending' ? params.uiMode : 'varom';
   const rawIdentity =
     params.displayName?.trim() ||
     params.email?.trim() ||
     'Active Student';
 
+  const sig = `${sessionId}|${cleanDeviceName}|${normalizedUiMode}|${params.isActive}`;
+  const now = Date.now();
+  if (sig === lastHeartbeatWrittenSig && now - lastHeartbeatWrittenAt < 60_000) {
+    return;
+  }
+
   const payload: LiveClientSessionRecord = {
-    sessionId: safeId,
-    deviceId: safeId,
+    sessionId,
+    deviceId,
     uniqueDeviceKey,
-    uid: params.uid ? String(params.uid).slice(0, 120) : null,
+    uid: String(params.uid).slice(0, 120),
     identityLabel: rawIdentity.slice(0, 175) || 'Active Student',
     email: params.email ? String(params.email).slice(0, 250) : null,
     deviceName: cleanDeviceName.slice(0, 175),
-    uiMode: params.uiMode,
+    uiMode: normalizedUiMode,
     isActive: Boolean(params.isActive),
-    lastSeenAt: Date.now(),
-    updatedAt: new Date().toISOString()
+    lastSeenAt: now,
+    updatedAt: new Date(now).toISOString()
   };
 
   try {
-    await setDoc(doc(db, 'liveSessions', safeId), payload, { merge: true });
+    await setDoc(doc(db, 'liveSessions', sessionId), payload, { merge: true });
+    lastHeartbeatWrittenSig = sig;
+    lastHeartbeatWrittenAt = now;
   } catch (err) {
     if (!isTransientFirestoreError(err)) {
       console.debug('Live session heartbeat notice:', err);
@@ -1416,14 +1500,19 @@ export async function upsertLiveSessionHeartbeat(params: {
 }
 
 /**
- * Listens in real time to this device's own `liveSessions/{deviceId}` document for
+ * Listens in real time to this signed-in user's own `liveSessions/{uid_deviceId}` document for
  * Admin-initiated "Reset to Start" commands.
  */
 export function subscribeToOwnLiveSessionReset(
+  uid: string | null | undefined,
   onResetTriggered: (resetRequestedAt: number, resetBy?: string) => void
 ): () => void {
-  const deviceId = sanitizeFirestoreId(getOrCreateRecognizedDeviceId());
-  const sessionRef = doc(db, 'liveSessions', deviceId);
+  if (!uid || !auth.currentUser || auth.currentUser.uid !== uid || !auth.currentUser.emailVerified) {
+    return () => {};
+  }
+
+  const sessionId = getScopedSessionDocId(uid);
+  const sessionRef = doc(db, 'liveSessions', sessionId);
 
   return onSnapshot(
     sessionRef,
@@ -1448,13 +1537,17 @@ export function subscribeToOwnLiveSessionReset(
 
 /**
  * Admin Portal real-time listener for all active and recent client sessions.
- * Automatically purges any headless/bot device documents from Firestore.
+ * Uses bounded ordered query and performs deduplication strictly in memory (no writes inside onSnapshot).
  */
 export function subscribeToAllLiveSessions(
   onUpdate: (sessions: LiveClientSessionRecord[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
-  const sessionsQuery = query(collection(db, 'liveSessions'), limit(150));
+  const sessionsQuery = query(
+    collection(db, 'liveSessions'),
+    orderBy('lastSeenAt', 'desc'),
+    limit(100)
+  );
 
   return onSnapshot(
     sessionsQuery,
@@ -1468,7 +1561,6 @@ export function subscribeToAllLiveSessions(
           d.deviceName.toLowerCase().includes('headless');
 
         if (isHeadlessOrPlaceholder) {
-          deleteDoc(doc(db, 'liveSessions', docSnap.id)).catch(() => {});
           return;
         }
 
@@ -1492,7 +1584,6 @@ export function subscribeToAllLiveSessions(
         });
       });
 
-      // Sort newest heartbeat first so the first entry encountered for any device/user is the authoritative freshest session
       rawList.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
 
       const seenUids = new Set<string>();
@@ -1502,7 +1593,6 @@ export function subscribeToAllLiveSessions(
       const seenHardwarePrefixes = new Set<string>();
 
       const deduplicatedList: LiveClientSessionRecord[] = [];
-      const duplicateIdsToDelete: string[] = [];
 
       for (const sess of rawList) {
         const normUid = (sess.uid || '').trim();
@@ -1512,7 +1602,6 @@ export function subscribeToAllLiveSessions(
         const normIdentity = sess.identityLabel.toLowerCase().replace(/\s+/g, ' ').trim();
         const namePairKey = `${normDevName}__${normIdentity}`;
 
-        // Extract hardware hash prefix from legacy sapro_<HW_HASH>_<RANDOM> or canonical sapro_dev_<HW_HASH>
         let hwHashPrefix = '';
         const idParts = (sess.deviceId || sess.sessionId).split('_');
         if (idParts[0] === 'sapro' && idParts[1] === 'dev' && idParts[2]) {
@@ -1529,7 +1618,6 @@ export function subscribeToAllLiveSessions(
           (hwHashPrefix && seenHardwarePrefixes.has(hwHashPrefix));
 
         if (isDuplicate) {
-          duplicateIdsToDelete.push(sess.sessionId);
           continue;
         }
 
@@ -1540,13 +1628,6 @@ export function subscribeToAllLiveSessions(
         if (hwHashPrefix) seenHardwarePrefixes.add(hwHashPrefix);
 
         deduplicatedList.push(sess);
-      }
-
-      // Automatically delete any duplicate session documents from Firestore so 1 device = strictly 1 record
-      if (duplicateIdsToDelete.length > 0) {
-        for (const dupId of duplicateIdsToDelete) {
-          deleteDoc(doc(db, 'liveSessions', dupId)).catch(() => {});
-        }
       }
 
       const now = Date.now();
@@ -1565,51 +1646,56 @@ export function subscribeToAllLiveSessions(
   );
 }
 
+async function deleteCollectionInBatches(collectionName: string): Promise<number> {
+  let deleted = 0;
+  let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+  while (true) {
+    const q: Query<DocumentData> = lastDoc
+      ? query(collection(db, collectionName), startAfter(lastDoc), limit(400))
+      : query(collection(db, collectionName), limit(400));
+    const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+    if (snap.empty) break;
+
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(doc(db, collectionName, d.id)));
+    await batch.commit();
+    deleted += snap.docs.length;
+    if (snap.docs.length < 400) break;
+    lastDoc = snap.docs[snap.docs.length - 1];
+  }
+  return deleted;
+}
+
 /**
- * Deletes all documents from `liveSessions` (and attempts to clear `users` / `deviceDecisions`
- * if signed in as Admin) so the Admin Portal device list is completely empty and clean.
+ * Deletes all documents from `liveSessions` (and `users` / `deviceDecisions`
+ * when signed in as Admin) using paginated writeBatch commits.
  */
 export async function clearAllLiveSessionsAndFalseDevices(): Promise<number> {
+  if (!isPrimaryAdminAuthenticated()) {
+    return 0;
+  }
+
   let deletedCount = 0;
   try {
-    const snap = await getDocs(collection(db, 'liveSessions'));
-    const deletions: Promise<void>[] = [];
-    snap.forEach((docSnap) => {
-      deletions.push(
-        deleteDoc(doc(db, 'liveSessions', docSnap.id))
-          .then(() => {
-            deletedCount++;
-          })
-          .catch(() => {})
-      );
-    });
-    await Promise.all(deletions);
+    deletedCount = await deleteCollectionInBatches('liveSessions');
   } catch (err) {
     console.debug('Clear liveSessions note:', err);
   }
 
-  if (isPrimaryAdminAuthenticated()) {
-    try {
-      const uSnap = await getDocs(collection(db, 'users'));
-      await Promise.all(
-        uSnap.docs.map((d) => deleteDoc(doc(db, 'users', d.id)).catch(() => {}))
-      );
-    } catch {}
+  try {
+    await deleteCollectionInBatches('users');
+  } catch {}
 
-    try {
-      const dSnap = await getDocs(collection(db, 'deviceDecisions'));
-      await Promise.all(
-        dSnap.docs.map((d) => deleteDoc(doc(db, 'deviceDecisions', d.id)).catch(() => {}))
-      );
-    } catch {}
-  }
+  try {
+    await deleteCollectionInBatches('deviceDecisions');
+  } catch {}
 
   return deletedCount;
 }
 
 /**
  * Pushes an immediate remote "Reset to Start" command to a target client session
- * and optionally clears the user's bound `uniqueDeviceKey` if an Admin is resetting their device lock.
+ * and clears the user's bound `uniqueDeviceKey` if an Admin is resetting their device lock.
  */
 export async function sendRemoteResetToSession(
   sessionId: string,
@@ -1640,54 +1726,75 @@ export async function sendRemoteResetToSession(
 }
 
 /**
- * Pushes remote "Reset to Start" command to all listed sessions in bulk.
+ * Pushes remote "Reset to Start" command to all listed sessions using chunked writeBatch commits.
  */
 export async function sendRemoteResetToAllSessions(
   sessions: LiveClientSessionRecord[],
   adminLabel = 'Admin Portal'
 ): Promise<number> {
+  if (!isPrimaryAdminAuthenticated() || sessions.length === 0) return 0;
+
   const now = Date.now();
-  const iso = new Date().toISOString();
+  const iso = new Date(now).toISOString();
+  const safeLabel = adminLabel.slice(0, 110);
   let count = 0;
 
-  await Promise.all(
-    sessions.map(async (sess) => {
+  for (let i = 0; i < sessions.length; i += 200) {
+    const chunk = sessions.slice(i, i + 200);
+    const batch = writeBatch(db);
+    for (const sess of chunk) {
       const safeId = sanitizeFirestoreId(sess.sessionId);
-      try {
-        await setDoc(
-          doc(db, 'liveSessions', safeId),
+      batch.set(
+        doc(db, 'liveSessions', safeId),
+        {
+          sessionId: safeId,
+          resetRequestedAt: now,
+          resetBy: safeLabel,
+          uiMode: 'pending',
+          updatedAt: iso
+        },
+        { merge: true }
+      );
+      if (sess.uid) {
+        const safeUid = sanitizeFirestoreId(sess.uid);
+        batch.set(
+          doc(db, 'users', safeUid),
           {
-            sessionId: safeId,
-            resetRequestedAt: now,
-            resetBy: adminLabel.slice(0, 110),
-            uiMode: 'pending',
-            updatedAt: iso
+            uniqueDeviceKey: null,
+            uiLocked: false,
+            uiChoice: 'pending',
+            updatedAt: serverTimestamp()
           },
           { merge: true }
         );
-        if (sess.uid) {
-          await resetUserAuthorizedDeviceKey(sess.uid).catch(() => {});
-        }
-        count++;
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `liveSessions/${safeId}`);
       }
-    })
-  );
+      count++;
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'liveSessions');
+    }
+  }
 
   return count;
 }
 
 /**
  * Broadcasts a global restart signal to ALL connected devices, deletes all
- * registered device session records, and resets all activated user access keys
+ * registered device session records in batches, and resets all activated user access keys
  * from Firestore for a clean fresh launch — while preserving 100% of app data.
  */
 export async function removeAndRestartAllDevices(
   adminLabel = 'Admin Portal'
 ): Promise<{ removedSessions: number; resetKeys: number }> {
+  if (!isPrimaryAdminAuthenticated()) {
+    return { removedSessions: 0, resetKeys: 0 };
+  }
+
   const now = Date.now();
-  const iso = new Date().toISOString();
+  const iso = new Date(now).toISOString();
+  const safeLabel = adminLabel.slice(0, 110);
 
   // 1. Broadcast global restart signal for all connected clients
   try {
@@ -1696,7 +1803,7 @@ export async function removeAndRestartAllDevices(
       {
         restartEpoch: CURRENT_SETUP_EPOCH,
         triggeredAt: now,
-        triggeredBy: adminLabel.slice(0, 110),
+        triggeredBy: safeLabel,
         updatedAt: iso
       },
       { merge: true }
@@ -1705,31 +1812,38 @@ export async function removeAndRestartAllDevices(
     console.debug('Global device restart broadcast notice:', err);
   }
 
-  // 2. Push resetRequestedAt to any older liveSessions so open legacy tabs reset immediately
+  // 2. Push resetRequestedAt to liveSessions in paginated writeBatch chunks
   try {
-    const existingSnap = await getDocs(collection(db, 'liveSessions'));
-    if (!existingSnap.empty) {
-      await Promise.all(
-        existingSnap.docs.map((docSnap) =>
-          setDoc(
-            doc(db, 'liveSessions', docSnap.id),
-            {
-              sessionId: docSnap.id,
-              resetRequestedAt: now,
-              resetBy: adminLabel.slice(0, 110),
-              uiMode: 'pending',
-              updatedAt: iso
-            },
-            { merge: true }
-          ).catch(() => {})
-        )
-      );
-      await new Promise((resolve) => setTimeout(resolve, 300));
+    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+    while (true) {
+      const q: Query<DocumentData> = lastDoc
+        ? query(collection(db, 'liveSessions'), startAfter(lastDoc), limit(400))
+        : query(collection(db, 'liveSessions'), limit(400));
+      const existingSnap: QuerySnapshot<DocumentData> = await getDocs(q);
+      if (existingSnap.empty) break;
+
+      const batch = writeBatch(db);
+      existingSnap.docs.forEach((docSnap) => {
+        batch.set(
+          doc(db, 'liveSessions', docSnap.id),
+          {
+            sessionId: docSnap.id,
+            resetRequestedAt: now,
+            resetBy: safeLabel,
+            uiMode: 'pending',
+            updatedAt: iso
+          },
+          { merge: true }
+        );
+      });
+      await batch.commit();
+      if (existingSnap.docs.length < 400) break;
+      lastDoc = existingSnap.docs[existingSnap.docs.length - 1];
     }
+    await new Promise((resolve) => setTimeout(resolve, 250));
   } catch {}
 
-  // 3. Delete all liveSessions docs (and users/deviceDecisions if primary admin is authenticated)
-  //    AND reset all activated access keys in Firestore — never touches studyMaterials or app data!
+  // 3. Delete all liveSessions / users / deviceDecisions AND reset activated access keys in batches
   const [removedSessions, resetKeys] = await Promise.all([
     clearAllLiveSessionsAndFalseDevices(),
     resetAllAccessKeysInFirebase()

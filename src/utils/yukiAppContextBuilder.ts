@@ -67,7 +67,7 @@ export function buildYukiStudyAlphaProCatalog(input: YukiAppCatalogInput): strin
   }
 
   lines.push(
-    'SUPPORT TAB INFO: Email helpstudyalphapro1065@gmail.com or Telegram support handles shown inside the Support tab for batch assistance or study resource requests.'
+    'SUPPORT TAB INFO: Telegram support handles shown inside the Support tab for batch assistance or study resource requests.'
   );
 
   // Live Classes (public student live & upcoming sessions)

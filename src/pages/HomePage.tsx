@@ -5,6 +5,7 @@ import { EXTRA_BATCH_DPS, NEXT_TOPPERS_SUBJECT_DPS } from '../data/initialData';
 import {
   doesMaterialBelongToSubject,
   isSeparateScienceBranch,
+  isSeparateLanguageCourseFolder,
   resolveMaterialPrimarySubFolderId
 } from '../utils/scienceConsolidation';
 import {
@@ -28,7 +29,7 @@ import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
 import { SubjectFolderFadedDp } from '../components/FolderIcon';
 import { MpsDpVideo } from '../components/MpsDpVideo';
 import { InstagramLiveFollowersCard } from '../components/InstagramLiveFollowersCard';
-import { useMotionBlur } from '../context/MotionBlurContext';
+import { useMotionBlur, emitCrispBlurTransition } from '../context/MotionBlurContext';
 import { SubjectMaterialsPage } from './SubjectMaterialsPage';
 import {
   NextToppersBatchCourseTabs,
@@ -162,7 +163,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     showToast
   } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
-  const isOldUi = false;
+  const isOldUi = uiMode === 'old';
   const isSudharshanUi = false;
 
   const cardTransition = isLowEndDevice
@@ -239,11 +240,16 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const getRootFolderPopMotion = (idx: number) => {
+    const cappedIdx = Math.min(idx, 7);
     if (!playInitialFolderPop) {
       return {
-        initial: { opacity: 0 },
-        animate: { opacity: 1 },
-        transition: cardTransition
+        initial: { opacity: 0, scale: 0.96, y: 10 },
+        animate: { opacity: 1, scale: 1, y: 0 },
+        transition: {
+          duration: 0.22,
+          ease: FAST_EASE,
+          delay: cappedIdx * 0.025
+        }
       };
     }
     return getFolderPopMotion(idx);
@@ -272,7 +278,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           f.kind === 'batch' &&
           (!f.parentId || f.parentId === 'root') &&
           idLow !== 'exclusive' &&
-          !idLow.startsWith('exclusive_')
+          !idLow.startsWith('exclusive_') &&
+          !isSeparateLanguageCourseFolder(f.id) &&
+          !isSeparateLanguageCourseFolder(f.title)
         );
       })
       .map((f) => {
@@ -440,7 +448,13 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const subBatchFolders = useMemo<SubBatchCardItem[]>(() => {
     const customSubBatches: SubBatchCardItem[] = customFolders
-      .filter((f) => f.kind === 'sub_batch' && f.parentId === effectiveBatchView)
+      .filter(
+        (f) =>
+          f.kind === 'sub_batch' &&
+          f.parentId === effectiveBatchView &&
+          !isSeparateLanguageCourseFolder(f.id) &&
+          !isSeparateLanguageCourseFolder(f.title)
+      )
       .map((f) => ({
         id: f.id,
         title: f.title,
@@ -471,7 +485,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             f.parentId === parentBatchId &&
             !builtInSet.has(f.id.toLowerCase()) &&
             !isSeparateScienceBranch(f.id) &&
-            !isSeparateScienceBranch(f.title)
+            !isSeparateScienceBranch(f.title) &&
+            !isSeparateLanguageCourseFolder(f.id) &&
+            !isSeparateLanguageCourseFolder(f.title)
         ).length;
         return builtInIds.length + extraCustomCount;
       };
@@ -525,7 +541,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           f.kind === 'subject' &&
           f.parentId === effectiveBatchView &&
           !isSeparateScienceBranch(f.id) &&
-          !isSeparateScienceBranch(f.title)
+          !isSeparateScienceBranch(f.title) &&
+          !isSeparateLanguageCourseFolder(f.id) &&
+          !isSeparateLanguageCourseFolder(f.title)
       )
       .map((f) => ({
         id: f.id,
@@ -617,6 +635,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           : customFolders.find((f) => f.id === batch)?.title || 'Physics Wallah Batch';
       playSound('click', soundEnabled);
       triggerHaptic('light', hapticsEnabled);
+      emitCrispBlurTransition('micro');
       setPendingPwUnlockTarget({
         id: batch,
         title: `Physics Wallah · ${folderTitle}`
@@ -663,6 +682,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const handleResetToAllBatches = () => {
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
+    emitCrispBlurTransition('crisp');
     setSearchQuery('');
     setSelectedCategory('All (Class 10th)');
     setSelectedSubjectId(null);
@@ -674,6 +694,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const handleNavigateToParentBatch = (parentId: BatchViewId) => {
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
+    emitCrispBlurTransition('crisp');
     setSearchQuery('');
     setSelectedCategory('All (Class 10th)');
     setSelectedSubjectId(null);
@@ -685,6 +706,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const handleBackOneBatchLevel = () => {
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
+    emitCrispBlurTransition('crisp');
     setSearchQuery('');
     setSelectedCategory('All (Class 10th)');
     setSelectedSubjectId(null);
@@ -719,6 +741,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       handleBackOneBatchLevel();
       return;
     }
+    emitCrispBlurTransition('crisp');
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
     restoreNavLevelScrollPosition(`batch-${effectiveBatchView}`, 0);
@@ -761,7 +784,6 @@ export const HomePage: React.FC<HomePageProps> = ({
           return (
             baseId === 'english' ||
             baseId === 'hindi' ||
-            baseId === 'hindi_b' ||
             baseId === 'sanskrit'
           );
         if (selectedCategory === 'Social Science & IT')
@@ -772,11 +794,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     });
   }, [batchSubjectList, searchQuery, effectiveBatchView, selectedCategory]);
 
-  const gpuViewMotion = {
-    initial: { opacity: 0 },
-    animate: { opacity: 1 },
-    transition: { duration: 0.12, ease: GPU_VIEW_EASE }
-  };
+  const gpuViewMotion = {};
 
   const parentBreadcrumbInfo = useMemo(() => {
     if (effectiveBatchView === 'aarambh' || effectiveBatchView === 'abhay_26') {
@@ -818,10 +836,10 @@ export const HomePage: React.FC<HomePageProps> = ({
       {subBatchFolders.map((sb, idx) => {
         const cardClassName = `sapro-fast-pop-card group relative rounded-[28px] overflow-hidden cursor-pointer flex flex-col justify-between ${
           isOldUi
-            ? 'bg-[#111111] border border-zinc-800/90 hover:border-emerald-500/55 shadow-[0_16px_40px_rgba(0,0,0,0.65)]'
+            ? 'bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/20 hover:border-emerald-400/55 shadow-[0_16px_40px_rgba(0,0,0,0.62)]'
             : isSudharshanUi
-            ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/70 shadow-[0_18px_42px_rgba(0,0,0,0.68)]'
-            : 'bg-white border border-slate-200/95 hover:border-indigo-300 shadow-[0_12px_36px_-10px_rgba(30,41,59,0.12)]'
+            ? 'bg-[#0E1015]/88 backdrop-blur-xl border border-amber-500/25 hover:border-amber-400/70 shadow-[0_18px_42px_rgba(0,0,0,0.68)]'
+            : 'solid-liquid-glass-card bg-white/82 backdrop-blur-xl border border-white/85 hover:border-indigo-300/80 shadow-[0_14px_38px_-10px_rgba(30,41,59,0.14)]'
         }`;
 
         const ctaClassName = `no-liquid w-full rounded-[16px] py-3.5 px-4 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98] ${
@@ -956,7 +974,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key="old-root-view"
               {...gpuViewMotion}
-              className="space-y-6"
+              className="sapro-crisp-blur-in space-y-6"
             >
               {/* Clean Simple Hero */}
               <motion.div
@@ -1023,6 +1041,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`old-subject-${selectedSubjectId}`}
               {...gpuViewMotion}
+              className="sapro-crisp-blur-in"
             >
               <SubjectMaterialsPage
                 activeBatchId={effectiveBatchView}
@@ -1036,10 +1055,10 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`old-batch-${effectiveBatchView}`}
               {...gpuViewMotion}
-              className="space-y-5"
+              className="sapro-crisp-blur-in space-y-5"
             >
               {/* Breadcrumb Top Bar */}
-              <div className="rounded-2xl bg-[#111111] border border-zinc-800/80 px-3.5 py-2.5 sm:px-4 flex items-center justify-between gap-3 text-xs shadow-inner">
+              <div className="rounded-2xl bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 px-3.5 py-2.5 sm:px-4 flex items-center justify-between gap-3 text-xs shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
                 <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
@@ -1087,8 +1106,8 @@ export const HomePage: React.FC<HomePageProps> = ({
               {(subBatchFolders.length === 0 || effectiveBatchView === 'science_and_fun') && (
                 <>
                   {batchSubjectList.length === 0 ? (
-                    <div className="rounded-[22px] bg-[#111111] border border-zinc-800/80 p-8 sm:p-10 text-center space-y-2.5">
-                      <div className="w-11 h-11 rounded-2xl bg-zinc-900 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
+                    <div className="rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 p-8 sm:p-10 text-center space-y-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+                      <div className="w-11 h-11 rounded-2xl bg-zinc-900/90 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
                         <Folder className="w-5 h-5" />
                       </div>
                       <h3 className="text-base font-bold text-white">No Content Uploaded Yet</h3>
@@ -1097,7 +1116,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <>
                       {/* Search & Category Tabs */}
                       <div className="space-y-2.5 pt-1">
-                        <div className="group flex items-center gap-2 bg-[#111111] border border-zinc-800/80 focus-within:border-emerald-500/50 p-1.5 rounded-2xl shadow-inner transition-colors">
+                        <div className="group flex items-center gap-2 bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 focus-within:border-emerald-400/55 p-1.5 rounded-2xl shadow-inner transition-colors">
                           <div className="relative flex-1">
                             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 group-focus-within:text-emerald-500 transition-colors" />
                             <input
@@ -1124,6 +1143,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                                     key={cat}
                                     type="button"
                                     onClick={() => {
+                                      if (selectedCategory !== cat) {
+                                        emitCrispBlurTransition('micro');
+                                      }
                                       setSelectedCategory(cat);
                                       playSound('click', soundEnabled);
                                     }}
@@ -1150,7 +1172,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </div>
 
                       {/* Subject Folders Grid inside Batch — Rectangle-shaped with curved edges */}
-                      <div className="sapro-folder-grid">
+                      <div key={`old-subj-grid-${selectedCategory}`} className="sapro-folder-grid sapro-subtab-blur-in">
                         {filteredSubjects.map((s, idx) => {
                           const isVideoUrl = Boolean(
                             s.avatarUrl?.endsWith('.mp4') ||
@@ -1167,7 +1189,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               key={s.id}
                               {...getFolderPopMotion(idx)}
                               onClick={() => handleSelectSubject(s.id)}
-                              className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#111111] border border-zinc-800/85 hover:border-emerald-500/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.14)] p-2.5 sm:p-3.5 cursor-pointer"
+                              className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-400/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.18)] p-2.5 sm:p-3.5 cursor-pointer"
                             >
                               <div className="sapro-portrait-folder-media relative z-10 bg-black border border-zinc-800/75 flex items-center justify-center">
                                 {isVideoUrl ? (
@@ -1229,6 +1251,33 @@ export const HomePage: React.FC<HomePageProps> = ({
               )}
             </motion.div>
           )}
+      {!isAdmin && (
+        <DeviceAccessKeyModal
+          isOpen={isPwKeyModalOpen}
+          onClose={() => {
+            setIsPwKeyModalOpen(false);
+            setPendingPwUnlockTarget(null);
+          }}
+          onSuccess={() => {
+            const target = pendingPwUnlockTarget;
+            setIsPwKeyModalOpen(false);
+            setPendingPwUnlockTarget(null);
+            if (target?.id) {
+              showToast('Keycode verified! Unlocking batch...', 'success');
+              const batchId = target.id;
+              openFolderWithLoading(() => {
+                setSearchQuery('');
+                setSelectedCategory('All (Class 10th)');
+                setCurrentView(batchId);
+                setSelectedSubjectId(null);
+                setSelectedSubFolderId(null);
+                window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+              });
+            }
+          }}
+          targetTitle={pendingPwUnlockTarget?.title}
+        />
+      )}
       </div>
     );
   }
@@ -1240,7 +1289,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key="root-view"
               {...gpuViewMotion}
-              className="space-y-6 sm:space-y-7"
+              className="sapro-crisp-blur-in space-y-6 sm:space-y-7"
             >
               {/* Clean Minimal Hero */}
               <div className="pt-3 sm:pt-5 pb-1 flex flex-col items-center text-center space-y-2.5">
@@ -1320,6 +1369,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`subject-view-${selectedSubjectId}`}
               {...gpuViewMotion}
+              className="sapro-crisp-blur-in"
             >
               <SubjectMaterialsPage
                 activeBatchId={effectiveBatchView}
@@ -1333,7 +1383,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`nt-web-view-${effectiveBatchView}`}
               {...gpuViewMotion}
-              className="space-y-4 sm:space-y-6 text-[#111827]"
+              className="sapro-crisp-blur-in space-y-4 sm:space-y-6 text-[#111827]"
             >
               {effectiveBatchView === 'next_toppers' ? (() => {
                 const enrolledNtCount = subBatchFolders.filter((sb) =>
@@ -1419,6 +1469,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          if (ntBatchTab !== 'all') emitCrispBlurTransition('micro');
                           setNtBatchTab('all');
                           playSound('click', soundEnabled);
                         }}
@@ -1437,6 +1488,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          if (ntBatchTab !== 'my') emitCrispBlurTransition('micro');
                           setNtBatchTab('my');
                           playSound('click', soundEnabled);
                         }}
@@ -1456,7 +1508,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                   {/* Clean White Next Toppers Batch Cards */}
                   {visibleNtBatches.length === 0 ? (
-                    <div className="bg-white border border-slate-200 rounded-xl p-8 sm:p-12 text-center space-y-3">
+                    <div
+                      key={`nt-empty-${ntBatchTab}`}
+                      className="sapro-subtab-blur-in bg-white border border-slate-200 rounded-xl p-8 sm:p-12 text-center space-y-3"
+                    >
                       <h3 className="text-base font-bold text-slate-900">
                         {ntBatchTab === 'my' && !searchQuery.trim()
                           ? 'No Enrolled Courses'
@@ -1465,6 +1520,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          emitCrispBlurTransition('micro');
                           if (ntBatchTab === 'my' && !searchQuery.trim()) {
                             setNtBatchTab('all');
                           } else {
@@ -1479,7 +1535,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                    <div
+                      key={`nt-grid-${ntBatchTab}`}
+                      className="sapro-subtab-blur-in grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5"
+                    >
                       {visibleNtBatches.map((sb, idx) => {
                         const isEnrolled = enrolledNtBatches.includes(sb.id);
                         return (
@@ -1702,7 +1761,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`batch-view-${effectiveBatchView}`}
               {...gpuViewMotion}
-              className="space-y-5"
+              className="sapro-crisp-blur-in space-y-5"
             >
               {/* Breadcrumb Top Bar */}
               <div
@@ -1830,6 +1889,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                                   key={cat}
                                   type="button"
                                   onClick={() => {
+                                    if (selectedCategory !== cat) {
+                                      emitCrispBlurTransition('micro');
+                                    }
                                     setSelectedCategory(cat);
                                     playSound('click', soundEnabled);
                                     triggerHaptic('light', hapticsEnabled);
@@ -1866,7 +1928,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       )}
 
                       {/* Subject Folders Grid inside Batch — Rectangle-shaped with curved edges */}
-                      <div className="sapro-folder-grid">
+                      <div key={`clean-subj-grid-${selectedCategory}`} className="sapro-folder-grid sapro-subtab-blur-in">
                         {filteredSubjects.map((s, idx) => {
                           const isVideoUrl = Boolean(
                             s.avatarUrl?.endsWith('.mp4') ||

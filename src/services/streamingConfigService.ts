@@ -241,8 +241,6 @@ export async function saveWorkerBaseUrlToCloudAndLocal(
     };
   }
 
-  cacheWorkerBaseUrlLocally(check.normalized);
-
   try {
     const ref = doc(db, 'liveMaterialsConfig', STREAMING_CONFIG_DOC_ID);
     await setDoc(
@@ -254,9 +252,18 @@ export async function saveWorkerBaseUrlToCloudAndLocal(
       },
       { merge: true }
     );
+    cacheWorkerBaseUrlLocally(check.normalized);
     return { ok: true, normalized: check.normalized, syncedCloud: true };
-  } catch {
-    return { ok: true, normalized: check.normalized, syncedCloud: false };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      normalized: '',
+      syncedCloud: false,
+      error: /permission|insufficient/i.test(msg)
+        ? 'Cloud permission denied.'
+        : 'Could not sync Worker URL to Cloud Firestore. Check connection.'
+    };
   }
 }
 
@@ -705,9 +712,7 @@ async function handleResolveRequest(request, env) {
   return jsonResponse(200, {
     ok: true, fileId, resourceKey: resourceKey || undefined, authenticated, supportsTranscode: false,
     file: fileMeta, containerFormat: probe?.containerFormat, sizeBytes: probe?.sizeBytes, durationSec: probe?.durationSec, firstPtsSec: probe?.firstPtsSec,
-    warning: metaWarning || undefined, streamUrl: relativeStreamUrl, absoluteStreamUrl,
-    onlinePlayerCloudUrl: 'https://onlineplayer.app/en/cloud-player',
-    onlinePlayerAutoloadUrl: \`https://onlineplayer.app/en/player?autoload=\${encodeURIComponent(absoluteStreamUrl)}&theme=dark\`
+    warning: metaWarning || undefined, streamUrl: relativeStreamUrl, absoluteStreamUrl
   });
 }
 

@@ -1,5 +1,9 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db, OperationType, handleFirestoreError } from '../firebase/config';
+import {
+  db,
+  OperationType,
+  handleFirestoreError
+} from '../firebase/config';
 
 export interface SaProKeyCodeConfig {
   requireSaProKeyCode: boolean;
@@ -146,9 +150,13 @@ export async function saveSaProKeyCodeRequirement(
 ): Promise<{
   ok: boolean;
   syncedCloud: boolean;
+  requiresAdminGoogleAuth?: boolean;
   config: SaProKeyCodeConfig;
   error?: string;
 }> {
+
+
+  const prev = getCachedSaProKeyCodeConfig();
   const nowMs = Date.now();
   const cleanUpdater = (updatedBy || 'Admin').trim().slice(0, 120) || 'Admin';
   const payload: SaProKeyCodeConfig = {
@@ -158,17 +166,16 @@ export async function saveSaProKeyCodeRequirement(
     updatedAtMs: nowMs
   };
 
-  // Persist locally first for zero-latency responsiveness
-  cacheSaProKeyCodeConfigLocally(payload);
-
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
   try {
     const ref = doc(db, 'liveMaterialsConfig', SA_PRO_KEYCODE_DOC_ID);
     await Promise.race([
       setDoc(ref, payload),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Cloud sync timeout')), 4500)
-      )
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 15000);
+      })
     ]);
+    cacheSaProKeyCodeConfigLocally(payload);
     return { ok: true, syncedCloud: true, config: payload };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -181,15 +188,17 @@ export async function saveSaProKeyCodeRequirement(
       return {
         ok: false,
         syncedCloud: false,
-        config: payload,
-        error: 'Cloud permission denied while updating SA-PRO keycode setting.'
+        config: prev,
+        error: 'Cloud permission denied.'
       };
     }
     return {
-      ok: true,
+      ok: false,
       syncedCloud: false,
-      config: payload,
-      error: 'Saved on this device; will sync live when online.'
+      config: prev,
+      error: 'Could not reach Cloud database to update SA-PRO keycode setting. Check internet and try again.'
     };
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 }

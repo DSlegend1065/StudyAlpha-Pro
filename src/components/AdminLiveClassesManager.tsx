@@ -531,7 +531,7 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
                 {(() => {
                   const aarambhIds = new Set([
                     'math', 'physics', 'chemistry', 'biology', 'english',
-                    'hindi', 'hindi_b', 'sanskrit', 'sst', 'it', 'marathon'
+                    'hindi', 'sanskrit', 'sst', 'it', 'marathon'
                   ]);
                   const groups: Array<{ label: string; items: Subject[] }> = [
                     { label: 'Aarambh Batch', items: subjects.filter((s) => aarambhIds.has(s.id.toLowerCase())) },

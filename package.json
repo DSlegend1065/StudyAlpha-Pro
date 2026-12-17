@@ -23,6 +23,7 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@tailwindcss/vite": "^4.0.0",
     "@types/express": "^5.0.6",
     "@types/react": "^18.3.3",
@@ -31,6 +32,7 @@
     "@vitejs/plugin-react": "4.7.0",
     "autoprefixer": "^10.4.19",
     "clsx": "^2.1.1",
+    "eslint": "^10.17.0",
     "firebase": "^13.4.0",
     "framer-motion": "^14.3.0",
     "hls.js": "^1.7.4",

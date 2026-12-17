@@ -1,5 +1,5 @@
 import { db } from '../firebase/config';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 
 const CHUNK_CHAR_SIZE = 450000; // ~450 KB per Firestore chunk document (well below 800 KB rule & 1 MB limit)
 const IDB_NAME = 'sapro_cloud_files_idb_v1';
@@ -134,6 +134,22 @@ async function saveBlobToIdb(fileId: string, blob: Blob): Promise<void> {
       const tx = database.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
       store.put(blob, fileId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function deleteBlobFromIdb(fileId: string): Promise<void> {
+  const database = await openCloudFilesIdb();
+  if (!database) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = database.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      store.delete(fileId);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     } catch {
@@ -281,37 +297,40 @@ export async function uploadFileToCloudFirestore(
   const localObjUrl = URL.createObjectURL(file);
   memoryObjectUrlCache.set(fileId, localObjUrl);
 
-  // 1. Write metadata document
+  // 1. Write metadata and chunk documents using Firestore writeBatch commits
   onProgress?.(10, `Uploading to Cloud (0/${totalChunks} chunks)...`);
-  await setDoc(doc(db, 'cloudFiles', `${fileId}_meta`), {
-    fileId,
-    fileName: file.name.slice(0, 200),
-    mimeType: mimeType.slice(0, 100),
-    totalChunks,
-    byteSize: file.size,
-    createdAt: new Date().toISOString()
-  });
+  const CHUNK_BATCH_SIZE = 4;
+  let uploadedChunks = 0;
 
-  // 2. Upload chunks in parallel batches of 3 for fast throughput
-  const batchSize = 3;
-  for (let i = 0; i < totalChunks; i += batchSize) {
-    const batchPromises: Promise<void>[] = [];
-    for (let j = i; j < Math.min(i + batchSize, totalChunks); j++) {
+  for (let i = 0; i < totalChunks; i += CHUNK_BATCH_SIZE) {
+    const batch = writeBatch(db);
+    if (i === 0) {
+      batch.set(doc(db, 'cloudFiles', `${fileId}_meta`), {
+        fileId,
+        fileName: file.name.slice(0, 200),
+        mimeType: mimeType.slice(0, 100),
+        totalChunks,
+        byteSize: file.size,
+        createdAt: new Date().toISOString()
+      });
+    }
+
+    const end = Math.min(i + CHUNK_BATCH_SIZE, totalChunks);
+    for (let j = i; j < end; j++) {
       const chunkStr = base64Body.slice(j * CHUNK_CHAR_SIZE, (j + 1) * CHUNK_CHAR_SIZE);
       const chunkDocId = `${fileId}_chunk_${j}`;
-      batchPromises.push(
-        setDoc(doc(db, 'cloudFiles', chunkDocId), {
-          fileId,
-          chunkIndex: j,
-          totalChunks,
-          data: chunkStr
-        })
-      );
+      batch.set(doc(db, 'cloudFiles', chunkDocId), {
+        fileId,
+        chunkIndex: j,
+        totalChunks,
+        data: chunkStr
+      });
     }
-    await Promise.all(batchPromises);
-    const doneCount = Math.min(i + batchSize, totalChunks);
-    const pct = Math.min(98, Math.round(10 + (doneCount / totalChunks) * 88));
-    onProgress?.(pct, `Uploading live to Cloud (${doneCount}/${totalChunks})...`);
+
+    await batch.commit();
+    uploadedChunks = end;
+    const pct = Math.min(98, Math.round(10 + (uploadedChunks / totalChunks) * 88));
+    onProgress?.(pct, `Uploading live to Cloud (${uploadedChunks}/${totalChunks})...`);
   }
 
   onProgress?.(100, 'File uploaded live to Cloud!');
@@ -518,4 +537,51 @@ export function prefetchCloudFile(cloudUrl?: string | null): void {
   if (!cloudUrl || !isCloudFileUrl(cloudUrl)) return;
   if (getCloudFileObjectUrlSync(cloudUrl)) return;
   void resolveCloudFileToObjectUrl(cloudUrl, undefined, false, 'low').catch(() => {});
+}
+
+/**
+ * Permanently deletes a `cloudfile://` file's metadata, chunk documents in Firestore (`cloudFiles`),
+ * in-memory blob/ObjectURL caches, and IndexedDB blob copy.
+ */
+export async function deleteCloudFileFromFirestore(cloudUrl?: string | null): Promise<void> {
+  if (!cloudUrl || !isCloudFileUrl(cloudUrl)) return;
+  const { fileId, totalChunks: urlChunks } = parseCloudFileDescriptor(cloudUrl);
+  if (!fileId) return;
+
+  const objUrl = memoryObjectUrlCache.get(fileId);
+  if (objUrl) {
+    try {
+      URL.revokeObjectURL(objUrl);
+    } catch {}
+    memoryObjectUrlCache.delete(fileId);
+  }
+  memoryBlobCache.delete(fileId);
+  await deleteBlobFromIdb(fileId).catch(() => {});
+
+  let chunkCount = Number.isFinite(urlChunks) && urlChunks > 0 ? urlChunks : 0;
+  if (chunkCount <= 0) {
+    try {
+      const metaSnap = await getDoc(doc(db, 'cloudFiles', `${fileId}_meta`));
+      if (metaSnap.exists()) {
+        chunkCount = Number((metaSnap.data() as Record<string, unknown>)?.totalChunks || 0);
+      }
+    } catch {}
+  }
+
+  try {
+    await deleteDoc(doc(db, 'cloudFiles', `${fileId}_meta`)).catch(() => {});
+    if (chunkCount > 0) {
+      const CHUNK_BATCH = 200;
+      for (let i = 0; i < chunkCount; i += CHUNK_BATCH) {
+        const batch = writeBatch(db);
+        const end = Math.min(i + CHUNK_BATCH, chunkCount);
+        for (let j = i; j < end; j++) {
+          batch.delete(doc(db, 'cloudFiles', `${fileId}_chunk_${j}`));
+        }
+        await batch.commit().catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn('Cloud file chunk cleanup note:', err);
+  }
 }

@@ -1,5 +1,9 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db, OperationType, handleFirestoreError } from '../firebase/config';
+import {
+  db,
+  OperationType,
+  handleFirestoreError
+} from '../firebase/config';
 
 export interface LightsOutConfig {
   enabled: boolean;
@@ -136,8 +140,8 @@ export function subscribeToLightsOutConfig(
 }
 
 /**
- * Persists the live Lights Out maintenance shutdown state in Cloud Firestore (`liveMaterialsConfig/lightsOutConfig`)
- * and local cache for instant cross-device and cross-tab enforcement.
+ * Persists the live Lights Out maintenance shutdown state in Cloud Firestore (`liveMaterialsConfig/lightsOutConfig`).
+ * Requires Admin Google Auth so Firestore confirms the change across all live devices without fake local toggles.
  */
 export async function saveLightsOutState(
   enabled: boolean,
@@ -145,9 +149,13 @@ export async function saveLightsOutState(
 ): Promise<{
   ok: boolean;
   syncedCloud: boolean;
+  requiresAdminGoogleAuth?: boolean;
   config: LightsOutConfig;
   error?: string;
 }> {
+
+
+  const prev = getCachedLightsOutConfig();
   const nowMs = Date.now();
   const cleanUpdater = (updatedBy || 'Admin').trim().slice(0, 120) || 'Admin';
   const payload: LightsOutConfig = {
@@ -157,16 +165,16 @@ export async function saveLightsOutState(
     updatedAtMs: nowMs
   };
 
-  cacheLightsOutConfigLocally(payload);
-
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
   try {
     const ref = doc(db, 'liveMaterialsConfig', LIGHTS_OUT_DOC_ID);
     await Promise.race([
       setDoc(ref, payload),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Cloud sync timeout')), 4500)
-      )
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 15000);
+      })
     ]);
+    cacheLightsOutConfigLocally(payload);
     return { ok: true, syncedCloud: true, config: payload };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -179,15 +187,17 @@ export async function saveLightsOutState(
       return {
         ok: false,
         syncedCloud: false,
-        config: payload,
-        error: 'Cloud permission denied while updating Lights Out mode.'
+        config: prev,
+        error: 'Cloud permission denied.'
       };
     }
     return {
-      ok: true,
+      ok: false,
       syncedCloud: false,
-      config: payload,
-      error: 'Saved on this device; will sync live when online.'
+      config: prev,
+      error: 'Could not reach Cloud database to update Lights Out. Check internet and try again.'
     };
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 }

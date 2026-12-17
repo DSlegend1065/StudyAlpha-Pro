@@ -1016,11 +1016,7 @@ async function handleResolveRequest(request, env) {
     firstPtsSec: probe?.firstPtsSec,
     warning: metaWarning || undefined,
     streamUrl: relativeStreamUrl,
-    absoluteStreamUrl,
-    onlinePlayerCloudUrl: 'https://onlineplayer.app/en/cloud-player',
-    onlinePlayerAutoloadUrl: `https://onlineplayer.app/en/player?autoload=${encodeURIComponent(
-      absoluteStreamUrl
-    )}&theme=dark`
+    absoluteStreamUrl
   });
 }
 

@@ -37,6 +37,7 @@ import {
 import { loadServerEnvFiles } from './server/geminiConfig.ts';
 import { registerInstagramLiveRoutes } from './server/instagramLive.ts';
 import { registerTelegramLiveRoutes } from './server/telegramLive.ts';
+import { registerMaterialValidationRoutes } from './server/materialDedupeBackend.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -219,7 +220,7 @@ app.use('/api', (req, res, next) => {
     } else {
       res.setHeader('Access-Control-Allow-Origin', '*');
     }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, HEAD, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
       'Content-Type, Authorization, Range, X-Requested-With'
@@ -238,7 +239,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-const defaultJsonParser = express.json({ limit: '64kb' });
+const defaultJsonParser = express.json({ limit: '2mb' });
 app.use((req, res, next) => {
   if (
     req.path === '/api/ai/admin-voice-select' ||
@@ -247,7 +248,8 @@ app.use((req, res, next) => {
     req.path === '/api/ai/student-chat' ||
     req.path === '/api/ai/yuki-transcribe' ||
     req.path === '/api/ai/yuki-tts' ||
-    req.path === '/api/ai/yuki-generate-image'
+    req.path === '/api/ai/yuki-generate-image' ||
+    req.path.startsWith('/api/materials/')
   ) {
     next();
     return;
@@ -364,7 +366,13 @@ function registerActiveQualityTranscode(
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, status: 'healthy', timestamp: Date.now() });
+  res.json({
+    ok: true,
+    status: 'healthy',
+    service: 'StudyAlpha Cloud Server',
+    uptimeSec: Math.round(process.uptime()),
+    timestamp: Date.now()
+  });
 });
 
 // ============================================================================
@@ -2097,11 +2105,7 @@ app.post('/api/drive/resolve', async (req, res) => {
     firstPtsSec: containerProbe?.firstPtsSec,
     warning: metaWarning || undefined,
     streamUrl: relativeStreamUrl,
-    absoluteStreamUrl,
-    onlinePlayerCloudUrl: 'https://onlineplayer.app/en/cloud-player',
-    onlinePlayerAutoloadUrl: origin
-      ? `https://onlineplayer.app/en/player?autoload=${encodeURIComponent(publicAbsoluteStreamUrl)}&theme=dark`
-      : 'https://onlineplayer.app/en/cloud-player'
+    absoluteStreamUrl
   });
   } catch {
     if (!res.headersSent) {
@@ -6726,7 +6730,7 @@ app.post('/api/ai/admin-voice-select', express.json({ limit: '8mb' }), async (re
 });
 
 // Smart AI Notepad (.txt) Auto-Uploader Parser (gemini-4-hydrogen structured JSON extraction)
-app.post('/api/ai/parse-notepad', express.json({ limit: '512kb' }), async (req, res) => {
+app.post('/api/ai/parse-notepad', express.json({ limit: '2mb' }), async (req, res) => {
   try {
     const body = (req.body || {}) as Record<string, unknown>;
     const result = await parseNotepadWithGemini({
@@ -7029,6 +7033,7 @@ registerLiveVoiceRoutes(app);
 registerUniversalUrlRoutes(app, assertSafePublicHttpUrl);
 registerInstagramLiveRoutes(app);
 registerTelegramLiveRoutes(app);
+registerMaterialValidationRoutes(app, PROJECT_ROOT);
 
 async function startServer() {
   const isProd =
@@ -7079,6 +7084,42 @@ async function startServer() {
     app.use('/memes', express.static(publicMemesDir, { maxAge: '7d' }));
   }
 
+  // Proxy Firebase Auth & Hosting helpers in BOTH dev & production so Google sign-in works everywhere
+  app.use(['/__/auth', '/__/firebase'], async (req, res) => {
+    try {
+      const targetUrl = `${FIREBASE_AUTH_TARGET}${req.originalUrl}`;
+      const headers: Record<string, string> = {};
+      if (req.headers['content-type']) headers['content-type'] = String(req.headers['content-type']);
+      const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+      let requestBody: string | undefined;
+      if (hasBody && req.body !== undefined && req.body !== null) {
+        if (typeof req.body === 'string') {
+          requestBody = req.body;
+        } else if (Buffer.isBuffer(req.body)) {
+          requestBody = req.body.toString('utf8');
+        } else if (Object.keys(req.body).length > 0) {
+          requestBody = JSON.stringify(req.body);
+        }
+      }
+      const upstream = await fetch(targetUrl, {
+        method: req.method,
+        headers,
+        body: requestBody
+      });
+      res.status(upstream.status);
+      upstream.headers.forEach((value, key) => {
+        const low = key.toLowerCase();
+        if (low !== 'content-encoding' && low !== 'transfer-encoding' && low !== 'content-length') {
+          res.setHeader(key, value);
+        }
+      });
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.send(buf);
+    } catch {
+      res.status(502).send('Bad Gateway');
+    }
+  });
+
   let serveBuiltDist = isProd;
   if (!serveBuiltDist) {
     try {
@@ -7094,28 +7135,6 @@ async function startServer() {
   }
 
   if (serveBuiltDist) {
-    // Proxy Firebase Auth & Hosting helpers in production
-    app.use(['/__/auth', '/__/firebase'], async (req, res) => {
-      try {
-        const targetUrl = `${FIREBASE_AUTH_TARGET}${req.originalUrl}`;
-        const headers: Record<string, string> = {};
-        if (req.headers['content-type']) headers['content-type'] = String(req.headers['content-type']);
-        const upstream = await fetch(targetUrl, {
-          method: req.method,
-          headers
-        });
-        res.status(upstream.status);
-        upstream.headers.forEach((value, key) => {
-          if (key.toLowerCase() !== 'content-encoding' && key.toLowerCase() !== 'transfer-encoding') {
-            res.setHeader(key, value);
-          }
-        });
-        const buf = Buffer.from(await upstream.arrayBuffer());
-        res.send(buf);
-      } catch {
-        res.status(502).send('Bad Gateway');
-      }
-    });
 
     // Never expose the compiled server bundle via static file serving
     app.use((req, res, next) => {
@@ -7162,6 +7181,18 @@ async function startServer() {
       }
     });
   }
+
+  app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err && (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413)) {
+      res.status(413).json({
+        ok: false,
+        error: 'PAYLOAD_TOO_LARGE',
+        message: 'Request payload exceeded the allowed size limit.'
+      });
+      return;
+    }
+    next(err);
+  });
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Study Alpha pro server listening on http://0.0.0.0:${PORT}`);

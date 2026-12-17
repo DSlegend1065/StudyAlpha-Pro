@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { EXTRA_BATCH_DPS } from '../data/initialData';
+import { emitCrispBlurTransition } from '../context/MotionBlurContext';
 import { ProgressiveFolderImage } from './ProgressiveFolderImage';
 import abhayTimeTableMain from '../assets/images/abhay_time_table_main.jpg';
 import abhayWeeklyPlanner from '../assets/images/abhay_weekly_planner.jpg';
@@ -130,7 +131,12 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => onTabChange(tab.id)}
+                onClick={() => {
+                  if (effectiveActiveTab !== tab.id) {
+                    emitCrispBlurTransition('micro');
+                    onTabChange(tab.id);
+                  }
+                }}
                 className={`no-liquid relative inline-flex items-center justify-center h-12 px-2 sm:px-1 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   isActive ? 'text-[#00A884]' : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -149,11 +155,18 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
       </div>
 
       {/* TAB: CONTENT */}
-      {effectiveActiveTab === 'content' && <div className="space-y-4">{contentSlot}</div>}
+      {effectiveActiveTab === 'content' && (
+        <div key="nt-tab-content" className="sapro-subtab-blur-in space-y-4">
+          {contentSlot}
+        </div>
+      )}
 
       {/* TAB: DESCRIPTION (Pure Official Plain Text + Course Banner Only — Zero Emojis, Zero Clutter) */}
       {effectiveActiveTab === 'description' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div
+          key="nt-tab-description"
+          className="sapro-subtab-blur-in bg-white border border-slate-200 rounded-xl overflow-hidden"
+        >
           <div className="w-full max-w-2xl mx-auto pt-4 sm:pt-6 px-4 sm:px-6">
             <div className="aspect-[16/9] w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
               <ProgressiveFolderImage
@@ -191,20 +204,21 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
 
       {/* TAB: TIME TABLE (Abhay Batch 2027 Only — Shows ONLY the Two Timetable Images) */}
       {supportsTimetable && effectiveActiveTab === 'timetable' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div key="nt-tab-timetable" className="sapro-subtab-blur-in grid grid-cols-1 lg:grid-cols-2 gap-4">
           {TIMETABLE_IMAGES.map((img) => (
             <button
               key={img.id}
               type="button"
-              onClick={() =>
+              onClick={() => {
+                emitCrispBlurTransition('micro');
                 setZoomedImage({
                   src: img.src,
                   fallbackSrc: img.fallbackSrc,
                   alt: img.alt,
                   width: img.width,
                   height: img.height
-                })
-              }
+                });
+              }}
               className="no-liquid block w-full bg-[#120305] border border-slate-200 rounded-xl overflow-hidden hover:border-[#00A884] transition-colors cursor-zoom-in p-0"
             >
               <img
@@ -227,18 +241,24 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
         </div>
       )}
 
-      {/* Fullscreen Lightbox for Timetable Image (Zero Blur, Full Native Quality) */}
+      {/* Fullscreen Lightbox for Timetable Image */}
       {zoomedImage && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={zoomedImage.alt}
-          onClick={() => setZoomedImage(null)}
-          className="fixed inset-0 z-[120] bg-black/92 flex items-center justify-center p-2 sm:p-5"
+          onClick={() => {
+            emitCrispBlurTransition('micro');
+            setZoomedImage(null);
+          }}
+          className="sapro-modal-backdrop-blur fixed inset-0 z-[120] bg-black/78 flex items-center justify-center p-2 sm:p-5"
         >
           <button
             type="button"
-            onClick={() => setZoomedImage(null)}
+            onClick={() => {
+              emitCrispBlurTransition('micro');
+              setZoomedImage(null);
+            }}
             aria-label="Close image"
             className="no-liquid fixed top-4 right-4 z-[121] w-10 h-10 rounded-full bg-white text-slate-900 flex items-center justify-center shadow-lg cursor-pointer hover:bg-slate-100"
           >
@@ -258,7 +278,7 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
               target.src = zoomedImage.fallbackSrc;
             }}
             onClick={(e) => e.stopPropagation()}
-            className="max-w-[96vw] max-h-[94vh] w-auto h-auto rounded-lg bg-[#120305] shadow-2xl object-contain"
+            className="sapro-modal-blur-enter max-w-[96vw] max-h-[94vh] w-auto h-auto rounded-lg bg-[#120305] shadow-2xl object-contain"
           />
         </div>
       )}

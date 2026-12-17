@@ -6,6 +6,7 @@ import {
   getGeminiClient,
   resolveGeminiApiKey
 } from './geminiConfig.ts';
+import { getMaterialCanonicalKeys } from '../src/utils/materialDedupe.ts';
 
 const MODEL_NOTEPAD_PRIMARY = GEMINI_FAST_MODEL;
 const MODEL_NOTEPAD_BALANCED = GEMINI_BALANCED_MODEL;
@@ -81,6 +82,111 @@ export class NotepadAiError extends Error {
 
 function getSanitizedGeminiApiKey(): string {
   return resolveGeminiApiKey();
+}
+
+const BLOCKED_DUMMY_YOUTUBE_IDS = new Set([
+  'dqw4w9wgxcq',
+  'aqz-ke-bpkq',
+  'jnqxac9ivrw',
+  'scmzivxbsi4'
+]);
+
+const BLOCKED_DUMMY_TOKENS = [
+  '1bximvs0xra5nfmdkvbdbzjgmllqptlbs',
+  '1bximvs0xra5nfmdkvbdbzjgmuuqptlbs',
+  '1xlj77jjon81nu5oxejpoilqri6wjq1nr',
+  '1samplehindinotes01',
+  '1samplehindivyakaranpdf',
+  '1samplephysicsnotes01',
+  'example_video_id',
+  'example_note_id',
+  'paste_your_',
+  'paste_real_'
+];
+
+function extractYouTubeIdServer(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes('youtu.be')) {
+      const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return id.length >= 6 ? id : null;
+    }
+    if (host.includes('youtube.com') || host.includes('youtube-nocookie.com')) {
+      const v = parsed.searchParams.get('v');
+      if (v && v.length >= 6) return v;
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const markerIdx = parts.findIndex((p) => ['embed', 'shorts', 'live', 'v'].includes(p));
+      if (markerIdx !== -1 && parts[markerIdx + 1]) return parts[markerIdx + 1];
+    }
+  } catch {}
+  return null;
+}
+
+function extractDriveIdServer(raw: string): string | null {
+  const m1 = raw.match(/\/(?:d|folders)\/([a-zA-Z0-9_-]{10,})/);
+  if (m1?.[1]) return m1[1];
+  try {
+    const parsed = new URL(raw);
+    const id = parsed.searchParams.get('id');
+    if (id && id.length >= 10) return id;
+  } catch {}
+  return null;
+}
+
+function isBlockedDummyUrlServer(raw: string): boolean {
+  const lower = raw.toLowerCase();
+  if (BLOCKED_DUMMY_TOKENS.some((tok) => lower.includes(tok))) {
+    return true;
+  }
+  const ytId = extractYouTubeIdServer(raw);
+  if (ytId && BLOCKED_DUMMY_YOUTUBE_IDS.has(ytId.toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeUrlForMatch(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const path = parsed.pathname.replace(/\/+$/, '');
+    return `${host}${path}${parsed.search}`.toLowerCase();
+  } catch {
+    return raw.trim().toLowerCase();
+  }
+}
+
+function buildSourceUrlIndex(rawText: string) {
+  const rawMatches = rawText.match(/https?:\/\/[^\s"'<>|)\]]+/gi) || [];
+  const normalizedSet = new Set<string>();
+  const youtubeIds = new Set<string>();
+  const driveIds = new Set<string>();
+
+  for (const m of rawMatches) {
+    const safe = isSafeHttpUrl(m);
+    if (!safe) continue;
+    normalizedSet.add(normalizeUrlForMatch(safe));
+    const yt = extractYouTubeIdServer(safe);
+    if (yt) youtubeIds.add(yt.toLowerCase());
+    const drv = extractDriveIdServer(safe);
+    if (drv) driveIds.add(drv.toLowerCase());
+  }
+
+  return { rawMatches, normalizedSet, youtubeIds, driveIds };
+}
+
+function isUrlPresentInSource(
+  candidateUrl: string,
+  index: ReturnType<typeof buildSourceUrlIndex>
+): boolean {
+  if (!candidateUrl || isBlockedDummyUrlServer(candidateUrl)) return false;
+  if (index.normalizedSet.has(normalizeUrlForMatch(candidateUrl))) return true;
+  const yt = extractYouTubeIdServer(candidateUrl);
+  if (yt && index.youtubeIds.has(yt.toLowerCase())) return true;
+  const drv = extractDriveIdServer(candidateUrl);
+  if (drv && index.driveIds.has(drv.toLowerCase())) return true;
+  return false;
 }
 
 function isSafeHttpUrl(raw: string): string {
@@ -208,6 +314,18 @@ export async function parseNotepadWithGemini(params: {
     subFolderById.get('lecture') ||
     subFolders[0] || { id: 'lecture', title: 'Lectures' };
 
+  const sourceUrlIndex = buildSourceUrlIndex(rawText);
+  if (sourceUrlIndex.normalizedSet.size === 0) {
+    const nonEmptyLines = rawText.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
+    return {
+      ok: true,
+      model: 'strict-url-validator',
+      detectedSummary: 'No valid http/https links were found in your notepad. Add real links to prepare uploads.',
+      rows: [],
+      skippedLinesCount: nonEmptyLines
+    };
+  }
+
   const catalogLines = targets
     .map((t) => `- subjectId="${t.id}" | batch="${t.batchLabel}" (batchKey="${t.batchKey}") | subject="${t.cleanTitle}"`)
     .join('\n');
@@ -217,17 +335,17 @@ export async function parseNotepadWithGemini(params: {
     .join('\n');
 
   const systemInstruction = [
-    'You are the Study Alpha Pro Smart AI Notepad Auto-Uploader Engine.',
-    'The admin uploads a raw .txt notepad file or pasted lines describing educational study materials (lectures, notes, PDFs, DPPs, modules, tests, books, etc.) with URLs.',
-    'Your job is to extract EVERY uploadable row that contains a valid http/https URL, in the EXACT top-to-bottom order it appears in the notepad.',
+    'You are the Study Alpha Pro Smart Notepad Parser Engine.',
+    'The admin uploads a raw .txt notepad file or pasted lines describing educational study materials (lectures, notes, PDFs, DPPs, modules, tests, books, etc.) with real URLs provided by the admin.',
+    'Your job is to extract ONLY rows that explicitly contain an http/https URL verbatim from the raw notepad, in the EXACT top-to-bottom order it appears.',
     '',
     'CRITICAL RULES:',
     '1. CONTEXT CARRY-FORWARD: Section headers like "Batch: Aarambh", "Udaan - Hindi - Lectures", "# Project 45 Maths Notes", or "Format: Lecture" apply to ALL subsequent URL rows underneath them until another header overrides batch, subject, or format.',
-    '2. EXACT CATALOG MATCHING: You MUST pick subjectId strictly from the ALLOWED TARGETS list and subFolderId strictly from the ALLOWED FOLDERS list. Match Hindi / Hindi A / Hindi B / Maths / Physics / Chemistry / Biology / SST / English / Sanskrit / IT / Marathon and batches Aarambh / Udaan / Project 45 (P45) / Abhay / Partner / MPS / Custom accurately.',
+    '2. EXACT CATALOG MATCHING: You MUST pick subjectId strictly from the ALLOWED TARGETS list and subFolderId strictly from the ALLOWED FOLDERS list.',
     '3. DEFAULT FALLBACK: If a row has no explicit batch/subject in the notepad or preceding headers, use the DEFAULT target and DEFAULT folder.',
     '4. SMART TITLE & TOPIC: Extract a clean, human-readable title (never leave URL as title if a name/label is on the line; if only a URL is given, derive a concise title like "Lecture 1" or filename). Extract chapter/topic if mentioned.',
     '5. PAIRED NOTE URL: If a single row/entry has BOTH a video lecture URL and a note/PDF URL on the same row or labeled right beside it (e.g. "Video: ... | Note: ..."), set url to the video URL, subFolderId="lecture", and put the PDF link in noteUrl.',
-    '6. PRESERVE URLS EXACTLY: Never alter, shorten, or invent URLs. Skip decorative headers, blank lines, or comment lines that contain no URL.',
+    '6. ZERO FABRICATION (STRICT): NEVER invent, guess, search, autocomplete, or insert any YouTube, Google Drive, or external URL that does not literally appear character-for-character inside RAW NOTEPAD (.TXT) CONTENT TO PARSE. Skip any line that does not contain a verbatim http/https URL.',
     '7. OUTPUT FORMAT: Return valid JSON matching the exact schema.'
   ].join('\n');
 
@@ -338,16 +456,19 @@ export async function parseNotepadWithGemini(params: {
 
   const rawRows = Array.isArray(parsedPayload.rows) ? parsedPayload.rows : [];
   const validatedRows: ParsedNotepadUploadRow[] = [];
+  const seenBucketMediaKeys = new Set<string>();
+  const seenBucketTitleKeys = new Set<string>();
   let skippedLinesCount = 0;
 
   for (const item of rawRows.slice(0, 300)) {
     const safeUrl = isSafeHttpUrl(String(item?.url || ''));
-    if (!safeUrl) {
+    if (!safeUrl || !isUrlPresentInSource(safeUrl, sourceUrlIndex)) {
       skippedLinesCount += 1;
       continue;
     }
 
-    const safeNoteUrl = item?.noteUrl ? isSafeHttpUrl(String(item.noteUrl)) : '';
+    const rawNoteUrl = item?.noteUrl ? isSafeHttpUrl(String(item.noteUrl)) : '';
+    const safeNoteUrl = rawNoteUrl && isUrlPresentInSource(rawNoteUrl, sourceUrlIndex) ? rawNoteUrl : '';
     const requestedSubjectId = String(item?.subjectId || '').trim().toLowerCase();
     const matchedTarget = targetById.get(requestedSubjectId) || fallbackTarget;
 
@@ -369,6 +490,25 @@ export async function parseNotepadWithGemini(params: {
       safeUrl,
       typeof item?.mediaKind === 'string' ? item.mediaKind : undefined
     );
+
+    const canonical = getMaterialCanonicalKeys({
+      title: cleanTitle,
+      subjectId: matchedTarget.id,
+      subFolderId: matchedSubFolder.id,
+      driveUrl: safeUrl,
+      pdfUrl: safeNoteUrl || undefined,
+      type: mediaKind
+    });
+    if (
+      (canonical.bucketMediaKey && seenBucketMediaKeys.has(canonical.bucketMediaKey)) ||
+      (canonical.bucketTitleKey && seenBucketTitleKeys.has(canonical.bucketTitleKey))
+    ) {
+      skippedLinesCount += 1;
+      continue;
+    }
+    if (canonical.bucketMediaKey) seenBucketMediaKeys.add(canonical.bucketMediaKey);
+    if (canonical.bucketTitleKey) seenBucketTitleKeys.add(canonical.bucketTitleKey);
+
     const rawConf = Number(item?.confidence);
     const confidence = Number.isFinite(rawConf) ? Math.max(0.1, Math.min(1, rawConf)) : 0.92;
 

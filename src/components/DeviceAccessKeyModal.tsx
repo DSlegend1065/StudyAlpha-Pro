@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { X, ShieldCheck, KeyRound, AlertCircle } from 'lucide-react';
 import {
   detectUserDeviceName,
@@ -10,6 +10,7 @@ import {
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { useStudy } from '../context/StudyContext';
 import { useModalScrollLock } from '../utils/useModalScrollLock';
+
 
 interface DeviceAccessKeyModalProps {
   isOpen: boolean;
@@ -26,9 +27,11 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
 }) => {
   const { uiMode } = useStudy();
   const isOldUi = uiMode === 'old';
+  const isVerifiedGoogleUser = true;
   const [deviceName, setDeviceName] = useState<string>(getDetectedDeviceNameSync);
   const [keyCode, setKeyCode] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [needsGoogleSignIn, setNeedsGoogleSignIn] = useState<boolean>(false);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isSuccess, setIsSuccess] = useState<boolean>(false);
   const [successMessage, setSuccessMessage] = useState<string>('');
@@ -45,6 +48,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
     if (!isOpen) return;
     setKeyCode('');
     setErrorMessage('');
+    setNeedsGoogleSignIn(!isVerifiedGoogleUser);
     setIsSuccess(false);
     setSuccessMessage('');
     setIsShaking(false);
@@ -62,9 +66,16 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, isVerifiedGoogleUser]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isVerifiedGoogleUser && needsGoogleSignIn) {
+      setNeedsGoogleSignIn(false);
+      if (errorMessage.toLowerCase().includes('sign in with google')) {
+        setErrorMessage('');
+      }
+    }
+  }, [isVerifiedGoogleUser, needsGoogleSignIn, errorMessage]);
 
   const handleVerify = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -99,6 +110,9 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
         onSuccess();
       } else {
         setIsVerifying(false);
+        if (result.requiresAuth) {
+          setNeedsGoogleSignIn(true);
+        }
         const msg =
           result.message === 'code expired'
             ? 'This key code has expired. Please request a fresh SA-PRO access key.'
@@ -124,29 +138,38 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
   );
   const whatsappUrl = `https://wa.me/918249953796?text=${whatsappMessage}`;
 
-  const modalContent = isOldUi ? (
-    <div
-      data-modal-root="true"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isVerifying) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 overflow-hidden overscroll-none"
-    >
-      <div
-        aria-hidden="true"
-        data-accent="sapro"
-        className="premium-keycode-backdrop animate-backdropFade"
-      />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: [0.16, 1, 0.36, 1] }}
-        data-accent="sapro"
-        data-modal-card="true"
-        className="relative z-10 my-auto w-full max-w-[376px] max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/40 shadow-[0_24px_64px_rgba(0,0,0,0.94)] p-5 sm:p-6 space-y-4 select-text"
-      >
+  const modalContent = (
+    <AnimatePresence>
+      {isOpen &&
+        (isOldUi ? (
+          <motion.div
+            key="device-key-old"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            data-modal-root="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !isVerifying) {
+                onClose();
+              }
+            }}
+            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 overflow-hidden overscroll-none"
+          >
+            <div
+              aria-hidden="true"
+              data-accent="sapro"
+              className="premium-keycode-backdrop"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(16px)' }}
+              animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(12px)' }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              data-accent="sapro"
+              data-modal-card="true"
+              className="relative z-10 my-auto w-full max-w-[376px] max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[24px] premium-keycode-modal p-5 sm:p-6 space-y-4 select-text"
+            >
         <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-3.5">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
@@ -176,6 +199,8 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+
 
         <form onSubmit={handleVerify} noValidate className="space-y-3">
           <div className="relative">
@@ -256,31 +281,37 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
           </a>
           <span> whatsapp only .</span>
         </div>
-      </motion.div>
-    </div>
-  ) : (
-    <div
-      data-modal-root="true"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isVerifying) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-hidden overscroll-none"
-    >
-      <div
-        aria-hidden="true"
-        data-accent="sapro"
-        className="premium-keycode-backdrop animate-backdropFade"
-      />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 16 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 380, damping: 28, mass: 0.85 }}
-        data-accent="sapro"
-        data-modal-card="true"
-        className="relative z-10 my-auto w-full max-w-[368px] max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] premium-keycode-modal p-6 space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
-      >
+          </motion.div>
+        </motion.div>
+      ) : (
+        <motion.div
+          key="device-key-light"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          data-modal-root="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isVerifying) {
+              onClose();
+            }
+          }}
+          className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-bold overflow-hidden overscroll-none"
+        >
+          <div
+            aria-hidden="true"
+            data-accent="sapro"
+            className="premium-keycode-backdrop"
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(16px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(12px)' }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            data-accent="sapro"
+            data-modal-card="true"
+            className="relative z-10 my-auto w-full max-w-[368px] max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] premium-keycode-modal p-6 space-y-4 text-center flex flex-col justify-between select-text text-[#14171F] dark:text-[#F2F4F8]"
+          >
         <button
           type="button"
           onClick={onClose}
@@ -310,6 +341,8 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
             </p>
           )}
         </div>
+
+
 
         <form onSubmit={handleVerify} noValidate className="space-y-3 relative z-10">
           <div className="relative">
@@ -391,7 +424,9 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
           <span> whatsapp only .</span>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
+      ))}
+    </AnimatePresence>
   );
 
   return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;

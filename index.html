@@ -8,10 +8,22 @@
       (function () {
         try {
           var root = document.documentElement;
-          root.setAttribute('data-ui-mode', 'varom');
-          root.classList.add('varom-ui-active');
-          root.classList.remove('old-ui-active', 'sudharshan-ui-active', 'studyos-ui-active', 'amoled', 'dark');
-          root.style.colorScheme = 'light';
+          var savedMode = null;
+          try {
+            savedMode =
+              localStorage.getItem('sapro_active_ui_override_v9') ||
+              localStorage.getItem('sapro_permanent_ui_mode_v9');
+          } catch (e) {}
+          var isOld = savedMode === 'old';
+          root.setAttribute('data-ui-mode', isOld ? 'old' : 'varom');
+          root.classList.remove('varom-ui-active', 'old-ui-active', 'sudharshan-ui-active', 'studyos-ui-active', 'amoled', 'dark');
+          if (isOld) {
+            root.classList.add('old-ui-active', 'dark');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.add('varom-ui-active');
+            root.style.colorScheme = 'light';
+          }
           var cores = navigator.hardwareConcurrency || 4;
           var mem = navigator.deviceMemory || 4;
           if (cores <= 2 || mem <= 2) {
@@ -20,7 +32,7 @@
           if ('caches' in window) {
             caches.keys().then(function (keys) {
               keys.forEach(function (k) {
-                if (k !== 'study-alpha-v18') caches.delete(k);
+                if (k !== 'study-alpha-v19') caches.delete(k);
               });
             }).catch(function () {});
           }
@@ -56,15 +68,9 @@
     <link rel="preload" as="image" href="/IMG_20261013_231032.avif" type="image/avif" />
     <link rel="preload" as="image" href="/IMG_20261013_231046.avif" type="image/avif" />
     <link rel="preload" as="image" href="/IMG_20261013_231056.avif" type="image/avif" />
-    <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin />
-    <link rel="preconnect" href="https://img.youtube.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preconnect" href="https://apis.google.com" crossorigin />
-    <link rel="preconnect" href="https://accounts.google.com" crossorigin />
-    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
-    <link rel="preconnect" href="https://drive.google.com" crossorigin />
     <link rel="dns-prefetch" href="https://docs.google.com" />
     <link rel="dns-prefetch" href="https://drive.usercontent.google.com" />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />

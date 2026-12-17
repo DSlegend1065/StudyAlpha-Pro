@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { MotionConfig } from 'framer-motion';
 import { StudyProvider, useStudy } from './context/StudyContext';
-import { MotionBlurProvider } from './context/MotionBlurContext';
+import { MotionBlurProvider, emitCrispBlurTransition } from './context/MotionBlurContext';
 import {
   initSilentBackgroundOptimizer,
   runSilentRuntimeOptimization
@@ -18,8 +18,7 @@ import { StudentAiChatPage } from './pages/StudentAiChatPage';
 import { LecturePlayerModal } from './components/LecturePlayerModal';
 import { StudyPhotoPreviewModal } from './components/StudyPhotoPreviewModal';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
-import { GoogleSignInGate } from './components/GoogleSignInGate';
-import { WelcomeBootOnboarding } from './components/WelcomeBootOnboarding';
+import { WelcomeBootOnboarding, ModeSwitchWelcomeOverlay } from './components/WelcomeBootOnboarding';
 import { AdminPinModal } from './components/AdminPinModal';
 import { LightsOutOverlay } from './components/LightsOutOverlay';
 import { TelegramModal } from './components/TelegramModal';
@@ -36,9 +35,8 @@ import {
 import { warmUpAllFolderDps } from './utils/imagePreloader';
 import { playSound } from './utils/soundAndHaptics';
 import { resetModalSavedScrollPosition } from './utils/useModalScrollLock';
-import { CheckCircle2, AlertCircle, Info, Palette, PowerOff, ShieldCheck } from 'lucide-react';
-
-const FLUID_SPRING = { type: 'spring' as const, stiffness: 560, damping: 34, mass: 0.6 };
+import { PowerOff, ShieldCheck } from 'lucide-react';
+import { AppToastStack } from './components/AppToastStack';
 const NAV_TREE_STORAGE_KEY = 'sapro_nav_tree_state_v1';
 const NAV_SCROLL_STORAGE_KEY = 'sapro_nav_scroll_positions_v1';
 
@@ -111,12 +109,12 @@ const MainAppContent: React.FC = () => {
     setIsAdmin,
     toasts,
     removeToast,
-    authUser,
     authReady,
-    deviceDecisionLoading,
     onboardingRequired,
-    deviceKeyMismatch,
     uiMode,
+    modeSwitchTransition,
+    modeSwitchRequiresContinue,
+    clearModeSwitchTransition,
     soundEnabled,
     lightsOutEnabled,
     setLightsOutEnabled,
@@ -124,6 +122,7 @@ const MainAppContent: React.FC = () => {
   } = useStudy();
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const hasShownStartupIntroRef = useRef<boolean>(false);
   const [activeNavTab, setActiveNavTab] = useState<MainNavTab>(() => {
     const cached = readCachedNavTree();
     const savedTab = cached.activeNavTab as string | undefined;
@@ -139,6 +138,8 @@ const MainAppContent: React.FC = () => {
   const [isAdminPortalOpen, setIsAdminPortalOpen] = useState<boolean>(false);
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState<boolean>(false);
   const [preservePlayerFullscreen, setPreservePlayerFullscreen] = useState<boolean>(false);
+  const [homeEnterPulse, setHomeEnterPulse] = useState<number>(0);
+  const prevModeSwitchRef = useRef<typeof modeSwitchTransition>(modeSwitchTransition);
 
   // Restore cached selectedSubjectId and selectedSubFolderId on initial mount
   useEffect(() => {
@@ -172,6 +173,23 @@ const MainAppContent: React.FC = () => {
       stopGlassTracker();
     };
   }, []);
+
+  useEffect(() => {
+    if (onboardingRequired) {
+      hasShownStartupIntroRef.current = true;
+      setIsLoading(false);
+    }
+  }, [onboardingRequired]);
+
+  useEffect(() => {
+    if (modeSwitchTransition) {
+      hasShownStartupIntroRef.current = true;
+      setIsLoading(false);
+    } else if (prevModeSwitchRef.current && !modeSwitchTransition) {
+      setHomeEnterPulse((n) => n + 1);
+    }
+    prevModeSwitchRef.current = modeSwitchTransition;
+  }, [modeSwitchTransition]);
 
   // Returning learners: gently pre-buffer the next 30 seconds of their highest-probability active course video on Home idle
   useEffect(() => {
@@ -248,6 +266,7 @@ const MainAppContent: React.FC = () => {
   }, [isAdminPortalOpen, activeNavTab]);
 
   const handleNavTabChange = (tab: MainNavTab) => {
+    emitCrispBlurTransition('crisp');
     setActiveNavTab(tab);
     setHomeView('root');
     setIsAdminPortalOpen(false);
@@ -286,8 +305,7 @@ const MainAppContent: React.FC = () => {
       isLoading ||
       !authReady ||
       onboardingRequired ||
-      deviceDecisionLoading ||
-      deviceKeyMismatch ||
+      Boolean(modeSwitchTransition) ||
       (lightsOutEnabled && !isAdmin)
     ) {
       return;
@@ -313,8 +331,7 @@ const MainAppContent: React.FC = () => {
     isLoading,
     authReady,
     onboardingRequired,
-    deviceDecisionLoading,
-    deviceKeyMismatch,
+    modeSwitchTransition,
     telegramLoginEpoch,
     lightsOutEnabled,
     isAdmin
@@ -330,11 +347,13 @@ const MainAppContent: React.FC = () => {
 
   const handleOpenAdmin = () => {
     if (isAdmin) {
+      emitCrispBlurTransition('crisp');
       setIsAdminPortalOpen(true);
       setIsAdminPinModalOpen(false);
       return;
     }
     if (!isAdminPortalOpen) {
+      emitCrispBlurTransition('micro');
       setIsAdminPinModalOpen(true);
     }
   };
@@ -346,48 +365,69 @@ const MainAppContent: React.FC = () => {
 
   const initialBootPending = !authReady;
 
-  // Enforce Lights Out lock before onboarding or any user view so only verified admins can access
-  if (lightsOutEnabled && !isAdmin) {
+  const handleSplashFinished = () => {
+    hasShownStartupIntroRef.current = true;
+    setIsLoading(false);
+    setHomeEnterPulse((n) => n + 1);
+  };
+
+  const showLightsOutLock = lightsOutEnabled && !isAdmin;
+  const showOnboardingScreen =
+    !showLightsOutLock &&
+    onboardingRequired &&
+    !(isAdmin && isAdminPortalOpen);
+  const showSplashOverlay =
+    !showLightsOutLock &&
+    !showOnboardingScreen &&
+    (isLoading || initialBootPending) &&
+    !(isAdmin && isAdminPortalOpen);
+
+  const persistentIntroOverlay = (
+    <ModeSwitchWelcomeOverlay
+      mode={modeSwitchTransition}
+      requireContinue={modeSwitchRequiresContinue}
+      onDismiss={clearModeSwitchTransition}
+    />
+  );
+
+  if (showLightsOutLock) {
     return (
-      <div className="min-h-screen w-full bg-[#05060A]">
-        <LightsOutOverlay onOpenAdminPin={() => setIsAdminPinModalOpen(true)} />
-        <AdminPinModal
-          isOpen={isAdminPinModalOpen}
-          onClose={() => setIsAdminPinModalOpen(false)}
-          onSuccess={() => {
-            setIsAdmin(true);
-            setIsAdminPortalOpen(true);
-            setIsAdminPinModalOpen(false);
-            setIsLoading(false);
-          }}
-        />
-      </div>
+      <>
+        <div className="min-h-screen w-full bg-[#05060A]">
+          <LightsOutOverlay onOpenAdminPin={() => setIsAdminPinModalOpen(true)} />
+          <AdminPinModal
+            isOpen={isAdminPinModalOpen}
+            onClose={() => setIsAdminPinModalOpen(false)}
+            onSuccess={() => {
+              setIsAdmin(true);
+              setIsAdminPortalOpen(true);
+              setIsAdminPinModalOpen(false);
+              setIsLoading(false);
+            }}
+          />
+          <AppToastStack
+            toasts={toasts}
+            isOldUi={uiMode === 'old'}
+            onDismiss={removeToast}
+          />
+        </div>
+        {persistentIntroOverlay}
+      </>
     );
   }
 
-  if (onboardingRequired && !(isAdmin && isAdminPortalOpen) && !deviceDecisionLoading && !deviceKeyMismatch) {
-    return <WelcomeBootOnboarding />;
-  }
-
-  if ((isLoading || initialBootPending) && !(isAdmin && isAdminPortalOpen)) {
+  if (showOnboardingScreen) {
     return (
-      <AppLoadingScreen
-        isReady={!initialBootPending}
-        onComplete={() => setIsLoading(false)}
-        onSkip={() => setIsLoading(false)}
-      />
+      <>
+        <WelcomeBootOnboarding />
+        {persistentIntroOverlay}
+      </>
     );
   }
 
-  if ((Boolean(authUser) && deviceDecisionLoading) || Boolean(deviceKeyMismatch)) {
-    return <GoogleSignInGate />;
-  }
 
-  if (onboardingRequired && !(isAdmin && isAdminPortalOpen)) {
-    return <WelcomeBootOnboarding />;
-  }
 
-  const isOldUi = false;
+  const isOldUi = uiMode === 'old';
   const ntSubjectSet = new Set([
     'next_chapter_talks',
     'marathon',
@@ -407,6 +447,7 @@ const MainAppContent: React.FC = () => {
   ]);
   const selSubLower = (selectedSubjectId || '').toLowerCase();
   const isNextToppersViewportActive =
+    !isOldUi &&
     !(isAdminPortalOpen && isAdmin) &&
     activeNavTab === 'explore' &&
     (homeView === 'next_toppers' ||
@@ -426,11 +467,12 @@ const MainAppContent: React.FC = () => {
     isNextToppersViewportActive;
 
   return (
-    <div
-      data-ui-mode={uiMode}
+    <>
+      <div
+        data-ui-mode={uiMode}
       className={`min-h-screen w-full antialiased flex flex-col relative ${
         isOldUi
-          ? 'old-ui-active font-sans bg-[#F5F7FA] text-[#111827]'
+          ? 'old-ui-active font-sans bg-[#020504] text-white selection:bg-emerald-500/30 selection:text-emerald-200'
           : `varom-ui-active font-sans ${
               isNextToppersViewportActive
                 ? 'bg-[#F7F8FA] text-[#111827] selection:bg-emerald-500/20 selection:text-emerald-950'
@@ -481,10 +523,10 @@ const MainAppContent: React.FC = () => {
                   type="button"
                   onClick={async () => {
                     const res = await setLightsOutEnabled(false);
-                    if (res.ok) {
+                    if (res.ok && res.syncedCloud) {
                       showToast('Lights Out is OFF — Website is now live for all users.', 'success');
                     } else {
-                      showToast(res.error || 'Could not turn off Lights Out.', 'error');
+                      showToast(res.error || 'Could not sync Lights Out to cloud.', 'error');
                     }
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-rose-700 hover:bg-rose-50 font-extrabold transition cursor-pointer"
@@ -515,24 +557,24 @@ const MainAppContent: React.FC = () => {
               : 'relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-3 min-w-0'
           }
         >
-          <motion.div
-            key={`${uiMode}-${viewKey}`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{
-              duration: 0.14,
-              ease: [0.16, 1, 0.3, 1]
-            }}
-            className={
+          <div
+            key={`${uiMode}-${viewKey}-${homeEnterPulse}`}
+            className={`${
+              viewKey === 'explore' && homeEnterPulse > 0
+                ? 'sapro-home-enter-blur'
+                : 'sapro-crisp-blur-in'
+            } ${
               activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)
                 ? 'w-full flex-1 flex flex-col min-h-0'
                 : 'w-full'
-            }
+            }`}
           >
             {isAdminPortalOpen && isAdmin ? (
               <AdminPortalPage
                 onSwitchToLiveMode={() => {
+                  emitCrispBlurTransition('home');
                   setIsAdminPortalOpen(false);
+                  setHomeEnterPulse((n) => n + 1);
                 }}
               />
             ) : activeNavTab === 'support' ? (
@@ -551,7 +593,7 @@ const MainAppContent: React.FC = () => {
                 onOpenAdmin={handleOpenAdmin}
               />
             )}
-          </motion.div>
+          </div>
         </main>
 
         {!(activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)) && (
@@ -579,10 +621,12 @@ const MainAppContent: React.FC = () => {
           material={activePreviewMaterial}
           initialFullscreen={preservePlayerFullscreen}
           onSelectMaterial={(nextMat, keepFs) => {
+            emitCrispBlurTransition('micro');
             setPreservePlayerFullscreen(Boolean(keepFs));
             setActivePreviewMaterial(nextMat);
           }}
           onClose={() => {
+            emitCrispBlurTransition('micro');
             setPreservePlayerFullscreen(false);
             setActivePreviewMaterial(null);
           }}
@@ -593,6 +637,7 @@ const MainAppContent: React.FC = () => {
         isOpen={isAdminPinModalOpen}
         onClose={() => setIsAdminPinModalOpen(false)}
         onSuccess={() => {
+          emitCrispBlurTransition('crisp');
           setIsAdmin(true);
           setIsAdminPortalOpen(true);
         }}
@@ -603,49 +648,22 @@ const MainAppContent: React.FC = () => {
         onClose={handleTelegramClose}
       />
 
-      {/* Toast Stack */}
-      <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:bottom-24 left-3 right-3 sm:left-auto sm:right-5 z-50 flex flex-col items-center sm:items-end gap-2 sm:max-w-sm pointer-events-none">
-        <AnimatePresence mode="popLayout">
-          {toasts.map((t) => (
-            <motion.div
-              key={t.id}
-              layout
-              initial={{ opacity: 0, y: 18, scale: 0.94 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.94 }}
-              transition={FLUID_SPRING}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => removeToast(t.id)}
-              className={
-                isOldUi
-                  ? 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#111111] border border-emerald-500/45 text-xs font-bold text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.85)] cursor-pointer'
-                  : 'pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-900 shadow-[0_8px_24px_rgba(15,23,42,0.10)] cursor-pointer'
-              }
-            >
-              {isOldUi ? (
-                <>
-                  {t.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  ) : t.type === 'error' ? (
-                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                  ) : (
-                    <Info className="w-4 h-4 text-emerald-400 shrink-0" />
-                  )}
-                </>
-              ) : (
-                <>
-                  {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
-                  {t.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />}
-                  {t.type === 'theme' && <Palette className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />}
-                  {t.type === 'info' && <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
-                </>
-              )}
-              <span>{t.message}</span>
-            </motion.div>
-          ))}
-        </AnimatePresence>
+      <AppToastStack
+        toasts={toasts}
+        isOldUi={isOldUi}
+        onDismiss={removeToast}
+      />
+
+        {showSplashOverlay && (
+          <AppLoadingScreen
+            isReady={!initialBootPending}
+            onComplete={handleSplashFinished}
+            onSkip={handleSplashFinished}
+          />
+        )}
       </div>
-    </div>
+      {persistentIntroOverlay}
+    </>
   );
 };
 
@@ -653,7 +671,7 @@ const AdaptiveMotionWrapper: React.FC<{ children: React.ReactNode }> = ({ childr
   return (
     <MotionConfig
       reducedMotion="user"
-      transition={{ duration: 0.14, ease: [0.2, 0, 0, 1] }}
+      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
     >
       {children}
     </MotionConfig>

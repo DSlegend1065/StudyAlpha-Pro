@@ -24,7 +24,7 @@ export const SupportPage: React.FC = () => {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          className="relative rounded-[22px] bg-[#111111] border border-zinc-800/80 p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden"
+          className="relative rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/20 shadow-[0_14px_38px_-14px_rgba(0,0,0,0.7)] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden"
         >
           <div className="space-y-1.5 relative z-10">
             <div className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-emerald-400">
@@ -49,32 +49,34 @@ export const SupportPage: React.FC = () => {
         </motion.div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {/* Email Support */}
+          {/* Telegram Channel */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
             whileHover={{ y: -4 }}
-            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
+            className="group rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.14)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
           >
             <div className="space-y-3">
               <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
-                <Mail className="w-5 h-5" />
+                <Send className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors">
-                  Email Support
+                  Telegram Channel
                 </h3>
                 <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                  Send questions or study resource requests anytime.
+                  Join for daily updates, batch announcements & study resources.
                 </p>
               </div>
             </div>
             <a
-              href="mailto:helpstudyalphapro1065@gmail.com?subject=Study%20Alpha%20Pro%20Query"
+              href="https://t.me/StudyAlphaPro"
+              target="_blank"
+              rel="noreferrer"
               className="inline-flex items-center justify-between gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-2.5 text-xs font-bold text-black transition-colors shadow-[0_4px_12px_rgba(16,185,129,0.2)]"
             >
-              <span className="truncate">helpstudyalphapro1065@gmail.com</span>
+              <span>@StudyAlphaPro</span>
               <ArrowUpRight className="w-4 h-4 shrink-0 stroke-[2.5]" />
             </a>
           </motion.div>
@@ -85,7 +87,7 @@ export const SupportPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, delay: 0.09, ease: [0.22, 1, 0.36, 1] }}
             whileHover={{ y: -4 }}
-            className="group rounded-[22px] bg-[#111111] border border-zinc-800/80 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.12)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
+            className="group rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.14)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
           >
             <div className="space-y-3">
               <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
@@ -160,7 +162,7 @@ export const SupportPage: React.FC = () => {
           </motion.div>
         </div>
 
-        <div className="rounded-[22px] bg-[#111111] border border-zinc-800/80 p-4 sm:p-5 flex items-start gap-3">
+        <div className="rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/20 p-4 sm:p-5 flex items-start gap-3">
           <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs">
             <div className="font-bold text-white">Free Access Policy</div>
@@ -209,7 +211,7 @@ export const SupportPage: React.FC = () => {
 
         {/* Official Support Channels Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-          {/* Email Support */}
+          {/* Telegram Channel */}
           <motion.div
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -219,27 +221,29 @@ export const SupportPage: React.FC = () => {
             <div className="space-y-3 relative z-10">
               <div className="flex items-center justify-between">
                 <div className="w-11 h-11 rounded-[16px] bg-gradient-to-br from-amber-400 to-amber-600 text-[#09090B] flex items-center justify-center shadow-md shadow-amber-500/20">
-                  <Mail className="w-5 h-5" />
+                  <Send className="w-5 h-5" />
                 </div>
                 <span className="text-[11px] font-bold text-amber-300">
-                  Email
+                  Telegram
                 </span>
               </div>
               <div>
                 <h2 className="text-base font-bold text-white">
-                  Email Support
+                  Telegram Channel
                 </h2>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Send questions or resource requests anytime.
+                  Join for daily updates, batch announcements & study resources.
                 </p>
               </div>
             </div>
 
             <a
-              href="mailto:helpstudyalphapro1065@gmail.com?subject=Study%20Alpha%20Pro%20Query"
+              href="https://t.me/StudyAlphaPro"
+              target="_blank"
+              rel="noreferrer"
               className="relative z-10 flex items-center justify-between gap-2 text-xs text-[#09090B] font-mono font-extrabold bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:brightness-105 px-4 py-2.5 rounded-xl transition shadow-[0_6px_16px_-4px_rgba(245,158,11,0.35)]"
             >
-              <span className="truncate">helpstudyalphapro1065@gmail.com</span>
+              <span>@StudyAlphaPro</span>
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
             </a>
           </motion.div>
@@ -393,27 +397,29 @@ export const SupportPage: React.FC = () => {
           <div className="space-y-3 relative z-10">
             <div className="flex items-center justify-between">
               <div className="w-11 h-11 rounded-[16px] bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shadow-md shadow-sky-500/20">
-                <Mail className="w-5 h-5" />
+                <Send className="w-5 h-5" />
               </div>
               <span className="text-[11px] font-bold text-[#1A73E8]">
-                Email
+                Telegram
               </span>
             </div>
             <div>
               <h2 className="text-base font-bold text-[#14171F]">
-                Email Support
+                Telegram Channel
               </h2>
               <p className="text-xs text-[#5A6275] mt-1">
-                Send questions or resource requests anytime.
+                Join for daily updates, batch announcements & study resources.
               </p>
             </div>
           </div>
 
           <a
-            href="mailto:helpstudyalphapro1065@gmail.com?subject=Study%20Alpha%20Pro%20Query"
+            href="https://t.me/StudyAlphaPro"
+            target="_blank"
+            rel="noreferrer"
             className="relative z-10 flex items-center justify-between gap-2 text-xs text-white font-mono font-bold bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-105 px-4 py-2.5 rounded-xl transition shadow-[0_6px_16px_-4px_rgba(26,115,232,0.35)]"
           >
-            <span className="truncate">helpstudyalphapro1065@gmail.com</span>
+            <span>@StudyAlphaPro</span>
             <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
           </a>
         </motion.div>

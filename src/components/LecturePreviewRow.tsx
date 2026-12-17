@@ -33,7 +33,6 @@ function formatLectureDate(rawDate?: string): string | null {
 
 const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
   material,
-  subjectTitle,
   index,
   variant,
   isAdmin,
@@ -58,10 +57,10 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
 
   return (
     <motion.div
-      initial={isLowEndDevice ? { opacity: 1 } : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
-      whileTap={{ scale: 0.988, transition: { duration: 0.06 } }}
+      initial={isLowEndDevice ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.982 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.22, delay: Math.min(index, 6) * 0.025, ease: [0.16, 1, 0.3, 1] }}
+      whileTap={{ scale: 0.988, transition: { duration: 0.08 } }}
       role="button"
       tabIndex={0}
       aria-label={`Play lecture ${material.title}`}
@@ -76,13 +75,13 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
       onMouseEnter={onWarm}
       onFocus={onWarm}
       onTouchStart={onWarm}
-      className={`group relative w-full flex items-center gap-3 sm:gap-3.5 rounded-2xl px-3.5 py-3 cursor-pointer transition-[border-color,background-color,box-shadow] duration-150 select-none focus-visible:outline-none ${
+      className={`group relative w-full flex items-center gap-3 sm:gap-3.5 rounded-2xl px-3.5 py-3 cursor-pointer transition-[border-color,background-color,box-shadow,transform] duration-200 select-none focus-visible:outline-none ${
         isNextToppersLight
           ? 'nt-web-card focus-visible:ring-2 focus-visible:ring-[#00A884]/70'
           : isOld
-          ? 'bg-[#111111] border border-zinc-800/90 hover:border-violet-500/55 hover:bg-[#15151a] hover:shadow-[0_8px_24px_rgba(109,91,255,0.14)] focus-visible:ring-2 focus-visible:ring-violet-500/70'
+          ? 'bg-[#0e1412]/80 backdrop-blur-md border border-emerald-500/18 hover:border-emerald-400/50 hover:bg-[#131b18]/90 hover:shadow-[0_10px_28px_rgba(16,185,129,0.16)] focus-visible:ring-2 focus-visible:ring-emerald-500/70'
           : isSudharshan
-          ? 'bg-[#0E1015] border border-amber-500/20 shadow-[0_8px_24px_rgba(0,0,0,0.45)] hover:border-amber-400/65 hover:bg-[#13161E] focus-visible:ring-2 focus-visible:ring-amber-500/70'
+          ? 'bg-[#0E1015]/88 backdrop-blur-md border border-amber-500/20 shadow-[0_8px_24px_rgba(0,0,0,0.45)] hover:border-amber-400/65 hover:bg-[#13161E] focus-visible:ring-2 focus-visible:ring-amber-500/70'
           : 'liquid-acrylic-card hover:border-sky-400/70 hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500/70'
       }`}
     >
@@ -109,7 +108,7 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
             isNextToppersLight
               ? 'text-slate-900 group-hover:text-[#00A884]'
               : isOld
-              ? 'text-white group-hover:text-violet-400'
+              ? 'text-white group-hover:text-emerald-400'
               : isSudharshan
               ? 'text-white group-hover:text-amber-300'
               : 'text-[#14171F] group-hover:text-[#1A73E8]'
@@ -118,43 +117,22 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
           {material.title}
         </h3>
 
-        {(formattedDate || formattedDuration || !isNextToppersLight) && (
+        {(formattedDate || formattedDuration) && (
           <div
             className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-[12px] tabular-nums ${
               isDark ? 'text-zinc-400' : 'text-slate-500'
             }`}
           >
-            {!isNextToppersLight && (
-              <span
-                className={`font-semibold truncate max-w-[160px] sm:max-w-[220px] ${
-                  isOld
-                    ? 'text-[#A78BFA]'
-                    : isSudharshan
-                    ? 'text-amber-400'
-                    : 'text-[#1A73E8]'
-                }`}
-              >
-                {subjectTitle}
-              </span>
-            )}
-
             {formattedDate && (
-              <>
-                {!isNextToppersLight && (
-                  <span aria-hidden="true" className="opacity-45">
-                    ·
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1 font-medium shrink-0">
-                  <Calendar className="w-3 h-3 shrink-0 opacity-80" />
-                  <span>{formattedDate}</span>
-                </span>
-              </>
+              <span className="inline-flex items-center gap-1 font-medium shrink-0">
+                <Calendar className="w-3 h-3 shrink-0 opacity-80" />
+                <span>{formattedDate}</span>
+              </span>
             )}
 
             {formattedDuration && (
               <>
-                {(formattedDate || !isNextToppersLight) && (
+                {formattedDate && (
                   <span aria-hidden="true" className="opacity-45">
                     ·
                   </span>

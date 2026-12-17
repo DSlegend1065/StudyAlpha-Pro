@@ -9,7 +9,7 @@ import { auth, defaultAuthDomain, sameOriginAuthProxyVerified } from '../firebas
 import { getStoredWorkerBaseUrl } from './streamingConfigService';
 import { getFallbackApiOrigins, isStaticOnlyHostingOrigin } from '../utils/liveVoiceClient';
 
-export const DEFAULT_DRIVE_GMAIL = 'naikkabita40@gmail.com';
+
 
 // Primary Workspace Scopes configured via OAuth (Google Classroom, Drive & Education)
 export const WORKSPACE_SCOPES = [
@@ -181,7 +181,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
  * pre-filling the user's provided Gmail via login_hint.
  */
 export const signInForGoogleDrive = async (
-  loginHint: string = DEFAULT_DRIVE_GMAIL
+  loginHint: string = ''
 ): Promise<{ user: User; accessToken: string }> => {
   try {
     isSigningIn = true;
@@ -856,8 +856,6 @@ export interface BackendDriveResolveResult {
   warning?: string;
   streamUrl: string;
   absoluteStreamUrl: string;
-  onlinePlayerCloudUrl: string;
-  onlinePlayerAutoloadUrl: string;
 }
 
 export interface TsSeekPointResult {

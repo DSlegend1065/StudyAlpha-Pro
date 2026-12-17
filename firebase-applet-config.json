@@ -7,5 +7,6 @@
   "messagingSenderId": "232641024182",
   "measurementId": "",
   "oAuthClientId": "232641024182-nsq449ovne0pkcelold8h2jstv6d6dfa.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "recaptchaSiteKey": "",
+  "firestoreDatabaseId": "ai-studio-studypulseapp-6f0470ef-a3bd-4e16-9b4a-cfa848aefb6a"
 }

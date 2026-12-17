@@ -322,6 +322,22 @@ const SUBJECT_FOLDER_THEMES: Record<string, SubjectFolderEmojiTheme> = {
     glyphColor: '#881337',
     tag: 'ENG'
   },
+  english_a: {
+    backColor: '#E11D48',
+    frontColor: '#FDA4AF',
+    paperColor: '#FFF1F2',
+    strokeColor: '#BE123C',
+    glyphColor: '#881337',
+    tag: 'E-A'
+  },
+  english_b: {
+    backColor: '#BE185D',
+    frontColor: '#F9A8D4',
+    paperColor: '#FDF2F8',
+    strokeColor: '#9D174D',
+    glyphColor: '#831843',
+    tag: 'E-B'
+  },
   hindi: {
     backColor: '#EA580C',
     frontColor: '#FDBA74',
@@ -329,6 +345,14 @@ const SUBJECT_FOLDER_THEMES: Record<string, SubjectFolderEmojiTheme> = {
     strokeColor: '#C2410C',
     glyphColor: '#7C2D12',
     tag: 'HIN'
+  },
+  hindi_a: {
+    backColor: '#EA580C',
+    frontColor: '#FDBA74',
+    paperColor: '#FFF7ED',
+    strokeColor: '#C2410C',
+    glyphColor: '#7C2D12',
+    tag: 'H-A'
   },
   hindi_b: {
     backColor: '#DC2626',
@@ -382,8 +406,11 @@ export function normalizeSubjectEmojiKey(subjectId: string, title?: string): str
   if (t.includes('bio')) return 'biology';
   if (t.includes('science') && !t.includes('social')) return 'science';
   if (t.includes('social') || t.includes('sst') || t.includes('history') || t.includes('geo')) return 'sst';
+  if (t.includes('english b') || t.includes('english-b')) return 'english_b';
+  if (t.includes('english a') || t.includes('english-a')) return 'english_a';
   if (t.includes('english')) return 'english';
   if (t.includes('hindi b') || t.includes('hindi-b')) return 'hindi_b';
+  if (t.includes('hindi a') || t.includes('hindi-a')) return 'hindi_a';
   if (t.includes('hindi')) return 'hindi';
   if (t.includes('sanskrit')) return 'sanskrit';
   if (t.includes('it') || t.includes('computer') || t.includes('info')) return 'it';

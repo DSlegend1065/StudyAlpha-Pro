@@ -235,6 +235,126 @@
       },
       "required": ["id", "title", "status"]
     },
+    "ManuallyDeletedMaterial": {
+      "title": "ManuallyDeletedMaterial",
+      "description": "Durable tombstone record guaranteeing permanently deleted study materials never return from caches.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "originalId": {
+          "type": "string",
+          "description": "Original unescaped material ID when the Firestore doc ID required safe character normalization.",
+          "maxLength": 256
+        },
+        "manuallyDeletedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "deletedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "isManual": {
+          "type": "boolean"
+        },
+        "canNeverBeRestored": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id"]
+    },
+    "AccessKey": {
+      "title": "AccessKey",
+      "description": "Device-bound and UID-owned activation record for SA-PRO, PW, 1-hour trial, and multi-device lifetime keys.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["1_HOUR", "28_DAYS", "3_HOURS", "LIFETIME"] },
+        "isUsed": { "type": "boolean" },
+        "boundUid": { "type": "string", "maxLength": 128 },
+        "boundUids": { "type": "array" },
+        "boundDevice": { "type": "string", "maxLength": 300 },
+        "boundDeviceId": { "type": "string", "maxLength": 128 },
+        "boundDeviceIds": { "type": "array" },
+        "boundDevices": { "type": "array" },
+        "maxDevices": { "type": "integer" },
+        "activatedAt": { "type": "integer" },
+        "expiresAt": { "type": "integer" }
+      },
+      "required": ["key", "isUsed"]
+    },
+    "LiveNotification": {
+      "title": "LiveNotification",
+      "description": "Live classroom alert payload synced through Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "subjectName": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "customImageUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "classroomUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "meetUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "timestamp": {
+          "type": "integer"
+        }
+      },
+      "required": ["id", "title", "body", "subjectName", "timestamp"]
+    },
+    "LivePresence": {
+      "title": "LivePresence",
+      "description": "Active device presence heartbeat stored in Cloud Firestore for live viewer counts.",
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "lastActive": {
+          "type": "integer"
+        }
+      },
+      "required": ["deviceId", "uid", "online", "lastActive"]
+    },
     "LiveClientSession": {
       "title": "LiveClientSession",
       "description": "Real-time active client session tracking device hardware/OS/browser, UI mode, and Admin remote reset signals.",
@@ -452,23 +572,35 @@
     },
     "/studyMaterials/{materialId}": {
       "schema": { "$ref": "#/entities/StudyMaterial" },
-      "description": "Shared real-time study materials catalog synced across all devices."
+      "description": "Single authoritative real-time study materials catalog synced across all devices."
     },
-    "/permanentCloudVault/{materialId}": {
-      "schema": { "$ref": "#/entities/StudyMaterial" },
-      "description": "Permanent cloud backup vault for study materials."
+    "/manuallyDeletedMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/ManuallyDeletedMaterial" },
+      "description": "Durable deletion tombstones preventing deleted materials from resurfacing."
     },
     "/liveMaterialsConfig/{docId}": {
       "schema": { "$ref": "#/entities/StreamingEngineConfig" },
-      "description": "Runtime configuration documents including Cloudflare Worker streaming engine settings, live SA-PRO keycode requirement toggle (saProKeyCodeConfig), and global device restart signals."
+      "description": "Runtime configuration documents including Cloudflare Worker streaming engine settings, live SA-PRO keycode requirement toggle (saProKeyCodeConfig), global device restart signals, and hashed custom Admin Portal password config (adminPasswordConfig)."
     },
     "/live_classes/{classId}": {
       "schema": { "$ref": "#/entities/LiveClassSession" },
       "description": "Live classroom broadcast sessions."
     },
+    "/live_notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/LiveNotification" },
+      "description": "Live classroom notification broadcasts."
+    },
+    "/live_presence/{deviceId}": {
+      "schema": { "$ref": "#/entities/LivePresence" },
+      "description": "Active client viewer presence records in Cloud Firestore."
+    },
     "/liveSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/LiveClientSession" },
       "description": "Real-time connected user sessions, device info, UI mode, and Admin Reset-to-Start commands."
+    },
+    "/accessKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/AccessKey" },
+      "description": "Per-user and per-device bound access key records (single-doc get for verified owner/claimer, list/delete Admin-only)."
     },
     "/yukiChats/{chatId}": {
       "schema": { "$ref": "#/entities/YukiChatSession" },

@@ -26,6 +26,7 @@ import {
   X
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
+import { emitCrispBlurTransition } from '../context/MotionBlurContext';
 import { buildYukiStudyAlphaProCatalog } from '../utils/yukiAppContextBuilder';
 import { fetchApiWithFallback } from '../utils/liveVoiceClient';
 import { YukiLiveAvatar, type YukiAvatarState, type YukiEmotion } from '../components/YukiLiveAvatar';
@@ -38,9 +39,10 @@ import {
   createYukiMessageId,
   deleteYukiChatAndMessages,
   ensureYukiChatSession,
-  fetchUserOwnYukiChats,
-  fetchYukiChatMessages,
+  fetchUserOwnYukiChatsPage,
+  fetchYukiChatMessagesPage,
   purgeLegacyLocalAiChats,
+  type FirestorePageCursor,
   type YukiChatMode,
   type YukiChatRecord
 } from '../services/yukiChatService';
@@ -544,11 +546,18 @@ interface StudentAiChatPageProps {
 export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMode }) => {
   const { authUser, showToast, subjects, subFolders, studyMaterials, customFolders } = useStudy();
 
-  // Private per-user chats
+  // Private per-user chats (cursor-paginated)
   const [userChats, setUserChats] = useState<YukiChatRecord[]>([]);
+  const [chatsCursor, setChatsCursor] = useState<FirestorePageCursor>(null);
+  const [hasMoreChats, setHasMoreChats] = useState(false);
+  const [loadingMoreChats, setLoadingMoreChats] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<LocalYukiMessage[]>([]);
+  const [messagesCursor, setMessagesCursor] = useState<FirestorePageCursor>(null);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingMoreMessages, setLoadingMoreMessages] = useState(false);
+  const skipNextAutoScrollRef = useRef(false);
 
   // Composer & preferences
   const [inputText, setInputText] = useState('');
@@ -636,27 +645,58 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
   const loadMyChats = useCallback(async (uid: string) => {
     setLoadingHistory(true);
     try {
-      const chats = await fetchUserOwnYukiChats(uid);
-      setUserChats(chats);
+      const page = await fetchUserOwnYukiChatsPage(uid, 15, null);
+      setUserChats(page.items);
+      setChatsCursor(page.nextCursor);
+      setHasMoreChats(page.hasMore);
     } catch {
       setUserChats([]);
+      setChatsCursor(null);
+      setHasMoreChats(false);
     } finally {
       setLoadingHistory(false);
     }
   }, []);
+
+  const handleLoadMoreChats = useCallback(async () => {
+    if (!authUser?.uid || !chatsCursor || loadingMoreChats) return;
+    setLoadingMoreChats(true);
+    try {
+      const page = await fetchUserOwnYukiChatsPage(authUser.uid, 15, chatsCursor);
+      setUserChats((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        const next = page.items.filter((c) => !seen.has(c.id));
+        return [...prev, ...next];
+      });
+      setChatsCursor(page.nextCursor);
+      setHasMoreChats(page.hasMore);
+    } catch {
+      showToast('Could not load older chats right now.', 'error');
+    } finally {
+      setLoadingMoreChats(false);
+    }
+  }, [authUser?.uid, chatsCursor, loadingMoreChats, showToast]);
 
   useEffect(() => {
     if (authUser?.uid) {
       void loadMyChats(authUser.uid);
     } else {
       setUserChats([]);
+      setChatsCursor(null);
+      setHasMoreChats(false);
       setActiveChatId(null);
       setMessages([]);
+      setMessagesCursor(null);
+      setHasMoreMessages(false);
       activeChatPersistedRef.current = false;
     }
   }, [authUser?.uid, loadMyChats]);
 
   useEffect(() => {
+    if (skipNextAutoScrollRef.current) {
+      skipNextAutoScrollRef.current = false;
+      return;
+    }
     if (scrollRef.current && messages.length > 0) {
       scrollRef.current.scrollTo({
         top: scrollRef.current.scrollHeight,
@@ -1793,12 +1833,14 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       return;
     }
     if (voiceCallActive) {
+      emitCrispBlurTransition('crisp');
       setVoiceCallActive(false);
       cancelRecordingNow();
       stopYukiSpeaking();
       setVoiceStatusText('');
       setLiveCaption('');
     } else {
+      emitCrispBlurTransition('crisp');
       setVoiceCallActive(true);
       setImageGenMode(false);
       setLiveCaption('');
@@ -1808,15 +1850,18 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
 
   const handleOpenChat = async (chat: YukiChatRecord) => {
     if (!authUser?.uid) return;
+    emitCrispBlurTransition('micro');
     setIsDrawerOpen(false);
     setActiveChatId(chat.id);
     setSubject(chat.subject || 'All Subjects');
     setMode(chat.mode || 'solve');
+    setMessagesCursor(null);
+    setHasMoreMessages(false);
     activeChatPersistedRef.current = true;
     try {
-      const loaded = await fetchYukiChatMessages(chat.id, authUser.uid);
+      const page = await fetchYukiChatMessagesPage(chat.id, authUser.uid, 30, null);
       setMessages(
-        loaded.map((m) => ({
+        page.items.map((m) => ({
           id: m.id,
           role: m.role,
           text: m.text.replace(/\[MOOD:[a-z]+\]\s*/gi, ''),
@@ -1825,8 +1870,38 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           createdAt: m.createdAtMs
         }))
       );
+      setMessagesCursor(page.nextCursor);
+      setHasMoreMessages(page.hasMore);
     } catch {
       showToast('Could not open that chat.', 'error');
+    }
+  };
+
+  const handleLoadOlderMessages = async () => {
+    if (!authUser?.uid || !activeChatId || !messagesCursor || loadingMoreMessages) return;
+    setLoadingMoreMessages(true);
+    try {
+      const page = await fetchYukiChatMessagesPage(activeChatId, authUser.uid, 30, messagesCursor);
+      const older: LocalYukiMessage[] = page.items.map((m) => ({
+        id: m.id,
+        role: m.role,
+        text: m.text.replace(/\[MOOD:[a-z]+\]\s*/gi, ''),
+        generatedImageUrl: m.generatedImageUrl || undefined,
+        generatedImagePrompt: m.generatedImagePrompt || undefined,
+        createdAt: m.createdAtMs
+      }));
+      skipNextAutoScrollRef.current = true;
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        const uniqueOlder = older.filter((m) => !seen.has(m.id));
+        return [...uniqueOlder, ...prev];
+      });
+      setMessagesCursor(page.nextCursor);
+      setHasMoreMessages(page.hasMore);
+    } catch {
+      showToast('Could not load older messages.', 'error');
+    } finally {
+      setLoadingMoreMessages(false);
     }
   };
 
@@ -1837,8 +1912,11 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       await deleteYukiChatAndMessages(chatId, authUser.uid);
       setUserChats((prev) => prev.filter((c) => c.id !== chatId));
       if (activeChatId === chatId) {
+        emitCrispBlurTransition('micro');
         setActiveChatId(null);
         setMessages([]);
+        setMessagesCursor(null);
+        setHasMoreMessages(false);
         activeChatPersistedRef.current = false;
       }
       showToast('Chat deleted.', 'success');
@@ -1848,10 +1926,13 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
   };
 
   const handleStartNewChat = () => {
+    emitCrispBlurTransition('micro');
     abortRef.current?.abort();
     stopYukiSpeaking();
     setActiveChatId(null);
     setMessages([]);
+    setMessagesCursor(null);
+    setHasMoreMessages(false);
     setInputText('');
     setAttachedFile(null);
     setImageGenMode(false);
@@ -1974,6 +2055,7 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
               abortRef.current?.abort();
               stopMicResources();
               stopYukiSpeaking();
+              emitCrispBlurTransition('crisp');
               onExitAiMode?.();
             }}
             aria-label={voiceCallActive ? 'Exit Live mode' : 'Back to Home'}
@@ -1985,7 +2067,10 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
           {!voiceCallActive && (
             <button
               type="button"
-              onClick={() => setIsDrawerOpen(true)}
+              onClick={() => {
+                emitCrispBlurTransition('micro');
+                setIsDrawerOpen(true);
+              }}
               aria-label="Chats"
               className="w-10 h-10 rounded-full flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
             >
@@ -2069,10 +2154,11 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
       <AnimatePresence>
         {isSettingsOpen && !voiceCallActive && (
           <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            className="relative z-30 mx-3 sm:mx-auto sm:w-full sm:max-w-xl mt-2 rounded-2xl bg-white border border-slate-200 p-4 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.16)] space-y-3"
+            initial={{ opacity: 0, y: -8, scale: 0.98, filter: 'blur(12px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -8, scale: 0.98, filter: 'blur(10px)' }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-30 mx-3 sm:mx-auto sm:w-full sm:max-w-xl mt-2 rounded-2xl bg-white/92 backdrop-blur-2xl border border-slate-200/90 p-4 shadow-[0_18px_40px_-12px_rgba(15,23,42,0.2)] space-y-3"
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-900">Ruuhhhhiiii Preferences</span>
@@ -2090,7 +2176,10 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                 <span className="text-[11px] font-medium text-slate-500">Mode</span>
                 <select
                   value={mode}
-                  onChange={(e) => setMode(e.target.value as YukiChatMode)}
+                  onChange={(e) => {
+                    emitCrispBlurTransition('micro');
+                    setMode(e.target.value as YukiChatMode);
+                  }}
                   className="w-full rounded-xl bg-[#F5F7FA] border border-slate-200 px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
                 >
                   {MODE_OPTIONS.map((opt) => (
@@ -2105,7 +2194,10 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                 <span className="text-[11px] font-medium text-slate-500">Subject</span>
                 <select
                   value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
+                  onChange={(e) => {
+                    emitCrispBlurTransition('micro');
+                    setSubject(e.target.value);
+                  }}
                   className="w-full rounded-xl bg-[#F5F7FA] border border-slate-200 px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
                 >
                   {SUBJECT_OPTIONS.map((subj) => (
@@ -2281,6 +2373,19 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             className="flex-1 overflow-y-auto px-4 sm:px-6 pt-4 pb-6 select-text"
           >
             <div className="max-w-2xl mx-auto space-y-6">
+              {hasMoreMessages && activeChatId && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadOlderMessages()}
+                    disabled={loadingMoreMessages}
+                    className="inline-flex items-center gap-2 rounded-full bg-white border border-slate-200 px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-xs transition cursor-pointer disabled:opacity-60"
+                  >
+                    {loadingMoreMessages && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{loadingMoreMessages ? 'Loading older messages...' : 'Load older messages'}</span>
+                  </button>
+                </div>
+              )}
               {messages.map((msg) => {
                 const isUser = msg.role === 'user';
                 const isTypingPlaceholder =
@@ -2735,14 +2840,14 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsDrawerOpen(false)}
-              className="fixed inset-0 z-40 bg-slate-900/35"
+              className="sapro-modal-backdrop-blur fixed inset-0 z-40 bg-slate-900/42"
             />
             <motion.aside
-              initial={{ x: '-100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '-100%' }}
+              initial={{ x: '-100%', filter: 'blur(12px)' }}
+              animate={{ x: 0, filter: 'blur(0px)' }}
+              exit={{ x: '-100%', filter: 'blur(10px)' }}
               transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="fixed inset-y-0 left-0 z-50 w-[82%] max-w-xs bg-white border-r border-slate-200 flex flex-col pt-[max(1rem,env(safe-area-inset-top))] pb-6 px-4 shadow-xl"
+              className="fixed inset-y-0 left-0 z-50 w-[82%] max-w-xs bg-white/94 backdrop-blur-2xl border-r border-slate-200 flex flex-col pt-[max(1rem,env(safe-area-inset-top))] pb-6 px-4 shadow-2xl"
             >
               <div className="flex items-center justify-between pb-4">
                 <div className="flex items-center gap-2.5">
@@ -2809,6 +2914,19 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
                     );
                   })
                 )}
+                {hasMoreChats && !loadingHistory && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadMoreChats()}
+                      disabled={loadingMoreChats}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition cursor-pointer disabled:opacity-60"
+                    >
+                      {loadingMoreChats && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{loadingMoreChats ? 'Loading...' : 'Load older chats'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </motion.aside>
           </>
@@ -2823,13 +2941,13 @@ export const StudentAiChatPage: React.FC<StudentAiChatPageProps> = ({ onExitAiMo
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setLightboxImage(null)}
-            className="fixed inset-0 z-50 bg-slate-950/90 flex flex-col items-center justify-center p-4 gap-4"
+            className="sapro-modal-backdrop-blur fixed inset-0 z-50 bg-slate-950/78 flex flex-col items-center justify-center p-4 gap-4"
           >
             <img
               src={lightboxImage.url}
               alt={lightboxImage.prompt}
               onClick={(e) => e.stopPropagation()}
-              className="max-w-full max-h-[78vh] rounded-2xl border border-white/15 shadow-2xl"
+              className="sapro-modal-blur-enter max-w-full max-h-[78vh] rounded-2xl border border-white/15 shadow-2xl"
             />
             <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
               <button

@@ -6,6 +6,7 @@ import {
   normalizeAndValidateWorkerUrl,
   probeWorkerHealth
 } from '../services/streamingConfigService';
+import { fetchApiWithFallback } from '../utils/liveVoiceClient';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   CloudLightning,
@@ -17,7 +18,8 @@ import {
   AlertCircle,
   ExternalLink,
   Code2,
-  Trash2
+  Trash2,
+  Server
 } from 'lucide-react';
 
 export const AdminStreamingSettingsPanel: React.FC = () => {
@@ -39,10 +41,66 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
   } | null>(null);
   const [copiedScript, setCopiedScript] = useState<boolean>(false);
   const [showScriptCode, setShowScriptCode] = useState<boolean>(true);
+  const [isCheckingCloudServer, setIsCheckingCloudServer] = useState<boolean>(false);
+  const [cloudServerStatus, setCloudServerStatus] = useState<{
+    ok: boolean;
+    service: string;
+    uptimeSec: number | null;
+    indexedCount: number | null;
+    message: string;
+  } | null>(null);
+
+  const checkPrimaryCloudServer = async (userInitiated = false) => {
+    setIsCheckingCloudServer(true);
+    if (userInitiated) playSound('click', soundEnabled);
+    try {
+      const [healthRes, statsRes] = await Promise.all([
+        fetchApiWithFallback('/api/health', { method: 'GET' }, { perOriginTimeoutMs: 6000 }),
+        fetchApiWithFallback('/api/materials/index/stats', { method: 'GET' }, { perOriginTimeoutMs: 6000 }).catch(() => null)
+      ]);
+      const healthData = await healthRes.json().catch(() => ({})) as Record<string, any>;
+      const statsData = statsRes ? await statsRes.json().catch(() => ({})) as Record<string, any> : {};
+      if (healthRes.ok && healthData.ok) {
+        setCloudServerStatus({
+          ok: true,
+          service: String(healthData.service || 'StudyAlpha Cloud Server'),
+          uptimeSec: typeof healthData.uptimeSec === 'number' ? Math.round(healthData.uptimeSec) : null,
+          indexedCount: typeof statsData.indexedCount === 'number' ? statsData.indexedCount : null,
+          message: 'Free Node cloud backend online with server-side duplicate protection active.'
+        });
+        if (userInitiated) {
+          playSound('success', soundEnabled);
+          showToast('Cloud server verified live & healthy.', 'success');
+        }
+      } else {
+        setCloudServerStatus({
+          ok: false,
+          service: 'StudyAlpha Cloud Server',
+          uptimeSec: null,
+          indexedCount: null,
+          message: `Health check returned HTTP ${healthRes.status}.`
+        });
+      }
+    } catch (err: any) {
+      setCloudServerStatus({
+        ok: false,
+        service: 'StudyAlpha Cloud Server',
+        uptimeSec: null,
+        indexedCount: null,
+        message: err?.message || 'Unable to reach cloud server API.'
+      });
+    } finally {
+      setIsCheckingCloudServer(false);
+    }
+  };
 
   useEffect(() => {
     setWorkerInput(streamWorkerBaseUrl);
   }, [streamWorkerBaseUrl]);
+
+  useEffect(() => {
+    void checkPrimaryCloudServer(false);
+  }, []);
 
   const handleSaveWorkerUrl = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -152,6 +210,64 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      {/* 0. Primary Free Cloud Server (Express / Render Free Node) Live Status */}
+      <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-[16px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-md">
+              <Server className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-[#14171F] dark:text-[#F2F4F8]">
+                Primary Cloud Server (Render Free Node &amp; Express API)
+              </h2>
+              <p className="text-xs text-[#5A6275] dark:text-[#9AA3B8] font-medium mt-0.5">
+                Handles server-level duplicate validation, media Drive resolving, and real-time uploads without paid plans.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isCheckingCloudServer}
+            onClick={() => void checkPrimaryCloudServer(true)}
+            className="liquid-btn px-4 py-2 rounded-full liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-center disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${isCheckingCloudServer ? 'animate-spin' : ''}`} />
+            <span>{isCheckingCloudServer ? 'Verifying...' : 'Verify Cloud Server'}</span>
+          </button>
+        </div>
+
+        {cloudServerStatus && (
+          <div
+            className={`rounded-2xl p-3.5 border text-xs flex flex-wrap items-center justify-between gap-2 ${
+              cloudServerStatus.ok
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-300'
+            }`}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              {cloudServerStatus.ok ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+              )}
+              <span>{cloudServerStatus.message}</span>
+            </div>
+            {cloudServerStatus.ok && (
+              <div className="flex items-center gap-3 font-mono text-[11px] font-bold">
+                {cloudServerStatus.uptimeSec !== null && (
+                  <span>Uptime: {cloudServerStatus.uptimeSec}s</span>
+                )}
+                {cloudServerStatus.indexedCount !== null && (
+                  <span>Indexed Docs: {cloudServerStatus.indexedCount}</span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* 1. Live Cloudflare Worker URL Card */}
       <div className="rounded-[26px] liquid-acrylic-card p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

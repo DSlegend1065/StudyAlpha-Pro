@@ -1,39 +1,37 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
+import { emitCrispBlurTransition } from '../context/MotionBlurContext';
 import { UiExperienceMode } from '../services/authAndDeviceService';
 import {
   ArrowRight,
   Check,
-  ShieldCheck,
   Sparkles,
   Crown,
   Loader2,
   AlertCircle,
-  Lock,
   Terminal
 } from 'lucide-react';
 import varomUiProfileImg from '../assets/images/varom_ui_profile_1795856918096.jpg';
 import oldUiProfileImg from '../assets/images/old_ui_profile_1795856917417.jpg';
 import { ProgressiveFolderImage } from './ProgressiveFolderImage';
 
-const BOOT_MINI_CIRCLES = [
-  { color: '#38BDF8', glow: 'rgba(56, 189, 248, 0.75)', angleDeg: 0, delay: '0s' },
-  { color: '#34D399', glow: 'rgba(52, 211, 153, 0.75)', angleDeg: 60, delay: '0.22s' },
-  { color: '#FBBF24', glow: 'rgba(251, 191, 36, 0.75)', angleDeg: 120, delay: '0.44s' },
-  { color: '#FB7185', glow: 'rgba(251, 113, 133, 0.75)', angleDeg: 180, delay: '0.66s' },
-  { color: '#A78BFA', glow: 'rgba(167, 139, 250, 0.75)', angleDeg: 240, delay: '0.88s' },
-  { color: '#22D3EE', glow: 'rgba(34, 211, 238, 0.75)', angleDeg: 300, delay: '1.1s' }
-];
+const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
 
-const FAST_SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
+const BLUR_STAGE_TRANSITION = {
+  initial: { opacity: 0, scale: 0.955, filter: 'blur(24px)', y: 14 },
+  animate: { opacity: 1, scale: 1, filter: 'blur(0px)', y: 0 },
+  exit: { opacity: 0, scale: 1.025, filter: 'blur(20px)', y: -8 },
+  transition: { duration: 0.38, ease: SMOOTH_EASE }
+};
 
 export const VaromUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
   const [imgError, setImgError] = useState(false);
-  const dim = size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28 rounded-[26px]' : 'w-14 h-14 rounded-2xl';
+  const dim = size === 'lg' ? 'w-20 h-20 sm:w-24 sm:h-24 rounded-[24px]' : 'w-12 h-12 rounded-2xl';
   return (
     <div
-      className={`relative ${dim} p-0.5 bg-gradient-to-br from-sky-400/50 via-cyan-300/40 to-blue-400/50 border border-white/80 shadow-[0_12px_30px_-6px_rgba(14,165,233,0.35)] flex items-center justify-center overflow-hidden shrink-0`}
+      className={`relative ${dim} p-0.5 bg-gradient-to-br from-sky-400/55 via-cyan-300/45 to-blue-400/55 border border-white/85 shadow-[0_14px_34px_-6px_rgba(14,165,233,0.34)] flex items-center justify-center overflow-hidden shrink-0`}
     >
       {!imgError ? (
         <ProgressiveFolderImage
@@ -54,13 +52,13 @@ export const VaromUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg
 };
 
 export const SudharshanUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
-  const dim = size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28 rounded-[26px]' : 'w-14 h-14 rounded-2xl';
+  const dim = size === 'lg' ? 'w-20 h-20 sm:w-24 sm:h-24 rounded-[24px]' : 'w-12 h-12 rounded-2xl';
   return (
     <div
-      className={`relative ${dim} p-0.5 bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 border border-amber-400/60 shadow-[0_12px_30px_-6px_rgba(245,158,11,0.42)] flex items-center justify-center overflow-hidden shrink-0`}
+      className={`relative ${dim} p-0.5 bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 border border-amber-400/60 shadow-[0_12px_30px_-6px_rgba(245,158,11,0.4)] flex items-center justify-center overflow-hidden shrink-0`}
     >
       <div className="w-full h-full rounded-[inherit] bg-[#0E1015] flex items-center justify-center text-amber-400">
-        <Crown className={size === 'lg' ? 'w-11 h-11' : 'w-6 h-6'} />
+        <Crown className={size === 'lg' ? 'w-10 h-10' : 'w-5 h-5'} />
       </div>
     </div>
   );
@@ -68,10 +66,10 @@ export const SudharshanUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size 
 
 export const OldUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
   const [imgError, setImgError] = useState(false);
-  const dim = size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28 rounded-[26px]' : 'w-14 h-14 rounded-2xl';
+  const dim = size === 'lg' ? 'w-20 h-20 sm:w-24 sm:h-24 rounded-[24px]' : 'w-12 h-12 rounded-2xl';
   return (
     <div
-      className={`relative ${dim} p-0.5 bg-gradient-to-br from-emerald-400/60 via-emerald-600/30 to-zinc-800 border border-emerald-500/45 shadow-[0_12px_30px_-6px_rgba(16,185,129,0.42)] flex items-center justify-center overflow-hidden shrink-0`}
+      className={`relative ${dim} p-0.5 bg-gradient-to-br from-emerald-400/65 via-emerald-600/35 to-zinc-800 border border-emerald-500/50 shadow-[0_14px_34px_-6px_rgba(16,185,129,0.42)] flex items-center justify-center overflow-hidden shrink-0`}
     >
       {!imgError ? (
         <ProgressiveFolderImage
@@ -91,429 +89,434 @@ export const OldUiCustomLogo: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' 
   );
 };
 
-const BOOT_STAGES = [
-  'Initializing Study Alpha pro Engine...',
-  'Loading Study Batches & Cloud Vault...',
-  'Study is the Key to success.'
-];
+const AmbientBlurMist: React.FC<{ dark?: boolean }> = ({ dark = false }) => (
+  <div aria-hidden="true" className="fixed inset-0 pointer-events-none overflow-hidden">
+    {dark ? (
+      <>
+        <motion.div
+          animate={{ scale: [1, 1.08, 1], opacity: [0.55, 0.8, 0.55] }}
+          transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute -top-[18vmax] -left-[12vmax] w-[66vmax] h-[66vmax] rounded-full blur-[96px]"
+          style={{
+            background:
+              'radial-gradient(closest-side at 50% 50%, rgba(16, 185, 129, 0.32) 0%, rgba(5, 150, 105, 0.1) 54%, rgba(2, 5, 4, 0) 100%)'
+          }}
+        />
+        <motion.div
+          animate={{ scale: [1.05, 0.96, 1.05], opacity: [0.45, 0.72, 0.45] }}
+          transition={{ duration: 7.2, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute -bottom-[20vmax] -right-[14vmax] w-[64vmax] h-[64vmax] rounded-full blur-[96px]"
+          style={{
+            background:
+              'radial-gradient(closest-side at 50% 50%, rgba(52, 211, 153, 0.24) 0%, rgba(16, 185, 129, 0.08) 54%, rgba(2, 5, 4, 0) 100%)'
+          }}
+        />
+      </>
+    ) : (
+      <>
+        <motion.div
+          animate={{ scale: [1, 1.08, 1], opacity: [0.7, 0.95, 0.7] }}
+          transition={{ duration: 6.4, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute -top-[18vmax] -left-[14vmax] w-[70vmax] h-[70vmax] rounded-full blur-[96px]"
+          style={{
+            background:
+              'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.4) 0%, rgba(59, 130, 246, 0.16) 52%, rgba(226, 240, 253, 0) 100%)'
+          }}
+        />
+        <motion.div
+          animate={{ scale: [1.05, 0.95, 1.05], opacity: [0.6, 0.85, 0.6] }}
+          transition={{ duration: 7.4, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute -bottom-[18vmax] -right-[14vmax] w-[66vmax] h-[66vmax] rounded-full blur-[96px]"
+          style={{
+            background:
+              'radial-gradient(closest-side at 50% 50%, rgba(99, 102, 241, 0.28) 0%, rgba(56, 189, 248, 0.14) 52%, rgba(226, 240, 253, 0) 100%)'
+          }}
+        />
+      </>
+    )}
+  </div>
+);
 
 export const WelcomeBootOnboarding: React.FC = () => {
-  const { authUser, completeOnboardingChoice } = useStudy();
-  const [step, setStep] = useState<'booting' | 'welcome' | 'select'>('booting');
-  const [bootCaptionIndex, setBootCaptionIndex] = useState<number>(0);
-  const [bootProgress, setBootProgress] = useState<number>(12);
-  const [selectedChoice, setSelectedChoice] = useState<UiExperienceMode | null>('varom');
-  const [isLocking, setIsLocking] = useState<boolean>(false);
+  const { completeOnboardingChoice } = useStudy();
+  const [step, setStep] = useState<'intro' | 'select'>('intro');
+  const [selectedChoice, setSelectedChoice] = useState<UiExperienceMode>('varom');
+  const [isApplying, setIsApplying] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSelectModeCard = (choice: UiExperienceMode) => {
-    setSelectedChoice(choice);
-    setErrorMsg(null);
-  };
-
-  const userName = authUser?.displayName || authUser?.email?.split('@')[0] || 'Student';
-
   useEffect(() => {
-    if (step !== 'booting') return;
-
-    const p1 = window.setTimeout(() => {
-      setBootCaptionIndex(1);
-      setBootProgress(62);
-    }, 320);
-    const p2 = window.setTimeout(() => {
-      setBootCaptionIndex(2);
-      setBootProgress(100);
-    }, 680);
-    const doneTimer = window.setTimeout(() => {
-      setStep('welcome');
-    }, 1050);
-
-    return () => {
-      window.clearTimeout(p1);
-      window.clearTimeout(p2);
-      window.clearTimeout(doneTimer);
-    };
+    if (step !== 'intro') return;
+    const timer = window.setTimeout(() => {
+      setStep('select');
+    }, 1450);
+    return () => window.clearTimeout(timer);
   }, [step]);
 
   const handleEnterSelectedUi = async () => {
-    if (!selectedChoice || isLocking) return;
-    setIsLocking(true);
+    if (!selectedChoice || isApplying) return;
+    setIsApplying(true);
     setErrorMsg(null);
     try {
       await completeOnboardingChoice(selectedChoice);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not save your device selection. Please try again.');
-      setIsLocking(false);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not apply your interface. Please try again.';
+      setErrorMsg(msg);
+      setIsApplying(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[100] overflow-hidden select-none bg-[#ECF4FC]">
-        {step === 'booting' ? (
-          <motion.div
-            key="boot-sequence"
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.24, ease: FAST_SMOOTH_EASE }}
-            className="absolute inset-0 overflow-y-auto flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-10 bg-[#ECF4FC] text-[#14171F]"
-          >
-            <div className="relative z-10 flex-1 flex flex-col items-center justify-between max-w-xl w-full mx-auto py-6">
-              <div className="h-4" aria-hidden="true" />
+    <div className="sapro-intro-backdrop fixed inset-0 z-[100] overflow-hidden select-none bg-gradient-to-br from-[#DCEBFB] via-[#ECF4FD] to-[#E1EEFB]">
+      <AmbientBlurMist dark={false} />
 
-              <div className="flex flex-col items-center text-center space-y-8 my-auto w-full">
-                <motion.div
-                  initial={{ scale: 0.78, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-                  className="relative flex items-center justify-center w-44 h-44"
-                >
-                  {/* Outer Pulsing Halo Ring */}
-                  <motion.div
-                    animate={{ scale: [1, 1.12, 1], opacity: [0.35, 0.7, 0.35] }}
-                    transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-                    className="absolute inset-2 rounded-full border-2 border-sky-400/35 pointer-events-none"
+      <AnimatePresence mode="wait">
+        {step === 'intro' ? (
+          <motion.div
+            key="minimal-blur-intro"
+            {...BLUR_STAGE_TRANSITION}
+            onClick={() => setStep('select')}
+            className="absolute inset-0 flex flex-col items-center justify-center px-5 py-8 backdrop-blur-2xl cursor-pointer"
+          >
+            <div className="sapro-intro-glass relative w-full max-w-sm rounded-[34px] bg-white/56 backdrop-blur-3xl backdrop-saturate-150 border border-white/85 px-8 py-11 shadow-[0_28px_72px_-16px_rgba(14,165,233,0.28)] flex flex-col items-center text-center space-y-6">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.84, filter: 'blur(12px)' }}
+                animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                transition={{ duration: 0.55, ease: SMOOTH_EASE }}
+                className="relative"
+              >
+                <div className="absolute -inset-4 rounded-full bg-sky-400/25 blur-2xl pointer-events-none" />
+                <div className="relative w-20 h-20 rounded-[24px] bg-white/90 border border-white p-1.5 shadow-[0_18px_42px_-8px_rgba(14,165,233,0.3)] overflow-hidden">
+                  <ProgressiveFolderImage
+                    src="/a_polished_high_contrast_futuristic_neon_gaming.png"
+                    alt="Study Alpha pro"
+                    priority="high"
+                    wrapperClassName="w-full h-full rounded-[18px] overflow-hidden"
+                    className="w-full h-full rounded-[18px] object-cover"
                   />
-
-                  {/* Rotating Multi-Colored Mini Circles Orbit */}
-                  <div className="absolute inset-0 animate-varom-orbit">
-                    {BOOT_MINI_CIRCLES.map((dot) => (
-                      <div
-                        key={dot.angleDeg}
-                        style={{
-                          position: 'absolute',
-                          inset: 0,
-                          transform: `rotate(${dot.angleDeg}deg)`
-                        }}
-                      >
-                        <span
-                          className="block mx-auto w-3.5 h-3.5 rounded-full animate-varom-dot"
-                          style={{
-                            backgroundColor: dot.color,
-                            boxShadow: `0 0 16px ${dot.glow}`,
-                            animationDelay: dot.delay
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="absolute inset-8 rounded-full bg-sky-400/25 blur-2xl pointer-events-none" />
-
-                  <motion.div
-                    animate={{ y: [0, -4, 0] }}
-                    transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
-                    className="relative z-10 w-24 h-24 rounded-[26px] bg-white/95 border border-slate-200/90 p-1.5 shadow-[0_18px_40px_rgba(15,23,42,0.16)] overflow-hidden"
-                  >
-                    <ProgressiveFolderImage
-                      src="/a_polished_high_contrast_futuristic_neon_gaming.png"
-                      alt="Study Alpha pro"
-                      priority="high"
-                      wrapperClassName="w-full h-full rounded-[20px] overflow-hidden"
-                      className="w-full h-full rounded-[20px] object-cover"
-                    />
-                  </motion.div>
-                </motion.div>
-
-                <div className="space-y-3 w-full max-w-xs mx-auto">
-                  <motion.h1
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.15, duration: 0.5 }}
-                    className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#14171F]"
-                  >
-                    Study{' '}
-                    <span className="bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-transparent">
-                      Alpha pro
-                    </span>
-                  </motion.h1>
-
-                  <AnimatePresence mode="wait">
-                    <motion.p
-                      key={bootCaptionIndex}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.25 }}
-                      className="text-xs sm:text-sm font-semibold text-[#5A6275] min-h-[20px]"
-                    >
-                      {BOOT_STAGES[bootCaptionIndex]}
-                    </motion.p>
-                  </AnimatePresence>
-
-                  {/* Animated Smooth Progress Bar */}
-                  <div className="w-full h-1.5 rounded-full bg-slate-200/90 overflow-hidden p-0.5">
-                    <motion.div
-                      initial={{ width: '16%' }}
-                      animate={{ width: `${bootProgress}%` }}
-                      transition={{ duration: 0.28, ease: 'easeOut' }}
-                      className="h-full rounded-full bg-gradient-to-r from-sky-500 via-blue-600 to-cyan-500"
-                    />
-                  </div>
                 </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setStep('welcome')}
-                className="text-xs font-semibold text-[#5A6275] hover:text-[#14171F] transition-colors cursor-pointer"
-              >
-                Skip Intro
-              </button>
-            </div>
-          </motion.div>
-        ) : step === 'welcome' ? (
-          <motion.div
-            key="welcome-reveal"
-            initial={{ opacity: 0, scale: 0.985 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.24, ease: FAST_SMOOTH_EASE }}
-            className="absolute inset-0 overflow-y-auto flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-10 bg-[#ECF4FC] text-[#14171F]"
-          >
-            <div className="relative z-10 flex-1 flex flex-col items-center justify-between max-w-3xl w-full mx-auto py-4">
-              <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.04, duration: 0.22, ease: FAST_SMOOTH_EASE }}
-                className="flex items-center gap-2 text-xs font-semibold text-[#5A6275]"
-              >
-                <ShieldCheck className="w-4 h-4 text-[#1A73E8]" />
-                <span>{authUser ? `Signed in as ${userName}` : 'Workspace Ready'}</span>
               </motion.div>
 
-              <div className="flex flex-col items-center text-center space-y-7 my-auto py-8">
+              <motion.div
+                initial={{ opacity: 0, y: 10, filter: 'blur(8px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                transition={{ delay: 0.14, duration: 0.48, ease: SMOOTH_EASE }}
+                className="space-y-1.5"
+              >
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+                  Study Alpha{' '}
+                  <span className="bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-transparent">
+                    pro
+                  </span>
+                </h1>
+                <p className="text-xs sm:text-sm font-medium text-slate-500">
+                  Study is the key to success
+                </p>
+              </motion.div>
+
+              <div className="w-36 h-1 rounded-full bg-slate-900/10 overflow-hidden">
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.92 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: 0.04, duration: 0.26, ease: FAST_SMOOTH_EASE }}
-                  className="relative flex items-center justify-center w-36 h-36"
-                >
-                  <div className="absolute inset-0 rounded-full bg-sky-400/20 blur-2xl animate-pulse pointer-events-none" />
-                  <div className="relative z-10 w-24 h-24 sm:w-28 sm:h-28 rounded-[28px] bg-white border border-slate-200/90 p-2 shadow-[0_18px_40px_-10px_rgba(15,23,42,0.14)]">
-                    <ProgressiveFolderImage
-                      src="/a_polished_high_contrast_futuristic_neon_gaming.png"
-                      alt="Study Alpha pro"
-                      priority="high"
-                      wrapperClassName="w-full h-full rounded-[20px] overflow-hidden"
-                      className="w-full h-full rounded-[20px] object-cover"
-                    />
-                  </div>
-                </motion.div>
-
-                <div className="space-y-3 max-w-xl">
-                  <motion.h1
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.08, duration: 0.24, ease: FAST_SMOOTH_EASE }}
-                    className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#14171F] leading-tight text-balance"
-                  >
-                    Welcome to{' '}
-                    <span className="bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-transparent">
-                      Study Alpha pro
-                    </span>
-                  </motion.h1>
-
-                  <motion.p
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.12, duration: 0.22, ease: FAST_SMOOTH_EASE }}
-                    className="text-base sm:text-lg font-bold text-[#1A73E8] leading-relaxed"
-                  >
-                    Study is the Key to success.
-                  </motion.p>
-                </div>
+                  initial={{ x: '-100%' }}
+                  animate={{ x: '0%' }}
+                  transition={{ duration: 1.3, ease: SMOOTH_EASE }}
+                  className="h-full w-full rounded-full bg-gradient-to-r from-sky-500 to-blue-600"
+                />
               </div>
-
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.16, duration: 0.22, ease: FAST_SMOOTH_EASE }}
-                className="w-full max-w-xs pb-2"
-              >
-                <button
-                  type="button"
-                  onClick={() => setStep('select')}
-                  className="w-full flex items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 text-white py-3.5 px-8 text-sm sm:text-base font-bold shadow-[0_14px_30px_-8px_rgba(26,115,232,0.45)] cursor-pointer active:scale-[0.98] transition-transform duration-150"
-                >
-                  <span>Choose Your UI</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </motion.div>
             </div>
           </motion.div>
         ) : (
-          /* STAGE 3: Single-Time Intro Directory UI Selector — (1) Clean UI, (2) Griffin OS */
           <motion.div
-            key="ui-selector-stage"
-            initial={{ opacity: 0, scale: 0.985 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.22, ease: FAST_SMOOTH_EASE }}
-            className="absolute inset-0 overflow-y-auto flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-10 bg-[#ECF4FC] text-[#14171F]"
+            key="minimal-ui-picker"
+            {...BLUR_STAGE_TRANSITION}
+            className="absolute inset-0 overflow-y-auto flex flex-col items-center justify-center px-4 sm:px-8 py-8 backdrop-blur-2xl"
           >
-            <div className="relative z-10 flex-1 flex flex-col justify-between max-w-4xl w-full mx-auto py-2 sm:py-4 gap-6">
-              <div className="text-center space-y-2 pt-2">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-800 text-xs font-bold">
-                  <Lock className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Single-Time OS Selection</span>
-                </div>
-                <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#14171F]">
+            <div className="relative z-10 w-full max-w-2xl mx-auto space-y-6">
+              <div className="text-center space-y-1.5">
+                <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
                   Choose Your{' '}
                   <span className="bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-transparent">
-                    UI Experience
+                    Interface
                   </span>
                 </h2>
-                <p className="text-xs sm:text-sm text-[#5A6275] max-w-xl mx-auto font-medium">
-                  This is a one-time choice for your device. You cannot change the OS again from the main page or dashboard.
+                <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                  Pick the look you love, then continue into your workspace.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 my-auto max-w-3xl w-full mx-auto">
-                {/* Option (1): Clean UI */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Clean UI */}
                 <motion.button
                   type="button"
-                  whileHover={{ y: -3 }}
+                  whileHover={{ y: -3, scale: 1.01 }}
                   whileTap={{ scale: 0.985 }}
-                  onClick={() => handleSelectModeCard('varom')}
-                  disabled={isLocking}
-                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-5 sm:p-6 transition-[border-color,box-shadow] duration-200 cursor-pointer flex flex-col justify-between gap-5 border bg-white/90 text-[#14171F] ${
+                  onClick={() => {
+                    setSelectedChoice('varom');
+                    setErrorMsg(null);
+                  }}
+                  disabled={isApplying}
+                  className={`sapro-intro-glass no-liquid relative overflow-hidden text-left rounded-[26px] p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-5 border backdrop-blur-3xl ${
                     selectedChoice === 'varom'
-                      ? 'border-sky-500 shadow-[0_16px_38px_-10px_rgba(14,165,233,0.32)] ring-2 ring-sky-400/40'
-                      : 'border-slate-200/90 hover:border-sky-400/70 shadow-sm'
+                      ? 'bg-white/82 border-sky-400 shadow-[0_22px_48px_-12px_rgba(14,165,233,0.34)] ring-2 ring-sky-400/40'
+                      : 'bg-white/58 border-white/85 hover:bg-white/72 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.12)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <VaromUiCustomLogo size="sm" />
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
                         selectedChoice === 'varom'
-                          ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-sm'
-                          : 'bg-sky-50 border border-sky-200 text-sky-700'
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'bg-slate-200/80 text-transparent'
                       }`}
                     >
-                      {selectedChoice === 'varom' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          <span>Selected</span>
-                        </>
-                      ) : (
-                        <span>Option 1</span>
-                      )}
+                      <Check className="w-4 h-4 stroke-[3]" />
                     </span>
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-[#1A73E8]" />
-                      <span className="text-lg font-extrabold tracking-tight text-[#14171F]">
+                      <Sparkles className="w-4 h-4 text-sky-600" />
+                      <span className="text-lg font-extrabold tracking-tight text-slate-900">
                         Clean UI
                       </span>
                     </div>
-                    <p className="text-xs sm:text-sm text-[#5A6275] leading-relaxed">
-                      Light frosted workspace with crisp readability and direct study batch access.
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Airy frosted glass light theme with crisp contrast and gentle motion.
                     </p>
                   </div>
                 </motion.button>
 
-                {/* Option (2): Griffin OS */}
+                {/* Griffin OS */}
                 <motion.button
                   type="button"
-                  whileHover={{ y: -3 }}
+                  whileHover={{ y: -3, scale: 1.01 }}
                   whileTap={{ scale: 0.985 }}
-                  onClick={() => handleSelectModeCard('old')}
-                  disabled={isLocking}
-                  className={`no-liquid relative overflow-hidden group text-left rounded-[24px] p-5 sm:p-6 transition-[border-color,box-shadow] duration-200 cursor-pointer flex flex-col justify-between gap-5 border bg-[#111111] text-white ${
+                  onClick={() => {
+                    setSelectedChoice('old');
+                    setErrorMsg(null);
+                  }}
+                  disabled={isApplying}
+                  className={`sapro-intro-glass no-liquid relative overflow-hidden text-left rounded-[26px] p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-5 border backdrop-blur-3xl ${
                     selectedChoice === 'old'
-                      ? 'border-emerald-500 shadow-[0_14px_38px_rgba(16,185,129,0.28)] ring-2 ring-emerald-500/40'
-                      : 'border-zinc-800/80 hover:border-emerald-500/55 shadow-lg'
+                      ? 'bg-[#0b1210]/88 border-emerald-400 shadow-[0_22px_48px_-10px_rgba(16,185,129,0.38)] ring-2 ring-emerald-500/40'
+                      : 'bg-[#101514]/76 border-zinc-800/85 hover:border-emerald-500/45 shadow-[0_14px_34px_rgba(0,0,0,0.42)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <OldUiCustomLogo size="sm" />
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider transition-colors ${
+                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
                         selectedChoice === 'old'
                           ? 'bg-emerald-500 text-black shadow-[0_0_16px_rgba(16,185,129,0.45)]'
-                          : 'bg-zinc-900 border border-emerald-500/30 text-emerald-400'
+                          : 'bg-zinc-800 text-transparent'
                       }`}
                     >
-                      {selectedChoice === 'old' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          <span>Selected</span>
-                        </>
-                      ) : (
-                        <span>Option 2</span>
-                      )}
+                      <Check className="w-4 h-4 stroke-[3]" />
                     </span>
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <Terminal className="w-4 h-4 text-emerald-400" />
-                      <span className="text-lg font-extrabold tracking-tight text-white group-hover:text-emerald-400 transition-colors">
+                      <span className="text-lg font-extrabold tracking-tight text-white">
                         Griffin OS
                       </span>
                     </div>
-                    <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-                      Obsidian dark workspace with emerald glow accents and fast performance cards.
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Obsidian frosted dark workspace with emerald highlights and fluid glass.
                     </p>
                   </div>
                 </motion.button>
               </div>
 
               {errorMsg && (
-                <div className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 flex items-center justify-center gap-2 text-xs text-rose-700">
+                <div className="rounded-2xl border border-rose-300 bg-rose-50/90 backdrop-blur-md px-4 py-3 flex items-center justify-center gap-2 text-xs font-semibold text-rose-700">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1 pb-2">
+              <div className="flex justify-center pt-1">
                 <button
                   type="button"
-                  disabled={isLocking}
-                  onClick={() => setStep('welcome')}
-                  className="no-liquid rounded-xl px-5 py-2.5 text-xs font-bold bg-white border border-slate-200 text-[#14171F] hover:border-slate-300 transition cursor-pointer"
-                >
-                  Back
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!selectedChoice || isLocking}
+                  disabled={!selectedChoice || isApplying}
                   onClick={handleEnterSelectedUi}
-                  className={`no-liquid w-full sm:w-auto flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-[background-color,box-shadow,opacity,transform] duration-150 ${
+                  className={`no-liquid w-full sm:w-auto min-w-[230px] flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-2xl text-sm font-bold cursor-pointer disabled:opacity-50 transition-all duration-150 active:scale-[0.98] whitespace-nowrap ${
                     selectedChoice === 'old'
-                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-[0_6px_22px_rgba(16,185,129,0.35)]'
-                      : selectedChoice === 'varom'
-                      ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-[0_12px_28px_-8px_rgba(26,115,232,0.45)]'
-                      : 'bg-slate-200 text-slate-500'
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-[0_10px_28px_rgba(16,185,129,0.36)]'
+                      : 'bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-105 text-white shadow-[0_14px_32px_-8px_rgba(26,115,232,0.44)]'
                   }`}
                 >
-                  {isLocking ? (
+                  {isApplying ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Locking Choice...</span>
+                      <span>Preparing...</span>
                     </>
                   ) : selectedChoice === 'old' ? (
                     <>
-                      <span>Lock &amp; Enter Griffin OS</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  ) : selectedChoice === 'varom' ? (
-                    <>
-                      <span>Lock &amp; Enter Clean UI</span>
+                      <span>Continue with Griffin OS</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   ) : (
-                    <span>Select a UI Above</span>
+                    <>
+                      <span>Continue with Clean UI</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
                   )}
                 </button>
               </div>
             </div>
           </motion.div>
         )}
+      </AnimatePresence>
     </div>
   );
 };
 
-export const ModeSwitchWelcomeOverlay: React.FC<{ mode: UiExperienceMode | null }> = () => null;
+interface ModeSwitchWelcomeOverlayProps {
+  mode: UiExperienceMode | null;
+  requireContinue?: boolean;
+  onDismiss?: () => void;
+}
+
+export const ModeSwitchWelcomeOverlay: React.FC<ModeSwitchWelcomeOverlayProps> = ({
+  mode,
+  requireContinue = false,
+  onDismiss
+}) => {
+  useEffect(() => {
+    if (!mode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || (requireContinue && e.key === 'Enter')) {
+        onDismiss?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode, requireContinue, onDismiss]);
+
+  const isGriffin = mode === 'old';
+
+  const content = (
+    <AnimatePresence>
+      {mode && (
+        <motion.div
+          key={`intro-blur-${mode}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, filter: 'blur(26px)' }}
+          transition={{ duration: 0.34, ease: SMOOTH_EASE }}
+          onClick={() => {
+            if (!requireContinue) {
+              emitCrispBlurTransition('home');
+              onDismiss?.();
+            }
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={isGriffin ? 'Entering Griffin OS' : 'Entering Clean UI'}
+          className={`sapro-intro-backdrop fixed inset-0 z-[2147483647] flex flex-col items-center justify-center p-5 select-none overflow-hidden backdrop-blur-3xl backdrop-saturate-150 ${
+            !requireContinue ? 'cursor-pointer' : ''
+          } ${
+            isGriffin
+              ? 'bg-[#020504]/55 text-white'
+              : 'bg-[#E5F1FC]/52 text-slate-900'
+          }`}
+        >
+          <AmbientBlurMist dark={isGriffin} />
+
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, filter: 'blur(18px)', y: 14 }}
+            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', y: 0 }}
+            exit={{ opacity: 0, scale: 1.03, filter: 'blur(14px)', y: -6 }}
+            transition={{ duration: 0.44, ease: SMOOTH_EASE }}
+            onClick={(e) => e.stopPropagation()}
+            className={`sapro-intro-glass relative z-10 flex flex-col items-center text-center space-y-6 max-w-sm w-full rounded-[34px] px-7 py-9 sm:px-9 sm:py-10 backdrop-blur-3xl backdrop-saturate-150 ${
+              isGriffin
+                ? 'bg-[#09120f]/66 border border-emerald-400/25 shadow-[0_28px_72px_rgba(0,0,0,0.68)]'
+                : 'bg-white/62 border border-white/88 shadow-[0_28px_72px_-12px_rgba(14,165,233,0.26)]'
+            }`}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.86, filter: 'blur(10px)' }}
+              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+              transition={{ delay: 0.06, duration: 0.42, ease: SMOOTH_EASE }}
+              className="relative"
+            >
+              <div
+                className={`absolute -inset-4 rounded-full blur-2xl pointer-events-none ${
+                  isGriffin ? 'bg-emerald-500/30' : 'bg-sky-400/28'
+                }`}
+              />
+              <div className="relative z-10">
+                {isGriffin ? <OldUiCustomLogo size="lg" /> : <VaromUiCustomLogo size="lg" />}
+              </div>
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 10, filter: 'blur(8px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              transition={{ delay: 0.14, duration: 0.4, ease: SMOOTH_EASE }}
+              className="space-y-1.5"
+            >
+              <h2
+                className={`text-2xl sm:text-3xl font-extrabold tracking-tight ${
+                  isGriffin ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                {isGriffin ? (
+                  <>
+                    Welcome to{' '}
+                    <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 to-emerald-500">
+                      Griffin OS
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Welcome to{' '}
+                    <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-500 to-blue-600">
+                      Clean UI
+                    </span>
+                  </>
+                )}
+              </h2>
+              <p
+                className={`text-xs sm:text-sm font-medium ${
+                  isGriffin ? 'text-zinc-300' : 'text-slate-600'
+                }`}
+              >
+                {isGriffin
+                  ? 'Your frosted dark workspace is ready.'
+                  : 'Your frosted light workspace is ready.'}
+              </p>
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.22, duration: 0.34, ease: SMOOTH_EASE }}
+              className="w-full pt-1"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  emitCrispBlurTransition('home');
+                  onDismiss?.();
+                }}
+                className={`no-liquid w-full flex items-center justify-center gap-2 rounded-2xl py-3.5 px-6 text-sm font-bold cursor-pointer active:scale-[0.98] transition-all duration-150 whitespace-nowrap ${
+                  isGriffin
+                    ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-[0_10px_28px_rgba(16,185,129,0.4)]'
+                    : 'bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-105 text-white shadow-[0_14px_32px_-8px_rgba(26,115,232,0.44)]'
+                }`}
+              >
+                <span>{requireContinue ? 'Continue to Home' : 'Continue'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </motion.div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
+};

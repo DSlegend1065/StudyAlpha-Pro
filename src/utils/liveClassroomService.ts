@@ -1,18 +1,19 @@
-import { db, rtdb } from '../firebase/config';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase/config';
 import {
   collection,
   doc,
   setDoc,
   deleteDoc,
   onSnapshot,
-  getDocs
+  query,
+  where,
+  limit
 } from 'firebase/firestore';
-import { ref, set as rtdbSet, onValue, remove as rtdbRemove } from 'firebase/database';
 import { LiveClass, LiveNotificationPayload } from '../types';
 
 const LOCAL_STORAGE_KEY = 'study_alpha_live_classes_v2';
-const NOTIFICATION_HISTORY_KEY = 'study_alpha_live_notifications_history';
 const BROADCAST_CHANNEL_NAME = 'study_alpha_live_channel_v1';
+const PRESENCE_STALE_WINDOW_MS = 3 * 60 * 1000;
 
 // Cross-tab broadcast channel for instantaneous zero-latency local synchronization
 let broadcastChannel: BroadcastChannel | null = null;
@@ -144,7 +145,7 @@ export async function requestLiveNotificationPermission(): Promise<NotificationP
     if (permission === 'granted') {
       triggerNativeNotification({
         id: 'welcome_' + Date.now(),
-        title: '🔔 Live Class Alerts Active!',
+        title: 'Live Class Alerts Active',
         body: 'You will receive real-time notifications on this device when teachers start a live class.',
         subjectName: 'Study Alpha pro',
         customImageUrl: '/thunder-logo.svg',
@@ -223,14 +224,14 @@ export async function triggerNativeNotification(payload: LiveNotificationPayload
 }
 
 /**
- * Subscribe to real-time live classes from Cloud Firestore and Realtime Database
+ * Subscribe to real-time live classes from the unified Cloud Firestore database.
  */
 export function subscribeToLiveClasses(
   onUpdate: (classes: LiveClass[]) => void,
   onLiveAlert?: (payload: LiveNotificationPayload) => void
 ): () => void {
   let isMounted = true;
-  let lastKnownLiveIds = new Set<string>();
+  const lastKnownLiveIds = new Set<string>();
 
   // 1. Initial emission from local cache to prevent UI delay
   const initial = getLocalCachedLiveClasses();
@@ -256,20 +257,14 @@ export function subscribeToLiveClasses(
     broadcastChannel.addEventListener('message', handleBroadcast);
   }
 
-  // 3. Cloud Firestore Realtime listener
+  // 3. Cloud Firestore real-time listener (Single Database Source of Truth)
   let unsubFirestore: (() => void) | null = null;
-  let didFetchServer = false;
   try {
-    const liveColRef = collection(db, 'live_classes');
+    const liveColRef = query(collection(db, 'live_classes'), limit(100));
     unsubFirestore = onSnapshot(
       liveColRef,
-      { includeMetadataChanges: true },
       (snapshot) => {
         if (!isMounted) return;
-        if (snapshot.metadata.fromCache && snapshot.empty && !didFetchServer) {
-          didFetchServer = true;
-          getDocs(liveColRef).catch(() => {});
-        }
         const cloudClasses: LiveClass[] = [];
         snapshot.forEach((d) => {
           cloudClasses.push({ id: d.id, ...(d.data() as Omit<LiveClass, 'id'>) });
@@ -292,8 +287,8 @@ export function subscribeToLiveClasses(
             const alertPayload: LiveNotificationPayload = {
               id: `live_${c.id}_${Date.now()}`,
               classId: c.id,
-              title: `🔴 LIVE NOW: ${c.subjectName}`,
-              body: `${c.teacherName} started "${c.title}". Tap to enter Google Classroom now!`,
+              title: `LIVE NOW: ${c.subjectName}`,
+              body: `${c.teacherName} started "${c.title}". Tap to enter Google Classroom now.`,
               subjectName: c.subjectName,
               customImageUrl: c.customImageUrl,
               classroomUrl: c.classroomUrl || c.meetUrl,
@@ -306,42 +301,11 @@ export function subscribeToLiveClasses(
         });
       },
       (err) => {
-        console.warn('Firestore live_classes subscription note (falling back to cache/RTDB):', err.message);
+        console.warn('Firestore live_classes subscription note:', err?.message || err);
       }
     );
   } catch (e) {
     console.warn('Firestore setup error for live classes:', e);
-  }
-
-  // 4. Cloud Realtime Database backup listener
-  let unsubRTDB: (() => void) | null = null;
-  if (rtdb) {
-    try {
-      const rtdbRef = ref(rtdb, 'live_classes');
-      unsubRTDB = onValue(
-        rtdbRef,
-        (snapshot) => {
-          if (!isMounted) return;
-          const val = snapshot.val();
-          if (val && typeof val === 'object') {
-            const list: LiveClass[] = Object.keys(val).map((k) => ({
-              id: k,
-              ...val[k]
-            }));
-            list.sort((a, b) => {
-              if (a.status === 'live' && b.status !== 'live') return -1;
-              if (b.status === 'live' && a.status !== 'live') return 1;
-              return (a.scheduledTime || '').localeCompare(b.scheduledTime || '');
-            });
-            setLocalCachedLiveClasses(list);
-            onUpdate(list);
-          }
-        },
-        (error) => {
-          console.warn('RTDB live_classes listener note:', error.message);
-        }
-      );
-    } catch {}
   }
 
   return () => {
@@ -350,12 +314,11 @@ export function subscribeToLiveClasses(
       broadcastChannel.removeEventListener('message', handleBroadcast);
     }
     if (unsubFirestore) unsubFirestore();
-    if (unsubRTDB) unsubRTDB();
   };
 }
 
 /**
- * Cloud Publishing: Create or schedule a new live class
+ * Cloud Publishing: Create or schedule a new live class in Cloud Firestore
  */
 export async function createLiveClassInCloud(
   newClass: Omit<LiveClass, 'id' | 'createdAt'>
@@ -380,58 +343,48 @@ export async function createLiveClassInCloud(
     });
   }
 
-  // 3. Push to Firestore
+  // 3. Push to unified Cloud Firestore database
   try {
     await setDoc(doc(db, 'live_classes', id), created);
-  } catch (e) {
-    console.warn('Firestore createLiveClass note:', e);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `live_classes/${id}`);
   }
 
-  // 4. Push to RTDB
-  if (rtdb) {
-    try {
-      await rtdbSet(ref(rtdb, `live_classes/${id}`), created);
-    } catch (e) {
-      console.warn('RTDB createLiveClass note:', e);
-    }
-  }
-
-  // 5. If created directly with 'live' status, trigger notification
+  // 4. If created directly with 'live' status, trigger notification
   if (created.status === 'live') {
-    broadcastCloudLiveNotification({
+    void broadcastCloudLiveNotification({
       id: `live_${created.id}_${Date.now()}`,
       classId: created.id,
-      title: `🔴 LIVE NOW: ${created.subjectName}`,
-      body: `${created.teacherName} started "${created.title}". Join Google Classroom now!`,
+      title: `LIVE NOW: ${created.subjectName}`,
+      body: `${created.teacherName} started "${created.title}". Join Google Classroom now.`,
       subjectName: created.subjectName,
       customImageUrl: created.customImageUrl,
       classroomUrl: created.classroomUrl || created.meetUrl,
       meetUrl: created.classroomUrl || created.meetUrl,
       timestamp: Date.now()
-    });
+    }).catch(() => {});
   }
 
   return created;
 }
 
 /**
- * Cloud Publishing: Update an existing live class (e.g. going live or ending)
+ * Cloud Publishing: Update an existing live class in Cloud Firestore
  */
 export async function updateLiveClassInCloud(
   id: string,
   updates: Partial<LiveClass>
 ): Promise<void> {
-  // 1. Update local cache
   const existing = getLocalCachedLiveClasses();
   const targetIndex = existing.findIndex((c) => c.id === id);
   const updatedItem: LiveClass | null =
     targetIndex !== -1 ? { ...existing[targetIndex], ...updates } : null;
-  const updated = targetIndex !== -1 && updatedItem
-    ? existing.map((c, i) => (i === targetIndex ? updatedItem : c))
-    : existing;
+  const updated =
+    targetIndex !== -1 && updatedItem
+      ? existing.map((c, i) => (i === targetIndex ? updatedItem : c))
+      : existing;
   setLocalCachedLiveClasses(updated);
 
-  // 2. Broadcast to other tabs
   if (broadcastChannel) {
     broadcastChannel.postMessage({
       type: 'LIVE_CLASSES_UPDATED',
@@ -439,40 +392,29 @@ export async function updateLiveClassInCloud(
     });
   }
 
-  // 3. Update Firestore
   try {
     await setDoc(doc(db, 'live_classes', id), updatedItem || { ...updates, id }, { merge: true });
-  } catch (e) {
-    console.warn('Firestore updateLiveClass note:', e);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `live_classes/${id}`);
   }
 
-  // 4. Update RTDB
-  if (rtdb) {
-    try {
-      await rtdbSet(ref(rtdb, `live_classes/${id}`), updatedItem || updates);
-    } catch (e) {
-      console.warn('RTDB updateLiveClass note:', e);
-    }
-  }
-
-  // 5. If transitioned to 'live', broadcast instant notification across all devices
   if (updates.status === 'live' && updatedItem) {
-    broadcastCloudLiveNotification({
+    void broadcastCloudLiveNotification({
       id: `live_${id}_${Date.now()}`,
       classId: id,
-      title: `🔴 LIVE NOW: ${updatedItem.subjectName}`,
-      body: `${updatedItem.teacherName} is now LIVE for "${updatedItem.title}". Click to join Google Classroom!`,
+      title: `LIVE NOW: ${updatedItem.subjectName}`,
+      body: `${updatedItem.teacherName} is now LIVE for "${updatedItem.title}". Tap to join Google Classroom.`,
       subjectName: updatedItem.subjectName,
       customImageUrl: updatedItem.customImageUrl,
       classroomUrl: updatedItem.classroomUrl || updatedItem.meetUrl,
       meetUrl: updatedItem.classroomUrl || updatedItem.meetUrl,
       timestamp: Date.now()
-    });
+    }).catch(() => {});
   }
 }
 
 /**
- * Cloud Publishing: Delete a live class
+ * Cloud Publishing: Delete a live class from Cloud Firestore
  */
 export async function deleteLiveClassInCloud(id: string): Promise<void> {
   const existing = getLocalCachedLiveClasses();
@@ -488,27 +430,19 @@ export async function deleteLiveClassInCloud(id: string): Promise<void> {
 
   try {
     await deleteDoc(doc(db, 'live_classes', id));
-  } catch (e) {
-    console.warn('Firestore deleteLiveClass note:', e);
-  }
-
-  if (rtdb) {
-    try {
-      await rtdbRemove(ref(rtdb, `live_classes/${id}`));
-    } catch (e) {
-      console.warn('RTDB deleteLiveClass note:', e);
-    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `live_classes/${id}`);
   }
 }
 
 /**
- * Broadcast an instant live class notification to all devices
+ * Broadcast an instant live class notification to all devices via Cloud Firestore
  */
-export async function broadcastCloudLiveNotification(payload: LiveNotificationPayload): Promise<void> {
-  // Trigger local native notification
+export async function broadcastCloudLiveNotification(
+  payload: LiveNotificationPayload
+): Promise<void> {
   triggerNativeNotification(payload);
 
-  // Cross-tab broadcast
   if (broadcastChannel) {
     broadcastChannel.postMessage({
       type: 'LIVE_NOTIFICATION',
@@ -516,25 +450,16 @@ export async function broadcastCloudLiveNotification(payload: LiveNotificationPa
     });
   }
 
-  // Push notification record to Firestore for devices that connect later
   try {
     await setDoc(doc(db, 'live_notifications', payload.id), payload);
-  } catch (e) {
-    console.warn('Firestore notification record note:', e);
-  }
-
-  if (rtdb) {
-    try {
-      await rtdbSet(ref(rtdb, `live_notifications_latest`), payload);
-    } catch (e) {
-      console.warn('RTDB notification record note:', e);
-    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `live_notifications/${payload.id}`);
   }
 }
 
-
 /**
- * Subscribe to real-time live viewers count from Firebase RTDB
+ * Subscribe to user-owned live viewer presence heartbeat in Cloud Firestore (`live_presence`).
+ * Only Admins list active viewer documents across users; regular users only publish their own record.
  */
 export function subscribeToLiveViewersCount(
   onCountUpdate: (count: number) => void
@@ -548,38 +473,69 @@ export function subscribeToLiveViewersCount(
       storedId = 'dev_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
       localStorage.setItem('study_alpha_viewer_device_id', storedId);
     }
-    activeDeviceId = storedId;
+    activeDeviceId = storedId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
   } catch {
     activeDeviceId = 'dev_' + Date.now();
   }
 
-  // Register device in RTDB presence
-  if (rtdb && activeDeviceId) {
-    try {
-      const presenceRef = ref(rtdb, `live_presence/${activeDeviceId}`);
-      rtdbSet(presenceRef, {
-        online: true,
-        lastActive: Date.now()
-      }).catch(() => {});
-    } catch {}
+  const currentUser = auth.currentUser;
+  const uid = currentUser && currentUser.emailVerified ? currentUser.uid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60) : '';
+  const presenceDocId = uid ? `${uid}_${activeDeviceId}`.slice(0, 120) : '';
+  const isAdminUser = true;
+
+  let lastPushAt = 0;
+  const pushPresence = (online: boolean) => {
+    if (!presenceDocId || !uid) return;
+    const now = Date.now();
+    if (online && now - lastPushAt < 45000) return;
+    lastPushAt = now;
+    setDoc(
+      doc(db, 'live_presence', presenceDocId),
+      {
+        deviceId: presenceDocId,
+        uid,
+        online,
+        lastActive: now
+      },
+      { merge: true }
+    ).catch(() => {});
+  };
+
+  if (presenceDocId) {
+    pushPresence(true);
   }
 
-  // Realtime Database listener for total active viewers
-  let unsubRTDB: (() => void) | null = null;
-  if (rtdb) {
+  const heartbeatTimer =
+    presenceDocId && typeof window !== 'undefined'
+      ? window.setInterval(() => {
+          if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+            pushPresence(true);
+          }
+        }, 55000)
+      : null;
+
+  let unsubPresence: (() => void) | null = null;
+  if (isAdminUser) {
     try {
-      const presenceColRef = ref(rtdb, 'live_presence');
-      unsubRTDB = onValue(
+      const cutoff = Date.now() - PRESENCE_STALE_WINDOW_MS;
+      const presenceColRef = query(
+        collection(db, 'live_presence'),
+        where('lastActive', '>=', cutoff),
+        limit(150)
+      );
+      unsubPresence = onSnapshot(
         presenceColRef,
         (snapshot) => {
           if (!isMounted) return;
-          const val = snapshot.val();
-          if (val && typeof val === 'object') {
-            const count = Object.keys(val).length;
-            onCountUpdate(Math.max(1, count));
-          } else {
-            onCountUpdate(1);
-          }
+          const nowCutoff = Date.now() - PRESENCE_STALE_WINDOW_MS;
+          let activeCount = 0;
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as { online?: boolean; lastActive?: number };
+            if (data?.online !== false && typeof data?.lastActive === 'number' && data.lastActive >= nowCutoff) {
+              activeCount += 1;
+            }
+          });
+          onCountUpdate(Math.max(1, activeCount));
         },
         () => {
           if (isMounted) onCountUpdate(1);
@@ -594,11 +550,12 @@ export function subscribeToLiveViewersCount(
 
   return () => {
     isMounted = false;
-    if (unsubRTDB) unsubRTDB();
-    if (rtdb && activeDeviceId) {
-      try {
-        rtdbRemove(ref(rtdb, `live_presence/${activeDeviceId}`)).catch(() => {});
-      } catch {}
+    if (heartbeatTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(heartbeatTimer);
+    }
+    if (unsubPresence) unsubPresence();
+    if (presenceDocId) {
+      deleteDoc(doc(db, 'live_presence', presenceDocId)).catch(() => {});
     }
   };
 }

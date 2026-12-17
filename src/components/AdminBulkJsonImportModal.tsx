@@ -24,6 +24,11 @@ import {
   resolveMediaUrl,
   sanitizeInputUrl
 } from '../utils/driveUtils';
+import { isBlockedDummyUrl } from '../utils/materialFilter';
+import {
+  getLanguageCourseTrackMeta,
+  getLanguageCourseTracksForSubject
+} from '../utils/scienceConsolidation';
 
 export interface BulkImportBatchGroup {
   key: string;
@@ -59,18 +64,12 @@ interface AdminBulkJsonImportModalProps {
   ) => Promise<{ success: boolean; count: number; syncedCloud: boolean }>;
 }
 
-const SAMPLE_BULK_JSON = `[
+const TEMPLATE_BULK_JSON = `[
   {
-    "title": "Lecture 1: Real Numbers & Euclid Division",
-    "videoUrl": "https://drive.google.com/file/d/EXAMPLE_VIDEO_ID_1/view",
-    "noteUrl": "https://drive.google.com/file/d/EXAMPLE_NOTE_ID_1/view",
-    "topic": "Chapter 1 - Real Numbers"
-  },
-  {
-    "title": "Lecture 2: Fundamental Theorem of Arithmetic",
-    "videoUrl": "https://youtu.be/dQw4w9WgXcQ",
-    "noteUrl": "https://drive.google.com/file/d/EXAMPLE_NOTE_ID_2/view",
-    "topic": "Chapter 1 - Real Numbers"
+    "title": "Lecture 1: Chapter Title",
+    "videoUrl": "PASTE_REAL_VIDEO_URL_HERE",
+    "noteUrl": "PASTE_REAL_PDF_URL_HERE",
+    "topic": "Chapter 1"
   }
 ]`;
 
@@ -168,12 +167,12 @@ function parseLectureJsonInput(raw: string): {
     const safeNoteUrl = rawNote ? sanitizeInputUrl(rawNote) : '';
     const safeThumbUrl = rawThumb ? sanitizeInputUrl(rawThumb) : '';
 
-    if (rawVideo && !safeVideoUrl) {
-      errors.push(`Item #${itemNum} ("${rawTitle}"): invalid or unsafe "videoUrl".`);
+    if (rawVideo && (!safeVideoUrl || isBlockedDummyUrl(rawVideo))) {
+      errors.push(`Item #${itemNum} ("${rawTitle}"): invalid, placeholder, or dummy "videoUrl". Replace with a real link.`);
       return;
     }
-    if (rawNote && !safeNoteUrl) {
-      errors.push(`Item #${itemNum} ("${rawTitle}"): invalid or unsafe "noteUrl".`);
+    if (rawNote && (!safeNoteUrl || isBlockedDummyUrl(rawNote))) {
+      errors.push(`Item #${itemNum} ("${rawTitle}"): invalid, placeholder, or dummy "noteUrl". Replace with a real link.`);
       return;
     }
     if (!safeVideoUrl && !safeNoteUrl) {
@@ -204,8 +203,9 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
 }) => {
   const [selectedBatchKey, setSelectedBatchKey] = useState(initialBatchKey);
   const [selectedSubjectId, setSelectedSubjectId] = useState(initialSubjectId);
+  const [selectedCourseTrackId, setSelectedCourseTrackId] = useState('');
   const [jsonInput, setJsonInput] = useState('');
-  const [alsoCreateNotesCards, setAlsoCreateNotesCards] = useState(true);
+  const [alsoCreateNotesCards, setAlsoCreateNotesCards] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -232,6 +232,22 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
       null,
     [activeSubjects, selectedSubjectId]
   );
+
+  const courseTracks = useMemo(
+    () =>
+      selectedSubjectMeta
+        ? getLanguageCourseTracksForSubject(selectedSubjectMeta.id)
+        : [],
+    [selectedSubjectMeta]
+  );
+
+  React.useEffect(() => {
+    if (courseTracks.length === 0) {
+      setSelectedCourseTrackId('');
+    } else if (!courseTracks.some((t) => t.id === selectedCourseTrackId)) {
+      setSelectedCourseTrackId(courseTracks[0].id);
+    }
+  }, [courseTracks, selectedCourseTrackId]);
 
   const { rows: parsedRows, errors: parseErrors } = useMemo(
     () => parseLectureJsonInput(jsonInput),
@@ -290,6 +306,10 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
     setIsImporting(true);
     try {
       const targetSubjectId = selectedSubjectMeta.id;
+      const resolvedTrackId =
+        courseTracks.length > 0
+          ? selectedCourseTrackId || courseTracks[0].id
+          : undefined;
       const materialsToCreate: Array<Omit<StudyMaterial, 'id' | 'createdAt'>> = [];
 
       for (const row of parsedRows) {
@@ -301,6 +321,7 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
           materialsToCreate.push({
             title: row.title,
             subjectId: targetSubjectId,
+            categoryFolderId: resolvedTrackId,
             subFolderId: 'lecture',
             driveUrl: row.videoUrl,
             pdfUrl: row.noteUrl || undefined,
@@ -323,6 +344,7 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
           materialsToCreate.push({
             title: row.videoUrl ? `${row.title} — Notes` : row.title,
             subjectId: targetSubjectId,
+            categoryFolderId: resolvedTrackId,
             subFolderId: 'notes',
             driveUrl: row.noteUrl,
             pdfUrl: row.noteUrl,
@@ -334,7 +356,8 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
         }
       }
 
-      const destLabel = `${selectedSubjectMeta.batchLabel} › ${selectedSubjectMeta.cleanTitle}`;
+      const trackMeta = resolvedTrackId ? getLanguageCourseTrackMeta(resolvedTrackId) : null;
+      const destLabel = `${selectedSubjectMeta.batchLabel} › ${selectedSubjectMeta.cleanTitle}${trackMeta ? ` › ${trackMeta.title}` : ''}`;
       const res = await onImportMaterials(materialsToCreate, destLabel);
       if (res.success) {
         setJsonInput('');
@@ -404,11 +427,17 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
                   <span>{selectedSubjectMeta.batchLabel}</span>
                   <ChevronRight className="w-3 h-3 opacity-60" />
                   <span>{selectedSubjectMeta.cleanTitle}</span>
+                  {courseTracks.length > 0 && selectedCourseTrackId && (
+                    <>
+                      <ChevronRight className="w-3 h-3 opacity-60" />
+                      <span>{getLanguageCourseTrackMeta(selectedCourseTrackId)?.title || selectedCourseTrackId}</span>
+                    </>
+                  )}
                 </div>
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className={`grid grid-cols-1 ${courseTracks.length > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-sky-500" />
@@ -454,6 +483,31 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
                   ))}
                 </select>
               </div>
+
+              {courseTracks.length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-orange-500" />
+                    <span>Course Division</span>
+                  </label>
+                  <select
+                    value={selectedCourseTrackId}
+                    onChange={(e) => setSelectedCourseTrackId(e.target.value)}
+                    disabled={isImporting}
+                    className="w-full rounded-xl liquid-acrylic-input px-3.5 py-2.5 text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] focus:ring-2 focus:ring-violet-500/40 focus:outline-none cursor-pointer"
+                  >
+                    {courseTracks.map((track) => (
+                      <option
+                        key={track.id}
+                        value={track.id}
+                        className="bg-white dark:bg-[#11131A] text-[#14171F] dark:text-[#F2F4F8]"
+                      >
+                        {track.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           </div>
 
@@ -485,11 +539,11 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
                 <button
                   type="button"
                   disabled={isImporting}
-                  onClick={() => setJsonInput(SAMPLE_BULK_JSON)}
+                  onClick={() => setJsonInput(TEMPLATE_BULK_JSON)}
                   className="no-liquid inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-500/12 hover:bg-violet-500/20 border border-violet-500/35 text-[11px] font-bold text-violet-700 dark:text-violet-300 cursor-pointer transition"
                 >
                   <Sparkles className="w-3 h-3" />
-                  <span>Insert Example</span>
+                  <span>Insert Template</span>
                 </button>
                 {jsonInput.trim() && (
                   <button

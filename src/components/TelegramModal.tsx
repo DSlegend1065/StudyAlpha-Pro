@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Send, X } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { useModalScrollLock } from '../utils/useModalScrollLock';
@@ -24,26 +24,33 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
   const telegramGroupUrl = 'https://t.me/+7ZRui0Iw2aRiZDZl';
 
-  const modalContent = isOldUi ? (
-    <div
-      data-modal-root="true"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 select-none overflow-hidden overscroll-none"
-    >
-      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 8 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-        data-modal-card="true"
-        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[22px] bg-[#111111] border border-emerald-500/40 shadow-[0_24px_64px_rgba(0,0,0,0.94)] p-6 space-y-4 text-center"
-      >
+  const modalContent = (
+    <AnimatePresence>
+      {isOpen &&
+        (isOldUi ? (
+          <motion.div
+            key="telegram-old"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            data-modal-root="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) onClose();
+            }}
+            className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 font-sans text-zinc-100 select-none overflow-hidden overscroll-none"
+          >
+            <div aria-hidden="true" className="liquid-glass-backdrop" />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(16px)' }}
+              animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(12px)' }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              data-modal-card="true"
+              className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[24px] liquid-glass-modal p-6 space-y-4 text-center"
+            >
         <button
           type="button"
           onClick={onClose}
@@ -92,24 +99,30 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
             Continue to App
           </button>
         </div>
-      </motion.div>
-    </div>
-  ) : (
-    <div
-      data-modal-root="true"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 select-none overflow-hidden overscroll-none"
-    >
-      <div aria-hidden="true" className="liquid-glass-backdrop animate-backdropFade" />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 8 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.75 }}
-        data-modal-card="true"
-        className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] liquid-glass-modal p-6 space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
-      >
+          </motion.div>
+        </motion.div>
+      ) : (
+        <motion.div
+          key="telegram-light"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          data-modal-root="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+          className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 select-none overflow-hidden overscroll-none"
+        >
+          <div aria-hidden="true" className="liquid-glass-backdrop" />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(16px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(12px)' }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            data-modal-card="true"
+            className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] liquid-glass-modal p-6 space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
+          >
         <button
           onClick={onClose}
           aria-label="Close"
@@ -156,7 +169,9 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
           </button>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
+      ))}
+    </AnimatePresence>
   );
 
   return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;

@@ -25,7 +25,6 @@ import mpegts from 'mpegts.js';
 import Hls from 'hls.js';
 import { reportDetectedVideoDuration } from '../utils/videoDurationService';
 import {
-  DEFAULT_DRIVE_GMAIL,
   GoogleDriveVideoFile,
   BackendDriveResolveResult,
   fetchGoogleDriveFileMeta,
@@ -5090,7 +5089,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           data-hud-control="true"
                           disabled={isDriveSigningIn}
                           onClick={() => {
-                            void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL).then((ok) => {
+                            void connectGoogleDriveAccount().then((ok) => {
                               if (ok) {
                                 setVideoError(false);
                                 setDriveAuthNeeded(false);
@@ -5794,7 +5793,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               setVideoError(true);
                               if (!driveAccessToken) {
                                 showToast(
-                                  `Private Google Drive file — tap the Key icon to sign in (${DEFAULT_DRIVE_GMAIL})`,
+                                  'Private Google Drive file — tap the Key icon to sign in',
                                   'info'
                                 );
                               }
@@ -5883,7 +5882,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               setVideoError(true);
                               if (!driveAccessToken) {
                                 showToast(
-                                  `Private Google Drive file — tap the Key icon to sign in (${DEFAULT_DRIVE_GMAIL})`,
+                                  'Private Google Drive file — tap the Key icon to sign in',
                                   'info'
                                 );
                               }
@@ -6140,7 +6139,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 data-hud-control="true"
                                 disabled={isDriveSigningIn}
                                 onClick={() => {
-                                  void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL).then((ok) => {
+                                  void connectGoogleDriveAccount().then((ok) => {
                                     if (ok) {
                                       setVideoError(false);
                                       setDriveAuthNeeded(false);
@@ -6749,7 +6748,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   isDriveAuthMissing={!driveAccessToken}
                   isDriveSigningIn={isDriveSigningIn}
                   onUnlockDrive={() => {
-                    void connectGoogleDriveAccount(DEFAULT_DRIVE_GMAIL);
+                    void connectGoogleDriveAccount();
                   }}
                   nativeViewerUrl={embeddableDocumentUrl || undefined}
                   onAutoFallback={embeddableDocumentUrl ? handlePdfCanvasFailure : undefined}

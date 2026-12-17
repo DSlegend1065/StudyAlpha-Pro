@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
+import { emitCrispBlurTransition } from '../context/MotionBlurContext';
 import {
   Volume2,
   VolumeX,
@@ -154,7 +155,7 @@ export const Header: React.FC<HeaderProps> = ({
     uiMode
   } = useStudy();
 
-  const isOldUi = false;
+  const isOldUi = uiMode === 'old';
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -165,6 +166,9 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const handleBackToBatches = () => {
+    if (selectedSubjectId) {
+      emitCrispBlurTransition('crisp');
+    }
     setSelectedSubjectId(null);
     setSelectedSubFolderId(null);
     playSound('pop', soundEnabled);
@@ -181,7 +185,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   if (isOldUi) {
     return (
-      <header className="sticky top-0 z-50 w-full bg-[#020504] border-b border-zinc-800/80 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 px-3 sm:px-6 select-none font-sans">
+      <header className="sticky top-0 z-50 w-full bg-[#030706]/82 backdrop-blur-2xl backdrop-saturate-150 border-b border-emerald-500/15 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 px-3 sm:px-6 select-none font-sans shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
         <div className="mx-auto max-w-7xl space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             {/* Brand + Back */}
@@ -218,7 +222,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Desktop Center Nav */}
-            <nav className="hidden md:grid isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 w-[290px] lg:w-[320px] shadow-inner">
+            <nav className="hidden md:grid isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#0e1412]/80 backdrop-blur-md border border-emerald-500/15 w-[290px] lg:w-[320px] shadow-inner">
               {NAV_ITEMS.map((item) => {
                 const isActive = activeNavTab === item.id;
                 const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
@@ -318,7 +322,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Mobile Nav Tabs */}
-          <nav className="grid md:hidden isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111111] border border-zinc-800/80 shadow-inner">
+          <nav className="grid md:hidden isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#0e1412]/80 backdrop-blur-md border border-emerald-500/15 shadow-inner">
             {NAV_ITEMS.map((item) => {
               const isActive = activeNavTab === item.id;
               const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${

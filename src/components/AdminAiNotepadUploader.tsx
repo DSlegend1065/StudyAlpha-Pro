@@ -26,7 +26,13 @@ import {
   getYouTubeThumbnail,
   resolveMediaUrl
 } from '../utils/driveUtils';
+import { isBlockedDummyUrl } from '../utils/materialFilter';
 import { fetchApiWithFallback } from '../utils/liveVoiceClient';
+import {
+  detectExplicitLanguageCourseTrack,
+  getLanguageCourseTrackMeta,
+  getLanguageCourseTracksForSubject
+} from '../utils/scienceConsolidation';
 
 export interface AiNotepadTargetOption {
   id: string;
@@ -50,6 +56,7 @@ interface ParsedApiRow {
   batchLabel: string;
   subjectId: string;
   subjectLabel: string;
+  categoryFolderId?: string;
   subFolderId: string;
   subFolderLabel: string;
   topic: string;
@@ -91,16 +98,12 @@ interface AdminAiNotepadUploaderProps {
 
 const NOTEPAD_DRAFT_STORAGE_KEY = 'study_alpha_ai_notepad_draft_v1';
 
-const SAMPLE_NOTEPAD_TEXT = `# Batch: Aarambh | Subject: Hindi | Format: Lecture
-1. Surdas ke Pad - Lecture 01 (Complete Explanation) | https://www.youtube.com/watch?v=dQw4w9WgXcQ | Note: https://drive.google.com/file/d/1SampleHindiNotes01/view
-2. Ram Lakshman Parshuram Samvad - Lecture 02 | https://www.youtube.com/watch?v=aqz-KE-bpKQ
-3. Netaji ka Chashma - One Shot Revision | https://www.youtube.com/watch?v=jNQXAC9IVRw
+const FORMAT_GUIDE_TEMPLATE = `# Format Example — Paste only YOUR real links below before scanning:
+# Batch: Aarambh | Subject: Hindi | Format: Lecture
+1. Surdas ke Pad - Lecture 01 | PASTE_YOUR_VIDEO_URL_HERE | Note: PASTE_YOUR_PDF_URL_HERE
 
-# Batch: Aarambh | Subject: Hindi | Format: Notes
-4. Hindi Vyakaran - Rachna ke Aadhar par Vakya Bhed PDF | https://drive.google.com/file/d/1SampleHindiVyakaranPdf/view
-
-# Batch: Udaan | Subject: Science | Format: Lecture
-5. Light Reflection and Refraction - Lecture 01 | https://www.youtube.com/watch?v=ScMzIvxBSi4 | Note: https://drive.google.com/file/d/1SamplePhysicsNotes01/view`;
+# Batch: Udaan | Subject: Science | Format: Notes
+2. Chapter 1 Revision Notes | PASTE_YOUR_PDF_URL_HERE`;
 
 function inferMaterialType(
   subFolderId: string,
@@ -158,9 +161,9 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
   const [loadedFileName, setLoadedFileName] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
-  const [autoUploadOnAnalyze, setAutoUploadOnAnalyze] = useState(true);
-  const [autoAnalyzeOnFileUpload, setAutoAnalyzeOnFileUpload] = useState(true);
-  const [includePairedNotes, setIncludePairedNotes] = useState(true);
+  const [autoUploadOnAnalyze, setAutoUploadOnAnalyze] = useState(false);
+  const [autoAnalyzeOnFileUpload, setAutoAnalyzeOnFileUpload] = useState(false);
+  const [includePairedNotes, setIncludePairedNotes] = useState(false);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisSummary, setAnalysisSummary] = useState<string | null>(null);
@@ -328,6 +331,7 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
 
           await onUploadSingleMaterial({
             subjectId: nextRow.subjectId,
+            categoryFolderId: nextRow.categoryFolderId || undefined,
             subFolderId: nextRow.subFolderId,
             title: finalTitle,
             driveUrl: nextRow.url,
@@ -366,6 +370,7 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
               const resolvedNote = resolveMediaUrl(nextRow.noteUrl);
               await onUploadSingleMaterial({
                 subjectId: nextRow.subjectId,
+                categoryFolderId: nextRow.categoryFolderId || undefined,
                 subFolderId: 'notes',
                 title: `${finalTitle} — Notes`,
                 driveUrl: nextRow.noteUrl,
@@ -498,29 +503,55 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
         );
       }
 
-      const parsedRows = Array.isArray(payload.rows) ? payload.rows : [];
+      const rawRows = Array.isArray(payload.rows) ? payload.rows : [];
+      const parsedRows = rawRows.filter((row) => {
+        if (!row?.url || isBlockedDummyUrl(row.url)) return false;
+        if (row.noteUrl && isBlockedDummyUrl(row.noteUrl)) return false;
+        // Verify URL string or YouTube/Drive ID actually originated from the admin's input text
+        const lowerSource = sourceText.toLowerCase();
+        const rawUrlLow = row.url.toLowerCase();
+        const ytId = extractYouTubeId(row.url)?.toLowerCase();
+        return lowerSource.includes(rawUrlLow) || (ytId ? lowerSource.includes(ytId) : false) || lowerSource.includes(rawUrlLow.replace(/^https?:\/\/(www\.)?/, ''));
+      });
       setAnalysisModel(payload.model || 'gemini-3.1-flash-lite');
       setAnalysisSummary(
         payload.detectedSummary ||
-          `AI prepared ${parsedRows.length} upload row${parsedRows.length === 1 ? '' : 's'}.`
+          `Prepared ${parsedRows.length} verified upload row${parsedRows.length === 1 ? '' : 's'}.`
       );
-      setSkippedLinesCount(payload.skippedLinesCount || 0);
+      setSkippedLinesCount((payload.skippedLinesCount || 0) + Math.max(0, rawRows.length - parsedRows.length));
 
       if (parsedRows.length === 0) {
         setQueue([]);
         queueRef.current = [];
         setErrorBanner(
-          'AI read your notepad but could not find any valid http:// or https:// URLs to upload. Add at least one URL per row.'
+          'No valid real http:// or https:// URLs from your notepad matched. Paste your own real links (never sample placeholders) and analyze again.'
         );
         return;
       }
 
       const batchStamp = Date.now();
-      const hydratedQueue: NotepadQueueRow[] = parsedRows.map((row, idx) => ({
-        ...row,
-        uid: `notepad-row-${batchStamp}-${idx}`,
-        status: 'queued'
-      }));
+      const hydratedQueue: NotepadQueueRow[] = parsedRows.map((row, idx) => {
+        const tracks = getLanguageCourseTracksForSubject(row.subjectId);
+        let categoryFolderId = row.categoryFolderId;
+        if (tracks.length > 0) {
+          const detected = detectExplicitLanguageCourseTrack(
+            `${row.subjectLabel || ''} ${row.title || ''} ${row.topic || ''} ${row.aiReason || ''}`
+          );
+          if (detected && tracks.some((t) => t.id === detected)) {
+            categoryFolderId = detected;
+          } else if (!categoryFolderId || !tracks.some((t) => t.id === categoryFolderId)) {
+            categoryFolderId = tracks[0].id;
+          }
+        } else {
+          categoryFolderId = undefined;
+        }
+        return {
+          ...row,
+          categoryFolderId,
+          uid: `notepad-row-${batchStamp}-${idx}`,
+          status: 'queued'
+        };
+      });
 
       setQueue(hydratedQueue);
       queueRef.current = hydratedQueue;
@@ -601,7 +632,7 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
   };
 
   const handleDownloadTxt = () => {
-    const content = notepadText.trim() || SAMPLE_NOTEPAD_TEXT;
+    const content = notepadText.trim() || FORMAT_GUIDE_TEMPLATE;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -664,16 +695,31 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
           ? allowed[0]
           : row.subFolderId;
       const nextSubFolder = subFolderById.get(nextSubFolderId);
+      const tracks = getLanguageCourseTracksForSubject(target.id);
+      const nextCategoryFolderId =
+        tracks.length > 0
+          ? row.categoryFolderId && tracks.some((t) => t.id === row.categoryFolderId)
+            ? row.categoryFolderId
+            : tracks[0].id
+          : undefined;
       return {
         ...row,
         subjectId: target.id,
         subjectLabel: target.cleanTitle,
+        categoryFolderId: nextCategoryFolderId,
         batchKey: target.batchKey,
         batchLabel: target.batchLabel,
         subFolderId: nextSubFolderId,
         subFolderLabel: nextSubFolder?.title || row.subFolderLabel
       };
     });
+  };
+
+  const handleChangeRowCourseTrack = (uid: string, newTrackId: string) => {
+    updateRowInQueue(uid, (row) => ({
+      ...row,
+      categoryFolderId: newTrackId || undefined
+    }));
   };
 
   const handleChangeRowSubFolder = (uid: string, newSubFolderId: string) => {
@@ -753,17 +799,17 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
             <button
               type="button"
               onClick={() => {
-                setNotepadText(SAMPLE_NOTEPAD_TEXT);
-                setLoadedFileName('sample-hindi-lectures.txt');
+                setNotepadText(FORMAT_GUIDE_TEMPLATE);
+                setLoadedFileName('upload-template.txt');
                 setErrorBanner(null);
                 playSound('pop', soundEnabled);
-                showToast('Loaded sample Hindi & Science .txt sheet!', 'info');
+                showToast('Inserted clean format template — paste your real URLs before uploading.', 'info');
               }}
               disabled={isAnalyzing || isUploading}
               className="liquid-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer disabled:opacity-50"
             >
               <FileText className="w-3.5 h-3.5 text-amber-500" />
-              <span>Load Sample</span>
+              <span>Format Guide</span>
             </button>
 
             <button
@@ -889,35 +935,35 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
           </div>
         )}
 
-        {/* Primary Action Row */}
+        {/* Primary Action Row (Review First by Default) */}
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <button
             type="button"
-            onClick={() => void handleAnalyzeNotepad(undefined, true)}
+            onClick={() => void handleAnalyzeNotepad(undefined, false)}
             disabled={isAnalyzing || isUploading || notepadText.trim().length === 0}
             className="liquid-btn inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-violet-600 text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-indigo-500/25 cursor-pointer disabled:opacity-50 min-h-[44px]"
           >
             {isAnalyzing ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>AI Reading Notepad...</span>
+                <span>Analyzing Notepad...</span>
               </>
             ) : (
               <>
-                <Zap className="w-4 h-4" />
-                <span>AI Analyze &amp; Auto-Upload Live</span>
+                <Sparkles className="w-4 h-4" />
+                <span>Analyze &amp; Review Rows</span>
               </>
             )}
           </button>
 
           <button
             type="button"
-            onClick={() => void handleAnalyzeNotepad(undefined, false)}
+            onClick={() => void handleAnalyzeNotepad(undefined, true)}
             disabled={isAnalyzing || isUploading || notepadText.trim().length === 0}
             className="liquid-btn inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full liquid-acrylic-tile text-xs sm:text-sm font-extrabold text-[#14171F] dark:text-[#F2F4F8] cursor-pointer disabled:opacity-50 min-h-[44px]"
           >
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            <span>Analyze &amp; Review First</span>
+            <Zap className="w-4 h-4 text-amber-500" />
+            <span>Analyze &amp; Upload Directly</span>
           </button>
         </div>
       </div>
@@ -1210,6 +1256,25 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
                             ))}
                           </select>
 
+                          {getLanguageCourseTracksForSubject(row.subjectId).length > 0 && (
+                            <select
+                              value={
+                                row.categoryFolderId ||
+                                getLanguageCourseTracksForSubject(row.subjectId)[0]?.id ||
+                                ''
+                              }
+                              onChange={(e) => handleChangeRowCourseTrack(row.uid, e.target.value)}
+                              aria-label={`Row ${row.rowNumber} course division`}
+                              className="rounded-xl liquid-acrylic-input px-2.5 py-1.5 text-[11px] font-bold text-orange-700 dark:text-orange-300 max-w-[120px] focus:ring-2 focus:ring-sky-500/35 focus:outline-none"
+                            >
+                              {getLanguageCourseTracksForSubject(row.subjectId).map((track) => (
+                                <option key={track.id} value={track.id}>
+                                  {track.title}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
                           <select
                             value={row.subFolderId}
                             onChange={(e) => handleChangeRowSubFolder(row.uid, e.target.value)}
@@ -1228,6 +1293,12 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
                           <span>{row.batchLabel}</span>
                           <span className="opacity-40">›</span>
                           <span>{row.subjectLabel}</span>
+                          {row.categoryFolderId && (
+                            <>
+                              <span className="opacity-40">›</span>
+                              <span>{getLanguageCourseTrackMeta(row.categoryFolderId)?.title || row.categoryFolderId}</span>
+                            </>
+                          )}
                           <span className="opacity-40">›</span>
                           <span className="text-sky-600 dark:text-sky-400">{row.subFolderLabel}</span>
                         </div>
