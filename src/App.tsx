@@ -393,7 +393,16 @@ const MainAppContent: React.FC = () => {
   if (showLightsOutLock) {
     return (
       <>
-        <div className="min-h-screen w-full bg-[#05060A]">
+        <div
+          data-ui-mode={uiMode}
+          className={`min-h-screen w-full bg-[#05060A] ${
+            uiMode === 'old'
+              ? 'old-ui-active'
+              : uiMode === 'sudharshan'
+              ? 'sudharshan-ui-active dark'
+              : 'varom-ui-active'
+          }`}
+        >
           <LightsOutOverlay onOpenAdminPin={() => setIsAdminPinModalOpen(true)} />
           <AdminPinModal
             isOpen={isAdminPinModalOpen}

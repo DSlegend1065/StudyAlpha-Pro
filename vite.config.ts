@@ -46,6 +46,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    reportCompressedSize: false,
     assetsInlineLimit: 16384,
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
@@ -54,6 +55,9 @@ export default defineConfig({
           if (!id.includes('node_modules')) return;
           if (id.includes('firebase')) return 'vendor-firebase';
           if (id.includes('pdfjs-dist')) return 'vendor-pdfjs';
+          if (id.includes('hls.js')) return 'vendor-hls';
+          if (id.includes('mpegts.js')) return 'vendor-mpegts';
+          if (id.includes('@google/genai')) return 'vendor-genai';
           if (id.includes('framer-motion')) return 'vendor-motion';
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';

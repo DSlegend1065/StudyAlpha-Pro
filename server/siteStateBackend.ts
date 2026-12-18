@@ -637,14 +637,27 @@ export function registerSiteStateRoutes(
   app.post('/api/site-state/folders', express.json({ limit: '4mb' }), requireAdminAuth, (req, res) => {
     const body = (req.body || {}) as {
       folders?: CustomFolderRecord[];
+      customFolders?: CustomFolderRecord[];
       dpOverrides?: Record<string, string>;
+      folderDpOverrides?: Record<string, string>;
     };
-    if (Array.isArray(body.folders)) {
-      state.customFolders = body.folders.slice(0, 200);
+    const incomingFolders = Array.isArray(body.folders)
+      ? body.folders
+      : Array.isArray(body.customFolders)
+      ? body.customFolders
+      : null;
+    if (incomingFolders) {
+      state.customFolders = incomingFolders.slice(0, 200);
     }
-    if (body.dpOverrides && typeof body.dpOverrides === 'object') {
+    const incomingOverrides =
+      body.dpOverrides && typeof body.dpOverrides === 'object'
+        ? body.dpOverrides
+        : body.folderDpOverrides && typeof body.folderDpOverrides === 'object'
+        ? body.folderDpOverrides
+        : null;
+    if (incomingOverrides) {
       const cleanOverrides: Record<string, string> = {};
-      for (const [k, v] of Object.entries(body.dpOverrides)) {
+      for (const [k, v] of Object.entries(incomingOverrides)) {
         if (typeof k === 'string' && k.trim() && typeof v === 'string' && v.trim()) {
           if (!/^(javascript|vbscript):/i.test(v.trim())) {
             cleanOverrides[k.trim().slice(0, 80)] = v.trim().slice(0, 400000);
@@ -663,7 +676,7 @@ export function registerSiteStateRoutes(
   // Persist Admin material uploads, updates, reorders, and deletions across all users/devices
   app.post('/api/site-state/materials', express.json({ limit: '16mb' }), requireAdminAuth, (req, res) => {
     const body = (req.body || {}) as {
-      action?: 'upsert' | 'bulk-upsert' | 'delete' | 'delete-many' | 'reorder' | 'restore';
+      action?: 'upsert' | 'bulk-upsert' | 'bulk_upsert' | 'delete' | 'delete-many' | 'reorder' | 'restore';
       item?: unknown;
       items?: unknown[];
       id?: string;
@@ -685,7 +698,7 @@ export function registerSiteStateRoutes(
       }
       deletedSet.delete(sanitized.id);
       matMap.set(sanitized.id, sanitized);
-    } else if (action === 'bulk-upsert' || action === 'reorder') {
+    } else if (action === 'bulk-upsert' || action === 'bulk_upsert' || action === 'reorder') {
       const items = Array.isArray(body.items) ? body.items : [];
       for (const raw of items) {
         const sanitized = sanitizeIncomingMaterial(raw);
@@ -699,6 +712,15 @@ export function registerSiteStateRoutes(
       if (targetId) {
         matMap.delete(targetId);
         deletedSet.add(targetId);
+      }
+      if (Array.isArray(body.ids)) {
+        for (const rawId of body.ids) {
+          const tid = typeof rawId === 'string' ? rawId.trim() : '';
+          if (tid) {
+            matMap.delete(tid);
+            deletedSet.add(tid);
+          }
+        }
       }
     } else if (action === 'delete-many') {
       const ids = Array.isArray(body.ids) ? body.ids : [];

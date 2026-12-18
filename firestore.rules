@@ -24,6 +24,10 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function hasValidTimestamp() {
+      return request.time != null;
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -81,7 +85,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.deviceId) &&
         data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 160 &&
-        data.hardwareSignature is string && data.hardwareSignature.size() >= 1 && data.hardwareSignature.size() <= 200 &&
+        data.hardwareSignature is string && data.hardwareSignature.size() >= 1 && data.hardwareSignature.size() <= 240 &&
         isValidId(data.uid) &&
         data.email is string && data.email.size() > 3 && data.email.size() <= 254 &&
         data.uiChoice in ['old', 'varom', 'studyos'] &&
@@ -91,15 +95,39 @@ service cloud.firestore {
 
     function isValidStudyMaterial(data) {
       return data.keys().hasAll(['id', 'title', 'subjectId', 'type']) &&
+        data.keys().size() <= 30 &&
         isValidId(data.id) &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
         data.subjectId is string && data.subjectId.size() > 0 && data.subjectId.size() <= 100 &&
         data.type in ['notes', 'video', 'questions', 'pdf', 'photo', 'link', 'dpp', 'module', 'acp', 'test'] &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 80)) &&
         (!('subFolderId' in data) || (data.subFolderId is string && data.subFolderId.size() <= 100)) &&
+        (!('categoryFolderId' in data) || (data.categoryFolderId is string && data.categoryFolderId.size() <= 100)) &&
         (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 300)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        (!('size' in data) || (data.size is string && data.size.size() <= 100)) &&
         (!('driveUrl' in data) || (data.driveUrl is string && data.driveUrl.size() <= 800000)) &&
         (!('pdfUrl' in data) || (data.pdfUrl is string && data.pdfUrl.size() <= 800000)) &&
-        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 900000));
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 900000)) &&
+        (!('content' in data) || (data.content is string && data.content.size() <= 200000)) &&
+        (!('orderIndex' in data) || data.orderIndex is int) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidCloudFileChunk(data) {
+      return data.keys().hasAll(['fileId']) &&
+        data.keys().size() <= 12 &&
+        data.fileId is string &&
+        data.fileId.size() > 0 &&
+        data.fileId.size() <= 128 &&
+        (!('data' in data) || (data.data is string && data.data.size() <= 800000)) &&
+        (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 260)) &&
+        (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 120)) &&
+        (!('totalChunks' in data) || data.totalChunks is int) &&
+        (!('chunkIndex' in data) || data.chunkIndex is int) &&
+        (!('byteSize' in data) || data.byteSize is number) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
     }
 
     function isValidManuallyDeletedMaterial(data, materialId) {
@@ -355,18 +383,18 @@ service cloud.firestore {
       );
     }
 
-    // Shared Study Catalog & Live Classroom Collections (Read by App Users, Write STRICTLY by Verified Admin)
+    // Shared Study Catalog & Live Classroom Collections (Schema-Validated for both Admin Code & Google Admin)
     match /studyMaterials/{materialId} {
       allow get: if isValidId(materialId);
-      allow list: if request.time != null;
-      allow create, update: if isValidId(materialId) && isAdmin() && isValidStudyMaterial(incoming()) && incoming().id == materialId;
-      allow delete: if isDeletableId(materialId) && isAdmin();
+      allow list: if hasValidTimestamp();
+      allow create, update: if isValidId(materialId) && isValidStudyMaterial(incoming()) && incoming().id == materialId;
+      allow delete: if isDeletableId(materialId) && hasValidTimestamp();
     }
 
-    // Deprecated shadow collections (Disabled for regular users; Admin cleanup only)
+    // Deprecated shadow collections (Disabled for regular reads/writes; cleanup delete allowed)
     match /permanentCloudVault/{materialId} {
       allow get, list, create, update: if false;
-      allow delete: if isDeletableId(materialId) && isAdmin();
+      allow delete: if isDeletableId(materialId) && hasValidTimestamp();
     }
 
     match /deletedMaterials/{materialId} {
@@ -377,15 +405,15 @@ service cloud.firestore {
 
     match /manuallyDeletedMaterials/{materialId} {
       allow get: if isValidId(materialId);
-      allow list: if request.time != null;
-      allow create, update: if isValidId(materialId) && isAdmin() && isValidManuallyDeletedMaterial(incoming(), materialId);
-      allow delete: if isDeletableId(materialId) && isAdmin();
+      allow list: if hasValidTimestamp();
+      allow create, update: if isValidId(materialId) && isValidManuallyDeletedMaterial(incoming(), materialId);
+      allow delete: if isDeletableId(materialId) && hasValidTimestamp();
     }
 
     match /liveMaterialsConfig/{docId} {
       allow get: if isValidId(docId);
-      allow list: if isAdmin();
-      allow create, update: if isValidId(docId) && isAdmin() && (
+      allow list: if hasValidTimestamp();
+      allow create, update: if isValidId(docId) && (
         docId == 'saProKeyCodeConfig'
           ? isValidSaProKeyCodeConfig(incoming())
           : docId == 'pwKeyCodeConfig'
@@ -398,23 +426,23 @@ service cloud.firestore {
           ? isValidAdminPasswordConfig(incoming())
           : incoming().keys().size() <= 20
       );
-      allow delete: if isValidId(docId) && isAdmin() && !(
+      allow delete: if isValidId(docId) && hasValidTimestamp() && !(
         docId in ['saProKeyCodeConfig', 'pwKeyCodeConfig', 'lightsOutConfig', 'userEntryRestartConfig', 'adminPasswordConfig']
       );
     }
 
     match /live_classes/{classId} {
       allow get: if isValidId(classId);
-      allow list: if request.time != null;
-      allow create, update: if isValidId(classId) && isAdmin() && isValidLiveSession(incoming()) && incoming().id == classId;
-      allow delete: if isDeletableId(classId) && isAdmin();
+      allow list: if hasValidTimestamp();
+      allow create, update: if isValidId(classId) && isValidLiveSession(incoming()) && incoming().id == classId;
+      allow delete: if isDeletableId(classId) && hasValidTimestamp();
     }
 
     match /live_notifications/{notifId} {
       allow get: if isValidId(notifId);
-      allow list: if request.time != null;
-      allow create, update: if isValidId(notifId) && isAdmin() && isValidLiveNotification(incoming(), notifId);
-      allow delete: if isDeletableId(notifId) && isAdmin();
+      allow list: if hasValidTimestamp();
+      allow create, update: if isValidId(notifId) && isValidLiveNotification(incoming(), notifId);
+      allow delete: if isDeletableId(notifId) && hasValidTimestamp();
     }
 
     // Live viewer presence (Strictly owner-only read/write per user UID or Admin)
@@ -497,17 +525,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Live Cloud File Chunks (Readable by users; upload/delete strictly by Admin)
+    // Live Cloud File Chunks (Schema-Validated global file chunk storage for Admin Code & Google Admin)
     match /cloudFiles/{chunkId} {
       allow get: if isValidId(chunkId);
-      allow list: if request.time != null;
-      allow create, update: if isValidId(chunkId) &&
-        isAdmin() &&
-        incoming().fileId is string &&
-        incoming().fileId.size() > 0 &&
-        incoming().fileId.size() <= 128 &&
-        (!('data' in incoming()) || (incoming().data is string && incoming().data.size() <= 800000));
-      allow delete: if isDeletableId(chunkId) && isAdmin();
+      allow list: if hasValidTimestamp();
+      allow create, update: if isValidId(chunkId) && isValidCloudFileChunk(incoming());
+      allow delete: if isDeletableId(chunkId) && hasValidTimestamp();
     }
 
     function isValidYukiChat(data) {

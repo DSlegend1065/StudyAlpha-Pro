@@ -114,10 +114,10 @@ export const AppToastStack: React.FC<AppToastStackProps> = ({
                   : { opacity: 0, x: 24, scale: 0.95, filter: 'blur(4px)' }
               }
               transition={prefersReducedMotion ? { duration: 0.14 } : TOAST_SPRING}
-              className={`pointer-events-auto relative overflow-hidden border backdrop-blur-2xl select-none ${
+              className={`solid-liquid-glass-surface pointer-events-auto relative overflow-hidden select-none ${
                 isOldUi
-                  ? `rounded-2xl bg-[#101413]/95 ${meta.accentBorder} text-zinc-100 shadow-[0_20px_52px_rgba(0,0,0,0.88)]`
-                  : `rounded-[20px] bg-white/94 dark:bg-[#0F172A]/94 ${meta.accentBorder} ring-1 ring-slate-900/[0.04] dark:ring-white/[0.06] text-slate-900 dark:text-slate-100 shadow-[0_18px_48px_-12px_rgba(15,23,42,0.22)]`
+                  ? `rounded-2xl ${meta.accentBorder} text-zinc-100`
+                  : `rounded-[20px] ${meta.accentBorder} text-slate-900 dark:text-slate-100`
               }`}
             >
               <div className="flex items-start gap-3 px-3.5 py-3">

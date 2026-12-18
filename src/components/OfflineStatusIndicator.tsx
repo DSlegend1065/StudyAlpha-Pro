@@ -60,10 +60,10 @@ export const OfflineStatusIndicator: React.FC = () => {
     >
       {isOffline ? (
         <div
-          className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border backdrop-blur-2xl select-none ${
+          className={`solid-liquid-glass-surface flex items-center gap-3 px-3.5 py-2.5 rounded-2xl select-none ${
             isOldUi
-              ? 'bg-[#101413]/95 border-amber-500/45 text-zinc-100 shadow-[0_18px_42px_rgba(0,0,0,0.85)]'
-              : 'bg-white/94 dark:bg-[#0F172A]/94 border-amber-500/35 text-slate-900 dark:text-slate-100 shadow-[0_16px_40px_-10px_rgba(15,23,42,0.22)]'
+              ? '!border-amber-400/45 text-zinc-100'
+              : '!border-amber-400/55 text-slate-900 dark:text-slate-100'
           }`}
         >
           <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
@@ -80,10 +80,10 @@ export const OfflineStatusIndicator: React.FC = () => {
         </div>
       ) : showReconnected ? (
         <div
-          className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border backdrop-blur-2xl select-none ${
+          className={`solid-liquid-glass-surface flex items-center gap-3 px-3.5 py-2.5 rounded-2xl select-none ${
             isOldUi
-              ? 'bg-[#101413]/95 border-emerald-500/45 text-zinc-100 shadow-[0_18px_42px_rgba(0,0,0,0.85)]'
-              : 'bg-white/94 dark:bg-[#0F172A]/94 border-emerald-500/35 text-slate-900 dark:text-slate-100 shadow-[0_16px_40px_-10px_rgba(15,23,42,0.22)]'
+              ? '!border-emerald-400/45 text-zinc-100'
+              : '!border-emerald-400/55 text-slate-900 dark:text-slate-100'
           }`}
         >
           <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 flex items-center justify-center shrink-0">

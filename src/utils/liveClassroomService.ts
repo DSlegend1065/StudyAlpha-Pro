@@ -511,7 +511,7 @@ export function subscribeToLiveViewersCount(
           if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
             pushPresence(true);
           }
-        }, 55000)
+        }, 120000)
       : null;
 
   let unsubPresence: (() => void) | null = null;

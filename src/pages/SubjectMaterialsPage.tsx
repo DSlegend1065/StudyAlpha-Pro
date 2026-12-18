@@ -570,7 +570,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         className="space-y-5 pb-12 max-w-7xl mx-auto select-none font-sans text-zinc-100"
       >
         {/* StudyPanda Cascading Directory Breadcrumb & Actions Bar */}
-        <div className="rounded-2xl bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 px-3.5 py-2.5 sm:px-4 flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
+        <div className="solid-liquid-glass-bar rounded-2xl px-3.5 py-2.5 sm:px-4 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -712,7 +712,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         : { type: 'spring', stiffness: 430, damping: 17, mass: 0.7, delay: 0.04 + cappedIdx * 0.06 }
                     }
                     onClick={() => handleSelectCourseTrack(track.id)}
-                    className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-400/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.18)] p-2.5 sm:p-3.5 cursor-pointer"
+                    className="solid-liquid-glass-card group sapro-portrait-folder old-ui-card-sheen relative p-2.5 sm:p-3.5 cursor-pointer"
                   >
                     <div className="sapro-portrait-folder-media relative z-10 bg-[#13161E] border border-zinc-800/75 flex items-center justify-center">
                       <SubjectFolderFadedDp
@@ -787,7 +787,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         : { type: 'spring', stiffness: 430, damping: 17, mass: 0.7, delay: 0.04 + cappedIdx * 0.06 }
                     }
                     onClick={() => handleSelectSubFolder(sf.id)}
-                    className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-400/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.18)] p-2.5 sm:p-3.5 cursor-pointer"
+                    className="solid-liquid-glass-card group sapro-portrait-folder old-ui-card-sheen relative p-2.5 sm:p-3.5 cursor-pointer"
                   >
                     <div className="sapro-portrait-folder-media relative z-10 bg-[#13161E] border border-zinc-800/75 flex items-center justify-center">
                       <SubfolderFormatDp
@@ -866,7 +866,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
                 {/* StudyPanda Search Container */}
                 <div className="space-y-2.5">
-                  <div className="group flex items-center gap-2 bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 focus-within:border-emerald-400/55 p-1.5 rounded-2xl shadow-inner transition-colors">
+                  <div className="solid-liquid-glass-bar group flex items-center gap-2 focus-within:!border-emerald-400/55 p-1.5 rounded-2xl transition-colors">
                     <div className="relative flex-1">
                       <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 group-focus-within:text-emerald-500 transition-colors" />
                       <input
@@ -884,7 +884,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
               </div>
 
             {activeMaterials.length === 0 ? (
-              <div className="rounded-[20px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 p-10 text-center space-y-2">
+              <div className="solid-liquid-glass-surface rounded-[20px] p-10 text-center space-y-2">
                 <Layers className="w-8 h-8 mx-auto text-emerald-500/60" />
                 <h3 className="text-sm font-bold text-white">
                   {isLectureFolder ? 'No Lectures Found' : 'No Files Found'}
@@ -931,7 +931,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     transition={CARD_SPRING_DELAY(idx)}
                     onClick={() => handleOpenMaterial(mat)}
-                    className="group old-ui-card-sheen flex flex-col rounded-[18px] sm:rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-400/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.18)] overflow-hidden cursor-pointer"
+                    className="solid-liquid-glass-card group old-ui-card-sheen flex flex-col rounded-[18px] sm:rounded-[22px] overflow-hidden cursor-pointer"
                   >
                     <div className="aspect-[4/3] w-full overflow-hidden bg-black border-b border-zinc-800/70">
                       <ProgressiveFolderImage
@@ -1055,7 +1055,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           prefetchDriveVideoResolve(matRawUrl);
                         }
                       }}
-                      className="group old-ui-card-sheen flex flex-col justify-between rounded-[18px] sm:rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-400/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.18)] p-4 cursor-pointer"
+                      className="solid-liquid-glass-card group old-ui-card-sheen flex flex-col justify-between rounded-[18px] sm:rounded-[22px] p-4 cursor-pointer"
                     >
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider text-zinc-400">
@@ -1745,13 +1745,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       className="space-y-5 pb-12 max-w-7xl mx-auto select-none px-1 sm:px-0 relative"
     >
       {/* Directory Navigation Bar */}
-      <div
-        className={`rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3 text-xs ${
-          isSudharshanUi
-            ? 'bg-[#0E1015] border border-amber-500/25 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.8)]'
-            : 'liquid-acrylic-bar'
-        }`}
-      >
+      <div className="solid-liquid-glass-bar rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2.5 overflow-x-auto min-w-0 pr-2 scrollbar-none">
           <button
             onClick={handleBackNavigation}
@@ -1989,10 +1983,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     }
                     data-cursor-target="card"
                     onClick={() => handleSelectCourseTrack(track.id)}
-                    className={`group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${
-                      isSudharshanUi
-                        ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75'
-                        : 'liquid-acrylic-card'
+                    className={`solid-liquid-glass-card group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${
+                      isSudharshanUi ? 'hover:!border-amber-400/75' : ''
                     }`}
                   >
                     <div
@@ -2084,10 +2076,8 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     }
                     data-cursor-target="card"
                     onClick={() => handleSelectSubFolder(sf.id)}
-                    className={`group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${
-                      isSudharshanUi
-                        ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75'
-                        : 'liquid-acrylic-card'
+                    className={`solid-liquid-glass-card group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${
+                      isSudharshanUi ? 'hover:!border-amber-400/75' : ''
                     }`}
                   >
                     <div
@@ -2146,13 +2136,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             {/* Subfolder Quick Switcher & Chapter Filters */}
               <>
                 <ElasticScrollRow className="pb-1">
-                  <div
-                    className={`inline-flex isolate relative items-center gap-1.5 p-1 rounded-full ${
-                      isSudharshanUi
-                        ? 'bg-[#0E1015] border border-amber-500/20'
-                        : 'liquid-acrylic-bar'
-                    }`}
-                  >
+                  <div className="solid-liquid-glass-dock inline-flex isolate relative items-center gap-1.5 p-1 rounded-full">
                     {currentSubFolders.map((sf) => {
                       const isActive = sf.id === selectedSubFolderId;
                       return (
@@ -2230,11 +2214,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   {Array.from({ length: 6 }).map((_, idx) => (
                     <div
                       key={idx}
-                      className={`flex items-center gap-3 sm:gap-4 rounded-[18px] sm:rounded-[20px] p-2.5 sm:p-3.5 animate-pulse ${
-                        isSudharshanUi
-                          ? 'bg-[#0E1015] border border-amber-500/20'
-                          : 'liquid-acrylic-card'
-                      }`}
+                      className="solid-liquid-glass-surface flex items-center gap-3 sm:gap-4 rounded-[18px] sm:rounded-[20px] p-2.5 sm:p-3.5 animate-pulse"
                     >
                       <div
                         className={`w-[112px] h-[66px] sm:w-[144px] sm:h-[82px] shrink-0 rounded-xl ${
@@ -2266,11 +2246,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                   {Array.from({ length: 6 }).map((_, idx) => (
                     <div
                       key={idx}
-                      className={`rounded-[20px] overflow-hidden p-4 space-y-3 animate-pulse ${
-                        isSudharshanUi
-                          ? 'bg-[#0E1015] border border-amber-500/20'
-                          : 'liquid-acrylic-card'
-                      }`}
+                      className="solid-liquid-glass-surface rounded-[20px] overflow-hidden p-4 space-y-3 animate-pulse"
                     >
                       <div
                         className={`aspect-video w-full rounded-[14px] ${
@@ -2297,13 +2273,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 </div>
               )
             ) : activeMaterials.length === 0 ? (
-              <div
-                className={`rounded-[22px] p-12 text-center space-y-2.5 ${
-                  isSudharshanUi
-                    ? 'bg-[#0E1015] border border-amber-500/25'
-                    : 'liquid-acrylic-card'
-                }`}
-              >
+              <div className="solid-liquid-glass-surface rounded-[22px] p-12 text-center space-y-2.5">
                 <Layers className={`w-9 h-9 mx-auto ${isSudharshanUi ? 'text-amber-400' : 'text-[#1A73E8]'}`} />
                 <h3 className={`text-base font-bold ${isSudharshanUi ? 'text-white' : 'text-[#14171F]'}`}>
                   {isLectureFolder ? 'No Lectures Found' : 'No Files Found'}
@@ -2353,10 +2323,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     transition={CARD_SPRING_DELAY(idx)}
                     data-cursor-target="card"
                     onClick={() => handleOpenMaterial(mat)}
-                    className={`group relative flex flex-col rounded-[20px] overflow-visible cursor-pointer coloros-folder-card coloros17-note-card ${
+                    className={`solid-liquid-glass-card group relative flex flex-col rounded-[20px] overflow-visible cursor-pointer coloros-folder-card coloros17-note-card ${
                       isSudharshanUi
-                        ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75'
-                        : 'liquid-acrylic-card hover:border-sky-400/70'
+                        ? 'hover:!border-amber-400/75'
+                        : 'hover:!border-sky-400/70'
                     }`}
                   >
                     <div
@@ -2502,10 +2472,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           prefetchDriveVideoResolve(matRawUrl);
                         }
                       }}
-                      className={`group relative flex flex-col justify-between rounded-[22px] p-5 cursor-pointer overflow-visible coloros-folder-card coloros17-note-card ${
+                      className={`solid-liquid-glass-card group relative flex flex-col justify-between rounded-[22px] p-5 cursor-pointer overflow-visible coloros-folder-card coloros17-note-card ${
                         isSudharshanUi
-                          ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75'
-                          : 'liquid-acrylic-card hover:border-sky-400/70'
+                          ? 'hover:!border-amber-400/75'
+                          : 'hover:!border-sky-400/70'
                       }`}
                     >
                       <div className="relative z-10 space-y-3">
@@ -2648,10 +2618,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => prev + 24)}
-                  className={`inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs font-bold transition cursor-pointer ${
+                  className={`solid-liquid-glass-bar inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs font-bold transition cursor-pointer ${
                     isSudharshanUi
-                      ? 'bg-[#0E1015] border border-amber-500/35 hover:bg-amber-500 hover:text-[#09090B] text-amber-300'
-                      : 'liquid-acrylic-bar hover:border-sky-400 text-[#1A73E8]'
+                      ? 'hover:!bg-amber-500 hover:!text-[#09090B] text-amber-300'
+                      : 'hover:!border-sky-400 text-[#1A73E8]'
                   }`}
                 >
                   <span>

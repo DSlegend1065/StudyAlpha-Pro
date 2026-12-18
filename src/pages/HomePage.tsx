@@ -29,6 +29,7 @@ import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
 import { SubjectFolderFadedDp } from '../components/FolderIcon';
 import { MpsDpVideo } from '../components/MpsDpVideo';
 import { InstagramLiveFollowersCard } from '../components/InstagramLiveFollowersCard';
+import { QuotaResetCountdownCard } from '../components/QuotaResetCountdownCard';
 import { useMotionBlur, emitCrispBlurTransition } from '../context/MotionBlurContext';
 import { SubjectMaterialsPage } from './SubjectMaterialsPage';
 import {
@@ -834,12 +835,12 @@ export const HomePage: React.FC<HomePageProps> = ({
       }
     >
       {subBatchFolders.map((sb, idx) => {
-        const cardClassName = `sapro-fast-pop-card group relative rounded-[28px] overflow-hidden cursor-pointer flex flex-col justify-between ${
+        const cardClassName = `sapro-fast-pop-card solid-liquid-glass-card group relative rounded-[28px] overflow-hidden cursor-pointer flex flex-col justify-between ${
           isOldUi
-            ? 'bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/20 hover:border-emerald-400/55 shadow-[0_16px_40px_rgba(0,0,0,0.62)]'
+            ? 'hover:!border-emerald-400/55'
             : isSudharshanUi
-            ? 'bg-[#0E1015]/88 backdrop-blur-xl border border-amber-500/25 hover:border-amber-400/70 shadow-[0_18px_42px_rgba(0,0,0,0.68)]'
-            : 'solid-liquid-glass-card bg-white/82 backdrop-blur-xl border border-white/85 hover:border-indigo-300/80 shadow-[0_14px_38px_-10px_rgba(30,41,59,0.14)]'
+            ? 'hover:!border-amber-400/70'
+            : 'hover:!border-indigo-300/80'
         }`;
 
         const ctaClassName = `no-liquid w-full rounded-[16px] py-3.5 px-4 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98] ${
@@ -991,6 +992,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </p>
               </motion.div>
 
+              {/* Live Daily Cloud Quota Reset Countdown */}
+              <QuotaResetCountdownCard isOldUi />
+
               {/* Simple Section Title */}
               <div className="flex items-center justify-between px-1">
                 <h2 className="text-sm font-semibold text-zinc-300">
@@ -1058,12 +1062,12 @@ export const HomePage: React.FC<HomePageProps> = ({
               className="sapro-crisp-blur-in space-y-5"
             >
               {/* Breadcrumb Top Bar */}
-              <div className="rounded-2xl bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 px-3.5 py-2.5 sm:px-4 flex items-center justify-between gap-3 text-xs shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
+              <div className="solid-liquid-glass-bar rounded-2xl px-3.5 py-2.5 sm:px-4 flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={handleBackOneBatchLevel}
-                    className="no-liquid inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 px-2.5 py-1.5 font-bold text-zinc-200 hover:text-emerald-400 transition-colors cursor-pointer shrink-0"
+                    className="no-liquid inline-flex items-center gap-1.5 rounded-xl bg-white/[0.08] border border-white/15 hover:border-emerald-400/50 hover:bg-white/[0.14] px-2.5 py-1.5 font-bold text-zinc-100 hover:text-emerald-300 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Back</span>
@@ -1106,8 +1110,8 @@ export const HomePage: React.FC<HomePageProps> = ({
               {(subBatchFolders.length === 0 || effectiveBatchView === 'science_and_fun') && (
                 <>
                   {batchSubjectList.length === 0 ? (
-                    <div className="rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 p-8 sm:p-10 text-center space-y-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-                      <div className="w-11 h-11 rounded-2xl bg-zinc-900/90 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
+                    <div className="solid-liquid-glass-surface rounded-[22px] p-8 sm:p-10 text-center space-y-2.5">
+                      <div className="w-11 h-11 rounded-2xl bg-white/[0.08] border border-emerald-400/30 text-emerald-400 flex items-center justify-center mx-auto">
                         <Folder className="w-5 h-5" />
                       </div>
                       <h3 className="text-base font-bold text-white">No Content Uploaded Yet</h3>
@@ -1116,7 +1120,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <>
                       {/* Search & Category Tabs */}
                       <div className="space-y-2.5 pt-1">
-                        <div className="group flex items-center gap-2 bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 focus-within:border-emerald-400/55 p-1.5 rounded-2xl shadow-inner transition-colors">
+                        <div className="solid-liquid-glass-bar group flex items-center gap-2 focus-within:!border-emerald-400/55 p-1.5 rounded-2xl transition-colors">
                           <div className="relative flex-1">
                             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 group-focus-within:text-emerald-500 transition-colors" />
                             <input
@@ -1189,7 +1193,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               key={s.id}
                               {...getFolderPopMotion(idx)}
                               onClick={() => handleSelectSubject(s.id)}
-                              className="group sapro-portrait-folder old-ui-card-sheen relative bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-400/50 hover:shadow-[0_12px_32px_rgba(16,185,129,0.18)] p-2.5 sm:p-3.5 cursor-pointer"
+                              className="solid-liquid-glass-card group sapro-portrait-folder old-ui-card-sheen relative p-2.5 sm:p-3.5 cursor-pointer"
                             >
                               <div className="sapro-portrait-folder-media relative z-10 bg-black border border-zinc-800/75 flex items-center justify-center">
                                 {isVideoUrl ? (
@@ -1312,6 +1316,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </p>
                 </div>
               </div>
+
+              {/* Live Daily Cloud Quota Reset Countdown */}
+              <QuotaResetCountdownCard isOldUi={false} />
 
               {/* Real-Time Instagram & Telegram Live Box */}
               <InstagramLiveFollowersCard />
@@ -1764,21 +1771,15 @@ export const HomePage: React.FC<HomePageProps> = ({
               className="sapro-crisp-blur-in space-y-5"
             >
               {/* Breadcrumb Top Bar */}
-              <div
-                className={`rounded-[24px] px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3 text-xs ${
-                  isSudharshanUi
-                    ? 'bg-[#0E1015]/95 border border-amber-500/20 shadow-[0_10px_28px_rgba(0,0,0,0.45)]'
-                    : 'liquid-acrylic-bar'
-                }`}
-              >
+              <div className="solid-liquid-glass-bar rounded-[24px] px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={handleBackOneBatchLevel}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-semibold transition-colors cursor-pointer shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap border ${
                       isSudharshanUi
-                        ? 'bg-[#161922] border border-amber-500/25 hover:border-amber-400/60 text-white'
-                        : 'liquid-acrylic-button hover:border-sky-400/50 text-[#14171F]'
+                        ? 'bg-white/[0.08] border-amber-400/30 hover:border-amber-400/65 hover:bg-white/[0.14] text-white'
+                        : 'bg-white/65 hover:bg-white/90 border-white/85 hover:border-sky-400/50 text-[#14171F]'
                     }`}
                   >
                     <ArrowLeft className={`w-3.5 h-3.5 ${isSudharshanUi ? 'text-amber-400' : 'text-sky-600'}`} />
@@ -1831,13 +1832,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               {(subBatchFolders.length === 0 || effectiveBatchView === 'science_and_fun') && (
                 <>
                   {batchSubjectList.length === 0 ? (
-                    <div
-                      className={`rounded-[22px] p-8 sm:p-10 text-center space-y-2.5 ${
-                        isSudharshanUi
-                          ? 'bg-[#0E1015] border border-amber-500/20'
-                          : 'liquid-acrylic-card'
-                      }`}
-                    >
+                    <div className="solid-liquid-glass-surface rounded-[22px] p-8 sm:p-10 text-center space-y-2.5">
                       <div
                         className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto border ${
                           isSudharshanUi
@@ -1875,13 +1870,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         effectiveBatchView === 'project_45' ||
                         effectiveBatchView === 'abhay_26') && (
                         <ElasticScrollRow className="pb-1">
-                          <div
-                            className={`inline-flex isolate relative items-center gap-1.5 p-1 rounded-full ${
-                              isSudharshanUi
-                                ? 'bg-[#0E1015] border border-amber-500/20'
-                                : 'liquid-acrylic-bar'
-                            }`}
-                          >
+                          <div className="solid-liquid-glass-dock inline-flex isolate relative items-center gap-1.5 p-1 rounded-full">
                             {CATEGORY_TABS.map((cat) => {
                               const isActive = selectedCategory === cat;
                               return (
@@ -1944,10 +1933,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                               {...getFolderPopMotion(idx)}
                               data-cursor-target="card"
                               onClick={() => handleSelectSubject(s.id)}
-                              className={`group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${
-                                isSudharshanUi
-                                  ? 'bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75'
-                                  : 'liquid-acrylic-card'
+                              className={`solid-liquid-glass-card group sapro-portrait-folder coloros-folder-card relative p-2.5 sm:p-3.5 cursor-pointer overflow-visible ${
+                                isSudharshanUi ? 'hover:!border-amber-400/75' : ''
                               }`}
                             >
                               <div

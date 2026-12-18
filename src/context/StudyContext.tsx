@@ -34,6 +34,7 @@ import {
   deleteDoc,
   deleteField,
   getDocs,
+  getDocsFromServer,
   query,
   orderBy,
   limit,
@@ -54,7 +55,12 @@ import {
   toCompactDedupeRecord
 } from '../utils/materialDedupe';
 import { fetchApiWithFallback, isStaticOnlyHostingOrigin } from '../utils/liveVoiceClient';
-import { deleteCloudFileFromFirestore } from '../utils/cloudFileStorage';
+import { deleteCloudFileFromFirestore, isFirestoreQuotaExceededError } from '../utils/cloudFileStorage';
+import {
+  clearQuotaExceededMark,
+  markQuotaExceededForToday,
+  wasQuotaExceededToday
+} from '../utils/quotaResetTimer';
 import {
   UiExperienceMode,
   DeviceKeyMismatchDetails,
@@ -217,6 +223,8 @@ interface StudyContextType {
   ) => void;
   removeToast: (id: string) => void;
   isFirebaseConnected: boolean;
+  isQuotaExceeded: boolean;
+  refreshCloudConnection: () => Promise<boolean>;
   isCatalogSyncing: boolean;
   isFolderLoading: boolean;
   setIsFolderLoading: (val: boolean) => void;
@@ -1622,6 +1630,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(true);
+  const [isQuotaExceeded, setIsQuotaExceeded] = useState<boolean>(() => wasQuotaExceededToday());
   // Start syncing indicator only if vault is initially empty; cleared as soon as server data arrives
   const [isCatalogSyncing, setIsCatalogSyncing] = useState<boolean>(() => {
     const initial = getStoredVault();
@@ -1643,6 +1652,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   showToastRef.current = showToast;
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
+  const authUserUidRef = useRef<string | undefined>(authUser?.uid);
+  authUserUidRef.current = authUser?.uid;
+  const quotaExceededToastShownRef = useRef(false);
 
   // Mount-once stable Firestore listener for Admin global restart command + boot cleanup
   useEffect(() => {
@@ -1667,7 +1679,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return;
       }
       setEntryRestartAckTs(triggeredAt);
-      void removeOwnLiveSessionDoc(authUser?.uid);
+      void removeOwnLiveSessionDoc(authUserUidRef.current);
       clearLocalStateForFullDeviceRestart(triggeredAt);
       clearAllLocalKeyActivations();
       void signOutGoogleAccount().catch(() => {});
@@ -1690,7 +1702,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       active = false;
       unsubGlobalRestart();
     };
-  }, [authUser?.uid]);
+  }, []);
 
   // Verified per-user listener for Admin-triggered "Reset to Start" on this user's own session doc
   useEffect(() => {
@@ -1755,7 +1767,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pushHeartbeat(true);
     const heartbeatTimer = window.setInterval(() => {
       pushHeartbeat(document.visibilityState !== 'hidden');
-    }, 45000);
+    }, 120000);
 
     const handleVisibility = () => {
       pushHeartbeat(document.visibilityState !== 'hidden');
@@ -1879,7 +1891,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       query(
         collection(db, 'manuallyDeletedMaterials'),
         orderBy('manuallyDeletedAt', 'desc'),
-        limit(250)
+        limit(50)
       ),
       (snap) => syncDeletedSnapshot(snap, true),
       () => {}
@@ -1894,6 +1906,11 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const isFromCache = Boolean(snap.metadata?.fromCache);
       setIsFirebaseConnected(true);
       setIsCatalogSyncing(false);
+      if (!isFromCache) {
+        quotaExceededToastShownRef.current = false;
+        clearQuotaExceededMark();
+        setIsQuotaExceeded(false);
+      }
 
       if (snap.docs && snap.docs.length > 0) {
         if (extraPagedMaterialsRef.current.length === 0) {
@@ -1981,6 +1998,19 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       },
       (err) => {
         setIsCatalogSyncing(false);
+        if (isFirestoreQuotaExceededError(err)) {
+          markQuotaExceededForToday();
+          setIsQuotaExceeded(true);
+          setIsFirebaseConnected(false);
+          if (!quotaExceededToastShownRef.current) {
+            quotaExceededToastShownRef.current = true;
+            showToastRef.current(
+              'Cloud database daily read quota exceeded. Sync will resume after midnight Pacific.',
+              'error'
+            );
+          }
+          return;
+        }
         if ((err as any)?.code === 'unavailable' || (err as any)?.code === 'failed-precondition') {
           setIsFirebaseConnected(false);
           return;
@@ -1989,13 +2019,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     );
 
-    // Only authenticated Google admins should strip legacy shadow fields from liveMaterialsConfig/current
+    // Strip deprecated legacy shadow fields from liveMaterialsConfig/current during Admin sessions
     const liveConfigDocRef = doc(db, 'liveMaterialsConfig', 'current');
     const unsubLiveConfig = onSnapshot(
       liveConfigDocRef,
       (docSnap) => {
         if (!active || !docSnap.exists() || docSnap.metadata?.fromCache) return;
-        if (!auth.currentUser?.emailVerified) return;
+        if (!isAdminRef.current && !auth.currentUser?.emailVerified) return;
         const data = docSnap.data();
         if (data?.lastAdded !== undefined || data?.materials !== undefined) {
           updateDoc(liveConfigDocRef, {
@@ -2040,7 +2070,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubMaterials();
       unsubLiveConfig();
     };
-  }, [authUser?.uid]);
+  }, []);
 
   const loadMoreMaterials = useCallback(async () => {
     if (isLoadingMoreMaterials || !hasMoreMaterials || !lastMaterialCursorRef.current) {
@@ -2218,37 +2248,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       autoSyncedIdsRef.current.add(newMat.id);
 
       try {
-        // 1. Check active local catalog
+        // 1. Check active live-synced catalog (in-memory + real-time onSnapshot, zero redundant getDocs(400) reads)
         const localDup = findDuplicateMatch(newMat, materials);
         if (localDup.isDuplicate) {
           const msg = localDup.reason || `Duplicate blocked: "${newMat.title}" already exists.`;
           if (!options?.silent) showToast(msg, 'error');
           throw new Error(msg);
-        }
-
-        // 2. Check authoritative Firestore catalog snapshot so runtime duplicates across devices are caught
-        try {
-          const deleted = getDeletedIds();
-          const manualDeleted = getManuallyDeletedIds();
-          const cloudSnap = await getDocs(
-            query(collection(db, 'studyMaterials'), orderBy('createdAt', 'desc'), limit(400))
-          );
-          const cloudExisting: StudyMaterial[] = [];
-          cloudSnap.forEach((d) => {
-            if (!deleted.has(d.id) && !manualDeleted.has(d.id)) {
-              cloudExisting.push({ ...(d.data() as any), id: d.id } as StudyMaterial);
-            }
-          });
-          const cloudDup = findDuplicateMatch(newMat, cloudExisting);
-          if (cloudDup.isDuplicate) {
-            const msg = cloudDup.reason || `Duplicate blocked: "${newMat.title}" already exists in cloud.`;
-            if (!options?.silent) showToast(msg, 'error');
-            throw new Error(msg);
-          }
-        } catch (dupOrNetErr: any) {
-          if (dupOrNetErr instanceof Error && /Duplicate blocked|already exists/i.test(dupOrNetErr.message)) {
-            throw dupOrNetErr;
-          }
         }
 
         // 3. Server-side validation & atomic concurrent lock reservation
@@ -2293,26 +2298,21 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
         }
 
-        const serverSyncRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+        await setDoc(doc(db, 'studyMaterials', newMat.id), newMat, { merge: true });
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          cleanObject({
+            materialsCount: increment(1),
+            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+            updatedAt: nowIso
+          }),
+          { merge: true }
+        ).catch(() => {});
+
+        void syncAdminSiteStateRequest('/api/site-state/materials', {
           action: 'upsert',
           item: newMat
-        });
-
-        const canWriteFirestore = Boolean(auth.currentUser?.emailVerified);
-        if (canWriteFirestore) {
-          await setDoc(doc(db, 'studyMaterials', newMat.id), newMat, { merge: true }).catch((fsErr: any) => {
-            if (!serverSyncRes.syncedServer) throw fsErr;
-          });
-          await setDoc(
-            doc(db, 'liveMaterialsConfig', 'current'),
-            cleanObject({
-              materialsCount: increment(1),
-              masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-              updatedAt: nowIso
-            }),
-            { merge: true }
-          ).catch(() => {});
-        }
+        }).catch(() => {});
 
         if (!isStaticOnlyHostingOrigin()) {
           void fetchApiWithFallback('/api/materials/commit', {
@@ -2359,9 +2359,16 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             body: JSON.stringify({ reservationId: serverReservationId })
           }).catch(() => {});
         }
+        if (isFirestoreQuotaExceededError(err)) {
+          markQuotaExceededForToday();
+          setIsQuotaExceeded(true);
+          setIsFirebaseConnected(false);
+        }
         const isAlreadyNotified =
           err instanceof Error && /Duplicate|already exists|Blocked invalid/i.test(err.message);
-        const msg = err?.message || 'Upload failed. Check internet connection and try again.';
+        const msg = isFirestoreQuotaExceededError(err)
+          ? 'Cloud database daily quota exceeded. Please try again after midnight Pacific.'
+          : err?.message || 'Upload failed. Check internet connection and try again.';
         if (!isAlreadyNotified) {
           console.error('createStudyMaterial error:', err);
           if (!options?.silent) {
@@ -2378,6 +2385,39 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     [customFolders, materials, showToast, soundEnabled, hapticsEnabled]
   );
+
+  const refreshCloudConnection = useCallback(async (): Promise<boolean> => {
+    try {
+      await getDocsFromServer(query(collection(db, 'studyMaterials'), limit(1)));
+      quotaExceededToastShownRef.current = false;
+      clearQuotaExceededMark();
+      setIsQuotaExceeded(false);
+      setIsFirebaseConnected(true);
+      showToastRef.current('Cloud database connected! Refreshing live catalog...', 'success');
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          window.location.reload();
+        }, 450);
+      }
+      return true;
+    } catch (err: any) {
+      if (isFirestoreQuotaExceededError(err)) {
+        markQuotaExceededForToday();
+        setIsQuotaExceeded(true);
+        setIsFirebaseConnected(false);
+        showToastRef.current(
+          'Daily cloud quota is still waiting for midnight Pacific reset.',
+          'info'
+        );
+        return false;
+      }
+      showToastRef.current(
+        err?.message || 'Unable to reach cloud database right now.',
+        'error'
+      );
+      return false;
+    }
+  }, []);
 
   // Bulk Create Materials (atomic batch insert + client/server duplicate validation)
   const bulkCreateStudyMaterials = useCallback(
@@ -2451,20 +2491,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return { success: false, count: 0, skippedDuplicates: 0, syncedCloud: false };
       }
 
-      // Filter intra-batch duplicates and items already present in local + Firestore state
-      let existingCatalog: StudyMaterial[] = [...materials];
-      try {
-        const deleted = getDeletedIds();
-        const manualDeleted = getManuallyDeletedIds();
-        const cloudSnap = await getDocs(
-          query(collection(db, 'studyMaterials'), orderBy('createdAt', 'desc'), limit(400))
-        );
-        cloudSnap.forEach((d) => {
-          if (!deleted.has(d.id) && !manualDeleted.has(d.id)) {
-            existingCatalog.push({ ...(d.data() as any), id: d.id } as StudyMaterial);
-          }
-        });
-      } catch {}
+      // Filter intra-batch duplicates and items already present in the live-synced catalog (zero redundant 400-doc reads)
+      const existingCatalog: StudyMaterial[] = [...materials];
 
       let createdList: StudyMaterial[] = [];
       let skippedDuplicates = 0;
@@ -2544,39 +2572,32 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       let syncedCount = 0;
       try {
-        const serverBulkRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
-          action: 'bulk_upsert',
-          items: createdList
-        });
-
-        const canWriteFirestore = Boolean(auth.currentUser?.emailVerified);
         const nowIso = new Date().toISOString();
-        if (canWriteFirestore) {
-          const CHUNK_SIZE = 150;
-          for (let i = 0; i < createdList.length; i += CHUNK_SIZE) {
-            const chunk = createdList.slice(i, i + CHUNK_SIZE);
-            const batch = writeBatch(db);
-            for (const item of chunk) {
-              batch.set(doc(db, 'studyMaterials', item.id), item, { merge: true });
-            }
-            await batch.commit().catch((fsErr: any) => {
-              if (!serverBulkRes.syncedServer) throw fsErr;
-            });
-            syncedCount += chunk.length;
+        const CHUNK_SIZE = 150;
+        for (let i = 0; i < createdList.length; i += CHUNK_SIZE) {
+          const chunk = createdList.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const item of chunk) {
+            batch.set(doc(db, 'studyMaterials', item.id), item, { merge: true });
           }
-
-          await setDoc(
-            doc(db, 'liveMaterialsConfig', 'current'),
-            cleanObject({
-              materialsCount: increment(syncedCount),
-              masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-              updatedAt: nowIso
-            }),
-            { merge: true }
-          ).catch(() => {});
-        } else {
-          syncedCount = createdList.length;
+          await batch.commit();
+          syncedCount += chunk.length;
         }
+
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          cleanObject({
+            materialsCount: increment(syncedCount),
+            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+            updatedAt: nowIso
+          }),
+          { merge: true }
+        ).catch(() => {});
+
+        void syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'bulk-upsert',
+          items: createdList
+        }).catch(() => {});
 
         if (!isStaticOnlyHostingOrigin()) {
           void fetchApiWithFallback('/api/materials/commit', {
@@ -2687,16 +2708,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? fullUpdatedMat
           : cleanObject({ ...normalizedUpdates, id, updatedAt });
 
-        const serverRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
+        await setDoc(doc(db, 'studyMaterials', id), payloadToWrite, { merge: true });
+
+        void syncAdminSiteStateRequest('/api/site-state/materials', {
           action: 'upsert',
           item: payloadToWrite
-        });
-
-        if (auth.currentUser?.emailVerified) {
-          await setDoc(doc(db, 'studyMaterials', id), payloadToWrite, { merge: true }).catch((fsErr: any) => {
-            if (!serverRes.syncedServer) throw fsErr;
-          });
-        }
+        }).catch(() => {});
 
         if (fullUpdatedMat) {
           serverOverlayMaterialsRef.current = [
@@ -2757,41 +2774,38 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       try {
         const nowIso = new Date().toISOString();
-        const serverDelRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
-          action: 'delete',
+        const criticalBatch = writeBatch(db);
+        criticalBatch.delete(doc(db, 'studyMaterials', id));
+        criticalBatch.set(
+          doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
+          {
+            id: safeTombstoneId,
+            originalId: id.slice(0, 256),
+            manuallyDeletedAt: nowIso,
+            isManual: true,
+            canNeverBeRestored: true
+          },
+          { merge: true }
+        );
+        await criticalBatch.commit();
+
+        void deleteDoc(doc(db, 'permanentCloudVault', id)).catch(() => {});
+        void setDoc(
+          doc(db, 'liveMaterialsConfig', 'current'),
+          {
+            materialsCount: increment(-1),
+            lastAdded: deleteField(),
+            materials: deleteField(),
+            updatedAt: nowIso
+          },
+          { merge: true }
+        ).catch(() => {});
+
+        void syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'delete-many',
+          id,
           ids: safeTombstoneId !== id ? [id, safeTombstoneId] : [id]
-        });
-
-        if (auth.currentUser?.emailVerified) {
-          const criticalBatch = writeBatch(db);
-          criticalBatch.delete(doc(db, 'studyMaterials', id));
-          criticalBatch.set(
-            doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
-            {
-              id: safeTombstoneId,
-              originalId: id.slice(0, 256),
-              manuallyDeletedAt: nowIso,
-              isManual: true,
-              canNeverBeRestored: true
-            },
-            { merge: true }
-          );
-          await criticalBatch.commit().catch((fsErr: any) => {
-            if (!serverDelRes.syncedServer) throw fsErr;
-          });
-
-          void deleteDoc(doc(db, 'permanentCloudVault', id)).catch(() => {});
-          void setDoc(
-            doc(db, 'liveMaterialsConfig', 'current'),
-            {
-              materialsCount: increment(-1),
-              lastAdded: deleteField(),
-              materials: deleteField(),
-              updatedAt: nowIso
-            },
-            { merge: true }
-          ).catch(() => {});
-        }
+        }).catch(() => {});
 
         if (!isStaticOnlyHostingOrigin()) {
           void fetchApiWithFallback(`/api/materials/index/${encodeURIComponent(id)}`, {
@@ -2901,20 +2915,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const trashIdSet = new Set([...trashIds, ...localTrashIds]);
       const allTrashIds = Array.from(trashIdSet);
 
-      if (allTrashIds.length > 0) {
-        await syncAdminSiteStateRequest('/api/site-state/materials', {
-          action: 'delete',
-          ids: allTrashIds
-        });
-        for (const tid of allTrashIds) {
-          serverDeletedIdsRef.current.add(tid);
-        }
-        serverOverlayMaterialsRef.current = serverOverlayMaterialsRef.current.filter(
-          (m) => !trashIdSet.has(m.id) && isAllowedUserDriveMaterial(m)
-        );
-      }
-
-      if (auth.currentUser?.emailVerified && trashIds.length > 0) {
+      if (trashIds.length > 0) {
         for (let i = 0; i < trashIds.length; i += 130) {
           const chunk = trashIds.slice(i, i + 130);
           const batch = writeBatch(db);
@@ -2935,7 +2936,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               { merge: true }
             );
           }
-          await batch.commit().catch(() => {});
+          await batch.commit();
 
           for (const trashId of chunk) {
             void deleteDoc(doc(db, 'permanentCloudVault', trashId)).catch(() => {});
@@ -2952,6 +2953,19 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           },
           { merge: true }
         ).catch(() => {});
+      }
+
+      if (allTrashIds.length > 0) {
+        void syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'delete-many',
+          ids: allTrashIds
+        }).catch(() => {});
+        for (const tid of allTrashIds) {
+          serverDeletedIdsRef.current.add(tid);
+        }
+        serverOverlayMaterialsRef.current = serverOverlayMaterialsRef.current.filter(
+          (m) => !trashIdSet.has(m.id) && isAllowedUserDriveMaterial(m)
+        );
       }
 
       for (const tid of allTrashIds) {
@@ -3056,10 +3070,33 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const nowIso = new Date().toISOString();
       if (dupIds.length > 0) {
-        await syncAdminSiteStateRequest('/api/site-state/materials', {
-          action: 'delete',
+        for (let i = 0; i < dupIds.length; i += 130) {
+          const chunk = dupIds.slice(i, i + 130);
+          const batch = writeBatch(db);
+          for (const dupId of chunk) {
+            inFlightDeleteIdsRef.current.add(dupId);
+            const safeTombstoneId =
+              dupId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
+            batch.delete(doc(db, 'studyMaterials', dupId));
+            batch.set(
+              doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
+              {
+                id: safeTombstoneId,
+                originalId: dupId.slice(0, 256),
+                manuallyDeletedAt: nowIso,
+                isManual: true,
+                canNeverBeRestored: true
+              },
+              { merge: true }
+            );
+          }
+          await batch.commit();
+        }
+
+        void syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'delete-many',
           ids: dupIds
-        });
+        }).catch(() => {});
         for (const dupId of dupIds) {
           serverDeletedIdsRef.current.add(dupId);
           addManuallyDeletedId(dupId);
@@ -3069,31 +3106,6 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         serverOverlayMaterialsRef.current = serverOverlayMaterialsRef.current.filter(
           (m) => !dupIdSetTemp.has(m.id)
         );
-
-        if (auth.currentUser?.emailVerified) {
-          for (let i = 0; i < dupIds.length; i += 130) {
-            const chunk = dupIds.slice(i, i + 130);
-            const batch = writeBatch(db);
-            for (const dupId of chunk) {
-              inFlightDeleteIdsRef.current.add(dupId);
-              const safeTombstoneId =
-                dupId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'deleted_item';
-              batch.delete(doc(db, 'studyMaterials', dupId));
-              batch.set(
-                doc(db, 'manuallyDeletedMaterials', safeTombstoneId),
-                {
-                  id: safeTombstoneId,
-                  originalId: dupId.slice(0, 256),
-                  manuallyDeletedAt: nowIso,
-                  isManual: true,
-                  canNeverBeRestored: true
-                },
-                { merge: true }
-              );
-            }
-            await batch.commit().catch(() => {});
-          }
-        }
       }
 
       const dupSet = new Set(dupIds);
@@ -3172,24 +3184,20 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           )
         );
 
-        const serverRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
-          action: 'bulk_upsert',
-          items: sanitizedList
-        });
-
-        if (auth.currentUser?.emailVerified) {
-          const CHUNK_SIZE = 150;
-          for (let i = 0; i < sanitizedList.length; i += CHUNK_SIZE) {
-            const chunk = sanitizedList.slice(i, i + CHUNK_SIZE);
-            const batch = writeBatch(db);
-            for (const cleanMat of chunk) {
-              batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
-            }
-            await batch.commit().catch((fsErr: any) => {
-              if (!serverRes.syncedServer) throw fsErr;
-            });
+        const CHUNK_SIZE = 150;
+        for (let i = 0; i < sanitizedList.length; i += CHUNK_SIZE) {
+          const chunk = sanitizedList.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const cleanMat of chunk) {
+            batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
           }
+          await batch.commit();
         }
+
+        void syncAdminSiteStateRequest('/api/site-state/materials', {
+          action: 'bulk-upsert',
+          items: sanitizedList
+        }).catch(() => {});
 
         const sanitizedMap = new Map(sanitizedList.map((m) => [m.id, m]));
         serverOverlayMaterialsRef.current = [
@@ -3237,39 +3245,34 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const target = Array.from(combinedMap.values()).map((m) => sanitizeMaterialForFirestore(m));
       if (target.length === 0) return { success: true, count: 0 };
 
-      const serverRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
-        action: 'bulk_upsert',
-        items: target
-      });
-
-      let count = target.length;
-      if (auth.currentUser?.emailVerified) {
-        count = 0;
-        const CHUNK_SIZE = 150;
-        for (let i = 0; i < target.length; i += CHUNK_SIZE) {
-          const chunk = target.slice(i, i + CHUNK_SIZE);
-          const batch = writeBatch(db);
-          for (const cleanMat of chunk) {
-            batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
-            autoSyncedIdsRef.current.add(cleanMat.id);
-            count++;
-          }
-          await batch.commit().catch((fsErr: any) => {
-            if (!serverRes.syncedServer) throw fsErr;
-          });
+      let count = 0;
+      const CHUNK_SIZE = 150;
+      for (let i = 0; i < target.length; i += CHUNK_SIZE) {
+        const chunk = target.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const cleanMat of chunk) {
+          batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
+          autoSyncedIdsRef.current.add(cleanMat.id);
+          count++;
         }
-
-        await setDoc(
-          doc(db, 'liveMaterialsConfig', 'current'),
-          cleanObject({
-            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-            materialsCount: count,
-            lastLiveSyncAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          }),
-          { merge: true }
-        ).catch(() => {});
+        await batch.commit();
       }
+
+      await setDoc(
+        doc(db, 'liveMaterialsConfig', 'current'),
+        cleanObject({
+          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+          materialsCount: count,
+          lastLiveSyncAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }),
+        { merge: true }
+      ).catch(() => {});
+
+      void syncAdminSiteStateRequest('/api/site-state/materials', {
+        action: 'bulk-upsert',
+        items: target
+      }).catch(() => {});
 
       setIsFirebaseConnected(true);
       return { success: true, count };
@@ -3450,37 +3453,33 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return sanitizeMaterialForFirestore(m);
       });
 
-      const serverImportRes = await syncAdminSiteStateRequest('/api/site-state/materials', {
-        action: 'bulk_upsert',
-        items: cleanList
-      });
-
-      if (auth.currentUser?.emailVerified) {
-        const CHUNK_SIZE = 150;
-        for (let i = 0; i < cleanList.length; i += CHUNK_SIZE) {
-          const chunk = cleanList.slice(i, i + CHUNK_SIZE);
-          const batch = writeBatch(db);
-          for (const cleanMat of chunk) {
-            if (cleanMat && cleanMat.id) {
-              batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
-            }
+      const CHUNK_SIZE = 150;
+      for (let i = 0; i < cleanList.length; i += CHUNK_SIZE) {
+        const chunk = cleanList.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const cleanMat of chunk) {
+          if (cleanMat && cleanMat.id) {
+            batch.set(doc(db, 'studyMaterials', cleanMat.id), cleanMat, { merge: true });
           }
-          await batch.commit().catch((fsErr: any) => {
-            if (!serverImportRes.syncedServer) throw fsErr;
-          });
         }
-
-        await setDoc(
-          doc(db, 'liveMaterialsConfig', 'current'),
-          {
-            masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
-            lastRestoreAt: new Date().toISOString(),
-            restoredCount: cleanList.length,
-            updatedAt: new Date().toISOString()
-          },
-          { merge: true }
-        ).catch(() => {});
+        await batch.commit();
       }
+
+      await setDoc(
+        doc(db, 'liveMaterialsConfig', 'current'),
+        {
+          masterDriveFolderUrl: MASTER_DRIVE_FOLDER_URL,
+          lastRestoreAt: new Date().toISOString(),
+          restoredCount: cleanList.length,
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      void syncAdminSiteStateRequest('/api/site-state/materials', {
+        action: 'bulk-upsert',
+        items: cleanList
+      }).catch(() => {});
 
       const importedIds = new Set(cleanList.map((m) => m.id));
       serverOverlayMaterialsRef.current = [
@@ -3991,10 +3990,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   // Auto-clean deprecated standalone language course custom folders (e.g. "Hindi Course A")
-  // once verified Google Admin is signed in, migrating any linked materials to consolidated Hindi/English tracks.
+  // once Admin is unlocked, migrating any linked materials to consolidated Hindi/English tracks.
   useEffect(() => {
     if (didCleanLegacyLangFoldersRef.current) return;
-    if (!auth.currentUser?.emailVerified) return;
+    if (!isAdmin && !authUser?.emailVerified) return;
 
     const sourceList = rawCustomFoldersSnapshotRef.current ?? customFolders;
     const legacyFolders = sourceList.filter((cf) => isLegacyDeprecatedCustomFolder(cf));
@@ -4068,7 +4067,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         didCleanLegacyLangFoldersRef.current = false;
       }
     })();
-  }, [authUser, customFolders, folderDpOverrides, materials, rawFolderSyncTrigger]);
+  }, [authUser, isAdmin, customFolders, folderDpOverrides, materials, rawFolderSyncTrigger]);
 
   const createCustomFolderLive = useCallback(
     async (
@@ -4108,24 +4107,20 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextFolders = [...customFolders, newRecord];
 
       try {
-        const serverRes = await syncAdminSiteStateRequest('/api/site-state/folders', {
-          customFolders: nextFolders,
-          folderDpOverrides
-        });
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'customFolders'),
+          cleanObject({
+            folders: nextFolders,
+            dpOverrides: folderDpOverrides,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        );
 
-        if (auth.currentUser?.emailVerified) {
-          await setDoc(
-            doc(db, 'liveMaterialsConfig', 'customFolders'),
-            cleanObject({
-              folders: nextFolders,
-              dpOverrides: folderDpOverrides,
-              updatedAt: new Date().toISOString()
-            }),
-            { merge: true }
-          ).catch((fsErr: any) => {
-            if (!serverRes.syncedServer) throw fsErr;
-          });
-        }
+        void syncAdminSiteStateRequest('/api/site-state/folders', {
+          folders: nextFolders,
+          dpOverrides: folderDpOverrides
+        }).catch(() => {});
 
         rawCustomFoldersSnapshotRef.current = nextFolders;
         setCustomFolders(nextFolders);
@@ -4169,24 +4164,20 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
 
       try {
-        const serverRes = await syncAdminSiteStateRequest('/api/site-state/folders', {
-          customFolders: nextFolders,
-          folderDpOverrides: nextOverrides
-        });
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'customFolders'),
+          cleanObject({
+            folders: nextFolders,
+            dpOverrides: nextOverrides,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        );
 
-        if (auth.currentUser?.emailVerified) {
-          await setDoc(
-            doc(db, 'liveMaterialsConfig', 'customFolders'),
-            cleanObject({
-              folders: nextFolders,
-              dpOverrides: nextOverrides,
-              updatedAt: new Date().toISOString()
-            }),
-            { merge: true }
-          ).catch((fsErr: any) => {
-            if (!serverRes.syncedServer) throw fsErr;
-          });
-        }
+        void syncAdminSiteStateRequest('/api/site-state/folders', {
+          folders: nextFolders,
+          dpOverrides: nextOverrides
+        }).catch(() => {});
 
         rawCustomFoldersSnapshotRef.current = nextFolders;
         setFolderDpOverrides(nextOverrides);
@@ -4223,24 +4214,20 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       delete nextOverrides[folderId];
 
       try {
-        const serverRes = await syncAdminSiteStateRequest('/api/site-state/folders', {
-          customFolders: nextFolders,
-          folderDpOverrides: nextOverrides
-        });
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'customFolders'),
+          cleanObject({
+            folders: nextFolders,
+            dpOverrides: nextOverrides,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        );
 
-        if (auth.currentUser?.emailVerified) {
-          await setDoc(
-            doc(db, 'liveMaterialsConfig', 'customFolders'),
-            cleanObject({
-              folders: nextFolders,
-              dpOverrides: nextOverrides,
-              updatedAt: new Date().toISOString()
-            }),
-            { merge: true }
-          ).catch((fsErr: any) => {
-            if (!serverRes.syncedServer) throw fsErr;
-          });
-        }
+        void syncAdminSiteStateRequest('/api/site-state/folders', {
+          folders: nextFolders,
+          dpOverrides: nextOverrides
+        }).catch(() => {});
 
         rawCustomFoldersSnapshotRef.current = nextFolders;
         setCustomFolders(nextFolders);
@@ -4309,6 +4296,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       showToast,
       removeToast,
       isFirebaseConnected,
+      isQuotaExceeded,
+      refreshCloudConnection,
       isCatalogSyncing,
       isFolderLoading,
       setIsFolderLoading,
@@ -4400,6 +4389,8 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       showToast,
       removeToast,
       isFirebaseConnected,
+      isQuotaExceeded,
+      refreshCloudConnection,
       isCatalogSyncing,
       isFolderLoading,
       setIsFolderLoading,

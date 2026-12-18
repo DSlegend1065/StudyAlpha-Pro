@@ -5,6 +5,7 @@ import {
   resolveMediaUrl
 } from './driveUtils';
 import {
+  getCachedCloudFileObjectUrl,
   getCloudFileObjectUrlSync,
   isCloudFileUrl,
   resolveCloudFileToObjectUrl
@@ -694,9 +695,23 @@ export async function prewarmExclusiveVideoBlob(
     return null;
   }
 
-  // 2. cloudfile:// videos delegate directly to cloudFileStorage (already IDB + RAM cached)
+  // 2. cloudfile:// videos: only hit Firestore when explicitly forced (user pressed Play); background batch uses local IDB only
   if (isCloudFileUrl(clean)) {
     const key = normalizeExclusiveVideoCacheKey(clean);
+    if (!options?.force) {
+      const localCached = await getCachedCloudFileObjectUrl(clean).catch(() => null);
+      if (!localCached?.objectUrl) return null;
+      const localEntry: CachedExclusiveVideoEntry = {
+        objectUrl: localCached.objectUrl,
+        mimeType: localCached.mimeType || 'video/mp4',
+        size: 0,
+        cachedAt: Date.now(),
+        source: 'cloudfile'
+      };
+      setMemoryEntry(key, localEntry);
+      return localEntry;
+    }
+
     const existing = INFLIGHT_PREWARMS.get(key);
     if (existing) return existing;
 

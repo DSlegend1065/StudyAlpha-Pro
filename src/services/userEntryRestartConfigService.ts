@@ -1,5 +1,5 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase/config';
+import { db } from '../firebase/config';
 import { syncAdminSiteStateRequest } from './adminServerSync';
 
 export interface UserEntryRestartConfig {
@@ -206,33 +206,34 @@ export async function saveUserEntryRestartState(
   lastLocalMutationAtMs = nowMs;
   cacheUserEntryRestartConfigLocally(payload);
 
-  const srvRes = await syncAdminSiteStateRequest('/api/site-state/config', {
+  void syncAdminSiteStateRequest('/api/site-state/config', {
     userEntryRestartConfig: payload,
     updatedBy: cleanUpdater
-  });
+  }).catch(() => {});
 
   let firestoreSynced = false;
-  if (auth.currentUser?.emailVerified) {
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    try {
-      const ref = doc(db, 'liveMaterialsConfig', USER_ENTRY_RESTART_DOC_ID);
-      await Promise.race([
-        setDoc(ref, payload),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 8000);
-        })
-      ]);
-      firestoreSynced = true;
-    } catch {
-      firestoreSynced = false;
-    } finally {
-      if (timeoutId !== null) clearTimeout(timeoutId);
-    }
+  let firestoreError: string | undefined;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const ref = doc(db, 'liveMaterialsConfig', USER_ENTRY_RESTART_DOC_ID);
+    await Promise.race([
+      setDoc(ref, payload),
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('Cloud sync timeout')), 8000);
+      })
+    ]);
+    firestoreSynced = true;
+  } catch (err: any) {
+    firestoreSynced = false;
+    firestoreError = err?.message || 'Cloud sync failed. Check internet connection.';
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 
   return {
-    ok: true,
-    syncedCloud: srvRes.syncedServer || firestoreSynced,
-    config: payload
+    ok: firestoreSynced,
+    syncedCloud: firestoreSynced,
+    config: payload,
+    error: firestoreError
   };
 }

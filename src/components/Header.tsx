@@ -97,7 +97,7 @@ const NavDropletPill: React.FC<NavDropletPillProps> = ({
           key={item.id}
           type="button"
           onClick={() => onSelectTab(item.id)}
-          className={`nav-segment-btn relative z-10 min-w-0 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-full text-xs whitespace-nowrap cursor-pointer transition-colors duration-150 ${
+          className={`nav-segment-btn relative z-10 min-w-0 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ${
             isActive
               ? 'text-white font-extrabold'
               : 'text-[#475569] hover:text-[#0F172A] font-semibold'
@@ -185,44 +185,145 @@ export const Header: React.FC<HeaderProps> = ({
 
   if (isOldUi) {
     return (
-      <header className="sticky top-0 z-50 w-full bg-[#030706]/82 backdrop-blur-2xl backdrop-saturate-150 border-b border-emerald-500/15 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 px-3 sm:px-6 select-none font-sans shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
-        <div className="mx-auto max-w-7xl space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            {/* Brand + Back */}
-            <div className="flex items-center gap-2 min-w-0">
-              {selectedSubjectId && (
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.04 }}
-                  whileTap={{ scale: 0.94 }}
-                  onClick={handleBackToBatches}
-                  className="no-liquid flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black transition-all duration-200 cursor-pointer shrink-0 shadow-[0_0_14px_rgba(16,185,129,0.16)]"
-                  title="All Subjects"
-                  aria-label="Back to All Subjects"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </motion.button>
-              )}
+      <header className="sticky top-0 z-50 w-full pointer-events-none bg-transparent pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none font-sans">
+        <div className="mx-auto max-w-5xl">
+          <div className="pointer-events-auto solid-liquid-glass-bar rounded-[24px] md:rounded-full px-3 sm:px-4 py-2 space-y-2 md:space-y-0 transition-shadow duration-200">
+            <div className="flex items-center justify-between gap-2 md:gap-4">
+              {/* Brand + Back */}
+              <div className="flex items-center gap-2 min-w-0 pl-0.5">
+                {selectedSubjectId && (
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.94 }}
+                    onClick={handleBackToBatches}
+                    className="no-liquid flex items-center justify-center h-8 w-8 rounded-full bg-white/[0.08] border border-emerald-400/35 text-emerald-300 hover:bg-emerald-500 hover:text-black transition-all duration-200 cursor-pointer shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_14px_rgba(16,185,129,0.16)]"
+                    title="All Subjects"
+                    aria-label="Back to All Subjects"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </motion.button>
+                )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  handleBackToBatches();
-                  setActiveNavTab('explore');
-                }}
-                className="no-liquid text-xs min-[400px]:text-sm sm:text-lg font-black tracking-tighter uppercase cursor-pointer text-left truncate"
-              >
-                <span className="text-transparent bg-clip-text bg-gradient-to-b from-white to-zinc-400">
-                  Study Alpha
-                </span>{' '}
-                <span className="text-transparent bg-clip-text bg-gradient-to-br from-emerald-300 to-emerald-500 drop-shadow-[0_0_16px_rgba(16,185,129,0.5)]">
-                  pro
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleBackToBatches();
+                    setActiveNavTab('explore');
+                  }}
+                  className="no-liquid text-xs min-[400px]:text-sm sm:text-[17px] font-black tracking-tight uppercase whitespace-nowrap shrink-0 cursor-pointer text-left"
+                >
+                  <span className="text-transparent bg-clip-text bg-gradient-to-b from-white to-zinc-300">
+                    Study Alpha
+                  </span>{' '}
+                  <span className="text-transparent bg-clip-text bg-gradient-to-br from-emerald-300 to-emerald-500 drop-shadow-[0_0_16px_rgba(16,185,129,0.5)]">
+                    pro
+                  </span>
+                </button>
+              </div>
+
+              {/* Desktop Center Nav */}
+              <nav className="hidden md:grid solid-liquid-glass-dock isolate relative grid-cols-3 gap-1 p-1 rounded-full w-[292px] lg:w-[324px]">
+                {NAV_ITEMS.map((item) => {
+                  const isActive = activeNavTab === item.id;
+                  const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
+                    isActive
+                      ? item.id === 'explore'
+                        ? 'text-emerald-400'
+                        : 'text-white'
+                      : item.id === 'support'
+                      ? 'text-blue-400'
+                      : 'text-zinc-400 group-hover:text-zinc-200'
+                  }`;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSubjectId(null);
+                        setSelectedSubFolderId(null);
+                        setActiveNavTab(item.id);
+                        playSound('click', soundEnabled);
+                        triggerHaptic('light', hapticsEnabled);
+                      }}
+                      className={`group no-liquid relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isActive ? 'text-white' : 'text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="old-ui-desktop-nav-tab"
+                          initial={false}
+                          transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.78 }}
+                          className={`absolute inset-0 rounded-full ${item.oldUiPill} -z-10 pointer-events-none`}
+                        />
+                      )}
+                      {item.id === 'explore' ? (
+                        <GraduationCap className={iconCls} />
+                      ) : item.id === 'support' ? (
+                        <Headphones className={iconCls} />
+                      ) : (
+                        <img
+                          src={YUKI_DP_URL}
+                          alt=""
+                          aria-hidden="true"
+                          draggable={false}
+                          className="w-4 h-4 rounded-full object-cover object-[50%_24%] shrink-0 ring-1 ring-white/50"
+                        />
+                      )}
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Quick Actions */}
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <a
+                  href={TELEGRAM_GROUP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    triggerHaptic('light', hapticsEnabled);
+                  }}
+                  aria-label="Join Telegram Group"
+                  title="Join Telegram Group"
+                  className="no-liquid flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-full bg-white/[0.06] border border-sky-400/35 text-sky-300 hover:bg-sky-500 hover:text-black active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(56,189,248,0.14)]"
+                >
+                  <TelegramLogoIcon className="w-3.5 h-3.5 -ml-0.5" />
+                </a>
+
+                <button
+                  type="button"
+                  onClick={toggleSound}
+                  aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
+                  title={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
+                  className="no-liquid hidden min-[410px]:flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-full bg-white/[0.06] border border-white/15 hover:border-emerald-400/45 text-zinc-300 hover:text-emerald-300 active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                >
+                  {soundEnabled ? (
+                    <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5 text-zinc-500" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenAdminPinModal}
+                  className={`no-liquid flex items-center gap-1.5 h-8 sm:h-9 px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0 active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer ${
+                    isAdmin
+                      ? 'bg-emerald-500 border-emerald-400 text-black shadow-[0_0_18px_rgba(16,185,129,0.35)]'
+                      : 'bg-white/[0.07] border-emerald-400/35 text-emerald-300 hover:bg-emerald-500 hover:text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_15px_rgba(16,185,129,0.15)]'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5 shrink-0" />
+                  <span>Admin</span>
+                </button>
+              </div>
             </div>
 
-            {/* Desktop Center Nav */}
-            <nav className="hidden md:grid isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#0e1412]/80 backdrop-blur-md border border-emerald-500/15 w-[290px] lg:w-[320px] shadow-inner">
+            {/* Mobile Nav Tabs */}
+            <nav className="grid md:hidden solid-liquid-glass-dock isolate relative grid-cols-3 gap-1 p-1 rounded-full">
               {NAV_ITEMS.map((item) => {
                 const isActive = activeNavTab === item.id;
                 const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
@@ -232,7 +333,7 @@ export const Header: React.FC<HeaderProps> = ({
                       : 'text-white'
                     : item.id === 'support'
                     ? 'text-blue-400'
-                    : 'text-zinc-500 group-hover:text-zinc-300'
+                    : 'text-zinc-400'
                 }`;
                 return (
                   <button
@@ -245,16 +346,16 @@ export const Header: React.FC<HeaderProps> = ({
                       playSound('click', soundEnabled);
                       triggerHaptic('light', hapticsEnabled);
                     }}
-                    className={`group no-liquid relative z-10 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-[12px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                    className={`no-liquid relative z-10 min-w-0 flex items-center justify-center gap-1 py-1.5 px-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      isActive ? 'text-white' : 'text-zinc-300 hover:text-white'
                     }`}
                   >
                     {isActive && (
                       <motion.span
-                        layoutId="old-ui-desktop-nav-tab"
+                        layoutId="old-ui-mobile-nav-tab"
                         initial={false}
                         transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.78 }}
-                        className={`absolute inset-0 rounded-[12px] ${item.oldUiPill} -z-10 pointer-events-none`}
+                        className={`absolute inset-0 rounded-full ${item.oldUiPill} -z-10 pointer-events-none`}
                       />
                     )}
                     {item.id === 'explore' ? (
@@ -270,111 +371,12 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-4 h-4 rounded-full object-cover object-[50%_24%] shrink-0 ring-1 ring-white/50"
                       />
                     )}
-                    <span>{item.label}</span>
+                    <span className="truncate">{item.label}</span>
                   </button>
                 );
               })}
             </nav>
-
-            {/* Quick Actions */}
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              <a
-                href={TELEGRAM_GROUP_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => {
-                  triggerHaptic('light', hapticsEnabled);
-                }}
-                aria-label="Join Telegram Group"
-                title="Join Telegram Group"
-                className="no-liquid flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-sky-500/35 text-sky-400 hover:bg-sky-500 hover:text-black active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer shadow-[0_0_12px_rgba(56,189,248,0.14)]"
-              >
-                <TelegramLogoIcon className="w-3.5 h-3.5 -ml-0.5" />
-              </a>
-
-              <button
-                type="button"
-                onClick={toggleSound}
-                aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
-                title={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
-                className="no-liquid hidden min-[410px]:flex items-center justify-center h-8 w-8 rounded-full bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-zinc-400 hover:text-emerald-400 active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer"
-              >
-                {soundEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <VolumeX className="w-3.5 h-3.5 text-zinc-500" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenAdminPinModal}
-                className={`no-liquid flex items-center gap-1.5 h-8 px-3 rounded-full border text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer ${
-                  isAdmin
-                    ? 'bg-emerald-500 border-emerald-400 text-black shadow-[0_0_18px_rgba(16,185,129,0.35)]'
-                    : 'bg-zinc-900 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500 hover:text-black shadow-[0_0_15px_rgba(16,185,129,0.15)]'
-                }`}
-              >
-                <Shield className="w-3.5 h-3.5" />
-                <span>Admin</span>
-              </button>
-            </div>
           </div>
-
-          {/* Mobile Nav Tabs */}
-          <nav className="grid md:hidden isolate relative grid-cols-3 gap-1 p-1 rounded-2xl bg-[#0e1412]/80 backdrop-blur-md border border-emerald-500/15 shadow-inner">
-            {NAV_ITEMS.map((item) => {
-              const isActive = activeNavTab === item.id;
-              const iconCls = `w-3.5 h-3.5 shrink-0 transition-colors ${
-                isActive
-                  ? item.id === 'explore'
-                    ? 'text-emerald-400'
-                    : 'text-white'
-                  : item.id === 'support'
-                  ? 'text-blue-400'
-                  : 'text-zinc-500'
-              }`;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedSubjectId(null);
-                    setSelectedSubFolderId(null);
-                    setActiveNavTab(item.id);
-                    playSound('click', soundEnabled);
-                    triggerHaptic('light', hapticsEnabled);
-                  }}
-                  className={`no-liquid relative z-10 min-w-0 flex items-center justify-center gap-1 py-1.5 px-1 rounded-[12px] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="old-ui-mobile-nav-tab"
-                      initial={false}
-                      transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.78 }}
-                      className={`absolute inset-0 rounded-[12px] ${item.oldUiPill} -z-10 pointer-events-none`}
-                    />
-                  )}
-                  {item.id === 'explore' ? (
-                    <GraduationCap className={iconCls} />
-                  ) : item.id === 'support' ? (
-                    <Headphones className={iconCls} />
-                  ) : (
-                    <img
-                      src={YUKI_DP_URL}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                      className="w-4 h-4 rounded-full object-cover object-[50%_24%] shrink-0 ring-1 ring-white/50"
-                    />
-                  )}
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
         </div>
       </header>
     );
@@ -383,7 +385,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-50 w-full pointer-events-none bg-transparent pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 px-3 sm:px-6 select-none">
       <div className="mx-auto max-w-5xl">
-        <div className="pointer-events-auto rounded-[24px] md:rounded-full px-3 sm:px-4 py-2 bg-white/76 backdrop-blur-2xl backdrop-saturate-150 border border-white/85 ring-1 ring-slate-900/[0.06] shadow-[0_14px_34px_-14px_rgba(15,23,42,0.18),0_2px_8px_-2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.9)] transition-shadow duration-200">
+        <div className="pointer-events-auto solid-liquid-glass-bar rounded-[24px] md:rounded-full px-3 sm:px-4 py-2 transition-shadow duration-200">
           {/* Desktop Single-Row Floating Bar */}
           <div className="hidden md:flex items-center justify-between gap-4">
             {/* Zone 1: Brand / Back Navigation */}
@@ -392,7 +394,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={handleBackToBatches}
-                  className="liquid-btn flex items-center justify-center h-9 w-9 rounded-full border bg-white/85 border-slate-200/80 text-[#1A73E8] hover:bg-blue-50 hover:border-blue-300 transition-colors cursor-pointer"
+                  className="liquid-btn flex items-center justify-center h-9 w-9 rounded-full border bg-white/60 border-white/85 text-[#1A73E8] hover:bg-white/90 hover:border-blue-300 transition-colors cursor-pointer"
                   title="All Subjects"
                   aria-label="Back to All Subjects"
                 >
@@ -440,7 +442,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={toggleSound}
                 aria-label={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
-                className="liquid-btn flex items-center justify-center h-9 w-9 rounded-full border bg-white/80 border-slate-200/80 text-[#0F172A] hover:border-blue-300 hover:bg-white transition-colors cursor-pointer"
+                className="liquid-btn flex items-center justify-center h-9 w-9 rounded-full border bg-white/55 border-white/85 text-[#0F172A] hover:border-blue-300 hover:bg-white/85 transition-colors cursor-pointer"
                 title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
               >
                 {soundEnabled ? (
@@ -459,7 +461,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className={`liquid-btn flex items-center gap-1.5 h-9 rounded-full border px-3.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isAdmin
                     ? 'border-transparent bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-sm'
-                    : 'border-slate-200/80 bg-white/80 hover:bg-white text-[#0F172A] hover:border-blue-300'
+                    : 'border-white/85 bg-white/55 hover:bg-white/85 text-[#0F172A] hover:border-blue-300'
                 }`}
               >
                 <Shield
@@ -481,7 +483,7 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={handleBackToBatches}
                     aria-label="Back to All Subjects"
-                    className="liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-slate-200/80 bg-white/85 shrink-0 cursor-pointer"
+                    className="liquid-btn flex items-center justify-center h-8 w-8 rounded-full border border-white/85 bg-white/60 shrink-0 cursor-pointer"
                     title="All Subjects"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 text-[#2563EB]" />
@@ -519,7 +521,7 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={toggleSound}
                   aria-label={soundEnabled ? 'Mute Sound Effects' : 'Enable Sound Effects'}
-                  className="liquid-btn hidden min-[360px]:flex items-center justify-center h-8 w-8 rounded-full border border-slate-200/80 bg-white/80 text-[#0F172A] cursor-pointer"
+                  className="liquid-btn hidden min-[360px]:flex items-center justify-center h-8 w-8 rounded-full border border-white/85 bg-white/55 text-[#0F172A] cursor-pointer"
                   title={soundEnabled ? 'Mute Sounds' : 'Enable Sounds'}
                 >
                   {soundEnabled ? (
@@ -539,7 +541,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className={`liquid-btn flex items-center justify-center gap-1 h-8 px-2.5 rounded-full border text-xs font-bold whitespace-nowrap cursor-pointer ${
                     isAdmin
                       ? 'border-transparent bg-gradient-to-r from-sky-500 to-blue-600 text-white'
-                      : 'border-slate-200/80 bg-white/80 text-[#0F172A]'
+                      : 'border-white/85 bg-white/55 text-[#0F172A]'
                   }`}
                 >
                   <Shield

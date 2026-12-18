@@ -148,6 +148,10 @@
           "type": "string",
           "maxLength": 300
         },
+        "code": {
+          "type": "string",
+          "maxLength": 80
+        },
         "subjectId": {
           "type": "string",
           "maxLength": 100
@@ -156,9 +160,17 @@
           "type": "string",
           "maxLength": 100
         },
+        "categoryFolderId": {
+          "type": "string",
+          "maxLength": 100
+        },
         "chapter": {
           "type": "string",
           "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
         },
         "type": {
           "type": "string",
@@ -166,7 +178,7 @@
         },
         "driveUrl": {
           "type": "string",
-          "maxLength": 2048
+          "maxLength": 800000
         },
         "backupStreamUrl": {
           "type": "string",
@@ -186,11 +198,15 @@
         },
         "pdfUrl": {
           "type": "string",
-          "maxLength": 2048
+          "maxLength": 800000
         },
         "thumbnailUrl": {
           "type": "string",
           "maxLength": 900000
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 200000
         },
         "size": {
           "type": "string",
@@ -209,6 +225,22 @@
         }
       },
       "required": ["id", "title", "subjectId", "type"]
+    },
+    "CloudFileChunk": {
+      "title": "CloudFileChunk",
+      "description": "Chunked binary metadata or base64 slice stored in Cloud Firestore so device-uploaded PDFs and videos stream globally across all devices.",
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 260 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "totalChunks": { "type": "integer" },
+        "chunkIndex": { "type": "integer" },
+        "byteSize": { "type": "integer" },
+        "data": { "type": "string", "maxLength": 800000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["fileId"]
     },
     "LiveClassSession": {
       "title": "LiveClassSession",
@@ -577,6 +609,10 @@
     "/manuallyDeletedMaterials/{materialId}": {
       "schema": { "$ref": "#/entities/ManuallyDeletedMaterial" },
       "description": "Durable deletion tombstones preventing deleted materials from resurfacing."
+    },
+    "/cloudFiles/{chunkId}": {
+      "schema": { "$ref": "#/entities/CloudFileChunk" },
+      "description": "Chunked device uploads (metadata and base64 slices) stored in Cloud Firestore for cross-device streaming."
     },
     "/liveMaterialsConfig/{docId}": {
       "schema": { "$ref": "#/entities/StreamingEngineConfig" },

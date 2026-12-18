@@ -1,5 +1,5 @@
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase/config';
+import { db } from '../firebase/config';
 import {
   fetchServerSiteState,
   syncAdminSiteStateRequest,
@@ -280,16 +280,14 @@ export async function saveCustomAdminPortalPassword(
 
   writeCachedAdminPasswordConfig(nextConfig);
 
-  await syncAdminSiteStateRequest('/api/site-state/admin-password', {
+  await setDoc(doc(db, DOC_COLLECTION, DOC_ID), nextConfig);
+
+  void syncAdminSiteStateRequest('/api/site-state/admin-password', {
     isCustomActive: true,
     passwordHash,
     passwordHint: nextConfig.passwordHint,
     updatedBy: nextConfig.updatedBy
-  });
-
-  if (auth.currentUser?.emailVerified) {
-    await setDoc(doc(db, DOC_COLLECTION, DOC_ID), nextConfig).catch(() => {});
-  }
+  }).catch(() => {});
 
   return nextConfig;
 }
@@ -310,16 +308,14 @@ export async function resetAdminPortalPasswordToDefault(
 
   writeCachedAdminPasswordConfig(nextConfig);
 
-  await syncAdminSiteStateRequest('/api/site-state/admin-password', {
+  await setDoc(doc(db, DOC_COLLECTION, DOC_ID), nextConfig);
+
+  void syncAdminSiteStateRequest('/api/site-state/admin-password', {
     isCustomActive: false,
     passwordHash: '',
     passwordHint: '',
     updatedBy: nextConfig.updatedBy
-  });
-
-  if (auth.currentUser?.emailVerified) {
-    await setDoc(doc(db, DOC_COLLECTION, DOC_ID), nextConfig).catch(() => {});
-  }
+  }).catch(() => {});
 
   return nextConfig;
 }

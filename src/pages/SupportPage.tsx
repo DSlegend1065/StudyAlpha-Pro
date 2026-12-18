@@ -24,7 +24,7 @@ export const SupportPage: React.FC = () => {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          className="relative rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/20 shadow-[0_14px_38px_-14px_rgba(0,0,0,0.7)] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden"
+          className="solid-liquid-glass-surface relative rounded-[22px] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden"
         >
           <div className="space-y-1.5 relative z-10">
             <div className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-emerald-400">
@@ -55,7 +55,7 @@ export const SupportPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
             whileHover={{ y: -4 }}
-            className="group rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.14)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
+            className="solid-liquid-glass-card group rounded-[22px] hover:!border-emerald-400/55 p-5 flex flex-col justify-between gap-4"
           >
             <div className="space-y-3">
               <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
@@ -87,7 +87,7 @@ export const SupportPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, delay: 0.09, ease: [0.22, 1, 0.36, 1] }}
             whileHover={{ y: -4 }}
-            className="group rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/18 hover:border-emerald-500/50 hover:shadow-[0_10px_30px_rgba(16,185,129,0.14)] p-5 flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-200"
+            className="solid-liquid-glass-card group rounded-[22px] hover:!border-emerald-400/55 p-5 flex flex-col justify-between gap-4"
           >
             <div className="space-y-3">
               <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
@@ -162,7 +162,7 @@ export const SupportPage: React.FC = () => {
           </motion.div>
         </div>
 
-        <div className="rounded-[22px] bg-[#0e1412]/80 backdrop-blur-xl border border-emerald-500/20 p-4 sm:p-5 flex items-start gap-3">
+        <div className="solid-liquid-glass-surface rounded-[22px] p-4 sm:p-5 flex items-start gap-3">
           <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs">
             <div className="font-bold text-white">Free Access Policy</div>
@@ -185,7 +185,7 @@ export const SupportPage: React.FC = () => {
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={FLUID_SPRING}
-          className="rounded-[24px] bg-[#0E1015] border border-amber-500/30 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.8)]"
+          className="solid-liquid-glass-surface rounded-[24px] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 rounded-full bg-amber-500/12 border border-amber-500/30 px-3 py-1 text-[11px] font-bold text-amber-400">
@@ -216,7 +216,7 @@ export const SupportPage: React.FC = () => {
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ ...FLUID_SPRING, delay: 0.04 }}
-            className="coloros-folder-card rounded-[22px] bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75 p-5 sm:p-6 flex flex-col justify-between gap-4"
+            className="solid-liquid-glass-card coloros-folder-card rounded-[22px] hover:!border-amber-400/75 p-5 sm:p-6 flex flex-col justify-between gap-4"
           >
             <div className="space-y-3 relative z-10">
               <div className="flex items-center justify-between">
@@ -253,7 +253,7 @@ export const SupportPage: React.FC = () => {
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ ...FLUID_SPRING, delay: 0.08 }}
-            className="coloros-folder-card rounded-[22px] bg-[#0E1015] border border-amber-500/25 hover:border-amber-400/75 p-5 sm:p-6 flex flex-col justify-between gap-4"
+            className="solid-liquid-glass-card coloros-folder-card rounded-[22px] hover:!border-amber-400/75 p-5 sm:p-6 flex flex-col justify-between gap-4"
           >
             <div className="space-y-3 relative z-10">
               <div className="flex items-center justify-between">
@@ -338,7 +338,7 @@ export const SupportPage: React.FC = () => {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ ...FLUID_SPRING, delay: 0.16 }}
-          className="rounded-[22px] bg-[#0E1015] border border-amber-500/25 p-5 flex items-center gap-4"
+          className="solid-liquid-glass-surface rounded-[22px] p-5 flex items-center gap-4"
         >
           <div className="w-11 h-11 rounded-[16px] bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400 shrink-0">
             <ShieldCheck className="w-5 h-5" />
@@ -363,7 +363,7 @@ export const SupportPage: React.FC = () => {
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={FLUID_SPRING}
-        className="liquid-acrylic-card rounded-[26px] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        className="solid-liquid-glass-surface rounded-[26px] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#1A73E8]">
@@ -392,7 +392,7 @@ export const SupportPage: React.FC = () => {
           initial={{ opacity: 0, y: 16, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ ...FLUID_SPRING, delay: 0.04 }}
-          className="coloros-folder-card liquid-acrylic-card rounded-[24px] p-5 sm:p-6 flex flex-col justify-between gap-4"
+          className="solid-liquid-glass-card coloros-folder-card rounded-[24px] p-5 sm:p-6 flex flex-col justify-between gap-4"
         >
           <div className="space-y-3 relative z-10">
             <div className="flex items-center justify-between">
@@ -428,7 +428,7 @@ export const SupportPage: React.FC = () => {
           initial={{ opacity: 0, y: 16, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ ...FLUID_SPRING, delay: 0.08 }}
-          className="coloros-folder-card liquid-acrylic-card rounded-[24px] p-5 sm:p-6 flex flex-col justify-between gap-4"
+          className="solid-liquid-glass-card coloros-folder-card rounded-[24px] p-5 sm:p-6 flex flex-col justify-between gap-4"
         >
           <div className="space-y-3 relative z-10">
             <div className="flex items-center justify-between">
@@ -515,7 +515,7 @@ export const SupportPage: React.FC = () => {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ ...FLUID_SPRING, delay: 0.16 }}
-        className="liquid-acrylic-card rounded-[24px] p-5 flex items-center gap-4"
+        className="solid-liquid-glass-surface rounded-[24px] p-5 flex items-center gap-4"
       >
         <div className="w-11 h-11 rounded-[16px] bg-sky-50 border border-sky-200 flex items-center justify-center text-[#1A73E8] shrink-0">
           <ShieldCheck className="w-5 h-5" />

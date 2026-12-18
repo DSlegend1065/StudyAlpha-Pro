@@ -1,5 +1,5 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase/config';
+import { db } from '../firebase/config';
 import { syncAdminSiteStateRequest } from './adminServerSync';
 
 export const STREAM_WORKER_STORAGE_KEY = 'sapro_cf_worker_url_v1';
@@ -244,34 +244,35 @@ export async function saveWorkerBaseUrlToCloudAndLocal(
 
   cacheWorkerBaseUrlLocally(check.normalized);
 
-  const srvRes = await syncAdminSiteStateRequest('/api/site-state/config', {
+  void syncAdminSiteStateRequest('/api/site-state/config', {
     workerBaseUrl: check.normalized,
     updatedBy: updatedBy.slice(0, 120)
-  });
+  }).catch(() => {});
 
   let firestoreSynced = false;
-  if (auth.currentUser?.emailVerified) {
-    try {
-      const ref = doc(db, 'liveMaterialsConfig', STREAMING_CONFIG_DOC_ID);
-      await setDoc(
-        ref,
-        {
-          workerBaseUrl: check.normalized,
-          updatedBy: updatedBy.slice(0, 120),
-          updatedAt: new Date().toISOString()
-        },
-        { merge: true }
-      );
-      firestoreSynced = true;
-    } catch {
-      firestoreSynced = false;
-    }
+  let firestoreError: string | undefined;
+  try {
+    const ref = doc(db, 'liveMaterialsConfig', STREAMING_CONFIG_DOC_ID);
+    await setDoc(
+      ref,
+      {
+        workerBaseUrl: check.normalized,
+        updatedBy: updatedBy.slice(0, 120),
+        updatedAt: new Date().toISOString()
+      },
+      { merge: true }
+    );
+    firestoreSynced = true;
+  } catch (err: any) {
+    firestoreSynced = false;
+    firestoreError = err?.message || 'Cloud sync failed. Check internet connection.';
   }
 
   return {
-    ok: true,
+    ok: firestoreSynced,
     normalized: check.normalized,
-    syncedCloud: srvRes.syncedServer || firestoreSynced
+    syncedCloud: firestoreSynced,
+    error: firestoreError
   };
 }
 

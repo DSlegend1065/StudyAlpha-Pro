@@ -6,7 +6,7 @@ import {
   extractGoogleDriveResourceKey,
   isDirectVideoFileUrl
 } from './driveUtils';
-import { isCloudFileUrl, resolveCloudFileToObjectUrl } from './cloudFileStorage';
+import { getCachedCloudFileObjectUrl, isCloudFileUrl } from './cloudFileStorage';
 import {
   getCachedExclusiveVideoBlob,
   getPrewarmedExclusiveVideoUrlSync,
@@ -823,9 +823,9 @@ async function buildVerifiedClientVideoCandidates(
     }
   }
 
-  // 2. Local Firestore-backed cloudfile:// videos
+  // 2. Local Firestore-backed cloudfile:// videos (use local cache only — never burn Firestore reads for card thumbnails)
   if (isCloudFileUrl(clean)) {
-    const resolved = await resolveCloudFileToObjectUrl(clean).catch(() => null);
+    const resolved = await getCachedCloudFileObjectUrl(clean).catch(() => null);
     if (resolved?.objectUrl && (!resolved.mimeType || resolved.mimeType.startsWith('video/'))) {
       pushUnique(resolved.objectUrl);
     }
@@ -947,10 +947,10 @@ export function extractVideoFrameThumbnail(
       }
     }
 
-    // Step 3: Local cloudfile:// blob extraction
+    // Step 3: Local cloudfile:// blob extraction (local cache only; avoid background Firestore chunk reads)
     if (isCloudFileUrl(clean)) {
       const cloudFrame = await runVideoDecoderLimited(priority, async () => {
-        const resolved = await resolveCloudFileToObjectUrl(clean).catch(() => null);
+        const resolved = await getCachedCloudFileObjectUrl(clean).catch(() => null);
         if (!resolved?.objectUrl || (resolved.mimeType && !resolved.mimeType.startsWith('video/'))) {
           return null;
         }

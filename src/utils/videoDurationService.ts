@@ -5,7 +5,7 @@ import {
   extractGoogleDriveResourceKey,
   extractYouTubeId
 } from './driveUtils';
-import { isCloudFileUrl, resolveCloudFileToObjectUrl } from './cloudFileStorage';
+import { getCachedCloudFileObjectUrl, isCloudFileUrl } from './cloudFileStorage';
 import { normalizeExclusiveVideoCacheKey } from './exclusiveVideoBlobCache';
 import {
   getCachedBackendDriveStreamTicketSync,
@@ -443,9 +443,9 @@ export function detectVideoDuration(
       return null;
     }
 
-    // 2. Firestore cloudfile:// videos
+    // 2. Firestore cloudfile:// videos (check local cache only — never burn Firestore reads for card durations)
     if (isCloudFileUrl(clean)) {
-      const resolved = await resolveCloudFileToObjectUrl(clean).catch(() => null);
+      const resolved = await getCachedCloudFileObjectUrl(clean).catch(() => null);
       if (resolved?.objectUrl && (!resolved.mimeType || resolved.mimeType.startsWith('video/'))) {
         const sec = await probeLocalVideoMetadataDuration(resolved.objectUrl, 9000);
         if (sec && sec > 0.5) {

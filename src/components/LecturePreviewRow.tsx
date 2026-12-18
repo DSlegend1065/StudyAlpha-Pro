@@ -79,10 +79,10 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
         isNextToppersLight
           ? 'nt-web-card focus-visible:ring-2 focus-visible:ring-[#00A884]/70'
           : isOld
-          ? 'bg-[#0e1412]/80 backdrop-blur-md border border-emerald-500/18 hover:border-emerald-400/50 hover:bg-[#131b18]/90 hover:shadow-[0_10px_28px_rgba(16,185,129,0.16)] focus-visible:ring-2 focus-visible:ring-emerald-500/70'
+          ? 'solid-liquid-glass-card hover:!border-emerald-400/55 focus-visible:ring-2 focus-visible:ring-emerald-500/70'
           : isSudharshan
-          ? 'bg-[#0E1015]/88 backdrop-blur-md border border-amber-500/20 shadow-[0_8px_24px_rgba(0,0,0,0.45)] hover:border-amber-400/65 hover:bg-[#13161E] focus-visible:ring-2 focus-visible:ring-amber-500/70'
-          : 'liquid-acrylic-card hover:border-sky-400/70 hover:bg-white focus-visible:ring-2 focus-visible:ring-sky-500/70'
+          ? 'solid-liquid-glass-card hover:!border-amber-400/65 focus-visible:ring-2 focus-visible:ring-amber-500/70'
+          : 'solid-liquid-glass-card hover:!border-sky-400/70 focus-visible:ring-2 focus-visible:ring-sky-500/70'
       }`}
     >
       {/* Clean Video Play Icon (No Lecture/Video DP) */}

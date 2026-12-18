@@ -17,6 +17,7 @@ import { AdminYukiChatsPanel } from '../components/AdminYukiChatsPanel';
 import { AdminPasswordPanel } from '../components/AdminPasswordPanel';
 import { AdminStreamingSettingsPanel } from '../components/AdminStreamingSettingsPanel';
 import { AdminAiNotepadUploader, AiNotepadTargetOption, AiNotepadSubFolderOption } from '../components/AdminAiNotepadUploader';
+import { QuotaResetCountdownCard } from '../components/QuotaResetCountdownCard';
 import { useStudy } from '../context/StudyContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -113,9 +114,16 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   }));
 
   return (
-    <div className="min-h-screen bg-[#eef4fa] text-[#0f172a] p-4 sm:p-6 md:p-8 buttery-smooth-120fps animate-fadeIn">
-      <div className="max-w-7xl mx-auto space-y-6">
-        <div className="liquid-acrylic-card p-5 sm:p-6 rounded-[24px] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+    <div className="relative min-h-screen overflow-x-clip bg-[#e8f1fb] text-[#0f172a] p-4 sm:p-6 md:p-8 buttery-smooth-120fps animate-fadeIn">
+      {/* Subtle ambient washes so frosted glass refracts depth naturally */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
+        <div className="absolute -top-32 -left-24 w-[460px] h-[460px] rounded-full bg-sky-300/35 blur-3xl" />
+        <div className="absolute top-1/4 -right-28 w-[520px] h-[520px] rounded-full bg-indigo-300/30 blur-3xl" />
+        <div className="absolute -bottom-36 left-1/3 w-[480px] h-[480px] rounded-full bg-cyan-300/25 blur-3xl" />
+      </div>
+
+      <div className="relative z-10 max-w-7xl mx-auto space-y-6">
+        <div className="solid-liquid-glass-surface p-5 sm:p-6 rounded-[24px] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0f172a] flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-sky-500/12 border border-sky-500/30 text-sky-600 flex items-center justify-center shadow-md">
@@ -165,7 +173,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                   playSound('click', soundEnabled);
                   onClose();
                 }}
-                className="px-5 py-2.5 bg-white/80 hover:bg-white text-slate-700 font-semibold rounded-xl border border-slate-200 shadow-md transition-all buttery-click-press cursor-pointer"
+                className="px-5 py-2.5 bg-white/65 hover:bg-white/90 text-slate-700 font-semibold rounded-xl border border-white/85 shadow-sm transition-all buttery-click-press cursor-pointer"
               >
                 Close Portal
               </button>
@@ -192,6 +200,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
           </div>
         )}
 
+        {/* Live Daily Cloud Quota Reset Countdown */}
+        <QuotaResetCountdownCard isOldUi={false} compact />
+
         {/* Navigation Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
           {tabs.map((tab) => {
@@ -208,7 +219,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm whitespace-nowrap transition-all duration-200 cursor-pointer ${
                   isActive
                     ? 'bg-gradient-to-r from-sky-500 to-sky-600 text-white shadow-lg shadow-sky-500/25'
-                    : 'liquid-acrylic-bar text-[#475569] hover:text-[#0f172a]'
+                    : 'solid-liquid-glass-bar text-[#475569] hover:text-[#0f172a]'
                 }`}
               >
                 <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-sky-600'}`} />
@@ -219,7 +230,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
         </div>
 
         {/* Tab Content Panel */}
-        <div className="liquid-acrylic-card rounded-[24px] p-4 sm:p-6 shadow-xl">
+        <div className="solid-liquid-glass-surface rounded-[24px] p-4 sm:p-6">
           {activeTab === 'upload' && (
             <AdminUploadLecturesPanel
               soundEnabled={soundEnabled}
@@ -245,7 +256,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
           {activeTab === 'password' && (
             <div className="space-y-6">
               {/* Turn Off The Website (Temporary Maintenance Shutdown) Control */}
-              <div className="max-w-3xl mx-auto rounded-[26px] liquid-acrylic-card p-5 sm:p-7 space-y-4 border border-slate-200/70">
+              <div className="max-w-3xl mx-auto rounded-[26px] solid-liquid-glass-surface p-5 sm:p-7 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-start gap-3">
                     <div

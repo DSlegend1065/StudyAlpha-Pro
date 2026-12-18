@@ -192,7 +192,7 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="no-liquid w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            className="no-liquid w-8 h-8 rounded-full premium-keycode-btn-secondary flex items-center justify-center cursor-pointer transition-colors shrink-0"
             title="Close (Esc)"
             aria-label="Close"
           >
@@ -204,9 +204,10 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
 
         <form onSubmit={handleVerify} noValidate className="space-y-3">
           <div className="relative">
-            <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
+            <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
             <input
               ref={inputRef}
+              data-bare="true"
               type="text"
               autoCapitalize="characters"
               autoCorrect="off"
@@ -217,10 +218,10 @@ export const DeviceAccessKeyModal: React.FC<DeviceAccessKeyModalProps> = ({
                 if (errorMessage) setErrorMessage('');
               }}
               placeholder="ENTER SA-PRO KEY"
-              className={`w-full rounded-xl bg-[#09090B] border pl-10 pr-4 py-2.5 text-center text-sm font-mono tracking-wider uppercase font-bold text-white placeholder:text-zinc-500 focus:outline-none transition-colors ${
+              className={`w-full rounded-xl premium-keycode-input pl-10 pr-4 py-2.5 text-center text-sm font-mono tracking-wider uppercase font-bold placeholder:text-zinc-500 focus:outline-none transition-colors ${
                 errorMessage
-                  ? 'border-rose-500 text-rose-200 focus:border-rose-400'
-                  : 'border-zinc-800 focus:border-emerald-500'
+                  ? '!border-rose-500 text-rose-200 focus:border-rose-400'
+                  : ''
               } ${isShaking ? 'animate-shake' : ''}`}
             />
           </div>
