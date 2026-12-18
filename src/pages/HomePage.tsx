@@ -29,7 +29,6 @@ import { ProgressiveFolderImage } from '../components/ProgressiveFolderImage';
 import { SubjectFolderFadedDp } from '../components/FolderIcon';
 import { MpsDpVideo } from '../components/MpsDpVideo';
 import { InstagramLiveFollowersCard } from '../components/InstagramLiveFollowersCard';
-import { QuotaResetCountdownCard } from '../components/QuotaResetCountdownCard';
 import { useMotionBlur, emitCrispBlurTransition } from '../context/MotionBlurContext';
 import { SubjectMaterialsPage } from './SubjectMaterialsPage';
 import {
@@ -992,9 +991,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </p>
               </motion.div>
 
-              {/* Live Daily Cloud Quota Reset Countdown */}
-              <QuotaResetCountdownCard isOldUi />
-
               {/* Simple Section Title */}
               <div className="flex items-center justify-between px-1">
                 <h2 className="text-sm font-semibold text-zinc-300">
@@ -1316,9 +1312,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </p>
                 </div>
               </div>
-
-              {/* Live Daily Cloud Quota Reset Countdown */}
-              <QuotaResetCountdownCard isOldUi={false} />
 
               {/* Real-Time Instagram & Telegram Live Box */}
               <InstagramLiveFollowersCard />

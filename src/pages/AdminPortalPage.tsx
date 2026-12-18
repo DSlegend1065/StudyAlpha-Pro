@@ -17,7 +17,6 @@ import { AdminYukiChatsPanel } from '../components/AdminYukiChatsPanel';
 import { AdminPasswordPanel } from '../components/AdminPasswordPanel';
 import { AdminStreamingSettingsPanel } from '../components/AdminStreamingSettingsPanel';
 import { AdminAiNotepadUploader, AiNotepadTargetOption, AiNotepadSubFolderOption } from '../components/AdminAiNotepadUploader';
-import { QuotaResetCountdownCard } from '../components/QuotaResetCountdownCard';
 import { useStudy } from '../context/StudyContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -199,9 +198,6 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
             </button>
           </div>
         )}
-
-        {/* Live Daily Cloud Quota Reset Countdown */}
-        <QuotaResetCountdownCard isOldUi={false} compact />
 
         {/* Navigation Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
