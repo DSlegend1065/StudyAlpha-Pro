@@ -10,13 +10,15 @@ import {
   PowerOff,
   Loader2,
   ShieldAlert,
-  Globe
+  Globe,
+  FolderKanban
 } from 'lucide-react';
 import { AdminUploadLecturesPanel, buildAdminBatchGroups } from '../components/AdminUploadLecturesPanel';
 import { AdminYukiChatsPanel } from '../components/AdminYukiChatsPanel';
 import { AdminPasswordPanel } from '../components/AdminPasswordPanel';
 import { AdminStreamingSettingsPanel } from '../components/AdminStreamingSettingsPanel';
 import { AdminAiNotepadUploader, AiNotepadTargetOption, AiNotepadSubFolderOption } from '../components/AdminAiNotepadUploader';
+import { AdminCustomFoldersPanel } from '../components/AdminCustomFoldersPanel';
 import { useStudy } from '../context/StudyContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -52,7 +54,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const hapticsEnabled = propHapticsEnabled ?? ctxHapticsEnabled;
   const showToast = propShowToast ?? ctxShowToast;
 
-  const [activeTab, setActiveTab] = useState<'upload' | 'notepad' | 'streaming' | 'password' | 'chats'>('upload');
+  const [activeTab, setActiveTab] = useState<'upload' | 'notepad' | 'folders' | 'streaming' | 'password' | 'chats'>('upload');
   const [isTogglingLightsOut, setIsTogglingLightsOut] = useState(false);
 
   const handleToggleWebsiteShutdown = async () => {
@@ -83,6 +85,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const tabs = [
     { id: 'upload', label: 'Upload Lectures', icon: UploadCloud },
     { id: 'notepad', label: 'AI Uploader', icon: Database },
+    { id: 'folders', label: 'Custom Folders', icon: FolderKanban },
     { id: 'streaming', label: 'Cloud Server & Streaming', icon: Settings },
     { id: 'password', label: 'Admin Security & Shutdown', icon: Lock },
     { id: 'chats', label: 'AI Yuki Chats', icon: MessageSquare }
@@ -246,6 +249,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
               showToast={showToast}
               soundEnabled={soundEnabled}
               hapticsEnabled={hapticsEnabled}
+            />
+          )}
+          {activeTab === 'folders' && (
+            <AdminCustomFoldersPanel
+              soundEnabled={soundEnabled}
+              hapticsEnabled={hapticsEnabled}
+              showToast={showToast}
             />
           )}
           {activeTab === 'streaming' && <AdminStreamingSettingsPanel />}

@@ -1444,8 +1444,8 @@ body.modal-open #root {
 /* =====================================================================
    DEVICE-ADAPTIVE LOW-END MODE (Normal Smooth Transitions, Zero GPU Blur Lag)
    ===================================================================== */
-.low-end-device *:not(.premium-keycode-backdrop):not(.premium-keycode-modal):not(.liquid-glass-backdrop):not(.liquid-glass-modal):not(.solid-liquid-glass-bar):not(.solid-liquid-glass-dock):not(.solid-liquid-glass-surface):not(.solid-liquid-glass-card):not(.sapro-intro-backdrop):not(.sapro-intro-glass):not(.sapro-blur-veil):not(.study-modal-overlay):not(.sapro-modal-backdrop-blur),
-.no-backdrop-blur *:not(.premium-keycode-backdrop):not(.premium-keycode-modal):not(.liquid-glass-backdrop):not(.liquid-glass-modal):not(.solid-liquid-glass-bar):not(.solid-liquid-glass-dock):not(.solid-liquid-glass-surface):not(.solid-liquid-glass-card):not(.sapro-intro-backdrop):not(.sapro-intro-glass):not(.sapro-blur-veil):not(.study-modal-overlay):not(.sapro-modal-backdrop-blur),
+.low-end-device *:not(.premium-keycode-backdrop):not(.premium-keycode-modal):not(.liquid-glass-backdrop):not(.liquid-glass-modal):not(.solid-liquid-glass-bar):not(.solid-liquid-glass-dock):not(.solid-liquid-glass-surface):not(.solid-liquid-glass-card):not(.sakura-glass-bar):not(.sakura-glass-panel):not(.sakura-glass-card):not(.liquid-touch-batch-card):not(.sapro-intro-backdrop):not(.sapro-intro-glass):not(.sapro-blur-veil):not(.study-modal-overlay):not(.sapro-modal-backdrop-blur),
+.no-backdrop-blur *:not(.premium-keycode-backdrop):not(.premium-keycode-modal):not(.liquid-glass-backdrop):not(.liquid-glass-modal):not(.solid-liquid-glass-bar):not(.solid-liquid-glass-dock):not(.solid-liquid-glass-surface):not(.solid-liquid-glass-card):not(.sakura-glass-bar):not(.sakura-glass-panel):not(.sakura-glass-card):not(.liquid-touch-batch-card):not(.sapro-intro-backdrop):not(.sapro-intro-glass):not(.sapro-blur-veil):not(.study-modal-overlay):not(.sapro-modal-backdrop-blur),
 .low-end-device .modal-backdrop:not(.premium-keycode-backdrop):not(.liquid-glass-backdrop):not(.sapro-intro-backdrop):not(.sapro-blur-veil):not(.study-modal-overlay):not(.sapro-modal-backdrop-blur) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -2538,6 +2538,315 @@ html[data-ui-mode="sudharshan"] .solid-liquid-glass-dock,
 .nt-web-input:focus {
   border-color: #00a884;
   box-shadow: 0 0 0 3px rgba(0, 168, 132, 0.15);
+}
+
+/* =====================================================================
+   JAPANESE CHERRY BLOSSOM (SAKURA) — NEXT TOPPERS WHITE FROSTED THEME
+   ===================================================================== */
+.sakura-backdrop-root {
+  background: linear-gradient(180deg, #fffcfd 0%, #fff8fa 46%, #fdfeff 100%);
+}
+
+@keyframes sakuraFall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate3d(var(--sakura-drift-x, 42px), 114vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes sakuraSway {
+  0% {
+    transform: translate3d(calc(var(--sakura-sway, 38px) * -0.55), 0, 0)
+      rotate(var(--sakura-rot, 0deg)) rotateY(0deg);
+  }
+  50% {
+    transform: translate3d(calc(var(--sakura-sway, 38px) * 0.85), 0, 0)
+      rotate(calc(var(--sakura-rot, 0deg) + 120deg)) rotateY(52deg);
+  }
+  100% {
+    transform: translate3d(calc(var(--sakura-sway, 38px) * -0.55), 0, 0)
+      rotate(calc(var(--sakura-rot, 0deg) + 240deg)) rotateY(0deg);
+  }
+}
+
+.sakura-fall-track {
+  position: absolute;
+  top: 0;
+  will-change: transform, opacity;
+  animation-name: sakuraFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+}
+
+.sakura-sway-leaf {
+  display: block;
+  will-change: transform;
+  animation-name: sakuraSway;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+  filter: drop-shadow(0 4px 8px rgba(200, 75, 110, 0.14));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sakura-fall-track,
+  .sakura-sway-leaf {
+    animation: none !important;
+    opacity: 0.25 !important;
+  }
+}
+
+.sakura-glass-bar {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 245, 248, 0.72) 100%);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(244, 212, 223, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 12px 30px -14px rgba(200, 75, 110, 0.14),
+    0 4px 12px -6px rgba(31, 36, 48, 0.06);
+}
+
+.sakura-glass-panel {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 249, 251, 0.76) 100%);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  border: 1px solid rgba(244, 216, 226, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 14px 36px -20px rgba(200, 75, 110, 0.16),
+    0 4px 14px -6px rgba(31, 36, 48, 0.05);
+}
+
+.sakura-glass-card {
+  position: relative;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 248, 250, 0.76) 100%);
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  border: 1px solid rgba(244, 216, 226, 0.86);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 10px 26px -16px rgba(200, 75, 110, 0.14),
+    0 3px 10px -4px rgba(31, 36, 48, 0.045);
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.24s ease,
+    background-color 0.22s ease;
+}
+
+@media (any-hover: hover) {
+  .sakura-glass-card:hover {
+    transform: translateY(-2.5px);
+    border-color: rgba(200, 75, 110, 0.44);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      0 18px 34px -18px rgba(200, 75, 110, 0.22),
+      0 6px 14px -6px rgba(31, 36, 48, 0.06);
+  }
+}
+
+.sakura-glass-card:active {
+  transform: scale(0.988);
+}
+
+.sakura-glass-input {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(238, 206, 218, 0.95);
+  color: #1f2430;
+  box-shadow:
+    inset 0 1px 2px rgba(200, 75, 110, 0.04),
+    0 2px 8px -4px rgba(31, 36, 48, 0.05);
+}
+
+.sakura-glass-input:focus {
+  border-color: #c84b6e;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 0 0 3px rgba(200, 75, 110, 0.14);
+}
+
+/* =====================================================================
+   LIQUID TOUCH & GLASS UI — ROOT STUDY BATCH CARDS ONLY
+   ===================================================================== */
+.liquid-touch-batch-card {
+  --lt-x: 50%;
+  --lt-y: 35%;
+  --lt-rx: 0deg;
+  --lt-ry: 0deg;
+  --lt-active: 0;
+  --lt-tint: rgba(255, 255, 255, 0.72);
+  --lt-border: rgba(255, 255, 255, 0.86);
+  --lt-glow: rgba(56, 189, 248, 0.22);
+  --lt-sheen: rgba(255, 255, 255, 0.62);
+
+  position: relative;
+  transform: perspective(900px) rotateX(var(--lt-rx)) rotateY(var(--lt-ry));
+  transform-style: preserve-3d;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    var(--lt-tint) 100%
+  );
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid var(--lt-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.45),
+    0 18px 36px -20px rgba(15, 23, 42, 0.16),
+    0 6px 14px -8px rgba(15, 23, 42, 0.08);
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease,
+    box-shadow 0.26s ease;
+  will-change: transform;
+}
+
+.liquid-touch-batch-card[data-batch-tone="next_toppers"] {
+  --lt-tint: rgba(255, 240, 246, 0.68);
+  --lt-border: rgba(244, 200, 216, 0.9);
+  --lt-glow: rgba(214, 86, 124, 0.26);
+  --lt-sheen: rgba(255, 238, 244, 0.68);
+}
+
+.liquid-touch-batch-card[data-batch-tone="pw"] {
+  --lt-tint: rgba(241, 245, 252, 0.72);
+  --lt-border: rgba(206, 214, 232, 0.88);
+  --lt-glow: rgba(71, 85, 105, 0.26);
+  --lt-sheen: rgba(244, 247, 255, 0.64);
+}
+
+.liquid-touch-batch-card[data-batch-tone="science_and_fun"] {
+  --lt-tint: rgba(255, 249, 224, 0.72);
+  --lt-border: rgba(245, 214, 122, 0.82);
+  --lt-glow: rgba(234, 179, 8, 0.28);
+  --lt-sheen: rgba(255, 250, 226, 0.68);
+}
+
+.liquid-touch-batch-card[data-batch-tone="mps"] {
+  --lt-tint: rgba(232, 245, 255, 0.72);
+  --lt-border: rgba(186, 222, 252, 0.88);
+  --lt-glow: rgba(14, 165, 233, 0.24);
+  --lt-sheen: rgba(235, 248, 255, 0.66);
+}
+
+html[data-ui-mode="old"] .liquid-touch-batch-card,
+.dark-mode .liquid-touch-batch-card {
+  background: linear-gradient(
+    145deg,
+    rgba(28, 32, 42, 0.82) 0%,
+    rgba(16, 19, 26, 0.78) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 20px 38px -18px rgba(0, 0, 0, 0.65);
+}
+
+.liquid-touch-batch-card[data-touch-active="true"],
+.liquid-touch-batch-card:hover {
+  border-color: color-mix(in srgb, var(--lt-glow) 85%, #ffffff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 22px 42px -18px var(--lt-glow),
+    0 8px 18px -8px rgba(15, 23, 42, 0.1);
+}
+
+.liquid-touch-batch-card:active {
+  transform: perspective(900px) rotateX(var(--lt-rx)) rotateY(var(--lt-ry)) scale(0.968);
+}
+
+.liquid-touch-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: calc(var(--lt-active) * 0.9);
+  background: radial-gradient(
+    240px circle at var(--lt-x) var(--lt-y),
+    var(--lt-sheen) 0%,
+    rgba(255, 255, 255, 0.18) 38%,
+    transparent 70%
+  );
+  mix-blend-mode: overlay;
+  transition: opacity 0.28s ease;
+}
+
+.liquid-touch-rim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    200px circle at var(--lt-x) var(--lt-y),
+    rgba(255, 255, 255, 0.95) 0%,
+    var(--lt-glow) 45%,
+    transparent 75%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: calc(0.28 + var(--lt-active) * 0.72);
+  transition: opacity 0.26s ease;
+}
+
+.liquid-touch-ripple {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 4;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.65) 0%,
+    var(--lt-glow) 48%,
+    transparent 72%
+  );
+  transform: scale(0.4);
+  opacity: 0.9;
+  animation: liquidTouchRipple 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes liquidTouchRipple {
+  0% {
+    transform: scale(0.4);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(15);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-touch-batch-card {
+    transform: none !important;
+  }
+  .liquid-touch-ripple {
+    display: none;
+  }
 }
 
 .nt-folder-grid {

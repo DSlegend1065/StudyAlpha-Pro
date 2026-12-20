@@ -289,6 +289,9 @@ interface StudyContextType {
     folderId: string,
     avatarUrl: string
   ) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
+  resetFolderDpLive: (
+    folderId: string
+  ) => Promise<{ ok: boolean; syncedCloud: boolean; error?: string }>;
   deleteCustomFolderLive: (
     folderId: string
   ) => Promise<{ ok: boolean; syncedCloud: boolean; requiresAdminGoogleAuth?: boolean; error?: string }>;
@@ -4199,6 +4202,60 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [customFolders, folderDpOverrides, showToast, soundEnabled, hapticsEnabled]
   );
 
+  const resetFolderDpLive = useCallback(
+    async (folderId: string): Promise<{ ok: boolean; syncedCloud: boolean; error?: string }> => {
+      const cleanId = folderId.trim();
+      if (!cleanId) return { ok: false, syncedCloud: false, error: 'Missing folder.' };
+
+      if (!isPrimaryAdminAuthenticated()) {
+        const msg = 'Admin Portal access required to reset folder DPs.';
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, error: msg };
+      }
+
+      const nextOverrides = { ...folderDpOverrides };
+      delete nextOverrides[cleanId];
+      const nextFolders = customFolders.map((cf) => {
+        if (cf.id !== cleanId) return cf;
+        const { avatarUrl: _removed, ...rest } = cf;
+        return { ...rest, updatedAt: new Date().toISOString() };
+      });
+
+      try {
+        await setDoc(
+          doc(db, 'liveMaterialsConfig', 'customFolders'),
+          cleanObject({
+            folders: nextFolders,
+            dpOverrides: nextOverrides,
+            updatedAt: new Date().toISOString()
+          }),
+          { merge: true }
+        );
+
+        void syncAdminSiteStateRequest('/api/site-state/folders', {
+          folders: nextFolders,
+          dpOverrides: nextOverrides
+        }).catch(() => {});
+
+        rawCustomFoldersSnapshotRef.current = nextFolders;
+        setFolderDpOverrides(nextOverrides);
+        setCustomFolders(nextFolders);
+        try {
+          localStorage.setItem(FOLDER_DP_OVERRIDES_STORAGE_KEY, JSON.stringify(nextOverrides));
+          localStorage.setItem(CUSTOM_FOLDERS_STORAGE_KEY, JSON.stringify(nextFolders));
+        } catch {}
+        showToast('Folder DP reset to default across all devices.', 'success');
+        playSound('success', soundEnabled);
+        return { ok: true, syncedCloud: true };
+      } catch (err: any) {
+        const msg = err?.message || 'Could not reset folder DP right now.';
+        showToast(msg, 'error');
+        return { ok: false, syncedCloud: false, error: msg };
+      }
+    },
+    [customFolders, folderDpOverrides, showToast, soundEnabled]
+  );
+
   const deleteCustomFolderLive = useCallback(
     async (
       folderId: string
@@ -4347,6 +4404,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       folderDpOverrides,
       createCustomFolderLive,
       updateFolderDpLive,
+      resetFolderDpLive,
       deleteCustomFolderLive
     }),
     [
@@ -4436,6 +4494,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       folderDpOverrides,
       createCustomFolderLive,
       updateFolderDpLive,
+      resetFolderDpLive,
       deleteCustomFolderLive
     ]
   );

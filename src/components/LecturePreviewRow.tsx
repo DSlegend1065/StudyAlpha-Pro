@@ -77,7 +77,7 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
       onTouchStart={onWarm}
       className={`group relative w-full flex items-center gap-3 sm:gap-3.5 rounded-2xl px-3.5 py-3 cursor-pointer transition-[border-color,background-color,box-shadow,transform] duration-200 select-none focus-visible:outline-none ${
         isNextToppersLight
-          ? 'nt-web-card focus-visible:ring-2 focus-visible:ring-[#00A884]/70'
+          ? 'sakura-glass-card focus-visible:ring-2 focus-visible:ring-[#C84B6E]/60'
           : isOld
           ? 'solid-liquid-glass-card hover:!border-emerald-400/55 focus-visible:ring-2 focus-visible:ring-emerald-500/70'
           : isSudharshan
@@ -85,12 +85,12 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
           : 'solid-liquid-glass-card hover:!border-sky-400/70 focus-visible:ring-2 focus-visible:ring-sky-500/70'
       }`}
     >
-      {/* Clean Video Play Icon (No Lecture/Video DP) */}
+      {/* Clean Video Play Icon */}
       <div
         aria-hidden="true"
         className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
           isNextToppersLight
-            ? 'bg-emerald-50 border-emerald-200 text-[#00A884] group-hover:bg-[#00A884] group-hover:border-[#00A884] group-hover:text-white'
+            ? 'bg-[#FFF0F4] border-[#F3CED9] text-[#C84B6E] group-hover:bg-[#C84B6E] group-hover:border-[#C84B6E] group-hover:text-white'
             : isOld
             ? 'bg-zinc-900 border-zinc-800 text-emerald-400 group-hover:bg-emerald-500 group-hover:border-emerald-400 group-hover:text-black'
             : isSudharshan
@@ -106,7 +106,7 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
         <h3
           className={`text-[13.5px] sm:text-[15px] font-semibold sm:font-bold leading-snug line-clamp-2 tracking-[-0.01em] transition-colors ${
             isNextToppersLight
-              ? 'text-slate-900 group-hover:text-[#00A884]'
+              ? 'text-[#1F2430] group-hover:text-[#C84B6E]'
               : isOld
               ? 'text-white group-hover:text-emerald-400'
               : isSudharshan
@@ -120,7 +120,7 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
         {(formattedDate || formattedDuration) && (
           <div
             className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-[12px] tabular-nums ${
-              isDark ? 'text-zinc-400' : 'text-slate-500'
+              isDark ? 'text-zinc-400' : isNextToppersLight ? 'text-[#6A6F7D]' : 'text-slate-500'
             }`}
           >
             {formattedDate && (
@@ -157,7 +157,7 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
               confirmDeleteId === material.id
                 ? 'bg-rose-600 text-white border-rose-500'
                 : isNextToppersLight
-                ? 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                ? 'bg-[#FFF5F7] border-[#F2CFD8] text-[#B83B5E] hover:bg-[#FFE6EE]'
                 : isOld || isSudharshan
                 ? 'bg-[#141720] border-zinc-800 text-zinc-400 hover:border-rose-500/50 hover:text-rose-400'
                 : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
@@ -173,7 +173,7 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
           aria-hidden="true"
           className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all ${
             isNextToppersLight
-              ? 'bg-emerald-50 border border-emerald-300 text-emerald-600 shadow-[0_0_12px_rgba(16,185,129,0.28)] group-hover:border-emerald-400 group-hover:bg-emerald-100 group-hover:text-emerald-700 group-hover:shadow-[0_0_16px_rgba(16,185,129,0.48)]'
+              ? 'bg-[#FFF2F6] border border-[#F2CBD8] text-[#C84B6E] group-hover:bg-[#C84B6E] group-hover:border-[#C84B6E] group-hover:text-white group-hover:translate-x-0.5'
               : isOld
               ? 'bg-zinc-900 border border-zinc-800/80 text-zinc-400 group-hover:border-violet-500/45 group-hover:text-violet-400'
               : isSudharshan
@@ -181,11 +181,7 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
               : 'bg-slate-100 border border-slate-200 text-[#5A6275] group-hover:border-sky-300 group-hover:bg-sky-50 group-hover:text-[#1A73E8]'
           }`}
         >
-          <ChevronRight
-            className={`w-4 h-4 ${
-              isNextToppersLight ? 'drop-shadow-[0_0_5px_rgba(16,185,129,0.75)]' : ''
-            }`}
-          />
+          <ChevronRight className="w-4 h-4" />
         </span>
       </div>
     </motion.div>

@@ -41,6 +41,8 @@ import {
 } from '../App';
 import { DeviceAccessKeyModal } from '../components/DeviceAccessKeyModal';
 import { isDeviceVerified } from '../utils/deviceKeyVerification';
+import { SakuraBlossomBackdrop } from '../components/SakuraBlossomBackdrop';
+import { LiquidTouchBatchCard } from '../components/LiquidTouchBatchCard';
 
 export type BatchViewId =
   | 'root'
@@ -998,43 +1000,54 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </h2>
               </div>
 
-              {/* Simple Solid Liquid Glass Batch Tiles */}
+              {/* Liquid Touch & Glass Batch Tiles */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
-                {rootStudyBatches.map((batch, idx) => (
-                  <motion.div
-                    key={batch.id}
-                    {...getRootFolderPopMotion(idx)}
-                    onClick={() => handleOpenBatch(batch.id)}
-                    className="solid-liquid-glass-card group relative aspect-square w-full cursor-pointer rounded-[26px] sm:rounded-[28px] overflow-hidden flex flex-col justify-between p-2.5 sm:p-3"
-                  >
-                    <div className="relative flex-1 min-h-0 w-full rounded-[18px] sm:rounded-[20px] overflow-hidden bg-black/60 border border-white/[0.08]">
-                      {batch.isVideo ? (
-                        <MpsDpVideo
-                          alt={batch.title}
-                          className="w-full h-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.03]"
-                        />
-                      ) : (
-                        <ProgressiveFolderImage
-                          src={batch.image}
-                          fallbackSrc={EXTRA_BATCH_DPS.aarambh}
-                          alt={batch.title}
-                          priority="high"
-                          className="w-full h-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.03]"
-                        />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
-                    </div>
+                {rootStudyBatches.map((batch, idx) => {
+                  const hasCustomOverride = Boolean(folderDpOverrides[batch.id]);
+                  const needsEdgeCrop =
+                    !hasCustomOverride &&
+                    (batch.id === 'next_toppers' || batch.id === 'science_and_fun');
+                  return (
+                    <LiquidTouchBatchCard
+                      key={batch.id}
+                      batchId={batch.id}
+                      motionProps={getRootFolderPopMotion(idx)}
+                      onClick={() => handleOpenBatch(batch.id)}
+                      className="aspect-square w-full rounded-[26px] sm:rounded-[28px] p-2.5 sm:p-3"
+                    >
+                      <div className="relative flex-1 min-h-0 w-full rounded-[18px] sm:rounded-[20px] overflow-hidden bg-black/60 border border-white/[0.12]">
+                        {batch.isVideo ? (
+                          <MpsDpVideo
+                            alt={batch.title}
+                            className="w-full h-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+                          />
+                        ) : (
+                          <ProgressiveFolderImage
+                            src={batch.image}
+                            fallbackSrc={EXTRA_BATCH_DPS.aarambh}
+                            alt={batch.title}
+                            priority="high"
+                            className={`w-full h-full object-cover object-center transition-transform duration-300 ease-out ${
+                              needsEdgeCrop
+                                ? 'scale-[1.16] group-hover:scale-[1.21]'
+                                : 'group-hover:scale-[1.04]'
+                            }`}
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent pointer-events-none" />
+                      </div>
 
-                    <div className="pt-2.5 px-1 flex items-center justify-between gap-2 shrink-0">
-                      <h3 className="text-sm sm:text-[15px] font-semibold text-zinc-100 group-hover:text-white transition-colors truncate">
-                        {batch.title}
-                      </h3>
-                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/10 border border-white/15 group-hover:bg-white/20 text-zinc-100 flex items-center justify-center shrink-0 transition-transform group-hover:translate-x-0.5">
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
-                  </motion.div>
-                ))}
+                      <div className="pt-2.5 px-1 flex items-center justify-between gap-2 shrink-0">
+                        <h3 className="text-sm sm:text-[15px] font-semibold text-zinc-100 group-hover:text-white transition-colors truncate">
+                          {batch.title}
+                        </h3>
+                        <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/10 border border-white/15 group-hover:bg-white/20 text-zinc-100 flex items-center justify-center shrink-0 transition-transform group-hover:translate-x-0.5">
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                    </LiquidTouchBatchCard>
+                  );
+                })}
               </div>
             </motion.div>
           ) : selectedSubjectId ? (
@@ -1326,43 +1339,53 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </span>
               </div>
 
-              {/* Clean Elevated Batch Grid */}
+              {/* Liquid Touch & Glass Batch Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
-                {rootStudyBatches.map((batch, idx) => (
-                  <motion.div
-                    key={batch.id}
-                    {...getRootFolderPopMotion(idx)}
-                    data-cursor-target="card"
-                    onClick={() => handleOpenBatch(batch.id)}
-                    className="solid-liquid-glass-card group relative aspect-square w-full rounded-[24px] sm:rounded-[26px] p-2.5 sm:p-3 flex flex-col justify-between cursor-pointer overflow-hidden"
-                  >
-                    <div className="relative flex-1 min-h-0 w-full rounded-[16px] sm:rounded-[18px] overflow-hidden flex items-center justify-center bg-slate-100 border border-slate-200/75">
-                      {batch.isVideo ? (
-                        <MpsDpVideo
-                          alt={batch.title}
-                          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
-                        />
-                      ) : (
-                        <ProgressiveFolderImage
-                          src={batch.image}
-                          fallbackSrc={EXTRA_BATCH_DPS.aarambh}
-                          alt={batch.title}
-                          priority="high"
-                          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-200 ease-out"
-                        />
-                      )}
-                    </div>
+                {rootStudyBatches.map((batch, idx) => {
+                  const hasCustomOverride = Boolean(folderDpOverrides[batch.id]);
+                  const needsEdgeCrop =
+                    !hasCustomOverride &&
+                    (batch.id === 'next_toppers' || batch.id === 'science_and_fun');
+                  return (
+                    <LiquidTouchBatchCard
+                      key={batch.id}
+                      batchId={batch.id}
+                      motionProps={getRootFolderPopMotion(idx)}
+                      onClick={() => handleOpenBatch(batch.id)}
+                      className="aspect-square w-full rounded-[26px] sm:rounded-[28px] p-2.5 sm:p-3"
+                    >
+                      <div className="relative flex-1 min-h-0 w-full rounded-[18px] sm:rounded-[20px] overflow-hidden flex items-center justify-center bg-white/70 border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                        {batch.isVideo ? (
+                          <MpsDpVideo
+                            alt={batch.title}
+                            className="w-full h-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-300 ease-out"
+                          />
+                        ) : (
+                          <ProgressiveFolderImage
+                            src={batch.image}
+                            fallbackSrc={EXTRA_BATCH_DPS.aarambh}
+                            alt={batch.title}
+                            priority="high"
+                            className={`w-full h-full object-cover object-center transition-transform duration-300 ease-out ${
+                              needsEdgeCrop
+                                ? 'scale-[1.16] group-hover:scale-[1.21]'
+                                : 'group-hover:scale-[1.04]'
+                            }`}
+                          />
+                        )}
+                      </div>
 
-                    <div className="pt-2.5 px-1 flex items-center justify-between gap-2 shrink-0">
-                      <h3 className="text-sm sm:text-[15px] font-bold tracking-tight text-slate-900 group-hover:text-blue-600 truncate transition-colors">
-                        {batch.title}
-                      </h3>
-                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-100 border border-slate-200/90 group-hover:bg-blue-50 group-hover:border-blue-200 text-slate-700 group-hover:text-blue-600 flex items-center justify-center shrink-0 transition-all group-hover:translate-x-0.5">
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
-                  </motion.div>
-                ))}
+                      <div className="pt-2.5 px-1 flex items-center justify-between gap-2 shrink-0">
+                        <h3 className="text-sm sm:text-[15px] font-bold tracking-tight text-slate-900 group-hover:text-slate-950 truncate transition-colors">
+                          {batch.title}
+                        </h3>
+                        <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/75 border border-white/90 group-hover:bg-white text-slate-700 group-hover:text-slate-950 flex items-center justify-center shrink-0 transition-all shadow-sm group-hover:translate-x-0.5">
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                    </LiquidTouchBatchCard>
+                  );
+                })}
               </div>
             </motion.div>
           ) : selectedSubjectId ? (
@@ -1381,10 +1404,14 @@ export const HomePage: React.FC<HomePageProps> = ({
             </motion.div>
           ) : isNextToppersView ? (
             <motion.div
-              key={`nt-web-view-${effectiveBatchView}`}
+              key={`nt-sakura-view-${effectiveBatchView}`}
               {...gpuViewMotion}
-              className="sapro-crisp-blur-in space-y-4 sm:space-y-6 text-[#111827]"
+              className="sapro-crisp-blur-in relative min-h-[78vh] text-[#1F2430]"
             >
+              {/* Serene Japanese Cherry Blossom Falling Background */}
+              <SakuraBlossomBackdrop />
+
+              <div className="relative z-10 space-y-5 sm:space-y-6 pb-8">
               {effectiveBatchView === 'next_toppers' ? (() => {
                 const enrolledNtCount = subBatchFolders.filter((sb) =>
                   enrolledNtBatches.includes(sb.id)
@@ -1401,15 +1428,15 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 return (
                 <>
-                  {/* Clean White Top Navigation Bar */}
-                  <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar rounded-2xl px-3 sm:px-4 py-2 flex flex-nowrap items-center justify-between gap-2">
+                  {/* Frosted Sakura Top Navigation Bar */}
+                  <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 sakura-glass-bar rounded-2xl px-3 sm:px-4 py-2 flex flex-nowrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
                       <button
                         type="button"
                         onClick={handleBackOneBatchLevel}
-                        className="no-liquid inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 h-9 px-3 sm:px-3.5 text-xs font-semibold text-slate-800 active:scale-[0.97] transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                        className="no-liquid inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/80 hover:bg-[#FFF0F4] border border-[#F2D5DF] h-9 px-3 sm:px-3.5 text-xs font-semibold text-[#1F2430] active:scale-[0.97] transition-all cursor-pointer shrink-0 whitespace-nowrap"
                       >
-                        <ArrowLeft className="w-3.5 h-3.5 text-slate-700" />
+                        <ArrowLeft className="w-3.5 h-3.5 text-[#C84B6E]" />
                         <span>Back</span>
                       </button>
 
@@ -1417,46 +1444,52 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <button
                           type="button"
                           onClick={handleResetToAllBatches}
-                          className="no-liquid hidden min-[370px]:inline text-slate-500 hover:text-slate-900 font-medium transition-colors cursor-pointer shrink-0"
+                          className="no-liquid hidden min-[370px]:inline text-[#6A6F7D] hover:text-[#1F2430] font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                         >
                           Batches
                         </button>
-                        <ChevronRight className="hidden min-[370px]:inline w-3.5 h-3.5 text-emerald-500 drop-shadow-[0_0_5px_rgba(16,185,129,0.7)] shrink-0" />
-                        <span className="inline-flex items-center gap-1 truncate font-extrabold text-slate-900 tracking-tight">
-                          <span>
-                            Next<span className="text-[#00A884]">Toppers</span>
-                          </span>
+                        <ChevronRight className="hidden min-[370px]:inline w-3.5 h-3.5 text-[#D87A96] shrink-0" />
+                        <span className="truncate font-extrabold text-[#1F2430] tracking-tight">
+                          Next <span className="text-[#C84B6E]">Toppers</span>
                         </span>
                       </div>
                     </div>
 
-                    <span className="text-[11px] sm:text-xs font-semibold text-slate-500 tabular-nums whitespace-nowrap shrink-0 pr-1">
-                      {visibleNtBatches.length} {visibleNtBatches.length === 1 ? 'Batch' : 'Batches'}
+                    <span className="text-[11px] sm:text-xs font-semibold text-[#6A6F7D] tabular-nums whitespace-nowrap shrink-0 pr-1">
+                      {visibleNtBatches.length} {visibleNtBatches.length === 1 ? 'Course' : 'Courses'}
                     </span>
                   </div>
 
-                  {/* Clean Next Toppers Header + Search + Tabs */}
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 truncate">
-                        Next <span className="text-[#00A884]">Toppers</span>
-                      </h2>
+                  {/* Calm Japanese Editorial Header + Search + Tabs */}
+                  <div className="sakura-glass-panel rounded-[26px] p-5 sm:p-7 space-y-5">
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                      <div className="space-y-1.5 min-w-0">
+                        <p className="text-xs font-semibold tracking-[0.16em] uppercase text-[#C84B6E]">
+                          Sakura Edition · Quiet Focus
+                        </p>
+                        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1F2430] text-balance">
+                          Next <span className="text-[#C84B6E]">Toppers</span>
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[#5E6472] max-w-xl leading-relaxed">
+                          Take a deep breath and study at your own pace in a calm, distraction-free spring space.
+                        </p>
+                      </div>
 
-                      <div className="relative w-full sm:w-72 shrink-0">
-                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                      <div className="relative w-full md:w-72 shrink-0">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#B47A8C] pointer-events-none" />
                         <input
                           type="text"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           placeholder="Search courses..."
-                          className="nt-web-input w-full h-10 rounded-lg pl-10 pr-9 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all"
+                          className="sakura-glass-input w-full h-10 rounded-xl pl-10 pr-9 text-xs sm:text-sm font-medium text-[#1F2430] placeholder:text-[#8E8A96] focus:outline-none transition-all"
                         />
                         {searchQuery && (
                           <button
                             type="button"
                             onClick={() => setSearchQuery('')}
                             aria-label="Clear search"
-                            className="no-liquid absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer"
+                            className="no-liquid absolute right-3 top-1/2 -translate-y-1/2 text-[#8E8A96] hover:text-[#1F2430] cursor-pointer"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -1464,8 +1497,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </div>
                     </div>
 
-                    {/* Clean Segmented Switcher */}
-                    <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 p-1 rounded-lg bg-slate-100 border border-slate-200 w-full sm:w-auto">
+                    {/* Soft Frosted Segmented Switcher */}
+                    <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 p-1 rounded-xl bg-[#FFF2F6]/85 border border-[#F2D5DF] w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => {
@@ -1473,10 +1506,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                           setNtBatchTab('all');
                           playSound('click', soundEnabled);
                         }}
-                        className={`no-liquid inline-flex items-center justify-center gap-2 rounded-md h-9 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                        className={`no-liquid inline-flex items-center justify-center gap-2 rounded-lg h-9 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           ntBatchTab === 'all'
-                            ? 'bg-[#00A884] text-white'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                            ? 'bg-[#C84B6E] text-white shadow-[0_8px_18px_-8px_rgba(200,75,110,0.6)]'
+                            : 'text-[#5E6472] hover:text-[#1F2430] hover:bg-white/60'
                         }`}
                       >
                         <span className="truncate">All Courses</span>
@@ -1492,10 +1525,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                           setNtBatchTab('my');
                           playSound('click', soundEnabled);
                         }}
-                        className={`no-liquid inline-flex items-center justify-center gap-2 rounded-md h-9 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                        className={`no-liquid inline-flex items-center justify-center gap-2 rounded-lg h-9 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           ntBatchTab === 'my'
-                            ? 'bg-[#00A884] text-white'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                            ? 'bg-[#C84B6E] text-white shadow-[0_8px_18px_-8px_rgba(200,75,110,0.6)]'
+                            : 'text-[#5E6472] hover:text-[#1F2430] hover:bg-white/60'
                         }`}
                       >
                         <span className="truncate">My Courses</span>
@@ -1506,17 +1539,22 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
                   </div>
 
-                  {/* Clean White Next Toppers Batch Cards */}
+                  {/* Serene Frosted Sakura Course Cards */}
                   {visibleNtBatches.length === 0 ? (
                     <div
                       key={`nt-empty-${ntBatchTab}`}
-                      className="sapro-subtab-blur-in bg-white border border-slate-200 rounded-xl p-8 sm:p-12 text-center space-y-3"
+                      className="sapro-subtab-blur-in sakura-glass-panel rounded-[22px] p-10 sm:p-14 text-center space-y-3"
                     >
-                      <h3 className="text-base font-bold text-slate-900">
+                      <h3 className="text-base font-bold text-[#1F2430]">
                         {ntBatchTab === 'my' && !searchQuery.trim()
-                          ? 'No Enrolled Courses'
+                          ? 'No Enrolled Courses Yet'
                           : 'No Courses Found'}
                       </h3>
+                      <p className="text-xs sm:text-sm text-[#6A6F7D]">
+                        {ntBatchTab === 'my' && !searchQuery.trim()
+                          ? 'Save your favorite courses to find them quickly here.'
+                          : 'Try another search phrase to see available batches.'}
+                      </p>
                       <button
                         type="button"
                         onClick={() => {
@@ -1527,7 +1565,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             setSearchQuery('');
                           }
                         }}
-                        className="no-liquid inline-flex items-center justify-center rounded-lg bg-[#00A884] hover:bg-[#009474] h-10 px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer transition-colors"
+                        className="no-liquid inline-flex items-center justify-center rounded-xl bg-[#C84B6E] hover:bg-[#B23D5F] h-10 px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer transition-colors shadow-[0_8px_20px_-10px_rgba(200,75,110,0.55)]"
                       >
                         {ntBatchTab === 'my' && !searchQuery.trim()
                           ? 'Explore All Courses'
@@ -1546,22 +1584,22 @@ export const HomePage: React.FC<HomePageProps> = ({
                             key={sb.id}
                             {...getFolderPopMotion(idx)}
                             onClick={() => handleOpenBatch(sb.id)}
-                            className="group bg-white border border-slate-200 hover:border-[#00A884] rounded-xl overflow-hidden cursor-pointer flex flex-col transition-colors"
+                            className="sakura-glass-card group rounded-[24px] overflow-hidden cursor-pointer flex flex-col"
                           >
                             {/* Pure Unobstructed 16:9 Official Batch Poster */}
-                            <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100 border-b border-slate-200">
+                            <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#FFF5F8] border-b border-[#F4DCE4]/90">
                               <ProgressiveFolderImage
                                 src={sb.image}
                                 fallbackSrc={EXTRA_BATCH_DPS.aarambh}
                                 alt={sb.title}
                                 priority="high"
-                                className="w-full h-full object-cover object-center"
+                                className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                               />
                             </div>
 
                             {/* Clean Course Title & Actions */}
-                            <div className="p-4 flex-1 flex flex-col justify-between gap-3.5">
-                              <h3 className="text-base font-bold tracking-tight text-slate-900 group-hover:text-[#00A884] transition-colors leading-snug">
+                            <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
+                              <h3 className="text-base sm:text-[17px] font-bold tracking-tight text-[#1F2430] group-hover:text-[#C84B6E] transition-colors leading-snug">
                                 {sb.title}
                               </h3>
 
@@ -1572,9 +1610,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                                     e.stopPropagation();
                                     handleOpenBatch(sb.id);
                                   }}
-                                  className="no-liquid sm:flex-1 rounded-lg h-10 px-4 text-xs sm:text-sm font-semibold text-white bg-[#00A884] hover:bg-[#009474] active:scale-[0.98] flex items-center justify-center cursor-pointer transition-all whitespace-nowrap"
+                                  className="no-liquid sm:flex-1 rounded-xl h-10 px-4 text-xs sm:text-sm font-semibold text-white bg-[#C84B6E] hover:bg-[#B23D5F] active:scale-[0.98] flex items-center justify-center cursor-pointer transition-all whitespace-nowrap shadow-[0_10px_22px_-12px_rgba(200,75,110,0.6)]"
                                 >
-                                  <span>Let&apos;s Study</span>
+                                  <span>Begin Learning</span>
                                 </button>
 
                                 <button
@@ -1583,10 +1621,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                                     e.stopPropagation();
                                     toggleEnrollNtBatch(sb.id, sb.title);
                                   }}
-                                  className={`no-liquid sm:shrink-0 rounded-lg h-10 px-4 text-xs sm:text-sm font-semibold border active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+                                  className={`no-liquid sm:shrink-0 rounded-xl h-10 px-4 text-xs sm:text-sm font-semibold border active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                                     isEnrolled
-                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
-                                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                                      ? 'bg-[#FFF0F4] border-[#EFAFC4] text-[#B83B5E] hover:bg-[#FFE4EC]'
+                                      : 'bg-white/75 hover:bg-white border-[#F2D5DF] text-[#4B5262]'
                                   }`}
                                 >
                                   {isEnrolled ? (
@@ -1594,7 +1632,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                   ) : (
                                     <BookmarkPlus className="w-4 h-4 shrink-0" />
                                   )}
-                                  <span>{isEnrolled ? 'Saved' : 'Enroll'}</span>
+                                  <span>{isEnrolled ? 'Saved' : 'Save'}</span>
                                 </button>
                               </div>
                             </div>
@@ -1622,35 +1660,35 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 const ntContentSlot = (
                   <>
-                    {/* Clean White Subject Search Bar */}
+                    {/* Frosted Sakura Subject Search Bar */}
                     <div className="relative">
-                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#B47A8C] pointer-events-none" />
                       <input
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search..."
-                        className="nt-web-input w-full h-11 rounded-xl pl-10 pr-9 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all"
+                        placeholder="Search subjects..."
+                        className="sakura-glass-input w-full h-11 rounded-xl pl-10 pr-9 text-xs sm:text-sm font-medium text-[#1F2430] placeholder:text-[#8E8A96] focus:outline-none transition-all"
                       />
                       {searchQuery && (
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
                           aria-label="Clear search"
-                          className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 cursor-pointer"
+                          className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-[#8E8A96] hover:text-[#1F2430] cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       )}
                     </div>
 
-                    {/* Clean Official Next Toppers Subject Folder List */}
+                    {/* Serene Frosted Next Toppers Subject Folder List */}
                     {filteredNtSubjects.length === 0 ? (
-                      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-                        <p className="text-sm font-medium text-slate-500">No subjects found</p>
+                      <div className="sakura-glass-panel rounded-2xl p-8 text-center">
+                        <p className="text-sm font-medium text-[#6A6F7D]">No subjects found</p>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                         {filteredNtSubjects.map((s, idx) => {
                           const stats = getNextToppersFolderStats(s.id);
                           const customOverrideDp = folderDpOverrides[s.id];
@@ -1673,31 +1711,31 @@ export const HomePage: React.FC<HomePageProps> = ({
                               {...getFolderPopMotion(idx)}
                               data-cursor-target="card"
                               onClick={() => handleSelectSubject(s.id)}
-                              className="group bg-white border border-slate-200 hover:border-[#00A884] rounded-xl p-2.5 sm:p-3 flex items-center gap-3 sm:gap-4 cursor-pointer transition-colors"
+                              className="sakura-glass-card group rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 sm:gap-4 cursor-pointer"
                             >
-                              <div className="relative w-[118px] sm:w-[140px] aspect-[16/9] overflow-hidden rounded-lg border border-slate-200 bg-slate-100 shrink-0">
+                              <div className="relative w-[116px] sm:w-[138px] aspect-[16/9] overflow-hidden rounded-xl border border-[#F4DCE4] bg-[#FFF5F8] shrink-0">
                                 <ProgressiveFolderImage
                                   src={dpImage}
                                   fallbackSrc={EXTRA_BATCH_DPS.aarambh}
                                   alt={s.title}
                                   priority="high"
-                                  className="w-full h-full object-cover object-center"
+                                  className="w-full h-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                                 />
                               </div>
 
                               <div className="min-w-0 flex-1 space-y-1">
-                                <h4 className="text-sm sm:text-[15px] font-bold text-slate-900 group-hover:text-[#00A884] transition-colors leading-snug break-words">
+                                <h4 className="text-sm sm:text-[15px] font-bold text-[#1F2430] group-hover:text-[#C84B6E] transition-colors leading-snug break-words">
                                   {s.title}
                                 </h4>
                                 {countParts.length > 0 && (
-                                  <p className="text-xs font-medium text-slate-500 tabular-nums truncate">
+                                  <p className="text-xs font-medium text-[#6A6F7D] tabular-nums truncate">
                                     {countParts.join(' · ')}
                                   </p>
                                 )}
                               </div>
 
-                              <span className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-600 shadow-[0_0_12px_rgba(16,185,129,0.28)] group-hover:bg-emerald-100 group-hover:border-emerald-400 group-hover:text-emerald-700 group-hover:shadow-[0_0_16px_rgba(16,185,129,0.48)] flex items-center justify-center shrink-0 transition-all">
-                                <ChevronRight className="w-4 h-4 drop-shadow-[0_0_5px_rgba(16,185,129,0.75)]" />
+                              <span className="w-8 h-8 rounded-full bg-[#FFF2F6] border border-[#F2CBD8] text-[#C84B6E] group-hover:bg-[#C84B6E] group-hover:border-[#C84B6E] group-hover:text-white flex items-center justify-center shrink-0 transition-all group-hover:translate-x-0.5">
+                                <ChevronRight className="w-4 h-4" />
                               </span>
                             </motion.div>
                           );
@@ -1709,27 +1747,36 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 return (
                 <>
-                  {/* Clean White Sticky Course Header Bar */}
-                  <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar rounded-xl px-3 sm:px-4 py-2.5 flex flex-nowrap items-center justify-between gap-2">
+                  {/* Frosted Sakura Sticky Course Header Bar */}
+                  <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 sakura-glass-bar rounded-2xl px-3 sm:px-4 py-2.5 flex flex-nowrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <button
                         type="button"
                         onClick={handleBackOneBatchLevel}
-                        className="no-liquid inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 h-9 w-9 text-slate-800 active:scale-[0.97] transition-all cursor-pointer shrink-0"
+                        className="no-liquid inline-flex items-center justify-center rounded-xl bg-white/80 hover:bg-[#FFF0F4] border border-[#F2D5DF] h-9 w-9 text-[#C84B6E] active:scale-[0.97] transition-all cursor-pointer shrink-0"
                         aria-label="Back"
                       >
-                        <ArrowLeft className="w-4 h-4 text-slate-700" />
+                        <ArrowLeft className="w-4 h-4" />
                       </button>
 
-                      <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                      <h1 className="text-sm sm:text-base font-bold text-[#1F2430] truncate">
                         {effectiveBatchView === 'aarambh'
                           ? '10TH Aarambh Batch 2.0'
                           : '10TH Abhay Batch 2027 (Without Brahmastra)'}
                       </h1>
                     </div>
+
+                    <span className="hidden sm:inline text-xs font-medium text-[#6A6F7D] tabular-nums whitespace-nowrap shrink-0 pr-1">
+                      {[
+                        totalBatchLectures > 0 ? `${totalBatchLectures} Videos` : null,
+                        totalBatchDocs > 0 ? `${totalBatchDocs} PDFs` : null
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
                   </div>
 
-                  {/* Official Next Toppers Course Tabs (Abhay: Description | Content | Time Table; Aarambh: Description | Content) */}
+                  {/* Serene Sakura Course Tabs */}
                   <NextToppersBatchCourseTabs
                     batchId={effectiveBatchView}
                     batchTitle={activeParentBatchMeta?.title || 'Batch'}
@@ -1756,6 +1803,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </>
                 );
               })()}
+              </div>
             </motion.div>
           ) : (
             <motion.div

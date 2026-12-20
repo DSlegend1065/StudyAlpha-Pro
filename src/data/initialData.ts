@@ -1,7 +1,7 @@
 import { Subject, SubFolder, StudyMaterial } from '../types';
-import nextToppersDp from '../assets/images/next_toppers_dp_1796120736901.jpg';
-import pwBatchDp from '../assets/images/pw_batch_dp_1796120736602.jpg';
-import scienceAndFunDp from '../assets/images/science_and_fun_dp_1796120737096.jpg';
+import nextToppersDp from '../assets/images/next_toppers_brand_dp.jpg';
+import pwBatchDp from '../assets/images/pw_brand_dp.jpg';
+import scienceAndFunDp from '../assets/images/snf_brand_dp.jpg';
 
 export const EXTRA_BATCH_DPS = {
   next_toppers: nextToppersDp,
