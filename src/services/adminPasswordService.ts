@@ -199,7 +199,8 @@ export function subscribeToAdminPasswordConfig(
 
 /** Verifies an Admin Portal password against the server backend (issuing an in-memory Bearer token) or local/cloud fallback. */
 export async function verifyAdminPortalPassword(
-  inputPassword: string
+  inputPassword: string,
+  options?: { storeAdminToken?: boolean }
 ): Promise<{ success: boolean; message?: string }> {
   const trimmed = inputPassword.trim();
   if (!trimmed) {
@@ -207,7 +208,7 @@ export async function verifyAdminPortalPassword(
   }
 
   // Primary verification on Express backend so an authenticated in-memory Bearer token is minted
-  const serverAttempt = await unlockAdminSessionOnServer(trimmed);
+  const serverAttempt = await unlockAdminSessionOnServer(trimmed, options);
   if (serverAttempt.reachedServer) {
     if (serverAttempt.ok) {
       return { success: true };

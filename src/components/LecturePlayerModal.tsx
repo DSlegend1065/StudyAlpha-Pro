@@ -10,6 +10,7 @@ import {
   isDirectAudioFileUrl,
   isDirectImageFileUrl,
   isSafeHttpUrl,
+  isWebLinkResource,
   extractDriveFileId,
   extractYouTubeId,
   extractYouTubeStartSeconds,
@@ -637,6 +638,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   } | null>(null);
   const [isInspectingUrl, setIsInspectingUrl] = useState(false);
   const [externalViewMode, setExternalViewMode] = useState<'embed' | 'card'>('embed');
+  const [copiedExternalLink, setCopiedExternalLink] = useState(false);
   const [useHlsProxyFallback, setUseHlsProxyFallback] = useState(false);
   const [useExternalMediaProxy, setUseExternalMediaProxy] = useState(false);
   const [usePhotoProxyFallback, setUsePhotoProxyFallback] = useState(false);
@@ -646,58 +648,16 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const isCloudUrl = isCloudFileUrl(rawMaterialUrl);
   const baseMedia = resolveMediaUrl(rawMaterialUrl);
 
-  // Dynamically inspect shortened, redirect, or extensionless external URLs via /api/url/inspect
+  // Reset per-material link & fallback state immediately (zero-latency resolution)
   useEffect(() => {
     setInspectedUrlMeta(null);
+    setIsInspectingUrl(false);
     setExternalViewMode('embed');
+    setCopiedExternalLink(false);
     setUseHlsProxyFallback(false);
     setUseExternalMediaProxy(false);
     setUsePhotoProxyFallback(false);
     setUseAudioProxyFallback(false);
-
-    if (
-      isCloudUrl ||
-      !isSafeHttpUrl(rawMaterialUrl) ||
-      baseMedia.type !== 'external' ||
-      !isSameOriginDriveBackendLikelyAvailable()
-    ) {
-      setIsInspectingUrl(false);
-      return;
-    }
-
-    let cancelled = false;
-    const ctrl = new AbortController();
-    setIsInspectingUrl(true);
-
-    fetch(`/api/url/inspect?url=${encodeURIComponent(rawMaterialUrl)}`, {
-      signal: ctrl.signal
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data || !data.ok) return;
-        setInspectedUrlMeta({
-          finalUrl: typeof data.finalUrl === 'string' ? data.finalUrl : rawMaterialUrl,
-          detectedKind: data.detectedKind || 'html',
-          canEmbed: data.canEmbed !== false,
-          title: typeof data.title === 'string' ? data.title : undefined,
-          thumbnailUrl: typeof data.thumbnailUrl === 'string' ? data.thumbnailUrl : undefined,
-          mediaUrl: typeof data.mediaUrl === 'string' ? data.mediaUrl : undefined
-        });
-        if (data.canEmbed === false) {
-          setExternalViewMode('card');
-        }
-      })
-      .catch(() => {
-        // fallback cleanly to direct URL
-      })
-      .finally(() => {
-        if (!cancelled) setIsInspectingUrl(false);
-      });
-
-    return () => {
-      cancelled = true;
-      ctrl.abort();
-    };
   }, [rawMaterialUrl, isCloudUrl, baseMedia.type]);
 
   const effectiveMaterialUrl =
@@ -791,37 +751,47 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       : '';
 
   const isConfirmedNonVideoHtml =
-    inspectedUrlMeta?.detectedKind === 'html' && !inspectedUrlMeta?.mediaUrl;
+    (inspectedUrlMeta?.detectedKind === 'html' && !inspectedUrlMeta?.mediaUrl) ||
+    material.type === 'link' ||
+    (subFolderLower === 'online_mcq' && isWebLinkResource(effectiveMaterialUrl));
 
   const isVideoIntentMaterial =
     material.type === 'video' ||
     subFolderLower === 'lecture' ||
     subjectLower === 'marathon';
 
+  const isLinkIntentMaterial =
+    material.type === 'link' ||
+    (subFolderLower === 'online_mcq' &&
+      material.type !== 'pdf' &&
+      material.type !== 'video' &&
+      isWebLinkResource(effectiveMaterialUrl));
+
   const isDocumentIntentMaterial =
-    ['pdf', 'notes', 'questions', 'dpp', 'module', 'acp', 'test', 'document'].includes(
+    !isLinkIntentMaterial &&
+    (['pdf', 'notes', 'questions', 'dpp', 'module', 'acp', 'test', 'document'].includes(
       String(material.type || '').toLowerCase()
     ) ||
-    [
-      'notes',
-      'acp',
-      'dpp',
-      'module',
-      'test',
-      'qna',
-      'sample_papers',
-      'pdf',
-      'pdfs',
-      'book',
-      'books',
-      'pyq',
-      'worksheet',
-      'solution',
-      'solutions',
-      'revision'
-    ].includes(subFolderLower) ||
-    /\.pdf(?:$|[?#&%])/i.test(effectiveMaterialUrl) ||
-    /\.pdf\b/i.test(material.title || '');
+      [
+        'notes',
+        'acp',
+        'dpp',
+        'module',
+        'test',
+        'qna',
+        'sample_papers',
+        'pdf',
+        'pdfs',
+        'book',
+        'books',
+        'pyq',
+        'worksheet',
+        'solution',
+        'solutions',
+        'revision'
+      ].includes(subFolderLower) ||
+      /\.pdf(?:$|[?#&%])/i.test(effectiveMaterialUrl) ||
+      /\.pdf\b/i.test(material.title || ''));
 
   const isExternalLinkMaterial =
     !isPhotoMaterial &&
@@ -834,8 +804,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     media.type === 'external' &&
     !isDirectVideoFileUrl(effectiveMaterialUrl) &&
     !isDirectDocumentFileUrl(effectiveMaterialUrl) &&
-    !isDocumentIntentMaterial &&
-    (!isVideoIntentMaterial || isConfirmedNonVideoHtml);
+    (isLinkIntentMaterial ||
+      (!isDocumentIntentMaterial && (!isVideoIntentMaterial || isConfirmedNonVideoHtml)));
 
   const isDeclaredDocument =
     !isPhotoMaterial &&
@@ -4467,28 +4437,6 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         zIndex: 2147483647,
         backgroundColor: '#000000'
       }
-    : !isVideoLecture && isOldUi
-    ? {
-        position: 'fixed',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        width: '100vw',
-        height: '100dvh',
-        maxWidth: 'none',
-        maxHeight: 'none',
-        margin: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        borderRadius: 0,
-        overflow: 'hidden',
-        backgroundColor: '#090d16',
-        border: 'none',
-        boxShadow: 'none',
-        zIndex: 2147483647,
-        color: '#ffffff'
-      }
     : isVideoLecture
     ? {
         position: 'relative',
@@ -4499,12 +4447,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         margin: 'auto',
         display: 'flex',
         flexDirection: 'column',
-        borderRadius: '24px',
+        borderRadius: '12px',
         overflow: 'hidden',
-        backgroundColor: '#02040a',
-        border: '1px solid rgba(255, 255, 255, 0.2)',
-        boxShadow:
-          '0 32px 88px -14px rgba(0, 0, 0, 0.94), 0 0 72px -20px rgba(56, 189, 248, 0.28)',
+        backgroundColor: '#000000',
+        border: '1px solid #272727',
+        boxShadow: '0 20px 56px rgba(0, 0, 0, 0.78)',
         color: '#ffffff'
       }
     : {
@@ -4532,7 +4479,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     <div
       ref={fullscreenOverlayRef}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isFullscreen && !isRotatedLandscape && !(isOldUi && !isVideoLecture)) {
+        if (e.target === e.currentTarget && !isFullscreen && !isRotatedLandscape) {
           handleClose();
         }
       }}
@@ -4549,14 +4496,14 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         bottom: 0,
         left: 0,
         zIndex:
-          isFullscreen || isRotatedLandscape || (isOldUi && !isVideoLecture)
+          isFullscreen || isRotatedLandscape
             ? 2147483647
             : 2147483645,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding:
-          isFullscreen || isRotatedLandscape || (isOldUi && !isVideoLecture)
+          isFullscreen || isRotatedLandscape
             ? '0px'
             : isVideoLecture
             ? '10px'
@@ -4565,11 +4512,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         backgroundColor: isVideoLecture
           ? isFullscreen || isRotatedLandscape
             ? '#000000'
-            : isOldUi
-            ? 'rgba(4, 6, 10, 0.86)'
-            : 'rgba(5, 6, 9, 0.82)'
+            : 'rgba(0, 0, 0, 0.88)'
           : isOldUi
-          ? '#090d16'
+          ? 'rgba(11, 15, 23, 0.88)'
           : 'rgba(13, 16, 23, 0.88)',
         overflow: 'hidden'
       }}
@@ -4587,31 +4532,49 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         style={rotatedBoxStyle}
       >
         {isPlatformEmbed && media.viewerUrl ? (
-          /* UNIVERSAL PLATFORM EMBED STAGE (Vimeo, Dailymotion, Loom, Streamable, Wistia, Twitch, Bunny, Mega, Box, Canva, Figma, Google Forms, Archive.org, Spotify, etc.) */
+          /* UNIVERSAL PLATFORM EMBED STAGE (Vimeo, Dailymotion, Loom, Streamable, Wistia, Twitch, Bunny, Mega, Box, Canva, Figma, Google Forms, Microsoft Forms, Wordwall, Typeform, Jotform, Archive.org, Spotify, etc.) */
           <div className="flex-1 min-h-0 w-full h-full flex flex-col bg-white dark:bg-[#0B0F19]">
             <div className="h-12 px-3.5 sm:px-4 flex items-center justify-between gap-2 bg-white/95 dark:bg-[#0B0F1A]/95 border-b border-black/[0.08] dark:border-white/10 shrink-0 z-30">
               <div className="flex items-center gap-2 min-w-0">
-                <Link2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                <Link2 className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
                 <h2 className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-white truncate">
                   {material.title}
                 </h2>
                 {media.providerLabel && (
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-[10px] font-bold text-sky-700 dark:text-sky-300 shrink-0">
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
                     {media.providerLabel}
                   </span>
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {openDirectLinkUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        void navigator.clipboard.writeText(openDirectLinkUrl).then(() => {
+                          setCopiedExternalLink(true);
+                          window.setTimeout(() => setCopiedExternalLink(false), 1800);
+                        }).catch(() => {});
+                      }
+                    }}
+                    title="Copy link"
+                    className="no-liquid h-8 px-2.5 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-teal-500 text-[#14171F] dark:text-slate-200 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                  >
+                    {copiedExternalLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span className="hidden md:inline">{copiedExternalLink ? 'Copied' : 'Copy'}</span>
+                  </button>
+                )}
+                {openDirectLinkUrl && (
                   <a
                     href={openDirectLinkUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Open in new tab"
-                    className="no-liquid h-8 px-2.5 rounded-full bg-sky-500/15 hover:bg-sky-500 text-sky-700 dark:text-sky-300 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+                    className="no-liquid h-8 px-2.5 rounded-full bg-teal-500/15 hover:bg-teal-500 text-teal-700 dark:text-teal-300 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Open</span>
+                    <span className="hidden sm:inline">Open in Tab</span>
                   </a>
                 )}
                 <button
@@ -4634,7 +4597,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 </button>
               </div>
             </div>
-            <div className="relative flex-1 min-h-0 w-full bg-black">
+            <div className="relative flex-1 min-h-0 w-full bg-white dark:bg-[#0B0F19]">
               <iframe
                 key={`platform-embed-${media.viewerUrl}`}
                 src={media.viewerUrl}
@@ -4642,7 +4605,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                 allowFullScreen
                 referrerPolicy="strict-origin-when-cross-origin"
-                className="w-full h-full border-none block bg-black"
+                className="w-full h-full border-none block bg-white dark:bg-black"
               />
             </div>
           </div>
@@ -4716,19 +4679,42 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             </div>
           </div>
         ) : media.isFolder || isExternalLinkMaterial ? (
-          <div className="flex-1 w-full bg-[#F4F7FC] dark:bg-[#0D111B] flex flex-col">
+          <div className="flex-1 min-h-0 w-full h-full bg-[#F4F7FC] dark:bg-[#0D111B] flex flex-col">
             <div className="h-12 px-3.5 sm:px-4 flex items-center justify-between gap-2 border-b border-black/[0.08] dark:border-white/10 bg-white/95 dark:bg-[#0B0F1A]/95 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 {media.isFolder ? (
                   <FolderOpen className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                 ) : (
-                  <Link2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <Link2 className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
                 )}
                 <h2 className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-white truncate">
                   {inspectedUrlMeta?.title || material.title}
                 </h2>
+                {media.providerLabel && (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
+                    {media.providerLabel}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {openDirectLinkUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        void navigator.clipboard.writeText(openDirectLinkUrl).then(() => {
+                          setCopiedExternalLink(true);
+                          window.setTimeout(() => setCopiedExternalLink(false), 1800);
+                        }).catch(() => {});
+                      }
+                    }}
+                    title="Copy link"
+                    className="no-liquid h-8 px-2.5 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-teal-500 text-[#14171F] dark:text-slate-200 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                  >
+                    {copiedExternalLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span className="hidden md:inline">{copiedExternalLink ? 'Copied' : 'Copy'}</span>
+                  </button>
+                )}
                 {!media.isFolder && openDirectLinkUrl && inspectedUrlMeta?.canEmbed !== false && (
                   <button
                     type="button"
@@ -4743,12 +4729,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     href={openDirectLinkUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="no-liquid h-8 px-2.5 rounded-full bg-sky-500/15 hover:bg-sky-500 text-sky-700 dark:text-sky-300 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                    className="no-liquid h-8 px-2.5 rounded-full bg-teal-500/15 hover:bg-teal-500 text-teal-700 dark:text-teal-300 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Open</span>
+                    <span className="hidden sm:inline">Open in Tab</span>
                   </a>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleToggleFullscreen();
+                  }}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                  className="no-liquid w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-sky-500 text-[#14171F] dark:text-white hover:text-white flex items-center justify-center cursor-pointer transition"
+                >
+                  {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                </button>
                 <button
                   type="button"
                   onClick={handleClose}
@@ -4771,16 +4767,30 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               openDirectLinkUrl &&
               externalViewMode === 'embed' &&
               inspectedUrlMeta?.canEmbed !== false ? (
-              <div className="relative flex-1 min-h-0 w-full bg-white dark:bg-[#0D111B]">
+              <div className="relative flex-1 min-h-0 w-full flex flex-col bg-white dark:bg-[#0D111B]">
+                <div className="px-3.5 py-1.5 bg-teal-500/10 border-b border-teal-500/20 flex items-center justify-between gap-2 text-[11px] text-teal-800 dark:text-teal-200 shrink-0">
+                  <span className="truncate">
+                    If this quiz or page appears blank inside the viewer, tap Open in Tab to launch it directly.
+                  </span>
+                  <a
+                    href={openDirectLinkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold underline underline-offset-2 shrink-0 inline-flex items-center gap-1 hover:text-teal-600 dark:hover:text-white"
+                  >
+                    <span>Open in Tab</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
                 <iframe
                   key={`web-embed-${openDirectLinkUrl}`}
                   src={openDirectLinkUrl}
                   title={inspectedUrlMeta?.title || material.title}
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
-                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-presentation"
+                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-write"
                   allowFullScreen
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full border-none block bg-white"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  className="w-full flex-1 min-h-0 border-none block bg-white"
                 />
               </div>
             ) : (
@@ -4793,7 +4803,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     className="w-44 h-28 object-cover rounded-xl border border-black/[0.08] dark:border-white/10 shadow-md"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-2xl bg-teal-500/15 border border-teal-500/30 text-teal-600 dark:text-teal-400 flex items-center justify-center">
                     {media.isFolder ? (
                       <FolderOpen className="w-6 h-6" />
                     ) : (
@@ -4808,7 +4818,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   <p className="text-xs text-[#5A6275] dark:text-slate-300 leading-relaxed">
                     {media.isFolder
                       ? 'This item links to an external folder. Open it to browse all files.'
-                      : 'This website restricts in-app framing. Tap below to open it directly in a new tab.'}
+                      : 'Tap below to launch this Online MCQ or external portal directly in your browser.'}
                   </p>
                   {openDirectLinkUrl && (
                     <p className="text-[11px] font-mono text-[#5A6275] dark:text-slate-400 truncate max-w-xs sm:max-w-sm mx-auto pt-0.5">
@@ -4822,7 +4832,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       href={openDirectLinkUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs cursor-pointer transition"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-teal-500 hover:bg-teal-400 text-white font-bold text-xs cursor-pointer transition"
                     >
                       <ExternalLink className="w-4 h-4" />
                       <span>{media.isFolder ? 'Open Folder' : 'Open Link'}</span>
@@ -4903,37 +4913,37 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             >
               {!youtubeEmbedUrl && (
                 <>
-                  {/* Clean Top Contrast Scrim */}
+                  {/* Clean YouTube Top Scrim */}
                   <div
-                    className={`video-player-scrim-top pointer-events-none absolute inset-x-0 top-0 h-20 z-20 transition-opacity duration-200 ${
+                    className={`video-player-scrim-top pointer-events-none absolute inset-x-0 top-0 h-16 z-20 transition-opacity duration-150 ${
                       controlsVisible || !directVideoSrc || !isPlaying || videoError ? 'opacity-100' : 'opacity-0'
                     }`}
                   />
 
-                  {/* Clean Top Overlay Header */}
+                  {/* Clean YouTube Top Bar */}
                   <div
                     data-hud-control="true"
                     onPointerDown={(e) => e.stopPropagation()}
-                    className={`absolute top-2.5 sm:top-3.5 inset-x-3 sm:inset-x-4 z-40 flex items-center justify-between gap-2.5 transition-opacity duration-200 ${
+                    className={`absolute top-2.5 sm:top-3 inset-x-3 sm:inset-x-4 z-40 flex items-center justify-between gap-2.5 transition-opacity duration-150 ${
                       controlsVisible || !directVideoSrc || !isPlaying || videoError
                         ? 'opacity-100 pointer-events-auto'
                         : 'opacity-0 pointer-events-none'
                     }`}
                   >
-                    <h2 className="text-xs sm:text-sm font-semibold tracking-tight text-white/95 truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] min-w-0">
+                    <h2 className="text-sm sm:text-base font-medium text-white truncate min-w-0">
                       {material.title}
                     </h2>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {extractedDriveFileId && (
                         <button
                           type="button"
                           onClick={handleStreamInVlc}
                           aria-label="Stream in VLC"
                           title="Stream in VLC"
-                          className="no-liquid inline-flex items-center gap-1.5 px-2.5 h-8 sm:h-9 rounded-full bg-black/55 hover:bg-black/80 border border-white/15 text-amber-300 hover:text-amber-200 text-[11px] font-semibold cursor-pointer transition"
+                          className="no-liquid inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg hover:bg-white/15 text-white/90 hover:text-white text-xs font-medium cursor-pointer transition-colors"
                         >
-                          <Tv className="w-3.5 h-3.5 shrink-0" />
+                          <Tv className="w-4 h-4 shrink-0" />
                           <span className="hidden sm:inline">VLC</span>
                         </button>
                       )}
@@ -4941,9 +4951,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         type="button"
                         onClick={handleClose}
                         aria-label="Close"
-                        className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/55 hover:bg-black/80 border border-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                        title="Close"
+                        className="no-liquid w-8 h-8 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                       >
-                        <X className="w-4 h-4" />
+                        <X className="w-5 h-5" />
                       </button>
                     </div>
                   </div>
@@ -6019,80 +6030,79 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }}
                   />
 
-                  {/* CLEAN CINEMA VIDEO PLAYER HUD */}
+                  {/* CLEAN MINIMAL YOUTUBE-STYLE VIDEO PLAYER HUD */}
                   <>
-                    {/* Double-Tap / ±10s Seek Feedback */}
+                    {/* Double-Tap Seek Feedback */}
                     {seekFeedback && (
                       <div
                         key={seekFeedback.key}
-                        className={`pointer-events-none absolute inset-y-0 z-20 w-[40%] flex flex-col items-center justify-center ${
-                          seekFeedback.side === 'left' ? 'left-0' : 'right-0'
+                        className={`pointer-events-none absolute inset-y-0 z-20 w-[40%] flex flex-col items-center justify-center bg-white/10 ${
+                          seekFeedback.side === 'left'
+                            ? 'left-0 rounded-r-full'
+                            : 'right-0 rounded-l-full'
                         }`}
                       >
-                        <div className="bg-black/65 border border-white/15 rounded-full px-3.5 py-2 flex items-center gap-1.5">
+                        <div className="flex flex-col items-center gap-1 text-white">
                           {seekFeedback.side === 'left' ? (
-                            <RotateCcw className="w-4 h-4 text-white" />
+                            <RotateCcw className="w-6 h-6" />
                           ) : (
-                            <RotateCw className="w-4 h-4 text-white" />
+                            <RotateCw className="w-6 h-6" />
                           )}
-                          <span className="text-xs sm:text-sm font-mono font-bold text-white tabular-nums">
+                          <span className="text-xs font-medium tabular-nums">
                             {seekFeedback.side === 'left'
-                              ? `-${seekFeedback.amount}s`
-                              : `+${seekFeedback.amount}s`}
+                              ? `${seekFeedback.amount} seconds`
+                              : `${seekFeedback.amount} seconds`}
                           </span>
                         </div>
                       </div>
                     )}
 
-                    {/* Vertical Swipe Brightness / Volume OSD */}
+                    {/* Vertical Swipe Brightness / Volume Indicator */}
                     {verticalOsd && (
                       <div
-                        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 bg-black/75 border border-white/15 rounded-full px-2.5 py-3 flex flex-col items-center gap-2 ${
+                        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 bg-[#0f0f0f]/90 rounded-xl px-2.5 py-3 flex flex-col items-center gap-2 ${
                           verticalOsd.kind === 'brightness' ? 'left-3.5 sm:left-6' : 'right-3.5 sm:right-6'
                         }`}
                       >
                         {verticalOsd.kind === 'brightness' ? (
-                          <Sun className="w-4 h-4 text-amber-300 shrink-0" />
+                          <Sun className="w-4 h-4 text-white shrink-0" />
                         ) : verticalOsd.percent === 0 ? (
-                          <VolumeX className="w-4 h-4 text-rose-400 shrink-0" />
+                          <VolumeX className="w-4 h-4 text-white/75 shrink-0" />
                         ) : (
-                          <Volume2 className="w-4 h-4 text-sky-300 shrink-0" />
+                          <Volume2 className="w-4 h-4 text-white shrink-0" />
                         )}
-                        <div className="relative w-1.5 h-24 rounded-full bg-white/20 overflow-hidden">
+                        <div className="relative w-1 h-24 rounded-full bg-white/25 overflow-hidden">
                           <div
-                            className={`absolute inset-x-0 bottom-0 rounded-full ${
-                              verticalOsd.kind === 'brightness' ? 'bg-amber-400' : 'bg-sky-400'
-                            }`}
+                            className="absolute inset-x-0 bottom-0 rounded-full bg-white"
                             style={{
                               height: '100%',
                               transformOrigin: 'bottom center',
-                              transform: `scaleY(${Math.max(0.04, verticalOsd.percent / 100)})`,
-                              willChange: 'transform'
+                              transform: `scaleY(${Math.max(0.04, verticalOsd.percent / 100)})`
                             }}
                           />
                         </div>
-                        <span className="text-[10px] font-mono font-bold text-white/95 tabular-nums">
+                        <span className="text-[11px] font-medium text-white tabular-nums">
                           {verticalOsd.percent}%
                         </span>
                       </div>
                     )}
 
-                    {/* Clean Circular Buffering Spinner */}
+                    {/* Clean Buffering Spinner */}
                     {isBuffering && !videoError && (
                       <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-                        <div className="w-10 h-10 rounded-full border-[2.5px] border-white/25 border-t-white animate-spin" />
+                        <div className="w-11 h-11 rounded-full border-[3px] border-white/25 border-t-white animate-spin" />
                       </div>
                     )}
 
                     {/* Playback Error Recovery Card */}
                     {videoError && (
-                      <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
-                        <div className="bg-[#111520] border border-white/15 rounded-2xl px-6 py-5 flex flex-col items-center gap-4 max-w-xs text-center">
+                      <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4">
+                        <div className="bg-[#212121] rounded-xl px-6 py-5 flex flex-col items-center gap-4 max-w-xs text-center shadow-2xl">
                           <AlertCircle className="w-7 h-7 text-amber-400" />
-                          <p className="text-xs font-medium text-white/85 leading-relaxed">
+                          <p className="text-xs font-medium text-white/90 leading-relaxed">
                             Playback interrupted. Retry or switch stream source.
                           </p>
-                          <div className="flex items-center justify-center gap-2.5">
+                          <div className="flex items-center justify-center gap-2">
                             <button
                               type="button"
                               data-hud-control="true"
@@ -6114,9 +6124,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               }}
                               aria-label="Retry"
                               title="Retry"
-                              className="no-liquid w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition"
+                              className="no-liquid px-3.5 h-9 rounded-full bg-white text-[#0f0f0f] hover:bg-white/90 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                             >
-                              <RefreshCw className="w-4 h-4" />
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>Retry</span>
                             </button>
                             {isDriveVideo && extractedDriveFileId && (
                               <button
@@ -6128,7 +6139,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 }}
                                 aria-label="Play in Drive Player"
                                 title="Play in Drive Player"
-                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-sky-300 hover:text-white flex items-center justify-center cursor-pointer transition"
+                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
                               >
                                 <ExternalLink className="w-4 h-4" />
                               </button>
@@ -6153,7 +6164,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 }}
                                 aria-label="Connect Google Drive"
                                 title="Connect Google Drive"
-                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-emerald-300 hover:text-emerald-200 flex items-center justify-center cursor-pointer disabled:opacity-50 transition"
+                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
                               >
                                 <KeyRound className={`w-4 h-4 ${isDriveSigningIn ? 'animate-pulse' : ''}`} />
                               </button>
@@ -6165,7 +6176,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 onClick={handleStreamInVlc}
                                 aria-label="VLC"
                                 title="Open in VLC"
-                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-amber-300 hover:text-amber-200 flex items-center justify-center cursor-pointer transition"
+                                className="no-liquid w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
                               >
                                 <Tv className="w-4 h-4" />
                               </button>
@@ -6175,40 +6186,23 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       </div>
                     )}
 
-                    {/* Clean Center Controls (-10s • Play/Pause • +10s) */}
+                    {/* Clean Center YouTube Play/Pause Button */}
                     {!videoError && upNextCountdown === null && (
                       <div
                         data-hud-control="true"
                         onPointerDown={(e) => e.stopPropagation()}
-                        className={`absolute inset-0 z-20 flex items-center justify-center gap-6 sm:gap-9 pointer-events-none transition-opacity duration-200 ${
-                          controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
+                        className={`absolute inset-0 z-20 flex items-center justify-center pointer-events-none transition-opacity duration-150 ${
+                          (controlsVisible || !isPlaying) && !isBuffering ? 'opacity-100' : 'opacity-0'
                         }`}
                       >
                         <button
                           type="button"
-                          onClick={() => handleSeekBy(-10)}
-                          aria-label="Rewind 10 seconds"
-                          title="Rewind 10s"
-                          className={`no-liquid w-11 h-11 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-white flex flex-col items-center justify-center cursor-pointer active:scale-95 transition ${
-                            (controlsVisible || !isPlaying) && !isBuffering
-                              ? 'pointer-events-auto'
-                              : 'opacity-0 pointer-events-none'
-                          }`}
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                          <span className="text-[9px] font-mono font-bold leading-none mt-0.5 text-white/80">
-                            10
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
                           onClick={handleTogglePlay}
                           aria-label={isPlaying ? 'Pause' : 'Play'}
-                          className={`no-liquid w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/60 hover:bg-black/80 border border-white/25 text-white flex items-center justify-center cursor-pointer active:scale-95 transition ${
+                          className={`no-liquid w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition-colors ${
                             (controlsVisible || !isPlaying) && !isBuffering
                               ? 'pointer-events-auto'
-                              : 'opacity-0 pointer-events-none'
+                              : 'pointer-events-none'
                           }`}
                         >
                           {isPlaying ? (
@@ -6217,53 +6211,36 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" />
                           )}
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleSeekBy(10)}
-                          aria-label="Forward 10 seconds"
-                          title="Forward 10s"
-                          className={`no-liquid w-11 h-11 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-white flex flex-col items-center justify-center cursor-pointer active:scale-95 transition ${
-                            (controlsVisible || !isPlaying) && !isBuffering
-                              ? 'pointer-events-auto'
-                              : 'opacity-0 pointer-events-none'
-                          }`}
-                        >
-                          <RotateCw className="w-4 h-4" />
-                          <span className="text-[9px] font-mono font-bold leading-none mt-0.5 text-white/80">
-                            10
-                          </span>
-                        </button>
                       </div>
                     )}
 
-                    {/* Seamless Up Next Card */}
+                    {/* Simple Up Next Card */}
                     {!videoError && upNextCountdown !== null && nextLecture && (
                       <div
                         data-hud-control="true"
                         onPointerDown={(e) => e.stopPropagation()}
-                        className="absolute inset-0 z-30 flex items-center justify-center px-4 bg-black/65"
+                        className="absolute inset-0 z-30 flex items-center justify-center px-4 bg-black/75"
                       >
-                        <div className="bg-[#111520] border border-white/15 w-full max-w-sm rounded-2xl p-5 space-y-3.5">
-                          <span className="text-xs font-semibold text-sky-400">
-                            Up Next in {upNextCountdown}s
+                        <div className="bg-[#212121] w-full max-w-sm rounded-xl p-5 space-y-3.5 shadow-2xl">
+                          <span className="text-xs font-medium text-white/70">
+                            Up next in {upNextCountdown}s
                           </span>
-                          <p className="text-sm sm:text-base font-bold text-white line-clamp-2 leading-snug">
+                          <p className="text-sm sm:text-base font-semibold text-white line-clamp-2 leading-snug">
                             {nextLecture.title}
                           </p>
                           <div className="flex items-center gap-2.5 pt-1">
                             <button
                               type="button"
                               onClick={handleTransitionToNextLecture}
-                              className="no-liquid flex-1 py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 font-bold text-xs sm:text-sm text-slate-950 flex items-center justify-center gap-1.5 cursor-pointer transition"
+                              className="no-liquid flex-1 py-2 px-4 rounded-full bg-white hover:bg-white/90 font-semibold text-xs sm:text-sm text-[#0f0f0f] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                             >
                               <SkipForward className="w-4 h-4" />
-                              <span>Play Now</span>
+                              <span>Play now</span>
                             </button>
                             <button
                               type="button"
                               onClick={cancelUpNextCountdown}
-                              className="no-liquid py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 font-semibold text-xs sm:text-sm text-white/90 cursor-pointer transition"
+                              className="no-liquid py-2 px-4 rounded-full bg-white/10 hover:bg-white/20 font-medium text-xs sm:text-sm text-white cursor-pointer transition-colors"
                             >
                               Cancel
                             </button>
@@ -6272,24 +6249,24 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       </div>
                     )}
 
-                    {/* Clean Bottom Contrast Scrim */}
+                    {/* Clean Bottom YouTube Gradient Scrim */}
                     <div
-                      className={`video-player-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-28 z-20 transition-opacity duration-200 ${
+                      className={`video-player-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-24 z-20 transition-opacity duration-150 ${
                         controlsVisible || isScrubbing || !isPlaying ? 'opacity-100' : 'opacity-0'
                       }`}
                     />
 
-                    {/* Clean Edge-to-Edge Cinema Bottom Control Bar */}
+                    {/* Clean Minimal YouTube Bottom Bar */}
                     <div
                       data-hud-control="true"
                       onPointerDown={(e) => e.stopPropagation()}
-                      className={`absolute bottom-0 inset-x-0 z-30 px-3 sm:px-5 pb-2.5 sm:pb-3.5 pt-2 space-y-1 transition-opacity duration-200 ${
+                      className={`absolute bottom-0 inset-x-0 z-30 px-2.5 sm:px-4 pb-1.5 sm:pb-2.5 pt-2 transition-opacity duration-150 ${
                         controlsVisible || isScrubbing || !isPlaying
                           ? 'opacity-100 pointer-events-auto'
                           : 'opacity-0 pointer-events-none'
                       }`}
                     >
-                      {/* Clean Full-Width Scrubber Bar */}
+                      {/* YouTube Red Progress Scrubber */}
                       {(() => {
                         const activePreviewTime = isScrubbing ? scrubPreviewTime : hoverScrubTime;
                         const scrubDur =
@@ -6302,7 +6279,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           <div
                             ref={scrubberTrackRef}
                             role="slider"
-                            aria-label="Timeline"
+                            aria-label="Seek video timeline"
                             aria-valuemin={0}
                             aria-valuemax={Math.round(scrubDur || 0)}
                             aria-valuenow={Math.round(effectiveTime || 0)}
@@ -6312,11 +6289,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             onPointerCancel={handleScrubberPointerCancel}
                             onPointerLeave={() => setHoverScrubTime(null)}
                             style={{ touchAction: 'none' }}
-                            className="relative w-full h-6 flex items-center cursor-pointer group select-none"
+                            className="relative w-full h-5 flex items-center cursor-pointer group select-none"
                           >
                             {activePreviewTime !== null && scrubDur > 0 && (
                               <span
-                                className="pointer-events-none absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded bg-black/85 border border-white/15 text-[11px] font-mono font-semibold text-white tabular-nums whitespace-nowrap"
+                                className="pointer-events-none absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded bg-[#0f0f0f] text-[11px] font-medium text-white tabular-nums whitespace-nowrap"
                                 style={{
                                   left: `${Math.max(
                                     5,
@@ -6329,30 +6306,29 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             )}
 
                             <div
-                              className={`relative w-full rounded-full bg-white/25 overflow-hidden transition-[height] duration-150 ${
-                                isActiveTrack ? 'h-1.5' : 'h-1 group-hover:h-1.5'
+                              className={`relative w-full bg-white/25 overflow-hidden transition-[height] duration-100 ${
+                                isActiveTrack ? 'h-[5px]' : 'h-[3px] group-hover:h-[5px]'
                               }`}
                             >
                               <div
-                                className="absolute inset-0 bg-white/35"
+                                className="absolute inset-0 bg-white/45"
                                 style={{
                                   transformOrigin: 'left center',
-                                  transform: `scaleX(${Math.max(0, Math.min(1, bufferedPct / 100))})`,
-                                  willChange: 'transform'
+                                  transform: `scaleX(${Math.max(0, Math.min(1, bufferedPct / 100))})`
                                 }}
                               />
                               <div
-                                className="absolute inset-y-0 left-0 rounded-full bg-sky-400"
+                                className="absolute inset-y-0 left-0 bg-[#ff0000]"
                                 style={{ width: `${clampedProgress}%` }}
                               />
                             </div>
 
                             <div
                               aria-hidden="true"
-                              className={`pointer-events-none absolute top-1/2 rounded-full bg-white shadow transition-transform duration-150 ${
+                              className={`pointer-events-none absolute top-1/2 rounded-full bg-[#ff0000] transition-transform duration-100 ${
                                 isActiveTrack
                                   ? 'w-3.5 h-3.5 scale-100'
-                                  : 'w-3 h-3 scale-0 group-hover:scale-100'
+                                  : 'w-3.5 h-3.5 scale-0 group-hover:scale-100'
                               }`}
                               style={{
                                 left: `${clampedProgress}%`,
@@ -6363,29 +6339,41 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                         );
                       })()}
 
-                      {/* Clean Action Controls Row */}
-                      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-                        {/* Left Group: Play/Pause, ±10s, Next, Volume, Time */}
-                        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                      {/* Simple Flat Control Row */}
+                      <div className="flex items-center justify-between gap-1 sm:gap-2">
+                        {/* Left Controls: Play, Next, ±10s, Volume, Time */}
+                        <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
                           <button
                             type="button"
                             onClick={handleTogglePlay}
                             aria-label={isPlaying ? 'Pause' : 'Play'}
-                            className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                            className="no-liquid w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                           >
                             {isPlaying ? (
-                              <Pause className="w-4 h-4 fill-current" />
+                              <Pause className="w-[18px] h-[18px] fill-current" />
                             ) : (
-                              <Play className="w-4 h-4 fill-current ml-0.5" />
+                              <Play className="w-[18px] h-[18px] fill-current ml-0.5" />
                             )}
                           </button>
+
+                          {nextLecture && (
+                            <button
+                              type="button"
+                              onClick={handleTransitionToNextLecture}
+                              aria-label={`Next: ${nextLecture.title}`}
+                              title={`Next: ${nextLecture.title}`}
+                              className="no-liquid w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                            >
+                              <SkipForward className="w-[18px] h-[18px]" />
+                            </button>
+                          )}
 
                           <button
                             type="button"
                             onClick={() => handleSeekBy(-10)}
                             aria-label="Rewind 10 seconds"
                             title="Rewind 10s"
-                            className="no-liquid hidden min-[380px]:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white items-center justify-center cursor-pointer shrink-0 transition"
+                            className="no-liquid w-8 h-9 rounded-full hover:bg-white/10 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                           >
                             <RotateCcw className="w-4 h-4" />
                           </button>
@@ -6395,35 +6383,22 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             onClick={() => handleSeekBy(10)}
                             aria-label="Forward 10 seconds"
                             title="Forward 10s"
-                            className="no-liquid hidden min-[380px]:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white items-center justify-center cursor-pointer shrink-0 transition"
+                            className="no-liquid w-8 h-9 rounded-full hover:bg-white/10 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                           >
                             <RotateCw className="w-4 h-4" />
                           </button>
 
-                          {nextLecture && (
-                            <button
-                              type="button"
-                              onClick={handleTransitionToNextLecture}
-                              aria-label={`Next lecture: ${nextLecture.title}`}
-                              title={`Next: ${nextLecture.title}`}
-                              className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
-                            >
-                              <SkipForward className="w-4 h-4" />
-                            </button>
-                          )}
-
-                          {/* Mute + Clean Volume Slider */}
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               onClick={handleToggleMute}
                               aria-label={isMuted ? 'Unmute' : 'Mute'}
-                              className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                              className="no-liquid w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                             >
                               {isMuted || volume === 0 ? (
-                                <VolumeX className="w-4 h-4 text-rose-400" />
+                                <VolumeX className="w-[18px] h-[18px]" />
                               ) : (
-                                <Volume2 className="w-4 h-4" />
+                                <Volume2 className="w-[18px] h-[18px]" />
                               )}
                             </button>
 
@@ -6440,20 +6415,19 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               onPointerCancel={handleVolumePointerEnd}
                               onLostPointerCapture={handleVolumePointerEnd}
                               style={{ touchAction: 'none' }}
-                              className="hidden sm:flex relative w-16 h-6 items-center cursor-pointer select-none group"
+                              className="hidden sm:flex relative w-16 h-6 items-center cursor-pointer select-none"
                             >
-                              <div className="relative w-full h-1 rounded-full bg-white/25 overflow-hidden">
+                              <div className="relative w-full h-[3px] rounded-full bg-white/30 overflow-hidden">
                                 <div
                                   className="absolute inset-0 bg-white"
                                   style={{
                                     transformOrigin: 'left center',
-                                    transform: `scaleX(${isMuted ? 0 : volume})`,
-                                    willChange: 'transform'
+                                    transform: `scaleX(${isMuted ? 0 : volume})`
                                   }}
                                 />
                               </div>
                               <div
-                                className="pointer-events-none absolute top-1/2 w-2.5 h-2.5 rounded-full bg-white shadow"
+                                className="pointer-events-none absolute top-1/2 w-2.5 h-2.5 rounded-full bg-white"
                                 style={{
                                   left: `${(isMuted ? 0 : volume) * 100}%`,
                                   transform: 'translate3d(-50%, -50%, 0)'
@@ -6462,33 +6436,33 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             </div>
                           </div>
 
-                          <span className="pl-1 text-[11px] sm:text-xs font-mono text-white/90 tabular-nums whitespace-nowrap">
+                          <span className="pl-1 text-xs font-normal text-white tabular-nums whitespace-nowrap">
                             {formatTime(effectiveTime)}
-                            <span className="text-white/45 mx-1">/</span>
-                            <span className="text-white/70">{formatTime(effectiveTotalDuration)}</span>
+                            <span className="text-white/55 mx-1">/</span>
+                            <span className="text-white/80">{formatTime(effectiveTotalDuration)}</span>
                           </span>
                         </div>
 
-                        {/* Right Group: Quality, Speed, PiP, Fullscreen */}
+                        {/* Right Controls: Speed, Quality, PiP, Fullscreen */}
                         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                           {canSelectQuality && (
                             <div className="relative">
                               {showQualityMenu && (
-                                <div className="absolute bottom-11 right-0 z-40 flex flex-col gap-0.5 p-1.5 min-w-[96px] rounded-xl bg-[#111520]/95 border border-white/15 shadow-xl">
+                                <div className="absolute bottom-11 right-0 z-40 flex flex-col py-1.5 min-w-[104px] rounded-xl bg-[#212121] shadow-2xl">
                                   {VIDEO_QUALITIES.map((q) => (
                                     <button
                                       key={q}
                                       type="button"
                                       onClick={() => handleSelectQuality(q)}
-                                      className={`no-liquid px-2.5 py-1.5 rounded-lg text-[11px] font-mono tabular-nums flex items-center justify-between gap-2 cursor-pointer transition ${
+                                      className={`no-liquid px-3 py-1.5 text-xs tabular-nums flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                                         videoQuality === q
-                                          ? 'bg-sky-500/20 text-sky-300 font-bold'
-                                          : 'text-white/80 hover:bg-white/10 hover:text-white'
+                                          ? 'text-white font-semibold bg-white/10'
+                                          : 'text-white/85 hover:bg-white/10 hover:text-white'
                                       }`}
                                     >
                                       <span>{VIDEO_QUALITY_LABELS[q]}</span>
                                       {videoQuality === q && (
-                                        <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                        <Check className="w-3.5 h-3.5 text-white shrink-0" />
                                       )}
                                     </button>
                                   ))}
@@ -6502,14 +6476,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                   scheduleHideControls();
                                 }}
                                 aria-label="Video Quality"
-                                className={`no-liquid h-8 sm:h-9 px-2 rounded-lg hover:bg-white/15 flex items-center gap-1 cursor-pointer transition ${
-                                  videoQuality !== 'auto'
-                                    ? 'text-sky-300 font-bold'
-                                    : 'text-white/90 hover:text-white'
-                                }`}
+                                title="Quality"
+                                className="no-liquid h-9 px-2 rounded-lg hover:bg-white/10 text-white flex items-center gap-1 cursor-pointer transition-colors"
                               >
-                                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                                <span className="text-[11px] font-mono font-semibold tabular-nums hidden sm:inline">
+                                <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                                <span className="text-xs font-medium tabular-nums hidden sm:inline">
                                   {VIDEO_QUALITY_LABELS[videoQuality]}
                                 </span>
                               </button>
@@ -6518,21 +6489,21 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
                           <div className="relative">
                             {showSpeedMenu && (
-                              <div className="absolute bottom-11 right-0 z-40 flex flex-col gap-0.5 p-1.5 min-w-[84px] rounded-xl bg-[#111520]/95 border border-white/15 shadow-xl">
+                              <div className="absolute bottom-11 right-0 z-40 flex flex-col py-1.5 min-w-[92px] rounded-xl bg-[#212121] shadow-2xl">
                                 {PLAYBACK_RATES.map((rate) => (
                                   <button
                                     key={rate}
                                     type="button"
                                     onClick={() => handleSelectRate(rate)}
-                                    className={`no-liquid px-2.5 py-1.5 rounded-lg text-[11px] font-mono tabular-nums flex items-center justify-between gap-2 cursor-pointer transition ${
+                                    className={`no-liquid px-3 py-1.5 text-xs tabular-nums flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                                       playbackRate === rate
-                                        ? 'bg-sky-500/20 text-sky-300 font-bold'
-                                        : 'text-white/80 hover:bg-white/10 hover:text-white'
+                                        ? 'text-white font-semibold bg-white/10'
+                                        : 'text-white/85 hover:bg-white/10 hover:text-white'
                                     }`}
                                   >
-                                    <span>{rate}x</span>
+                                    <span>{rate === 1 ? 'Normal' : `${rate}x`}</span>
                                     {playbackRate === rate && (
-                                      <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                      <Check className="w-3.5 h-3.5 text-white shrink-0" />
                                     )}
                                   </button>
                                 ))}
@@ -6546,14 +6517,11 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                                 scheduleHideControls();
                               }}
                               aria-label="Playback Speed"
-                              className={`no-liquid h-8 sm:h-9 px-2 rounded-lg hover:bg-white/15 flex items-center gap-1 cursor-pointer transition ${
-                                playbackRate !== 1
-                                  ? 'text-sky-300 font-bold'
-                                  : 'text-white/90 hover:text-white'
-                              }`}
+                              title="Playback speed"
+                              className="no-liquid h-9 px-2 rounded-lg hover:bg-white/10 text-white flex items-center gap-1 cursor-pointer transition-colors"
                             >
-                              <Gauge className="w-3.5 h-3.5 shrink-0" />
-                              <span className="text-[11px] font-mono font-semibold tabular-nums">
+                              <Gauge className="w-4 h-4 shrink-0" />
+                              <span className="text-xs font-medium tabular-nums">
                                 {playbackRate}x
                               </span>
                             </button>
@@ -6564,9 +6532,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                               type="button"
                               onClick={handleTogglePiP}
                               aria-label="Picture in Picture"
-                              className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                              title="Picture in Picture"
+                              className="no-liquid w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                             >
-                              <PictureInPicture2 className="w-4 h-4" />
+                              <PictureInPicture2 className="w-[18px] h-[18px]" />
                             </button>
                           )}
 
@@ -6574,12 +6543,13 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                             type="button"
                             onClick={handleToggleFullscreen}
                             aria-label="Fullscreen"
-                            className="no-liquid w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+                            title="Fullscreen"
+                            className="no-liquid w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                           >
                             {isFullscreen || isRotatedLandscape ? (
-                              <Minimize className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                              <Minimize className="w-[18px] h-[18px]" />
                             ) : (
-                              <Maximize className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                              <Maximize className="w-[18px] h-[18px]" />
                             )}
                           </button>
                         </div>

@@ -187,16 +187,16 @@ export const InstagramLiveFollowersCard: React.FC = () => {
               </a>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 min-w-0">
-                  <span className="shrink-0 text-slate-700">Instagram</span>
-                  <span className="text-slate-300" aria-hidden="true">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 min-w-0">
+                  <span className="shrink-0 text-slate-700 dark:text-slate-200">Instagram</span>
+                  <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
                     ·
                   </span>
                   <a
                     href={igProfileUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-slate-900 truncate transition-colors"
+                    className="hover:text-slate-900 dark:hover:text-white truncate transition-colors"
                   >
                     {INSTAGRAM_HANDLE}
                   </a>
@@ -204,25 +204,25 @@ export const InstagramLiveFollowersCard: React.FC = () => {
 
                 <div className="mt-0.5 flex items-baseline gap-1.5 min-w-0">
                   {igLoading ? (
-                    <span className="text-xs sm:text-sm font-medium text-slate-400">
+                    <span className="text-xs sm:text-sm font-medium text-slate-400 dark:text-slate-400">
                       Loading followers…
                     </span>
                   ) : igFollowersText !== null ? (
                     <>
-                      <span className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tabular-nums leading-none">
+                      <span className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums leading-none">
                         {igFollowersText}
                       </span>
-                      <span className="text-xs sm:text-sm font-semibold text-slate-700 whitespace-nowrap">
+                      <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {igFollowersCount === 1 ? 'Follower' : 'Followers'}
                       </span>
                       {igPostsCount !== null && (
-                        <span className="hidden min-[400px]:inline text-xs font-medium text-slate-400 tabular-nums whitespace-nowrap">
+                        <span className="hidden min-[400px]:inline text-xs font-medium text-slate-400 dark:text-slate-400 tabular-nums whitespace-nowrap">
                           · {igPostsCount} {igPostsCount === 1 ? 'Post' : 'Posts'}
                         </span>
                       )}
                     </>
                   ) : (
-                    <span className="text-xs sm:text-sm font-medium text-slate-500">
+                    <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
                       {INSTAGRAM_HANDLE}
                     </span>
                   )}
@@ -238,7 +238,7 @@ export const InstagramLiveFollowersCard: React.FC = () => {
                 playSound('click', soundEnabled);
                 triggerHaptic('light', hapticsEnabled);
               }}
-              className="no-liquid inline-flex items-center justify-center gap-1.5 h-10 px-3.5 sm:px-4 rounded-[13px] bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.45)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+              className="no-liquid inline-flex items-center justify-center gap-1.5 h-10 px-3.5 sm:px-4 rounded-[13px] bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.45)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white focus-visible:ring-offset-2"
             >
               <span>Follow</span>
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
@@ -261,16 +261,16 @@ export const InstagramLiveFollowersCard: React.FC = () => {
               </a>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 min-w-0">
-                  <span className="shrink-0 text-slate-700">Telegram</span>
-                  <span className="text-slate-300" aria-hidden="true">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 min-w-0">
+                  <span className="shrink-0 text-slate-700 dark:text-slate-200">Telegram</span>
+                  <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
                     ·
                   </span>
                   <a
                     href={tgInviteUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-slate-900 truncate transition-colors"
+                    className="hover:text-slate-900 dark:hover:text-white truncate transition-colors"
                   >
                     {tgTitle}
                   </a>
@@ -278,25 +278,25 @@ export const InstagramLiveFollowersCard: React.FC = () => {
 
                 <div className="mt-0.5 flex items-baseline gap-1.5 min-w-0">
                   {tgLoading ? (
-                    <span className="text-xs sm:text-sm font-medium text-slate-400">
+                    <span className="text-xs sm:text-sm font-medium text-slate-400 dark:text-slate-400">
                       Loading subscribers…
                     </span>
                   ) : tgSubscribersText !== null ? (
                     <>
-                      <span className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tabular-nums leading-none">
+                      <span className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums leading-none">
                         {tgSubscribersText}
                       </span>
-                      <span className="text-xs sm:text-sm font-semibold text-slate-700 whitespace-nowrap">
+                      <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {tgUnitLabel}
                       </span>
                       {tgOnlineCount !== null && tgOnlineCount > 0 && (
-                        <span className="hidden min-[400px]:inline text-xs font-medium text-slate-400 tabular-nums whitespace-nowrap">
+                        <span className="hidden min-[400px]:inline text-xs font-medium text-slate-400 dark:text-slate-400 tabular-nums whitespace-nowrap">
                           · {tgOnlineCount.toLocaleString('en-US')} online
                         </span>
                       )}
                     </>
                   ) : (
-                    <span className="text-xs sm:text-sm font-medium text-slate-500">
+                    <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
                       Official Channel
                     </span>
                   )}

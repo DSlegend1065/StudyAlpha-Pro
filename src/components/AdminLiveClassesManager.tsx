@@ -15,8 +15,10 @@ import {
   ShieldCheck,
   BookOpen,
   Send,
-  Check
+  Check,
+  Crop
 } from 'lucide-react';
+import { AdminImageCropperModal } from './AdminImageCropperModal';
 import { LiveClass, LiveNotificationPayload, Subject } from '../types';
 import {
   subscribeToLiveClasses,
@@ -80,6 +82,7 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
   const [startImmediately, setStartImmediately] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const customImageFileRef = useRef<HTMLInputElement>(null);
+  const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
 
   const [classroomCourses, setClassroomCourses] = useState<ClassroomCourse[]>([]);
   const [isLoadingCourses, setIsLoadingCourses] = useState(false);
@@ -205,12 +208,10 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
 
     const reader = new FileReader();
     reader.onload = () => {
-      const result = reader.result as string;
-      setCustomImageUrl(result);
-      setSelectedPresetAvatar(null);
-      showToast('Class picture updated.', 'success');
-      playSound('success', soundEnabled);
-      triggerHaptic('light', hapticsEnabled);
+      const result = String(reader.result || '');
+      if (result) {
+        setCropImageSrc(result);
+      }
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -664,14 +665,25 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
                     <AdminCustomAvatar variant={selectedPresetAvatar} size="sm" />
                   ) : (
                     customImageUrl && (
-                      <img
-                        src={customImageUrl}
-                        alt="Class cover preview"
-                        className="w-11 h-11 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = '/marathon-cover.jpg';
-                        }}
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <img
+                          src={customImageUrl}
+                          alt="Class cover preview"
+                          className="w-11 h-11 rounded-[12px] object-cover border border-black/10 dark:border-white/15 shrink-0"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = '/marathon-cover.jpg';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setCropImageSrc(customImageUrl)}
+                          title="Crop class DP"
+                          className="no-liquid h-9 px-2.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 border border-sky-500/25 text-sky-600 dark:text-sky-400 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Crop className="w-3.5 h-3.5" />
+                          <span>Crop</span>
+                        </button>
+                      </div>
                     )
                   )}
                 </div>
@@ -991,6 +1003,22 @@ export const AdminLiveClassesManager: React.FC<AdminLiveClassesManagerProps> = (
           </div>
         </form>
       </div>
+
+      <AdminImageCropperModal
+        isOpen={Boolean(cropImageSrc)}
+        imageSrc={cropImageSrc || ''}
+        title="Crop Class Profile Picture"
+        defaultAspect="1:1"
+        onCancel={() => setCropImageSrc(null)}
+        onApply={(croppedDataUrl) => {
+          setCustomImageUrl(croppedDataUrl);
+          setSelectedPresetAvatar(null);
+          setCropImageSrc(null);
+          showToast('Cropped class picture ready.', 'success');
+          playSound('success', soundEnabled);
+          triggerHaptic('light', hapticsEnabled);
+        }}
+      />
     </div>
   );
 };

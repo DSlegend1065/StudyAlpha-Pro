@@ -12,7 +12,13 @@ import {
 import { useStudy } from '../context/StudyContext';
 import {
   getGoogleDriveThumbnail,
-  extractGoogleDriveId
+  extractGoogleDriveId,
+  sanitizeInputUrl,
+  resolveMediaUrl,
+  isWebLinkResource,
+  isDirectVideoFileUrl,
+  isDirectImageFileUrl,
+  extractYouTubeId
 } from '../utils/driveUtils';
 import {
   uploadFileToCloudFirestore,
@@ -173,13 +179,23 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
   const handleUrlInputChange = (url: string) => {
     setResourceUrlInput(url);
-    const trimmed = url.trim();
+    const sanitized = sanitizeInputUrl(url);
+    const trimmed = sanitized || url.trim();
     const driveId = extractGoogleDriveId(trimmed);
     const driveThumb = getGoogleDriveThumbnail(trimmed, 'w800');
     if (driveId && driveThumb) {
       setRecognizedThumbnail(driveThumb);
       setRecognitionStatus('Preview thumbnail ready.');
       playSound('pop', soundEnabled);
+    } else if (sanitized) {
+      const resolved = resolveMediaUrl(sanitized);
+      if (resolved.providerLabel && resolved.type !== 'external') {
+        setRecognitionStatus(`Detected ${resolved.providerLabel} link.`);
+      } else if (resolved.type === 'external') {
+        setRecognitionStatus(`Detected ${resolved.providerLabel || 'Web Link'} — ready to add.`);
+      } else {
+        setRecognitionStatus('');
+      }
     } else {
       setRecognitionStatus('');
     }
@@ -211,9 +227,12 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       return;
     }
 
-    if (uploadMode === 'link' && !resourceUrlInput.trim()) {
-      showToast('Please enter a valid video, document, or photo URL', 'error');
-      return;
+    if (uploadMode === 'link') {
+      const sanitizedUrl = sanitizeInputUrl(resourceUrlInput);
+      if (!sanitizedUrl) {
+        showToast('Please enter a valid Quiz, Web, Video, Drive, PDF, or Image link', 'error');
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -222,15 +241,36 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
     playSound('click', soundEnabled);
 
     try {
-      let finalDriveUrl = resourceUrlInput.trim();
+      let finalDriveUrl = sanitizeInputUrl(resourceUrlInput) || resourceUrlInput.trim();
       let finalSubFolder = subFolderId;
       let finalSize = customSize.trim();
-      let detectedType: 'video' | 'photo' | 'pdf' =
-        finalSubFolder === 'photos'
-          ? 'photo'
-          : finalSubFolder === 'lecture'
-          ? 'video'
-          : 'pdf';
+      const resolvedLink = uploadMode === 'link' ? resolveMediaUrl(finalDriveUrl) : null;
+      const isLinkPhoto =
+        uploadMode === 'link' &&
+        (finalSubFolder === 'photos' || isDirectImageFileUrl(finalDriveUrl));
+      const isLinkVideo =
+        uploadMode === 'link' &&
+        !isLinkPhoto &&
+        (Boolean(extractYouTubeId(finalDriveUrl)) ||
+          isDirectVideoFileUrl(finalDriveUrl) ||
+          resolvedLink?.type === 'hls' ||
+          resolvedLink?.type === 'video' ||
+          (finalSubFolder === 'lecture' &&
+            resolvedLink?.type !== 'document' &&
+            !isWebLinkResource(finalDriveUrl)));
+      const isLinkWeb =
+        uploadMode === 'link' &&
+        !isLinkPhoto &&
+        !isLinkVideo &&
+        isWebLinkResource(finalDriveUrl);
+
+      let detectedType: 'video' | 'photo' | 'pdf' | 'link' = isLinkPhoto
+        ? 'photo'
+        : isLinkVideo
+        ? 'video'
+        : isLinkWeb || finalSubFolder === 'online_mcq'
+        ? 'link'
+        : 'pdf';
 
       if (uploadMode === 'file' && selectedFile) {
         const uploaded = await uploadFileToCloudFirestore(selectedFile, (pct, msg) => {
@@ -249,7 +289,15 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
       const sizeString =
         finalSize ||
-        (detectedType === 'photo' ? 'Photo' : detectedType === 'video' ? 'HD Video' : 'PDF');
+        (detectedType === 'photo'
+          ? 'Photo'
+          : detectedType === 'video'
+          ? resolvedLink?.type === 'youtube'
+            ? 'YouTube Video'
+            : 'HD Video'
+          : detectedType === 'link'
+          ? resolvedLink?.providerLabel || 'MCQ Link'
+          : 'PDF');
 
       const dup = findDuplicateMatch(
         {
@@ -312,8 +360,8 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
         className="fixed inset-0 pointer-events-none animate-backdropFade"
         style={{
           backgroundColor: 'rgba(6, 13, 28, 0.72)',
-          backdropFilter: 'blur(10px) saturate(135%)',
-          WebkitBackdropFilter: 'blur(10px) saturate(135%)'
+          WebkitBackdropFilter: 'blur(10px) saturate(135%)',
+          backdropFilter: 'blur(10px) saturate(135%)'
         }}
       />
       <div
@@ -408,14 +456,14 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-black text-slate-300 uppercase tracking-wider">
-                  Resource URL (Video, PDF, or Image Link)
+                  Resource URL (Quiz, Form, Web Link, Drive, Video, PDF, or Image)
                 </label>
                 <input
-                  type="url"
+                  type="text"
                   required
                   value={resourceUrlInput}
                   onChange={(e) => handleUrlInputChange(e.target.value)}
-                  placeholder="Paste video, PDF, or image URL"
+                  placeholder="Paste any link: Google Forms, Quizizz, Kahoot, Wordwall, Drive, YouTube, PDF, or embed code"
                   className="w-full rounded-xl border bg-slate-950/80 px-4 py-3 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none font-mono border-sky-500/35 focus:border-sky-400"
                 />
               </div>
@@ -478,7 +526,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
                   <>
                     <option value="notes">Notes</option>
                     <option value="dpp">DPP</option>
-                    <option value="test">Test</option>
+                    <option value="online_mcq">Online MCQ</option>
                     <option value="lecture">Resources</option>
                   </>
                 )}

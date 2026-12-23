@@ -24,11 +24,6 @@
             root.classList.add('varom-ui-active');
             root.style.colorScheme = 'light';
           }
-          var cores = navigator.hardwareConcurrency || 4;
-          var mem = navigator.deviceMemory || 4;
-          if (cores <= 2 || mem <= 2) {
-            root.classList.add('low-end-device');
-          }
           if ('caches' in window) {
             caches.keys().then(function (keys) {
               keys.forEach(function (k) {

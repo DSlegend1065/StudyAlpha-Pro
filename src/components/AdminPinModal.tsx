@@ -6,6 +6,7 @@ import { useModalScrollLock } from '../utils/useModalScrollLock';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { verifyAdminPortalPassword } from '../services/adminPasswordService';
 import { useStudy } from '../context/StudyContext';
+import { useMotionBlur } from '../context/MotionBlurContext';
 
 interface AdminPinModalProps {
   isOpen: boolean;
@@ -14,6 +15,10 @@ interface AdminPinModalProps {
   soundEnabled?: boolean;
   hapticsEnabled?: boolean;
   showToast?: (msg: string, type?: 'info' | 'success' | 'error' | 'theme') => void;
+  title?: string;
+  subtitle?: string;
+  verifyOnly?: boolean;
+  unlockLabel?: string;
 }
 
 export const AdminPinModal: React.FC<AdminPinModalProps> = ({
@@ -22,9 +27,14 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
   onSuccess,
   soundEnabled = true,
   hapticsEnabled = true,
-  showToast = () => {}
+  showToast = () => {},
+  title = 'Admin Keycode',
+  subtitle = 'Enter admin password to open portal',
+  verifyOnly = false,
+  unlockLabel = 'Unlock'
 }) => {
   const { uiMode } = useStudy();
+  const { isLowEndDevice } = useMotionBlur();
   const isOldUi = uiMode === 'old';
   const isSudharshanUi = uiMode === 'sudharshan';
   const isDarkSurface = isOldUi || isSudharshanUi;
@@ -34,6 +44,13 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
   const [error, setError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setPin('');
+    setError(false);
+    setErrorMessage('');
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -54,7 +71,9 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
     setErrorMessage('');
 
     try {
-      const res = await verifyAdminPortalPassword(pin);
+      const res = await verifyAdminPortalPassword(pin, {
+        storeAdminToken: !verifyOnly
+      });
       if (res.success) {
         playSound('success', soundEnabled);
         triggerHaptic('heavy', hapticsEnabled);
@@ -100,7 +119,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
           }}
           className={`fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none ${
             isOldUi
-              ? 'old-ui-active'
+              ? 'old-ui-active dark'
               : isSudharshanUi
               ? 'sudharshan-ui-active dark'
               : 'varom-ui-active'
@@ -117,10 +136,10 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
 
           {/* Solid Liquid Glass Admin Keycode Modal Box */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(14px)' }}
-            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(10px)' }}
-            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+            initial={isLowEndDevice ? { opacity: 0, scale: 0.96, y: 10 } : { opacity: 0, scale: 0.94, y: 14, filter: 'blur(14px)' }}
+            animate={isLowEndDevice ? { opacity: 1, scale: 1, y: 0 } : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={isLowEndDevice ? { opacity: 0, scale: 0.97, y: 8 } : { opacity: 0, scale: 0.96, y: 10, filter: 'blur(10px)' }}
+            transition={{ duration: isLowEndDevice ? 0.16 : 0.26, ease: [0.22, 1, 0.36, 1] }}
             data-modal-card="true"
             role="dialog"
             aria-modal="true"
@@ -151,7 +170,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
               <div
                 className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 shadow-md ${
                   isOldUi
-                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
                     : isSudharshanUi
                     ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
                     : 'bg-sky-500/12 border-sky-400/35 text-sky-600'
@@ -166,14 +185,14 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
                     isDarkSurface ? 'text-white' : 'text-slate-900'
                   }`}
                 >
-                  Admin Keycode
+                  {title}
                 </h2>
                 <p
                   className={`text-xs font-medium mt-0.5 ${
-                    isDarkSurface ? 'text-zinc-400' : 'text-slate-600'
+                    isDarkSurface ? 'text-slate-400' : 'text-slate-600'
                   }`}
                 >
-                  Enter admin password to open portal
+                  {subtitle}
                 </p>
               </div>
             </div>
@@ -183,7 +202,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
                 <label
                   htmlFor="admin-keycode-input"
                   className={`block text-[11px] font-bold uppercase tracking-wider ${
-                    isDarkSurface ? 'text-zinc-400' : 'text-slate-600'
+                    isDarkSurface ? 'text-slate-400' : 'text-slate-600'
                   }`}
                 >
                   Admin Password / Keycode
@@ -191,7 +210,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
                 <div className="relative">
                   <Lock
                     className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none ${
-                      isDarkSurface ? 'text-zinc-400' : 'text-slate-500'
+                      isDarkSurface ? 'text-slate-400' : 'text-slate-500'
                     }`}
                   />
                   <input
@@ -243,15 +262,13 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
                   type="submit"
                   disabled={isLoading}
                   className={`no-liquid px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wide transition-all buttery-click-press flex items-center gap-2 cursor-pointer disabled:opacity-60 ${
-                    isOldUi
-                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-lg shadow-emerald-500/25'
-                      : isSudharshanUi
+                    isSudharshanUi
                       ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/25'
                       : 'bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-105 text-white shadow-lg shadow-sky-500/25'
                   }`}
                 >
                   {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Unlock</span>
+                  <span>{unlockLabel}</span>
                 </button>
               </div>
             </form>

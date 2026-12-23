@@ -211,11 +211,7 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
           height: `${targetH}px`,
           contain: 'layout style paint'
         }}
-        className={
-          isOldUi
-            ? 'relative mx-auto flex items-center justify-center bg-white rounded-md shadow-[0_10px_30px_rgba(0,0,0,0.5)] border border-white/10 overflow-hidden select-none'
-            : 'relative mx-auto flex items-center justify-center bg-white rounded-md shadow-[0_6px_22px_rgba(0,0,0,0.4)] overflow-hidden select-none'
-        }
+        className="relative mx-auto flex items-center justify-center bg-white rounded-md shadow-[0_6px_22px_rgba(0,0,0,0.4)] overflow-hidden select-none"
       >
         <canvas
           ref={setCanvasRef}
@@ -1370,27 +1366,17 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
             <form
               onSubmit={handlePasswordSubmit}
               data-pdf-hud="true"
-              className={
-                isOldUi
-                  ? 'w-full max-w-sm rounded-2xl bg-[#090E16] border border-blue-900/60 p-5 space-y-4'
-                  : 'liquid-glass-modal w-full max-w-sm rounded-2xl p-5 border border-white/15 space-y-4 shadow-2xl'
-              }
+              className="liquid-glass-modal w-full max-w-sm rounded-2xl p-5 border border-white/15 space-y-4 shadow-2xl"
             >
               <div className="flex items-center gap-2.5">
-                <div
-                  className={
-                    isOldUi
-                      ? 'w-9 h-9 rounded-xl bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center shrink-0'
-                      : 'w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0'
-                  }
-                >
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
                   <Lock className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-white">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                     Protected PDF Document
                   </h3>
-                  <p className="text-[11px] truncate text-slate-400">
+                  <p className="text-[11px] truncate text-slate-500 dark:text-slate-400">
                     Enter the document password to unlock
                   </p>
                 </div>
@@ -1403,11 +1389,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="Enter PDF password..."
                   autoFocus
-                  className={
-                    isOldUi
-                      ? 'w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-[#05080E] border border-blue-800/60 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500'
-                      : 'w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-950/75 border border-white/15 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-400'
-                  }
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-950/75 border border-white/15 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-400"
                 />
                 <button
                   type="button"
@@ -1420,7 +1402,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
               </div>
 
               {passwordIncorrect && (
-                <p className={`text-xs font-medium ${isOldUi ? 'text-blue-400' : 'text-rose-400'}`}>
+                <p className="text-xs font-medium text-rose-400">
                   Incorrect password. Please try again.
                 </p>
               )}
@@ -1428,11 +1410,7 @@ export const MobilePdfCanvasViewer: React.FC<MobilePdfCanvasViewerProps> = ({
               <button
                 type="submit"
                 disabled={!passwordInput}
-                className={
-                  isOldUi
-                    ? 'no-liquid w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold text-xs cursor-pointer transition-colors'
-                    : 'no-liquid w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold text-xs cursor-pointer transition'
-                }
+                className="no-liquid w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold text-xs cursor-pointer transition"
               >
                 Unlock Document
               </button>

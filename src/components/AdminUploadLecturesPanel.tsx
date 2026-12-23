@@ -28,7 +28,11 @@ import {
   extractYouTubeId,
   getGoogleDriveThumbnail,
   getYouTubeThumbnail,
-  resolveMediaUrl
+  isDirectImageFileUrl,
+  isDirectVideoFileUrl,
+  isWebLinkResource,
+  resolveMediaUrl,
+  sanitizeInputUrl
 } from '../utils/driveUtils';
 import {
   compressImageFileToDataUrl,
@@ -282,7 +286,9 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
   const availableSubFolders = useMemo(() => {
     const allowed = activeSubjectObj?.allowedSubFolders;
     if (allowed && allowed.length > 0) {
-      const filtered = subFolders.filter((sf) => allowed.includes(sf.id));
+      const allowedSet = new Set(allowed.map((id) => id.toLowerCase()));
+      allowedSet.add('online_mcq');
+      const filtered = subFolders.filter((sf) => allowedSet.has(sf.id.toLowerCase()));
       if (filtered.length > 0) return filtered;
     }
     return subFolders;
@@ -420,13 +426,24 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
   };
 
   const inferTypeForSubfolder = (subId: string, url: string): MaterialType => {
-    if (subId === 'photos' || /\.(jpg|jpeg|png|webp|gif|avif)(?:$|[?#])/i.test(url)) {
+    const cleanUrl = sanitizeInputUrl(url) || url;
+    if (subId === 'photos' || isDirectImageFileUrl(cleanUrl)) {
       return 'photo';
     }
     if (
-      subId === 'lecture' ||
-      /(youtube\.com|youtu\.be|vimeo\.com|\.m3u8|\.mp4|\.webm|\.mkv)/i.test(url)
+      extractYouTubeId(cleanUrl) ||
+      isDirectVideoFileUrl(cleanUrl) ||
+      /(youtube\.com|youtu\.be|vimeo\.com|\.m3u8|\.mp4|\.webm|\.mkv)/i.test(cleanUrl)
     ) {
+      return 'video';
+    }
+    if (isWebLinkResource(cleanUrl)) {
+      return 'link';
+    }
+    if (subId === 'online_mcq') {
+      return /\.pdf(?:$|[?#&%])/i.test(cleanUrl) ? 'pdf' : 'link';
+    }
+    if (subId === 'lecture') {
       return 'video';
     }
     if (['dpp', 'test', 'qna', 'sample_papers'].includes(subId)) {
@@ -448,13 +465,13 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
       return;
     }
 
+    const sanitizedResourceUrl = uploadMode === 'link' ? sanitizeInputUrl(resourceUrl) : '';
     if (uploadMode === 'link') {
-      const trimmedUrl = resourceUrl.trim();
-      if (!trimmedUrl) {
-        showToast('Please paste a valid Video, Drive, or PDF URL.', 'error');
+      if (!sanitizedResourceUrl) {
+        showToast('Please paste a valid Link, Quiz URL, Video, Drive, or PDF URL.', 'error');
         return;
       }
-      if (isBlockedDummyUrl(trimmedUrl)) {
+      if (isBlockedDummyUrl(sanitizedResourceUrl)) {
         showToast('Placeholder or dummy URLs cannot be uploaded.', 'error');
         return;
       }
@@ -483,7 +500,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
     playSound('click', soundEnabled);
 
     try {
-      let finalUrl = resourceUrl.trim();
+      let finalUrl = sanitizedResourceUrl || resourceUrl.trim();
       let finalSubFolder = effectiveSubFolderId;
       let finalType: MaterialType = inferTypeForSubfolder(finalSubFolder, finalUrl);
       let finalSize = customDurationOrSize.trim();
@@ -515,6 +532,8 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
             : 'HD Video'
           : finalType === 'photo'
           ? 'Photo'
+          : finalType === 'link'
+          ? resolved.providerLabel || 'MCQ Link'
           : 'PDF');
 
       setUploadStatusText('Saving & syncing live...');
@@ -639,22 +658,22 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
   return (
     <div className="space-y-6 select-text">
       {/* Top Toolbar: Duplicate Guard Status + Bulk Import + Cleanup */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/80">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
         <div>
-          <h2 className="text-xl font-bold text-[#0f172a] flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/12 border border-sky-500/30 text-sky-600 flex items-center justify-center">
+          <h2 className="text-xl font-bold text-[#0f172a] dark:text-slate-50 flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/12 dark:bg-sky-500/18 border border-sky-500/30 dark:border-sky-400/35 text-sky-600 dark:text-sky-400 flex items-center justify-center">
               <UploadCloud className="w-5 h-5" />
             </div>
-            Upload Lectures &amp; Study Library
+            <span>Upload Lectures &amp; Study Library</span>
           </h2>
-          <p className="text-sm text-[#475569] mt-1">
+          <p className="text-sm text-[#475569] dark:text-slate-300 mt-1">
             Upload lectures, notes, DPPs &amp; tests with server-side duplicate validation across all batches.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span>Server Duplicate Guard Active</span>
           </div>
 
@@ -676,8 +695,8 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
             onClick={handleCleanDuplicates}
             className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
               duplicateReport.duplicatesToDelete.length > 0
-                ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800'
-                : 'bg-white/80 hover:bg-white border-slate-200 text-slate-700'
+                ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 dark:border-amber-400/35 dark:text-amber-200'
+                : 'bg-white/80 hover:bg-white border-slate-200 text-slate-700 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] dark:border-white/[0.12] dark:text-slate-200'
             }`}
           >
             {isCleaningDuplicates ? (
@@ -694,7 +713,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
             type="button"
             disabled={isPurgingInvalid}
             onClick={handlePurgeInvalid}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/80 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-700 hover:text-rose-700 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/80 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-700 hover:text-rose-700 dark:bg-white/[0.06] dark:hover:bg-rose-500/15 dark:border-white/[0.12] dark:hover:border-rose-500/35 dark:text-slate-200 dark:hover:text-rose-300 text-xs font-bold transition cursor-pointer disabled:opacity-50"
           >
             {isPurgingInvalid ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -709,20 +728,20 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
       {/* Upload Form Card */}
       <form
         onSubmit={handleUploadSubmit}
-        className="rounded-2xl bg-white/75 border border-slate-200/90 p-5 sm:p-6 space-y-5 shadow-sm"
+        className="rounded-2xl bg-white/75 dark:bg-slate-900/65 border border-slate-200/90 dark:border-white/[0.1] p-5 sm:p-6 space-y-5 shadow-sm"
       >
         {/* Destination Selectors */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-[#334155] flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-sky-600" />
+            <label className="text-xs font-bold text-[#334155] dark:text-slate-200 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
               <span>Batch / Section</span>
             </label>
             <select
               value={activeBatchGroup?.key || selectedBatchKey}
               onChange={(e) => handleBatchChange(e.target.value)}
               disabled={isSubmitting}
-              className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-xs font-bold text-[#0f172a] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
             >
               {batchGroups.map((group) => (
                 <option key={group.key} value={group.key}>
@@ -733,12 +752,12 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-[#334155]">Subject / Folder</label>
+            <label className="text-xs font-bold text-[#334155] dark:text-slate-200">Subject / Folder</label>
             <select
               value={resolvedTargetSubjectId}
               onChange={(e) => setSelectedSubjectId(e.target.value)}
               disabled={isSubmitting}
-              className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-xs font-bold text-[#0f172a] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
             >
               {activeSubjectsInBatch.map((sub) => (
                 <option key={sub.id} value={sub.id}>
@@ -749,12 +768,12 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-[#334155]">Target Subfolder</label>
+            <label className="text-xs font-bold text-[#334155] dark:text-slate-200">Target Subfolder</label>
             <select
               value={effectiveSubFolderId}
               onChange={(e) => setSelectedSubFolderId(e.target.value)}
               disabled={isSubmitting}
-              className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-xs font-bold text-[#0f172a] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
             >
               {availableSubFolders.map((sf) => (
                 <option key={sf.id} value={sf.id}>
@@ -766,15 +785,15 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
 
           {courseTracks.length > 0 && (
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#334155] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+              <label className="text-xs font-bold text-[#334155] dark:text-slate-200 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>Course Division</span>
               </label>
               <select
                 value={effectiveCourseTrackId}
                 onChange={(e) => setSelectedCourseTrackId(e.target.value)}
                 disabled={isSubmitting}
-                className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-xs font-bold text-[#0f172a] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
               >
                 {courseTracks.map((track) => (
                   <option key={track.id} value={track.id}>
@@ -787,14 +806,14 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
         </div>
 
         {/* Upload Source Switcher */}
-        <div className="flex rounded-xl bg-slate-100 p-1 border border-slate-200 max-w-md">
+        <div className="flex rounded-xl bg-slate-100 dark:bg-slate-950/75 p-1 border border-slate-200 dark:border-white/[0.1] max-w-md">
           <button
             type="button"
             onClick={() => setUploadMode('link')}
             className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
               uploadMode === 'link'
-                ? 'bg-white text-sky-700 shadow-sm border border-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-sm border border-slate-200/80 dark:border-sky-400/30'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
             }`}
           >
             <Link2 className="w-3.5 h-3.5" />
@@ -805,8 +824,8 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
             onClick={() => setUploadMode('file')}
             className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
               uploadMode === 'file'
-                ? 'bg-white text-sky-700 shadow-sm border border-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-sm border border-slate-200/80 dark:border-sky-400/30'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
             }`}
           >
             <UploadCloud className="w-3.5 h-3.5" />
@@ -817,7 +836,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
         {/* Core Form Inputs */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div className="lg:col-span-6 space-y-1.5">
-            <label className="text-xs font-bold text-[#334155]">
+            <label className="text-xs font-bold text-[#334155] dark:text-slate-200">
               Title <span className="text-rose-500">*</span>
             </label>
             <input
@@ -827,12 +846,12 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
               onChange={(e) => setTitle(e.target.value)}
               disabled={isSubmitting}
               placeholder="e.g. Lecture 01: Chemical Reactions & Equations"
-              className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-[#0f172a] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-sm font-medium text-[#0f172a] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
             />
           </div>
 
           <div className="lg:col-span-4 space-y-1.5">
-            <label className="text-xs font-bold text-[#334155]">
+            <label className="text-xs font-bold text-[#334155] dark:text-slate-200">
               Chapter / Topic (Optional)
             </label>
             <input
@@ -841,12 +860,12 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
               onChange={(e) => setChapterTopic(e.target.value)}
               disabled={isSubmitting}
               placeholder="e.g. Chapter 1"
-              className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-[#0f172a] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-sm font-medium text-[#0f172a] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
             />
           </div>
 
           <div className="lg:col-span-2 space-y-1.5">
-            <label className="text-xs font-bold text-[#334155]">
+            <label className="text-xs font-bold text-[#334155] dark:text-slate-200">
               Duration / Size
             </label>
             <input
@@ -855,7 +874,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
               onChange={(e) => setCustomDurationOrSize(e.target.value)}
               disabled={isSubmitting}
               placeholder="Auto"
-              className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-[#0f172a] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-sm font-medium text-[#0f172a] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
             />
           </div>
         </div>
@@ -863,33 +882,33 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
         {uploadMode === 'link' ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#334155]">
-                Resource URL (YouTube, Google Drive, MP4, HLS, or PDF){' '}
+              <label className="text-xs font-bold text-[#334155] dark:text-slate-200">
+                Resource URL (Quiz, Form, Web Link, YouTube, Drive, MP4, or PDF){' '}
                 <span className="text-rose-500">*</span>
               </label>
               <input
-                type="url"
+                type="text"
                 required
                 value={resourceUrl}
                 onChange={(e) => handleUrlChange(e.target.value)}
                 disabled={isSubmitting}
-                placeholder="https://youtu.be/... or https://drive.google.com/file/d/..."
-                className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-xs sm:text-sm font-mono text-[#0f172a] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+                placeholder="Any link: forms.gle/..., quizizz.com/..., youtu.be/..., drive.google.com/..., etc."
+                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-xs sm:text-sm font-mono text-[#0f172a] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
               />
             </div>
 
             {effectiveSubFolderId === 'lecture' && (
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#334155]">
+                <label className="text-xs font-bold text-[#334155] dark:text-slate-200">
                   Attached Lecture Notes PDF URL (Optional)
                 </label>
                 <input
-                  type="url"
+                  type="text"
                   value={pairedNoteUrl}
                   onChange={(e) => setPairedNoteUrl(e.target.value)}
                   disabled={isSubmitting}
-                  placeholder="Optional PDF link attached cleanly inside this lecture"
-                  className="w-full rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-xs sm:text-sm font-mono text-[#0f172a] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
+                  placeholder="Optional PDF or resource link attached cleanly inside this lecture"
+                  className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-xs sm:text-sm font-mono text-[#0f172a] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
                 />
               </div>
             )}
@@ -905,15 +924,15 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
             />
             <div
               onClick={() => !isSubmitting && fileInputRef.current?.click()}
-              className="border-2 border-dashed border-sky-300 hover:border-sky-500 bg-sky-50/50 hover:bg-sky-50 rounded-2xl p-5 text-center cursor-pointer transition"
+              className="border-2 border-dashed border-sky-300 dark:border-sky-500/40 hover:border-sky-500 dark:hover:border-sky-400 bg-sky-50/50 dark:bg-sky-500/[0.08] hover:bg-sky-50 dark:hover:bg-sky-500/[0.14] rounded-2xl p-5 text-center cursor-pointer transition"
             >
-              <UploadCloud className="w-8 h-8 text-sky-600 mx-auto mb-2" />
-              <div className="text-sm font-bold text-[#0f172a]">
+              <UploadCloud className="w-8 h-8 text-sky-600 dark:text-sky-400 mx-auto mb-2" />
+              <div className="text-sm font-bold text-[#0f172a] dark:text-slate-100">
                 {selectedFile
                   ? `${selectedFile.name} (${formatFileBytes(selectedFile.size)})`
                   : 'Click to choose Video, PDF, or Photo from device'}
               </div>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 Supports MP4, WebM, PDF, JPG, PNG with live cloud sync
               </p>
             </div>
@@ -922,18 +941,18 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
 
         {/* Auto Thumbnail Preview */}
         {thumbnailPreview && (
-          <div className="flex items-center gap-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <div className="flex items-center gap-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-white/[0.1]">
             <img
               src={thumbnailPreview}
               alt="Detected cover preview"
-              className="w-28 h-16 rounded-lg object-cover border border-slate-200 shrink-0"
+              className="w-28 h-16 rounded-lg object-cover border border-slate-200 dark:border-white/[0.12] shrink-0"
             />
             <div className="min-w-0">
-              <p className="text-xs font-bold text-[#0f172a] flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <p className="text-xs font-bold text-[#0f172a] dark:text-slate-100 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>Thumbnail preview auto-detected</span>
               </p>
-              <p className="text-xs text-slate-500 truncate mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                 {activeSubjectItem?.cleanTitle}
                 {effectiveCourseTrackId
                   ? ` › ${getLanguageCourseTrackMeta(effectiveCourseTrackId)?.title || effectiveCourseTrackId}`
@@ -947,8 +966,8 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
 
         {/* Real-time Duplicate Warning */}
         {liveDuplicateWarning && (
-          <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-500/12 border border-amber-300 dark:border-amber-400/35 text-amber-900 dark:text-amber-200 text-xs font-semibold">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
               <span className="font-bold">Duplicate Blocked: </span>
               <span>
@@ -961,12 +980,12 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
 
         {/* Upload Progress */}
         {isSubmitting && uploadStatusText && (
-          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold text-sky-900">
+          <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-500/12 border border-sky-200 dark:border-sky-400/30 space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold text-sky-900 dark:text-sky-200">
               <span>{uploadStatusText}</span>
               <span>{uploadProgressPct}%</span>
             </div>
-            <div className="h-2 rounded-full bg-sky-100 overflow-hidden">
+            <div className="h-2 rounded-full bg-sky-100 dark:bg-slate-800 overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all duration-200"
                 style={{ width: `${Math.max(8, uploadProgressPct)}%` }}
@@ -976,9 +995,9 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="text-xs text-slate-500 font-medium">
+          <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
             Destination:{' '}
-            <strong className="text-[#0f172a]">
+            <strong className="text-[#0f172a] dark:text-slate-100">
               {activeBatchGroup?.label} › {activeSubjectItem?.cleanTitle}
               {effectiveCourseTrackId
                 ? ` › ${getLanguageCourseTrackMeta(effectiveCourseTrackId)?.title || effectiveCourseTrackId}`
@@ -1004,33 +1023,33 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
       </form>
 
       {/* Live Uploaded Materials Manager */}
-      <div className="rounded-2xl bg-white/75 border border-slate-200/90 p-5 sm:p-6 space-y-4 shadow-sm">
+      <div className="rounded-2xl bg-white/75 dark:bg-slate-900/65 border border-slate-200/90 dark:border-white/[0.1] p-5 sm:p-6 space-y-4 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-bold text-[#0f172a]">
+            <h3 className="text-base font-bold text-[#0f172a] dark:text-slate-50">
               Live Uploaded Content ({filteredMaterials.length})
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Search, inspect, or remove lectures &amp; notes across your catalog.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-3" />
               <input
                 type="text"
                 value={listSearchQuery}
                 onChange={(e) => setListSearchQuery(e.target.value)}
                 placeholder="Search title or link..."
-                className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] text-xs font-medium text-[#0f172a] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
               />
             </div>
 
             <select
               value={listSubjectFilter}
               onChange={(e) => setListSubjectFilter(e.target.value)}
-              className="rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3 py-2 text-xs font-bold text-[#0f172a] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
             >
               <option value="all">All Subjects</option>
               {subjects
@@ -1045,7 +1064,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
             <select
               value={listSubFolderFilter}
               onChange={(e) => setListSubFolderFilter(e.target.value)}
-              className="rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-bold text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3 py-2 text-xs font-bold text-[#0f172a] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
             >
               <option value="all">All Folders</option>
               {subFolders.map((sf) => (
@@ -1058,11 +1077,11 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
         </div>
 
         {visibleMaterials.length === 0 ? (
-          <div className="text-center py-10 text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
+          <div className="text-center py-10 text-sm text-slate-500 dark:text-slate-400 border border-dashed border-slate-200 dark:border-white/[0.12] rounded-xl">
             No matching materials found in this filter.
           </div>
         ) : (
-          <div className="divide-y divide-slate-200/80 max-h-[460px] overflow-y-auto pr-1">
+          <div className="divide-y divide-slate-200/80 dark:divide-white/[0.08] max-h-[460px] overflow-y-auto pr-1">
             {visibleMaterials.map((mat) => {
               const sfId = mat.subFolderId || 'lecture';
               const isVideo = mat.type === 'video' || sfId === 'lecture';
@@ -1079,10 +1098,10 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                         isVideo
-                          ? 'bg-sky-50 border-sky-200 text-sky-600'
+                          ? 'bg-sky-50 border-sky-200 text-sky-600 dark:bg-sky-500/15 dark:border-sky-400/30 dark:text-sky-400'
                           : isPhoto
-                          ? 'bg-pink-50 border-pink-200 text-pink-600'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                          ? 'bg-pink-50 border-pink-200 text-pink-600 dark:bg-pink-500/15 dark:border-pink-400/30 dark:text-pink-400'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-600 dark:bg-emerald-500/15 dark:border-emerald-400/30 dark:text-emerald-400'
                       }`}
                     >
                       {isVideo ? (
@@ -1095,15 +1114,15 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
                     </div>
 
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-[#0f172a] truncate">{mat.title}</p>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-0.5">
-                        <span className="font-semibold text-slate-700">{subName}</span>
+                      <p className="text-sm font-bold text-[#0f172a] dark:text-slate-100 truncate">{mat.title}</p>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">{subName}</span>
                         <span>›</span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-slate-200 font-semibold text-[11px]">
                           {folderName}
                         </span>
                         {mat.categoryFolderId && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold text-[11px]">
+                          <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold text-[11px]">
                             {getLanguageCourseTrackMeta(mat.categoryFolderId)?.title || mat.categoryFolderId}
                           </span>
                         )}
@@ -1111,7 +1130,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
                           <span className="truncate max-w-[200px]">• {mat.chapter}</span>
                         )}
                         {mat.pdfUrl && sfId === 'lecture' && (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold text-[11px]">
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold text-[11px]">
                             <Film className="w-3 h-3" />+ Attached Notes
                           </span>
                         )}
@@ -1134,7 +1153,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
                           type="button"
                           disabled={deletingId === mat.id}
                           onClick={() => setPendingDeleteId(null)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -1143,7 +1162,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
                       <button
                         type="button"
                         onClick={() => setPendingDeleteId(mat.id)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-600 text-xs font-semibold transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 dark:bg-white/[0.06] dark:hover:bg-rose-500/15 border border-slate-200 hover:border-rose-200 dark:border-white/[0.12] dark:hover:border-rose-400/35 text-slate-600 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-300 text-xs font-semibold transition cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Delete</span>
@@ -1161,7 +1180,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
             <button
               type="button"
               onClick={() => setShowAllRows(true)}
-              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition"
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer transition"
             >
               Show All {filteredMaterials.length} Items
             </button>

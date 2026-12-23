@@ -18,7 +18,8 @@ import {
   Award,
   HelpCircle,
   FileCheck,
-  Image as ImageIcon
+  Image as ImageIcon,
+  ListChecks
 } from 'lucide-react';
 import {
   CustomGoogleEmoji,
@@ -89,6 +90,12 @@ const FADED_DP_PALETTES: Record<string, FadedDpPalette> = {
     darkWash: 'rgba(52, 26, 44, 0.78)',
     accentTint: '#DB2777',
     defaultBlurredBg: '/liquid-glass-photos-dp.jpg'
+  },
+  online_mcq: {
+    lightWash: 'rgba(219, 246, 242, 0.82)',
+    darkWash: 'rgba(18, 48, 46, 0.78)',
+    accentTint: '#0D9488',
+    defaultBlurredBg: '/test-dp.jpg'
   }
 };
 
@@ -398,6 +405,8 @@ export const FolderIcon: React.FC<FolderIconProps> = ({
         return HelpCircle;
       case 'sample_papers':
         return FileCheck;
+      case 'online_mcq':
+        return ListChecks;
       default:
         return FileText;
     }

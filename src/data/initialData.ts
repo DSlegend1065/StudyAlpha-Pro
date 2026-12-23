@@ -52,7 +52,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-violet-600 via-purple-700 to-fuchsia-700',
     symbol: 'NCT',
     avatarUrl: '/covers/nt/aarambh_next_chapter_talks.png',
-    allowedSubFolders: ['lecture', 'notes']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'marathon',
@@ -67,7 +67,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-amber-600 via-rose-700 to-red-800',
     symbol: 'MAR',
     avatarUrl: '/covers/nt/aarambh_marathon.png',
-    allowedSubFolders: ['lecture', 'notes']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'hindi',
@@ -82,7 +82,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-rose-600 via-pink-700 to-red-800',
     symbol: 'HIN',
     avatarUrl: '/covers/nt/aarambh_hindi.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'english',
@@ -97,7 +97,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-purple-600 via-violet-700 to-fuchsia-800',
     symbol: 'A-Z',
     avatarUrl: '/covers/nt/aarambh_english.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'it_ai_doubt_test',
@@ -112,7 +112,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-orange-600 via-amber-700 to-yellow-700',
     symbol: 'IT+AI',
     avatarUrl: '/covers/nt/aarambh_it_ai_doubt_test.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'nt_test',
@@ -127,7 +127,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-blue-600 via-indigo-700 to-violet-800',
     symbol: 'TEST',
     avatarUrl: '/covers/nt/aarambh_nt_test.jpg',
-    allowedSubFolders: ['test', 'notes', 'lecture']
+    allowedSubFolders: ['online_mcq', 'notes', 'qna', 'lecture']
   },
   {
     id: 'ai',
@@ -142,7 +142,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-fuchsia-600 via-purple-700 to-indigo-800',
     symbol: 'AI',
     avatarUrl: '/covers/nt/aarambh_ai.png',
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'it',
@@ -157,7 +157,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-cyan-600 via-teal-700 to-blue-800',
     symbol: '</>',
     avatarUrl: '/covers/nt/aarambh_it.png',
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'science',
@@ -172,7 +172,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-emerald-600 via-teal-700 to-cyan-800',
     symbol: 'SCI',
     avatarUrl: '/covers/nt/aarambh_science.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'acp', 'test', 'dpp']
+    allowedSubFolders: ['lecture', 'notes', 'acp', 'qna', 'online_mcq', 'dpp']
   },
   {
     id: 'math',
@@ -187,7 +187,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-blue-600 via-indigo-700 to-sky-600',
     symbol: '∑ ∫ π',
     avatarUrl: '/covers/nt/aarambh_math.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'module', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'module', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'sst',
@@ -202,7 +202,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
     symbol: 'SST',
     avatarUrl: '/covers/nt/aarambh_sst.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'sanskrit',
@@ -217,7 +217,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-amber-600 via-orange-700 to-red-800',
     symbol: 'SKT',
     avatarUrl: '/covers/nt/aarambh_sanskrit.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'mps_works',
@@ -232,7 +232,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-rose-900 via-pink-950 to-purple-950',
     symbol: 'MPS',
     avatarUrl: '/mps-works-dp.mp4',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'sample_papers']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'sample_papers', 'online_mcq']
   },
   {
     id: 'next_toppers',
@@ -247,7 +247,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-emerald-700 via-teal-800 to-zinc-950',
     symbol: 'NT',
     avatarUrl: nextToppersDp,
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'pw',
@@ -262,7 +262,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-zinc-800 via-neutral-900 to-black',
     symbol: 'PW',
     avatarUrl: pwBatchDp,
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   },
   {
     id: 'science_and_fun',
@@ -277,7 +277,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     dpGradient: 'from-yellow-500 via-amber-500 to-orange-600',
     symbol: 'S&F',
     avatarUrl: scienceAndFunDp,
-    allowedSubFolders: ['lecture', 'notes', 'dpp', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq']
   }
 ];
 
@@ -382,7 +382,7 @@ function createBatchSubjects(options: {
     dpGradient: options.dpGradient,
     symbol: tpl.symbol,
     avatarUrl: `/covers/${options.coverFolder}/${tpl.coverFile || `${tpl.baseId}.svg`}`,
-    allowedSubFolders: ['lecture', 'notes', 'qna']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   }));
 }
 
@@ -422,7 +422,7 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-cyan-600 via-teal-700 to-blue-800',
     symbol: '</>',
     avatarUrl: '/covers/nt/abhay_it.png',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'abhay_ai',
@@ -437,7 +437,7 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-fuchsia-600 via-purple-700 to-indigo-800',
     symbol: 'AI',
     avatarUrl: '/covers/nt/abhay_ai.png',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'abhay_english',
@@ -452,7 +452,7 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-purple-600 via-violet-700 to-fuchsia-800',
     symbol: 'A-Z',
     avatarUrl: '/covers/nt/abhay_english.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'abhay_hindi',
@@ -467,7 +467,7 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-rose-600 via-pink-700 to-red-800',
     symbol: 'HIN',
     avatarUrl: '/covers/nt/abhay_hindi.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'abhay_math',
@@ -482,7 +482,7 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-blue-600 via-indigo-700 to-sky-600',
     symbol: '∑ ∫ π',
     avatarUrl: '/covers/nt/abhay_math.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'abhay_science',
@@ -497,7 +497,7 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-emerald-600 via-teal-700 to-cyan-800',
     symbol: 'SCI',
     avatarUrl: '/covers/nt/abhay_science.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'abhay_sst',
@@ -512,7 +512,7 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-amber-600 via-orange-700 to-yellow-800',
     symbol: 'SST',
     avatarUrl: '/covers/nt/abhay_sst.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   },
   {
     id: 'abhay_sanskrit',
@@ -527,7 +527,7 @@ export const ABHAY_BATCH_SUBJECTS: Subject[] = [
     dpGradient: 'from-yellow-600 via-amber-700 to-orange-800',
     symbol: 'सं',
     avatarUrl: '/covers/nt/aarambh_sanskrit.jpg',
-    allowedSubFolders: ['lecture', 'notes', 'qna', 'test']
+    allowedSubFolders: ['lecture', 'notes', 'qna', 'online_mcq']
   }
 ];
 
@@ -595,17 +595,17 @@ export const SUB_FOLDERS: SubFolder[] = [
     avatarUrl: '/dpp-dp.jpg'
   },
   {
-    id: 'test',
-    title: 'Test',
-    code: 'MOCK-EXAM',
-    description: 'Full Syllabus Tests, Chapter Unit Tests & Previous Year Papers',
-    gradient: 'from-blue-600 via-indigo-600 to-violet-600',
-    accentHex: '#3b82f6',
-    badgeBg: 'bg-blue-500/15 border-blue-500/30',
-    badgeText: 'text-blue-400',
-    iconName: 'Award',
-    dpGradient: 'from-blue-600 via-indigo-700 to-violet-800',
-    symbol: 'TEST',
+    id: 'online_mcq',
+    title: 'Online MCQ',
+    code: 'ONLINE-MCQ',
+    description: 'Interactive Online MCQ Quizzes, Mock Tests, Forms & Practice Portals',
+    gradient: 'from-teal-500 via-emerald-500 to-cyan-600',
+    accentHex: '#0d9488',
+    badgeBg: 'bg-teal-500/15 border-teal-500/30',
+    badgeText: 'text-teal-400',
+    iconName: 'ListChecks',
+    dpGradient: 'from-teal-600 via-emerald-700 to-cyan-800',
+    symbol: 'MCQ',
     avatarUrl: '/test-dp.jpg'
   },
   {

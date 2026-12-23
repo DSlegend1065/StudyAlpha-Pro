@@ -74,11 +74,15 @@ export function clearAdminBearerToken(): void {
   inMemoryTokenExpiresAtMs = 0;
 }
 
-export async function unlockAdminSessionOnServer(pin: string): Promise<{
+export async function unlockAdminSessionOnServer(
+  pin: string,
+  options?: { storeAdminToken?: boolean }
+): Promise<{
   reachedServer: boolean;
   ok: boolean;
   message?: string;
 }> {
+  const storeAdminToken = options?.storeAdminToken !== false;
   if (typeof window === 'undefined' || isStaticOnlyHostingOrigin()) {
     return { reachedServer: false, ok: false };
   }
@@ -107,11 +111,13 @@ export async function unlockAdminSessionOnServer(pin: string): Promise<{
     };
 
     if (resp.ok && data.ok && typeof data.token === 'string' && data.token) {
-      inMemoryAdminToken = data.token;
-      inMemoryTokenExpiresAtMs =
-        typeof data.expiresAtMs === 'number'
-          ? data.expiresAtMs
-          : Date.now() + 23 * 60 * 60 * 1000;
+      if (storeAdminToken) {
+        inMemoryAdminToken = data.token;
+        inMemoryTokenExpiresAtMs =
+          typeof data.expiresAtMs === 'number'
+            ? data.expiresAtMs
+            : Date.now() + 23 * 60 * 60 * 1000;
+      }
       return { reachedServer: true, ok: true };
     }
 

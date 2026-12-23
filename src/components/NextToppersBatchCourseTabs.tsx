@@ -113,9 +113,9 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
       ];
 
   return (
-    <div className="space-y-4 text-[#1F2430]">
-      {/* Serene Japanese Sakura Frosted Tab Bar */}
-      <div className="sakura-glass-panel rounded-2xl overflow-hidden">
+    <div className="space-y-4 text-[#0F172A] dark:text-slate-100">
+      {/* Clean Official Course Tabs Bar */}
+      <div className="nt-web-panel rounded-2xl overflow-hidden">
         <div
           role="tablist"
           aria-label="Course sections"
@@ -138,14 +138,16 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
                   }
                 }}
                 className={`no-liquid relative inline-flex items-center justify-center h-12 px-2 sm:px-1 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  isActive ? 'text-[#C84B6E]' : 'text-[#5E6472] hover:text-[#1F2430]'
+                  isActive
+                    ? 'text-[#00A884] dark:text-[#10B981]'
+                    : 'text-[#64748B] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-white'
                 }`}
               >
                 <span>{tab.label}</span>
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-gradient-to-r from-[#E48CA6] via-[#C84B6E] to-[#E48CA6]"
+                    className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-[#00A884]"
                   />
                 )}
               </button>
@@ -165,34 +167,35 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
       {effectiveActiveTab === 'description' && (
         <div
           key="nt-tab-description"
-          className="sapro-subtab-blur-in sakura-glass-panel rounded-[22px] overflow-hidden"
+          className="sapro-subtab-blur-in nt-web-panel rounded-2xl overflow-hidden"
         >
           <div className="w-full max-w-2xl mx-auto pt-4 sm:pt-6 px-4 sm:px-6">
-            <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden border border-[#F2D5DF]/90 bg-[#FFF5F8] shadow-[0_12px_28px_-16px_rgba(200,75,110,0.22)]">
+            <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden border border-[#E2E8F0] dark:border-white/10 bg-[#F1F5F9] dark:bg-slate-900">
               <ProgressiveFolderImage
                 src={heroImage}
                 fallbackSrc={EXTRA_BATCH_DPS.aarambh}
                 alt={courseDisplayTitle}
                 priority="high"
+                wrapperClassName="absolute inset-0 w-full h-full overflow-hidden"
                 className="w-full h-full object-cover object-center"
               />
             </div>
           </div>
 
           <div className="p-5 sm:p-7 space-y-4">
-            <h2 className="text-lg sm:text-xl font-bold text-[#1F2430] leading-snug tracking-tight">
+            <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] dark:text-white leading-snug tracking-tight">
               {courseDisplayTitle}
             </h2>
 
             {isAbhay && (
-              <p className="text-sm text-[#4B5262] leading-relaxed">
+              <p className="text-sm text-[#475569] dark:text-slate-300 leading-relaxed">
                 Unfortunately, all Brahmastra Kits are now out of stock. However, you can still enrol in the course and enjoy all its learning benefits, without the physical kit delivery. Thank you for your understanding!
               </p>
             )}
 
-            <div className="space-y-2.5 pt-2 border-t border-[#F4DCE4]/80">
-              <h3 className="text-sm sm:text-base font-bold text-[#1F2430]">Description</h3>
-              <ul className="list-disc pl-5 space-y-2 text-sm text-[#4B5262] marker:text-[#D87A96] leading-relaxed">
+            <div className="space-y-2.5 pt-3 border-t border-[#E2E8F0] dark:border-white/10">
+              <h3 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">Description</h3>
+              <ul className="list-disc pl-5 space-y-2 text-sm text-[#334155] dark:text-slate-300 marker:text-[#00A884] leading-relaxed">
                 {descriptionLines.map((line) => (
                   <li key={line}>{line}</li>
                 ))}
@@ -219,7 +222,7 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
                   height: img.height
                 });
               }}
-              className="no-liquid sakura-glass-card block w-full rounded-[20px] overflow-hidden cursor-zoom-in p-1.5"
+              className="no-liquid nt-web-card block w-full rounded-2xl overflow-hidden cursor-zoom-in p-1.5"
             >
               <img
                 src={img.src}
@@ -234,7 +237,7 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
                   target.dataset.fallbackApplied = '1';
                   target.src = img.fallbackSrc;
                 }}
-                className="w-full h-auto block rounded-2xl object-contain bg-[#120305]"
+                className="w-full h-auto block rounded-xl object-contain bg-[#0F172A]"
               />
             </button>
           ))}
@@ -260,7 +263,7 @@ export const NextToppersBatchCourseTabs: React.FC<NextToppersBatchCourseTabsProp
               setZoomedImage(null);
             }}
             aria-label="Close image"
-            className="no-liquid fixed top-4 right-4 z-[121] w-10 h-10 rounded-full bg-white/95 text-[#1F2430] border border-[#F4DCE4] flex items-center justify-center shadow-lg cursor-pointer hover:bg-[#FFF5F8]"
+            className="no-liquid fixed top-4 right-4 z-[121] w-10 h-10 rounded-full bg-white dark:bg-slate-800 text-[#0F172A] dark:text-white border border-[#E2E8F0] dark:border-white/15 flex items-center justify-center shadow-lg cursor-pointer hover:bg-[#F1F5F9] dark:hover:bg-slate-700"
           >
             <X className="w-5 h-5" />
           </button>

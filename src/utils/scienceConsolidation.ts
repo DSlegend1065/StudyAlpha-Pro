@@ -150,10 +150,14 @@ function normalizePhraseForLanguageCheck(rawValue: string | undefined | null): s
     .toLowerCase();
   if (!raw) return '';
   let unwrapped = stripKnownPrefix(raw).rest
-    .replace(/hindicourse/g, 'hindi course ')
-    .replace(/englishcourse/g, 'english course ')
-    .replace(/coursea\b/g, 'course a')
-    .replace(/courseb\b/g, 'course b');
+    .replace(
+      /(?:^|[\s_\-+&/,|()[\]{}:.])(?:courc(?:e|es)?|corse|cours)(?=$|[\s_\-+&/,|()[\]{}:.ab])/g,
+      (match) => match.replace(/(?:courc(?:e|es)?|corse|cours)/, 'course')
+    )
+    .replace(/hindi(?:course|cource|corse|cours)/g, 'hindi course ')
+    .replace(/english(?:course|cource|corse|cours)/g, 'english course ')
+    .replace(/(?:course|cource|corse|cours)a(?=$|[\s_\-+&/,|()[\]{}:.])/g, 'course a')
+    .replace(/(?:course|cource|corse|cours)b(?=$|[\s_\-+&/,|()[\]{}:.])/g, 'course b');
   // Iteratively strip any custom folder kind/batch prefixes & trailing timestamp/hash IDs
   for (let i = 0; i < 4; i++) {
     unwrapped = unwrapped
@@ -480,6 +484,10 @@ export function resolveMaterialPrimarySubFolderId(mat: {
     return 'photos';
   }
 
+  if (rawSub === 'test') {
+    return 'qna';
+  }
+
   if (rawSub && rawSub !== 'notes') {
     return rawSub;
   }
@@ -488,8 +496,12 @@ export function resolveMaterialPrimarySubFolderId(mat: {
     return 'lecture';
   }
 
+  if (!rawSub && rawType === 'link') {
+    return 'online_mcq';
+  }
+
   const base = getNormalizedSubjectBase(mat.subjectId);
-  if (!rawSub && base === 'marathon' && rawType !== 'pdf' && rawType !== 'notes') {
+  if (!rawSub && base === 'marathon' && rawType !== 'pdf' && rawType !== 'notes' && rawType !== 'link') {
     return 'lecture';
   }
 

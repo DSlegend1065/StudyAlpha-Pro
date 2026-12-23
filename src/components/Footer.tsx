@@ -41,7 +41,7 @@ export const Footer: React.FC<FooterProps> = ({ forceDarkCanvas = false }) => {
   const copyrightTone = forceDarkCanvas
     ? 'text-blue-400'
     : uiMode === 'old'
-      ? 'text-emerald-400/90'
+      ? 'text-sky-400/90'
       : uiMode === 'sudharshan'
         ? 'text-amber-400/90'
         : 'text-[#1A73E8]';

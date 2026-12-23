@@ -52,14 +52,16 @@ export function sanitizeInputUrl(input: string): string {
     .trim();
   if (!cleaned) return '';
 
-  // Support pasting raw HTML <iframe src="..."> or <video src="..."> embed snippets
-  const iframeSrcMatch = cleaned.match(/<(?:iframe|video|audio|source|embed)\b[^>]*\bsrc=["']([^"']+)["']/i);
-  if (iframeSrcMatch?.[1]) {
-    cleaned = iframeSrcMatch[1].trim();
+  // Support pasting raw HTML <iframe src="...">, <video src="...">, or <a href="..."> snippets
+  const htmlUrlMatch =
+    cleaned.match(/<(?:iframe|video|audio|source|embed)\b[^>]*\bsrc=["']([^"']+)["']/i) ||
+    cleaned.match(/<a\b[^>]*\bhref=["']([^"']+)["']/i);
+  if (htmlUrlMatch?.[1]) {
+    cleaned = htmlUrlMatch[1].trim();
   }
 
-  // Support pasting Markdown links [title](https://...)
-  const mdLinkMatch = cleaned.match(/^\[[^\]]*\]\(([^)\s]+)\)$/);
+  // Support pasting Markdown links [title](https://...) anywhere in the input
+  const mdLinkMatch = cleaned.match(/\[[^\]]*\]\(([^)\s]+)\)/);
   if (mdLinkMatch?.[1]) {
     cleaned = mdLinkMatch[1].trim();
   }
@@ -83,13 +85,13 @@ export function sanitizeInputUrl(input: string): string {
       cleaned = embeddedUrlMatch[0].replace(/[),.;]+$/, '');
     } else {
       const bareHostMatch = cleaned.match(
-        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|vimeo\.com|player\.vimeo\.com|dailymotion\.com|dai\.ly|loom\.com|streamable\.com|wistia\.com|twitch\.tv|clips\.twitch\.tv|rumble\.com|bilibili\.com|archive\.org|ok\.ru|vk\.com|drive\.google\.com|docs\.google\.com|meet\.google\.com|classroom\.google\.com|forms\.gle|t\.me|telegram\.me|wa\.me|bit\.ly|tinyurl\.com|rb\.gy|is\.gd|cutt\.ly|shorturl\.at|1drv\.ms|mega\.nz|dropbox\.com|dl\.dropboxusercontent\.com|onedrive\.live\.com|app\.box\.com|pixeldrain\.com|terabox\.com|1024terabox\.com|teraboxapp\.com|github\.com|raw\.githubusercontent\.com|gitlab\.com|canva\.com|figma\.com|desmos\.com|geogebra\.org|codepen\.io|scribd\.com|slideshare\.net|arxiv\.org|zoom\.us|pw\.live|ncert\.nic\.in|imgur\.com|i\.imgur\.com|open\.spotify\.com|soundcloud\.com)\/[^\s"'<>]+/i
+        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|vimeo\.com|player\.vimeo\.com|dailymotion\.com|dai\.ly|loom\.com|streamable\.com|wistia\.com|twitch\.tv|clips\.twitch\.tv|rumble\.com|bilibili\.com|archive\.org|ok\.ru|vk\.com|drive\.google\.com|docs\.google\.com|meet\.google\.com|classroom\.google\.com|forms\.gle|forms\.office\.com|forms\.microsoft\.com|forms\.cloud\.microsoft|quizizz\.com|wayground\.com|kahoot\.it|play\.kahoot\.it|wordwall\.net|quizlet\.com|typeform\.com|jotform\.com|menti\.com|mentimeter\.com|blooket\.com|play\.blooket\.com|testbook\.com|toppr\.com|vedantu\.com|byjus\.com|padlet\.com|liveworksheets\.com|t\.me|telegram\.me|wa\.me|bit\.ly|tinyurl\.com|rb\.gy|is\.gd|cutt\.ly|shorturl\.at|1drv\.ms|mega\.nz|dropbox\.com|dl\.dropboxusercontent\.com|onedrive\.live\.com|app\.box\.com|pixeldrain\.com|terabox\.com|1024terabox\.com|teraboxapp\.com|github\.com|raw\.githubusercontent\.com|gitlab\.com|canva\.com|figma\.com|desmos\.com|geogebra\.org|codepen\.io|scribd\.com|slideshare\.net|arxiv\.org|zoom\.us|pw\.live|nexttoppers\.com|ncert\.nic\.in|imgur\.com|i\.imgur\.com|open\.spotify\.com|soundcloud\.com)(?:\/[^\s"'<>]*|\?[^\s"'<>]*|#[^\s"'<>]*)/i
       );
       if (bareHostMatch?.[0]) {
         return `https://${bareHostMatch[0].replace(/[),.;]+$/, '')}`;
       }
       if (
-        /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[:]\d{2,5})?(?:\/[^\s"'<>]*)?$/i.test(cleaned) &&
+        /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[:]\d{2,5})?(?:[/?#][^\s"'<>]*)?$/i.test(cleaned) &&
         !/^[a-zA-Z0-9_-]{25,80}$/.test(cleaned)
       ) {
         return `https://${cleaned.replace(/[),.;]+$/, '')}`;
@@ -668,7 +670,7 @@ function resolveKnownPlatformEmbed(raw: string): ResolvedUrlInfo | null {
     };
   }
 
-  // Google Forms
+  // Google Forms (full docs.google.com/forms/... URLs)
   if (host === 'docs.google.com' && path.startsWith('/forms/')) {
     const formUrl = raw.includes('embedded=true')
       ? raw
@@ -681,6 +683,69 @@ function resolveKnownPlatformEmbed(raw: string): ResolvedUrlInfo | null {
       providerLabel: 'Google Forms',
       canEmbed: true
     };
+  }
+
+  // Microsoft Forms (forms.office.com / forms.microsoft.com / forms.cloud.microsoft)
+  if (
+    host === 'forms.office.com' ||
+    host === 'forms.microsoft.com' ||
+    host === 'forms.cloud.microsoft'
+  ) {
+    const msEmbedUrl = raw.includes('embed=true')
+      ? raw
+      : `${raw}${raw.includes('?') ? '&' : '?'}embed=true`;
+    return {
+      type: 'embed',
+      viewerUrl: msEmbedUrl,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Microsoft Forms',
+      canEmbed: true
+    };
+  }
+
+  // Typeform interactive quizzes & surveys
+  if (host === 'typeform.com' || host.endsWith('.typeform.com')) {
+    if (/^\/to\/[a-zA-Z0-9]+/i.test(path)) {
+      return {
+        type: 'embed',
+        viewerUrl: raw,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Typeform Quiz',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Jotform quizzes & forms
+  if (host === 'jotform.com' || host.endsWith('.jotform.com')) {
+    if (/^\/(?:form\/)?\d{8,}/i.test(path) || /^\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+/.test(path)) {
+      return {
+        type: 'embed',
+        viewerUrl: raw,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Jotform Quiz',
+        canEmbed: true
+      };
+    }
+  }
+
+  // Wordwall interactive MCQ / quiz activities
+  if (host === 'wordwall.net') {
+    const wwMatch = path.match(/\/(?:resource|embed)\/(\d+)/i);
+    if (wwMatch?.[1]) {
+      return {
+        type: 'embed',
+        fileId: wwMatch[1],
+        viewerUrl: `https://wordwall.net/embed/${wwMatch[1]}`,
+        openInNativeUrl: raw,
+        originalUrl: raw,
+        providerLabel: 'Wordwall Quiz',
+        canEmbed: true
+      };
+    }
   }
 
   // Canva designs
@@ -1069,16 +1134,64 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
-  // Any other valid HTTP/HTTPS URL (websites, shortened URLs, extensionless CDN links, interactive portals)
+  // Any other valid HTTP/HTTPS URL (quiz portals, shortened URLs, extensionless CDN links, interactive web apps)
+  let detectedWebLabel = isShortenedUrl(raw) ? 'Shortened Link' : 'Web Link';
+  try {
+    const extHost = new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
+    if (extHost === 'forms.gle') detectedWebLabel = 'Google Forms';
+    else if (extHost === 'quizizz.com' || extHost.endsWith('.quizizz.com')) detectedWebLabel = 'Quizizz';
+    else if (extHost === 'wayground.com' || extHost.endsWith('.wayground.com')) detectedWebLabel = 'Wayground';
+    else if (extHost === 'kahoot.it' || extHost.endsWith('.kahoot.it') || extHost === 'kahoot.com') detectedWebLabel = 'Kahoot';
+    else if (extHost === 'quizlet.com' || extHost.endsWith('.quizlet.com')) detectedWebLabel = 'Quizlet';
+    else if (extHost === 'wordwall.net' || extHost.endsWith('.wordwall.net')) detectedWebLabel = 'Wordwall';
+    else if (extHost === 'menti.com' || extHost === 'mentimeter.com') detectedWebLabel = 'Mentimeter';
+    else if (extHost === 'blooket.com' || extHost.endsWith('.blooket.com')) detectedWebLabel = 'Blooket';
+    else if (extHost === 'proprofs.com' || extHost.endsWith('.proprofs.com')) detectedWebLabel = 'ProProfs Quiz';
+    else if (extHost === 'testbook.com' || extHost.endsWith('.testbook.com')) detectedWebLabel = 'Testbook';
+    else if (extHost === 'toppr.com' || extHost.endsWith('.toppr.com')) detectedWebLabel = 'Toppr';
+    else if (extHost === 'liveworksheets.com' || extHost.endsWith('.liveworksheets.com')) detectedWebLabel = 'Liveworksheets';
+    else if (extHost === 'padlet.com' || extHost.endsWith('.padlet.com')) detectedWebLabel = 'Padlet';
+    else if (extHost === 'pw.live' || extHost.endsWith('.pw.live')) detectedWebLabel = 'PW Portal';
+    else if (extHost === 'nexttoppers.com' || extHost.endsWith('.nexttoppers.com')) detectedWebLabel = 'Next Toppers';
+    else if (extHost === 't.me' || extHost === 'telegram.me') detectedWebLabel = 'Telegram Link';
+    else if (extHost === 'ncert.nic.in' || extHost.endsWith('.ncert.nic.in')) detectedWebLabel = 'NCERT Portal';
+  } catch {
+    // keep default label
+  }
+
   return {
     type: 'external',
     directStreamUrl: directCandidate !== raw ? directCandidate : undefined,
     viewerUrl: isSafeHttpUrl(raw) ? raw : undefined,
     openInNativeUrl: raw,
     originalUrl: raw,
-    providerLabel: isShortenedUrl(raw) ? 'Shortened Link' : 'Web Resource',
+    providerLabel: detectedWebLabel,
     canEmbed: isSafeHttpUrl(raw)
   };
+}
+
+/**
+ * Returns true when a URL resolves to an external webpage or interactive web embed
+ * (e.g. Quizizz, Kahoot, Google Forms, Microsoft Forms, Wordwall, Test portals, shortened links)
+ * rather than a binary PDF, Office doc, video stream, audio track, photo, or Google Drive file.
+ */
+export function isWebLinkResource(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const resolved = resolveMediaUrl(url);
+  if (resolved.type === 'external') {
+    return (
+      !isDirectVideoFileUrl(url) &&
+      !isDirectDocumentFileUrl(url) &&
+      !isDirectImageFileUrl(url) &&
+      !isDirectAudioFileUrl(url) &&
+      !isHlsStreamUrl(url)
+    );
+  }
+  if (resolved.type === 'embed') {
+    // Treat form/quiz/tool/simulation embeds as web links rather than downloadable PDFs
+    return !isDirectVideoFileUrl(url) && !isDirectDocumentFileUrl(url);
+  }
+  return false;
 }
 
 function matchYouTubeVideoIdString(candidate: string): string | null {

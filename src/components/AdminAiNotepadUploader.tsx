@@ -24,6 +24,10 @@ import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   extractYouTubeId,
   getYouTubeThumbnail,
+  isDirectDocumentFileUrl,
+  isDirectImageFileUrl,
+  isDirectVideoFileUrl,
+  isWebLinkResource,
   resolveMediaUrl
 } from '../utils/driveUtils';
 import { isBlockedDummyUrl } from '../utils/materialFilter';
@@ -60,7 +64,7 @@ interface ParsedApiRow {
   subFolderId: string;
   subFolderLabel: string;
   topic: string;
-  mediaKind: 'video' | 'pdf' | 'notes' | 'questions' | 'photo';
+  mediaKind: MaterialType;
   confidence: number;
   aiReason: string;
 }
@@ -112,21 +116,34 @@ function inferMaterialType(
 ): MaterialType {
   const sub = (subFolderId || '').toLowerCase();
   const lowerUrl = (url || '').toLowerCase();
-  if (sub === 'photos' || aiHint === 'photo' || /\.(jpg|jpeg|png|webp|gif|avif)(?:$|[?#])/i.test(lowerUrl)) {
+  if (sub === 'photos' || aiHint === 'photo' || isDirectImageFileUrl(lowerUrl)) {
     return 'photo';
   }
   if (
     sub === 'lecture' ||
     aiHint === 'video' ||
-    /(youtube\.com|youtu\.be|vimeo\.com|\.m3u8|\.mp4|\.webm|\.mkv)/i.test(lowerUrl)
+    isDirectVideoFileUrl(lowerUrl) ||
+    /(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|dai\.ly|loom\.com|\.m3u8|\.mp4|\.webm|\.mkv)/i.test(lowerUrl)
   ) {
     return 'video';
   }
+  if (sub === 'online_mcq' || aiHint === 'link') {
+    if (isDirectDocumentFileUrl(lowerUrl)) {
+      return 'pdf';
+    }
+    return 'link';
+  }
   if (['dpp', 'test', 'qna', 'sample_papers'].includes(sub) || aiHint === 'questions') {
+    if (isWebLinkResource(lowerUrl)) {
+      return 'link';
+    }
     return 'questions';
   }
-  if (aiHint === 'pdf' || /\.pdf(?:$|[?#&%])/i.test(lowerUrl)) {
+  if (aiHint === 'pdf' || isDirectDocumentFileUrl(lowerUrl)) {
     return sub === 'notes' || sub === 'module' || sub === 'acp' ? 'notes' : 'pdf';
+  }
+  if (isWebLinkResource(lowerUrl)) {
+    return 'link';
   }
   return 'notes';
 }
@@ -338,6 +355,8 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
             pdfUrl:
               materialType === 'video'
                 ? nextRow.noteUrl || undefined
+                : materialType === 'link'
+                ? undefined
                 : nextRow.url,
             thumbnailUrl: autoThumb,
             type: materialType,
@@ -352,6 +371,8 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
                   : resolvedPrimary.providerLabel || 'HD Video'
                 : materialType === 'photo'
                 ? 'Photo'
+                : materialType === 'link'
+                ? resolvedPrimary.providerLabel || 'MCQ Link'
                 : resolvedPrimary.providerLabel || 'PDF'
           });
 
@@ -1132,7 +1153,7 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
               const allowedSubFolderIds = target?.allowedSubFolders;
               const rowSubFolderOptions =
                 allowedSubFolderIds && allowedSubFolderIds.length > 0
-                  ? subFolders.filter((sf) => allowedSubFolderIds.includes(sf.id))
+                  ? subFolders.filter((sf) => sf.id === 'online_mcq' || allowedSubFolderIds.includes(sf.id))
                   : subFolders;
 
               return (
@@ -1246,9 +1267,17 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
                             className="rounded-xl liquid-acrylic-input px-2.5 py-1.5 text-[11px] font-bold text-[#14171F] dark:text-[#F2F4F8] max-w-[200px] focus:ring-2 focus:ring-sky-500/35 focus:outline-none"
                           >
                             {groupedTargets.map((group) => (
-                              <optgroup key={group.batchLabel} label={group.batchLabel}>
+                              <optgroup
+                                key={group.batchLabel}
+                                label={group.batchLabel}
+                                className="bg-white dark:bg-[#0F172A] text-[#14171F] dark:text-[#F8FAFC]"
+                              >
                                 {group.items.map((item) => (
-                                  <option key={item.id} value={item.id}>
+                                  <option
+                                    key={item.id}
+                                    value={item.id}
+                                    className="bg-white dark:bg-[#0F172A] text-[#14171F] dark:text-[#F8FAFC]"
+                                  >
                                     {group.batchLabel} › {item.cleanTitle}
                                   </option>
                                 ))}
@@ -1268,7 +1297,11 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
                               className="rounded-xl liquid-acrylic-input px-2.5 py-1.5 text-[11px] font-bold text-orange-700 dark:text-orange-300 max-w-[120px] focus:ring-2 focus:ring-sky-500/35 focus:outline-none"
                             >
                               {getLanguageCourseTracksForSubject(row.subjectId).map((track) => (
-                                <option key={track.id} value={track.id}>
+                                <option
+                                  key={track.id}
+                                  value={track.id}
+                                  className="bg-white dark:bg-[#0F172A] text-[#14171F] dark:text-[#F8FAFC]"
+                                >
                                   {track.title}
                                 </option>
                               ))}
@@ -1282,7 +1315,11 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
                             className="rounded-xl liquid-acrylic-input px-2.5 py-1.5 text-[11px] font-bold text-[#14171F] dark:text-[#F2F4F8] max-w-[130px] focus:ring-2 focus:ring-sky-500/35 focus:outline-none"
                           >
                             {rowSubFolderOptions.map((sf) => (
-                              <option key={sf.id} value={sf.id}>
+                              <option
+                                key={sf.id}
+                                value={sf.id}
+                                className="bg-white dark:bg-[#0F172A] text-[#14171F] dark:text-[#F8FAFC]"
+                              >
                                 {sf.title}
                               </option>
                             ))}

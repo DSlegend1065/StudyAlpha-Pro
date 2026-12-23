@@ -93,13 +93,15 @@ export function normalizeDedupeSubFolderKey(
   primaryUrl?: string | null
 ): string {
   const sub = String(rawSubFolderId || '').trim().toLowerCase();
+  const t = String(rawType || '').trim().toLowerCase();
   if (sub === 'corn' || sub === 'leaks') return 'lecture';
+  if (sub === 'test') return 'qna';
   if (sub) return sub;
 
-  const t = String(rawType || '').trim().toLowerCase();
   if (t === 'photo') return 'photos';
   if (t === 'video') return 'lecture';
-  if (t === 'dpp' || t === 'acp' || t === 'module' || t === 'test') return t;
+  if (t === 'link') return 'online_mcq';
+  if (t === 'dpp' || t === 'acp' || t === 'module' || t === 'online_mcq') return t;
   if (t === 'questions') return 'dpp';
 
   const url = String(primaryUrl || '').trim();

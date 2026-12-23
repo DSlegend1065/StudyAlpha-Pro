@@ -122,6 +122,7 @@ const MainAppContent: React.FC = () => {
   } = useStudy();
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [sessionWelcomeDone, setSessionWelcomeDone] = useState<boolean>(false);
   const hasShownStartupIntroRef = useRef<boolean>(false);
   const [activeNavTab, setActiveNavTab] = useState<MainNavTab>(() => {
     const cached = readCachedNavTree();
@@ -374,7 +375,7 @@ const MainAppContent: React.FC = () => {
   const showLightsOutLock = lightsOutEnabled && !isAdmin;
   const showOnboardingScreen =
     !showLightsOutLock &&
-    onboardingRequired &&
+    (onboardingRequired || !sessionWelcomeDone) &&
     !(isAdmin && isAdminPortalOpen);
   const showSplashOverlay =
     !showLightsOutLock &&
@@ -428,7 +429,14 @@ const MainAppContent: React.FC = () => {
   if (showOnboardingScreen) {
     return (
       <>
-        <WelcomeBootOnboarding />
+        <WelcomeBootOnboarding
+          onComplete={() => {
+            hasShownStartupIntroRef.current = true;
+            setSessionWelcomeDone(true);
+            setIsLoading(false);
+            setHomeEnterPulse((n) => n + 1);
+          }}
+        />
         {persistentIntroOverlay}
       </>
     );
@@ -456,7 +464,6 @@ const MainAppContent: React.FC = () => {
   ]);
   const selSubLower = (selectedSubjectId || '').toLowerCase();
   const isNextToppersViewportActive =
-    !isOldUi &&
     !(isAdminPortalOpen && isAdmin) &&
     activeNavTab === 'explore' &&
     (homeView === 'next_toppers' ||
@@ -479,16 +486,20 @@ const MainAppContent: React.FC = () => {
     <>
       <div
         data-ui-mode={uiMode}
-      className={`min-h-screen w-full antialiased flex flex-col relative ${
-        isOldUi
-          ? 'old-ui-active font-sans bg-[#020504] text-white selection:bg-emerald-500/30 selection:text-emerald-200'
-          : `varom-ui-active font-sans ${
-              isNextToppersViewportActive
-                ? 'bg-[#F7F8FA] text-[#111827] selection:bg-emerald-500/20 selection:text-emerald-950'
-                : 'bg-[#F5F7FA] text-[#111827] selection:bg-blue-500/20 selection:text-blue-900'
-            } transition-colors duration-300`
-      }`}
-    >
+        className={`min-h-screen w-full antialiased flex flex-col relative font-sans transition-colors duration-300 ${
+          isOldUi
+            ? `old-ui-active dark ${
+                isNextToppersViewportActive
+                  ? 'bg-[#0B0F17] text-slate-100 selection:bg-emerald-500/30 selection:text-emerald-200'
+                  : 'bg-[#0B0F17] text-slate-100 selection:bg-sky-500/30 selection:text-sky-100'
+              }`
+            : `varom-ui-active ${
+                isNextToppersViewportActive
+                  ? 'bg-[#F4F6F9] text-[#0F172A] selection:bg-emerald-500/20 selection:text-emerald-950'
+                  : 'bg-[#F5F7FA] text-[#111827] selection:bg-blue-500/20 selection:text-blue-900'
+              }`
+        }`}
+      >
       {/* Static Backdrop */}
       <AmbientSmokeBackground
         subjectId={selectedSubjectId}

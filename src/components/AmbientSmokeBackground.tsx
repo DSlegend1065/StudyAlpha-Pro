@@ -33,16 +33,52 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = ({
   }, []);
 
   if (isOldUi) {
+    if (isNextToppersActive) {
+      return (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-[#0B0F17]"
+          style={{ contain: 'strict' }}
+        />
+      );
+    }
+
     return (
       <div
         aria-hidden="true"
-        className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none"
+        data-animations-paused={isMediaActive ? 'true' : 'false'}
+        className={`fixed inset-0 pointer-events-none z-0 overflow-hidden select-none ${
+          isMediaActive ? 'gemini-dust-paused' : ''
+        }`}
         style={{
           contain: 'strict',
-          background:
-            'radial-gradient(ellipse 90% 55% at 50% 0%, rgba(16, 185, 129, 0.14) 0%, rgba(16, 185, 129, 0.04) 48%, rgba(2, 5, 4, 0) 100%), radial-gradient(ellipse 75% 55% at 85% 92%, rgba(16, 185, 129, 0.07) 0%, rgba(2, 5, 4, 0) 100%), #020504'
+          background: 'linear-gradient(180deg, #090D16 0%, #0B0F17 52%, #0D131F 100%)'
         }}
-      />
+      >
+        <div className="absolute inset-0">
+          <div
+            className="gemini-dust-a absolute -top-[22vmax] -left-[20vmax] w-[78vmax] h-[78vmax]"
+            style={{
+              background:
+                'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.14) 0%, rgba(37, 99, 235, 0.06) 46%, rgba(37, 99, 235, 0) 100%)'
+            }}
+          />
+          <div
+            className="gemini-dust-b absolute top-[4vmax] -right-[24vmax] w-[74vmax] h-[74vmax]"
+            style={{
+              background:
+                'radial-gradient(closest-side at 50% 50%, rgba(99, 102, 241, 0.11) 0%, rgba(139, 92, 246, 0.05) 48%, rgba(99, 102, 241, 0) 100%)'
+            }}
+          />
+          <div
+            className="gemini-dust-c absolute -bottom-[24vmax] left-[8vmax] w-[76vmax] h-[76vmax]"
+            style={{
+              background:
+                'radial-gradient(closest-side at 50% 50%, rgba(14, 165, 233, 0.1) 0%, rgba(56, 189, 248, 0.04) 50%, rgba(14, 165, 233, 0) 100%)'
+            }}
+          />
+        </div>
+      </div>
     );
   }
 
@@ -81,7 +117,7 @@ export const AmbientSmokeBackground: React.FC<AmbientSmokeBackgroundProps> = ({
     return (
       <div
         aria-hidden="true"
-        className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-[#F7F8FA]"
+        className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none bg-[#F4F6F9]"
         style={{ contain: 'strict' }}
       />
     );

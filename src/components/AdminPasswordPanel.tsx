@@ -200,7 +200,7 @@ export const AdminPasswordPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setConfirmResetOpen(false)}
-                    className="no-liquid px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-200 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                    className="no-liquid px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-200 hover:bg-slate-300 dark:bg-white/[0.09] dark:hover:bg-white/[0.15] text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
                   >
                     Cancel
                   </button>
@@ -275,7 +275,7 @@ export const AdminPasswordPanel: React.FC = () => {
                 }}
                 autoComplete="new-password"
                 placeholder="4–64 chars (letters, digits, symbols)"
-                className="w-full rounded-xl px-3.5 py-2.5 text-sm font-semibold bg-white/85 dark:bg-zinc-900/90 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-sky-500 dark:focus:border-emerald-400"
+                className="w-full rounded-xl px-3.5 py-2.5 text-sm font-semibold bg-white/85 dark:bg-[#0B0F17]/90 border border-slate-200 dark:border-white/15 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500 dark:focus:border-sky-400"
               />
             </div>
 
@@ -294,7 +294,7 @@ export const AdminPasswordPanel: React.FC = () => {
                 }}
                 autoComplete="new-password"
                 placeholder="Re-enter your custom password"
-                className="w-full rounded-xl px-3.5 py-2.5 text-sm font-semibold bg-white/85 dark:bg-zinc-900/90 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-sky-500 dark:focus:border-emerald-400"
+                className="w-full rounded-xl px-3.5 py-2.5 text-sm font-semibold bg-white/85 dark:bg-[#0B0F17]/90 border border-slate-200 dark:border-white/15 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500 dark:focus:border-sky-400"
               />
             </div>
           </div>
@@ -309,7 +309,7 @@ export const AdminPasswordPanel: React.FC = () => {
               value={passwordHint}
               onChange={(e) => setPasswordHint(e.target.value.slice(0, 80))}
               placeholder="e.g. Developer team code"
-              className="w-full rounded-xl px-3.5 py-2.5 text-sm font-medium bg-white/85 dark:bg-zinc-900/90 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-sky-500 dark:focus:border-emerald-400"
+              className="w-full rounded-xl px-3.5 py-2.5 text-sm font-medium bg-white/85 dark:bg-[#0B0F17]/90 border border-slate-200 dark:border-white/15 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500 dark:focus:border-sky-400"
             />
           </div>
 
@@ -338,7 +338,7 @@ export const AdminPasswordPanel: React.FC = () => {
             <button
               type="submit"
               disabled={isSaving}
-              className="no-liquid inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-black text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 transition-colors shadow-sm"
+              className="no-liquid inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-sky-500 dark:hover:bg-sky-400 text-white text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 transition-colors shadow-sm"
             >
               {isSaving ? (
                 <>

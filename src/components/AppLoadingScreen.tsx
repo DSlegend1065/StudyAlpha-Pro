@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { triggerHaptic } from '../utils/soundAndHaptics';
 import { useStudy } from '../context/StudyContext';
-import { emitCrispBlurTransition } from '../context/MotionBlurContext';
+import { emitCrispBlurTransition, useMotionBlur } from '../context/MotionBlurContext';
 import { ProgressiveFolderImage } from './ProgressiveFolderImage';
 
 interface AppLoadingScreenProps {
@@ -20,6 +20,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
   isReady = true
 }) => {
   const { uiMode } = useStudy();
+  const { isLowEndDevice } = useMotionBlur();
   const isGriffinOs = uiMode === 'old';
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
@@ -52,10 +53,10 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       if (completedRef.current) return;
       completedRef.current = true;
       onCompleteRef.current();
-    }, 340);
+    }, isLowEndDevice ? 180 : 340);
 
     return () => window.clearTimeout(doneTimer);
-  }, [minDelayDone, isReady]);
+  }, [minDelayDone, isReady, isLowEndDevice]);
 
   const handleInstantEnter = () => {
     if (!isReady || completedRef.current) return;
@@ -69,67 +70,84 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       if (completedRef.current) return;
       completedRef.current = true;
       onSkipRef.current();
-    }, 180);
+    }, 150);
   };
 
   const splashContent = (
     <motion.div
       onClick={handleInstantEnter}
       initial={{ opacity: 1 }}
-      animate={{
-        opacity: isDismissing ? 0 : 1,
-        filter: isDismissing ? 'blur(26px)' : 'blur(0px)'
-      }}
-      transition={{ duration: 0.34, ease: SMOOTH_EASE }}
-      style={{
-        backdropFilter: 'blur(42px) saturate(180%)',
-        WebkitBackdropFilter: 'blur(42px) saturate(180%)',
-        pointerEvents: isDismissing ? 'none' : 'auto'
-      }}
+      animate={
+        isLowEndDevice
+          ? { opacity: isDismissing ? 0 : 1 }
+          : { opacity: isDismissing ? 0 : 1, filter: isDismissing ? 'blur(26px)' : 'blur(0px)' }
+      }
+      transition={{ duration: isLowEndDevice ? 0.18 : 0.34, ease: SMOOTH_EASE }}
+      style={
+        isLowEndDevice
+          ? { pointerEvents: isDismissing ? 'none' : 'auto' }
+          : {
+              WebkitBackdropFilter: 'blur(42px) saturate(180%)',
+              backdropFilter: 'blur(42px) saturate(180%)',
+              pointerEvents: isDismissing ? 'none' : 'auto'
+            }
+      }
       className={`sapro-intro-backdrop fixed inset-0 z-[2147483646] flex flex-col items-center justify-center p-6 select-none cursor-pointer overflow-hidden ${
         isGriffinOs
-          ? 'bg-[#020504]/58 text-white'
+          ? isLowEndDevice
+            ? 'bg-[#0B0F17]/96 text-white'
+            : 'bg-[#0B0F17]/74 text-white'
+          : isLowEndDevice
+          ? 'bg-[#EEF4FA]/96 text-slate-900'
           : 'bg-[#E5F1FC]/56 text-slate-900'
       }`}
     >
       {/* Subtle Ambient Mist */}
-      <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[60vmax] h-[60vmax] rounded-full blur-[96px] opacity-90"
-          style={{
-            background: isGriffinOs
-              ? 'radial-gradient(closest-side at 50% 50%, rgba(16, 185, 129, 0.34) 0%, rgba(5, 150, 105, 0.1) 55%, rgba(2, 5, 4, 0) 100%)'
-              : 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.38) 0%, rgba(99, 102, 241, 0.16) 52%, rgba(229, 241, 252, 0) 100%)'
-          }}
-        />
-      </div>
+      {!isLowEndDevice && (
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
+          <div
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[60vmax] h-[60vmax] rounded-full blur-[96px] opacity-90"
+            style={{
+              background: isGriffinOs
+                ? 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.34) 0%, rgba(99, 102, 241, 0.14) 54%, rgba(11, 15, 23, 0) 100%)'
+                : 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.38) 0%, rgba(99, 102, 241, 0.16) 52%, rgba(229, 241, 252, 0) 100%)'
+            }}
+          />
+        </div>
+      )}
 
-      {/* Minimal Stylish Blurred Card */}
+      {/* Minimal Clean Card */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.94, filter: 'blur(16px)', y: 12 }}
-        animate={{
-          opacity: isDismissing ? 0 : 1,
-          scale: isDismissing ? 1.03 : 1,
-          filter: isDismissing ? 'blur(14px)' : 'blur(0px)',
-          y: isDismissing ? -6 : 0
-        }}
-        transition={{ duration: 0.42, ease: SMOOTH_EASE }}
-        className={`sapro-intro-glass relative z-10 flex flex-col items-center justify-center text-center space-y-5 max-w-xs w-full rounded-[32px] px-7 py-9 backdrop-blur-3xl backdrop-saturate-150 ${
+        initial={isLowEndDevice ? { opacity: 0, scale: 0.96, y: 8 } : { opacity: 0, scale: 0.94, filter: 'blur(16px)', y: 12 }}
+        animate={
+          isLowEndDevice
+            ? { opacity: isDismissing ? 0 : 1, scale: 1, y: 0 }
+            : {
+                opacity: isDismissing ? 0 : 1,
+                scale: isDismissing ? 1.03 : 1,
+                filter: isDismissing ? 'blur(14px)' : 'blur(0px)',
+                y: isDismissing ? -6 : 0
+              }
+        }
+        transition={{ duration: isLowEndDevice ? 0.2 : 0.42, ease: SMOOTH_EASE }}
+        className={`sapro-intro-glass relative z-10 flex flex-col items-center justify-center text-center space-y-5 max-w-xs w-full rounded-[32px] px-7 py-9 ${
+          isLowEndDevice ? '' : 'backdrop-blur-3xl backdrop-saturate-150'
+        } ${
           isGriffinOs
-            ? 'bg-[#09120f]/64 border border-emerald-500/26 shadow-[0_26px_68px_rgba(0,0,0,0.68)]'
+            ? 'bg-[#121927]/90 border border-sky-400/24 shadow-[0_26px_68px_rgba(0,0,0,0.68)]'
             : 'bg-white/60 border border-white/88 shadow-[0_26px_68px_-14px_rgba(14,165,233,0.26)]'
         }`}
       >
         <div className="relative">
+          {!isLowEndDevice && (
+            <div className="absolute -inset-3 rounded-full blur-2xl pointer-events-none bg-sky-400/28" />
+          )}
           <div
-            className={`absolute -inset-3 rounded-full blur-2xl pointer-events-none ${
-              isGriffinOs ? 'bg-emerald-500/30' : 'bg-sky-400/28'
-            }`}
-          />
-          <div
-            className={`relative w-20 h-20 rounded-[24px] overflow-hidden p-1.5 backdrop-blur-xl ${
+            className={`relative w-20 h-20 rounded-[24px] overflow-hidden p-1.5 ${
+              isLowEndDevice ? '' : 'backdrop-blur-xl'
+            } ${
               isGriffinOs
-                ? 'bg-[#090F0D]/85 border border-emerald-500/40 shadow-[0_14px_38px_rgba(16,185,129,0.28)]'
+                ? 'bg-[#0F1623]/92 border border-sky-400/35 shadow-[0_14px_38px_rgba(56,189,248,0.22)]'
                 : 'bg-white/90 border border-white shadow-[0_16px_40px_-8px_rgba(14,165,233,0.3)]'
             }`}
           >
@@ -150,9 +168,9 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
             }`}
           >
             Study Alpha{' '}
-            <span className={isGriffinOs ? 'text-emerald-400' : 'text-blue-600'}>pro</span>
+            <span className={isGriffinOs ? 'text-sky-400' : 'text-blue-600'}>pro</span>
           </h1>
-          <p className={`text-xs font-medium ${isGriffinOs ? 'text-zinc-400' : 'text-slate-500'}`}>
+          <p className={`text-xs font-medium ${isGriffinOs ? 'text-slate-400' : 'text-slate-500'}`}>
             Study is the key to success
           </p>
         </div>
@@ -168,7 +186,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
             transition={{ duration: 0.62, ease: SMOOTH_EASE }}
             className={`h-full w-full rounded-full ${
               isGriffinOs
-                ? 'bg-gradient-to-r from-emerald-400 to-teal-400 shadow-[0_0_12px_rgba(16,185,129,0.65)]'
+                ? 'bg-gradient-to-r from-sky-400 to-blue-500 shadow-[0_0_12px_rgba(56,189,248,0.55)]'
                 : 'bg-gradient-to-r from-sky-500 to-blue-600'
             }`}
           />

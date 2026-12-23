@@ -75,14 +75,10 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
       onMouseEnter={onWarm}
       onFocus={onWarm}
       onTouchStart={onWarm}
-      className={`group relative w-full flex items-center gap-3 sm:gap-3.5 rounded-2xl px-3.5 py-3 cursor-pointer transition-[border-color,background-color,box-shadow,transform] duration-200 select-none focus-visible:outline-none ${
+      className={`group relative w-full flex items-center gap-3 sm:gap-3.5 rounded-2xl px-3.5 py-3 cursor-pointer transition-[border-color,background-color,transform] duration-200 select-none focus-visible:outline-none ${
         isNextToppersLight
-          ? 'sakura-glass-card focus-visible:ring-2 focus-visible:ring-[#C84B6E]/60'
-          : isOld
-          ? 'solid-liquid-glass-card hover:!border-emerald-400/55 focus-visible:ring-2 focus-visible:ring-emerald-500/70'
-          : isSudharshan
-          ? 'solid-liquid-glass-card hover:!border-amber-400/65 focus-visible:ring-2 focus-visible:ring-amber-500/70'
-          : 'solid-liquid-glass-card hover:!border-sky-400/70 focus-visible:ring-2 focus-visible:ring-sky-500/70'
+          ? 'nt-web-card focus-visible:ring-1 focus-visible:ring-slate-400/50'
+          : 'solid-liquid-glass-card focus-visible:ring-1 focus-visible:ring-slate-400/50'
       }`}
     >
       {/* Clean Video Play Icon */}
@@ -90,9 +86,9 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
         aria-hidden="true"
         className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
           isNextToppersLight
-            ? 'bg-[#FFF0F4] border-[#F3CED9] text-[#C84B6E] group-hover:bg-[#C84B6E] group-hover:border-[#C84B6E] group-hover:text-white'
+            ? 'bg-[#E6F7F3] dark:bg-emerald-500/15 border-[#B3E6DA] dark:border-emerald-500/30 text-[#00A884] dark:text-emerald-400 group-hover:bg-[#00A884] group-hover:border-[#00A884] group-hover:text-white'
             : isOld
-            ? 'bg-zinc-900 border-zinc-800 text-emerald-400 group-hover:bg-emerald-500 group-hover:border-emerald-400 group-hover:text-black'
+            ? 'bg-sky-500/15 border-sky-400/30 text-sky-400 group-hover:bg-sky-500 group-hover:border-sky-400 group-hover:text-white'
             : isSudharshan
             ? 'bg-[#141720] border-amber-500/25 text-amber-400 group-hover:bg-amber-400 group-hover:border-amber-300 group-hover:text-[#09090B]'
             : 'bg-sky-50 border-sky-200 text-[#1A73E8] group-hover:bg-[#1A73E8] group-hover:border-[#1A73E8] group-hover:text-white'
@@ -106,9 +102,9 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
         <h3
           className={`text-[13.5px] sm:text-[15px] font-semibold sm:font-bold leading-snug line-clamp-2 tracking-[-0.01em] transition-colors ${
             isNextToppersLight
-              ? 'text-[#1F2430] group-hover:text-[#C84B6E]'
+              ? 'text-[#0F172A] dark:text-white group-hover:text-[#008F70] dark:group-hover:text-emerald-300'
               : isOld
-              ? 'text-white group-hover:text-emerald-400'
+              ? 'text-white group-hover:text-sky-300'
               : isSudharshan
               ? 'text-white group-hover:text-amber-300'
               : 'text-[#14171F] group-hover:text-[#1A73E8]'
@@ -120,7 +116,11 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
         {(formattedDate || formattedDuration) && (
           <div
             className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-[12px] tabular-nums ${
-              isDark ? 'text-zinc-400' : isNextToppersLight ? 'text-[#6A6F7D]' : 'text-slate-500'
+              isDark
+                ? 'text-slate-400'
+                : isNextToppersLight
+                ? 'text-[#64748B] dark:text-slate-400'
+                : 'text-slate-500'
             }`}
           >
             {formattedDate && (
@@ -157,9 +157,9 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
               confirmDeleteId === material.id
                 ? 'bg-rose-600 text-white border-rose-500'
                 : isNextToppersLight
-                ? 'bg-[#FFF5F7] border-[#F2CFD8] text-[#B83B5E] hover:bg-[#FFE6EE]'
+                ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/25'
                 : isOld || isSudharshan
-                ? 'bg-[#141720] border-zinc-800 text-zinc-400 hover:border-rose-500/50 hover:text-rose-400'
+                ? 'bg-slate-900/90 border-white/10 text-slate-400 hover:border-rose-500/50 hover:text-rose-400'
                 : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
             }`}
             title="Delete Lecture"
@@ -173,9 +173,9 @@ const LecturePreviewRowInner: React.FC<LecturePreviewRowProps> = ({
           aria-hidden="true"
           className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all ${
             isNextToppersLight
-              ? 'bg-[#FFF2F6] border border-[#F2CBD8] text-[#C84B6E] group-hover:bg-[#C84B6E] group-hover:border-[#C84B6E] group-hover:text-white group-hover:translate-x-0.5'
+              ? 'bg-[#E6F7F3] dark:bg-emerald-500/15 border border-[#B3E6DA] dark:border-emerald-500/30 text-[#00A884] dark:text-emerald-400 group-hover:bg-[#00A884] group-hover:border-[#00A884] group-hover:text-white group-hover:translate-x-0.5'
               : isOld
-              ? 'bg-zinc-900 border border-zinc-800/80 text-zinc-400 group-hover:border-violet-500/45 group-hover:text-violet-400'
+              ? 'bg-white/[0.06] border border-white/12 text-slate-300 group-hover:border-sky-400/50 group-hover:bg-sky-500/15 group-hover:text-sky-300'
               : isSudharshan
               ? 'bg-[#141720] border border-amber-500/25 text-zinc-400 group-hover:border-amber-400/60 group-hover:bg-amber-500/15 group-hover:text-amber-300'
               : 'bg-slate-100 border border-slate-200 text-[#5A6275] group-hover:border-sky-300 group-hover:bg-sky-50 group-hover:text-[#1A73E8]'

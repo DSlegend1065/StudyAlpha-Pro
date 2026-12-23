@@ -124,6 +124,15 @@ const FILE_EMOJI_THEMES: Record<string, FileEmojiTheme> = {
     badgeText: '#FFFFFF',
     ext: 'PDF',
     lineColor: '#94A3B8'
+  },
+  online_mcq: {
+    sheetBg: '#F4FBFB',
+    sheetBorder: '#B8E3DF',
+    foldColor: '#CCFBF1',
+    badgeBg: '#0D9488',
+    badgeText: '#FFFFFF',
+    ext: 'MCQ',
+    lineColor: '#5EEAD4'
   }
 };
 
@@ -197,6 +206,15 @@ export const CustomGoogleEmoji: React.FC<CustomGoogleEmojiProps> = ({
           <>
             <circle cx="24" cy="20" r="3" fill="#F59E0B" />
             <polygon points="20,30 27,22 33,27 37,23 43,30" fill={theme.badgeBg} opacity="0.82" />
+          </>
+        );
+      case 'online_mcq':
+        return (
+          <>
+            <circle cx="21" cy="18" r="2.8" stroke={theme.badgeBg} strokeWidth="2" fill="none" />
+            <line x1="27" y1="18" x2="41" y2="18" stroke={theme.lineColor} strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx="21" cy="26.5" r="2.8" fill={theme.badgeBg} />
+            <line x1="27" y1="26.5" x2="41" y2="26.5" stroke={theme.badgeBg} strokeWidth="2.4" strokeLinecap="round" />
           </>
         );
       case 'sample_papers':

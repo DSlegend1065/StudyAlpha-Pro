@@ -91,7 +91,7 @@ function isPreloadableVideoMaterial(mat: StudyMaterial): boolean {
     );
   }
   if (
-    ['notes', 'dpp', 'acp', 'module', 'test', 'qna', 'sample_papers', 'sheet', 'worksheet', 'revision'].includes(
+    ['notes', 'dpp', 'acp', 'module', 'test', 'online_mcq', 'qna', 'sample_papers', 'sheet', 'worksheet', 'revision'].includes(
       sub
     ) &&
     mat.type !== 'video' &&

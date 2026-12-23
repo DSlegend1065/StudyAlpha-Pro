@@ -233,7 +233,7 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
             onClick={() => void checkPrimaryCloudServer(true)}
             className="liquid-btn px-4 py-2 rounded-full liquid-acrylic-tile text-xs font-bold text-[#14171F] dark:text-[#F2F4F8] inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-center disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${isCheckingCloudServer ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${isCheckingCloudServer ? 'animate-spin' : ''}`} />
             <span>{isCheckingCloudServer ? 'Verifying...' : 'Verify Cloud Server'}</span>
           </button>
         </div>
@@ -248,9 +248,9 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
           >
             <div className="flex items-center gap-2 font-semibold">
               {cloudServerStatus.ok ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
               )}
               <span>{cloudServerStatus.message}</span>
             </div>
@@ -416,7 +416,7 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
             <p className="font-bold text-[#14171F] dark:text-[#F2F4F8]">Create a Free Worker</p>
             <p className="text-[#5A6275] dark:text-[#9AA3B8] leading-relaxed">
               Open Cloudflare Dashboard → Workers &amp; Pages → Create Worker (e.g.{' '}
-              <code className="font-mono">studyalpha-stream</code>).
+              <code className="font-mono text-[#14171F] dark:text-sky-300 bg-black/[0.06] dark:bg-white/[0.08] px-1.5 py-0.5 rounded">studyalpha-stream</code>).
             </p>
           </li>
           <li className="rounded-2xl liquid-acrylic-tile p-3.5 space-y-1">
@@ -434,7 +434,7 @@ export const AdminStreamingSettingsPanel: React.FC = () => {
             </span>
             <p className="font-bold text-[#14171F] dark:text-[#F2F4F8]">Paste Worker URL Above</p>
             <p className="text-[#5A6275] dark:text-[#9AA3B8] leading-relaxed">
-              Copy your <code className="font-mono">https://*.workers.dev</code> URL, paste it above, and tap <strong>Save &amp; Sync Live</strong>.
+              Copy your <code className="font-mono text-[#14171F] dark:text-sky-300 bg-black/[0.06] dark:bg-white/[0.08] px-1.5 py-0.5 rounded">https://*.workers.dev</code> URL, paste it above, and tap <strong>Save &amp; Sync Live</strong>.
             </p>
           </li>
         </ol>

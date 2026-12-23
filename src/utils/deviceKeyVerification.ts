@@ -1,4 +1,5 @@
 import { getOrCreateRecognizedDeviceId } from '../services/authAndDeviceService';
+import { clearProtectedFolderUnlocks } from './protectedAccess';
 
 export interface KeyRecordData {
   key: string;
@@ -119,6 +120,7 @@ export function clearAllLocalKeyActivations(): void {
   try {
     localStorage.removeItem(EXCLUSIVE_UNLOCK_STORAGE_KEY);
   } catch {}
+  clearProtectedFolderUnlocks();
 }
 
 export async function resetAllAccessKeysInFirebase(): Promise<number> {

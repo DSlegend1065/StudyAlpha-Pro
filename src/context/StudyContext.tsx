@@ -92,7 +92,11 @@ import {
   getYouTubeThumbnail,
   getAutoLectureThumbnail,
   extractYouTubeId,
-  sanitizeInputUrl
+  sanitizeInputUrl,
+  resolveMediaUrl,
+  isWebLinkResource,
+  isDirectVideoFileUrl,
+  isDirectImageFileUrl
 } from '../utils/driveUtils';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
@@ -647,10 +651,13 @@ function normalizeContextSubjectId(rawId: string | undefined | null): string {
 }
 
 function isSubFolderAllowedForSubject(subjectId: string | undefined | null, subFolderId: string): boolean {
+  const lowerSub = subFolderId.toLowerCase();
+  if (lowerSub === 'test') return false;
+  if (lowerSub === 'online_mcq' || lowerSub === 'qna') return true;
   const norm = normalizeContextSubjectId(subjectId);
   const allowed = SUBJECT_ALLOWED_SUBFOLDERS_MAP.get(norm);
   if (!allowed || allowed.size === 0) return true;
-  return allowed.has(subFolderId.toLowerCase());
+  return allowed.has(lowerSub);
 }
 
 function sanitizeMaterialForFirestore(
@@ -683,34 +690,53 @@ function sanitizeMaterialForFirestore(
     : mat.categoryFolderId
     ? String(mat.categoryFolderId).trim().toLowerCase().slice(0, 60)
     : undefined;
-  const sub = mat.subFolderId ? String(mat.subFolderId).trim().toLowerCase().slice(0, 95) : undefined;
+  const rawSub = mat.subFolderId ? String(mat.subFolderId).trim().toLowerCase().slice(0, 95) : undefined;
   const rawType = String(mat.type || 'notes').toLowerCase();
   const primaryUrl = sanitizeInputUrl(mat.driveUrl || mat.pdfUrl || '').slice(0, 700000) || undefined;
   const rawUrlCheck = primaryUrl || '';
   const isPhoto =
-    sub === 'photos' ||
+    rawSub === 'photos' ||
     rawType === 'photo' ||
     rawUrlCheck.startsWith('data:image/') ||
-    /[?&]type=photo/i.test(rawUrlCheck);
+    /[?&]type=photo/i.test(rawUrlCheck) ||
+    isDirectImageFileUrl(rawUrlCheck);
   const isYouTube = Boolean(!isPhoto && primaryUrl && extractYouTubeId(primaryUrl));
+  const resolvedMedia = primaryUrl ? resolveMediaUrl(primaryUrl) : null;
+  const isDirectVid = Boolean(!isPhoto && (isYouTube || isDirectVideoFileUrl(rawUrlCheck) || resolvedMedia?.type === 'hls' || resolvedMedia?.type === 'video'));
+  const isWebLink = Boolean(
+    !isPhoto &&
+      !isDirectVid &&
+      primaryUrl &&
+      (rawType === 'link' || isWebLinkResource(primaryUrl))
+  );
   const isLectureSub =
     !isPhoto &&
-    (sub === 'lecture' ||
-      sub === 'corn' ||
-      sub === 'leaks' ||
+    (rawSub === 'lecture' ||
+      rawSub === 'corn' ||
+      rawSub === 'leaks' ||
       normalizeContextSubjectId(safeSubjectId) === 'marathon');
+  const sub = rawSub === 'test' ? 'qna' : rawSub;
   const safeType: any = isPhoto
     ? 'photo'
-    : isYouTube
+    : isYouTube || isDirectVid
     ? 'video'
+    : isWebLink
+    ? 'link'
     : VALID_MATERIAL_TYPES.has(rawType)
-    ? rawType
+    ? rawType === 'test'
+      ? 'questions'
+      : rawType
     : isLectureSub
     ? 'video'
+    : sub === 'online_mcq'
+    ? 'link'
+    : sub === 'qna'
+    ? 'questions'
     : 'notes';
 
   const isPrimaryDataUri = Boolean(primaryUrl && primaryUrl.startsWith('data:'));
-  const rawPdfCandidate = (!isPhoto ? primaryUrl || sanitizeInputUrl(mat.pdfUrl || '') : '').trim();
+  const explicitPdfUrl = mat.pdfUrl ? sanitizeInputUrl(mat.pdfUrl).trim() : '';
+  const rawPdfCandidate = (!isPhoto && !isWebLink ? explicitPdfUrl || primaryUrl || '' : explicitPdfUrl).trim();
   const secondaryPdfUrl =
     !isPrimaryDataUri && rawPdfCandidate && rawPdfCandidate.length <= 700000
       ? rawPdfCandidate
@@ -732,7 +758,12 @@ function sanitizeMaterialForFirestore(
   }
 
   const rawSize = mat.size ? String(mat.size).trim().slice(0, 90) : '';
-  const safeSize = isYouTube && (!rawSize || rawSize === 'PDF') ? 'YouTube Video' : rawSize || undefined;
+  const safeSize =
+    isYouTube && (!rawSize || rawSize === 'PDF')
+      ? 'YouTube Video'
+      : isWebLink && (!rawSize || rawSize === 'PDF')
+      ? resolvedMedia?.providerLabel || 'MCQ Link'
+      : rawSize || undefined;
 
   return cleanObject({
     ...mat,
@@ -740,7 +771,7 @@ function sanitizeMaterialForFirestore(
     title: safeTitle,
     subjectId: safeSubjectId,
     categoryFolderId: safeCategoryFolderId,
-    subFolderId: sub || (isPhoto ? 'photos' : isYouTube ? 'lecture' : 'notes'),
+    subFolderId: sub || (isPhoto ? 'photos' : isYouTube ? 'lecture' : safeType === 'link' ? 'online_mcq' : 'notes'),
     type: safeType,
     driveUrl: primaryUrl,
     pdfUrl: secondaryPdfUrl,
@@ -831,49 +862,74 @@ function mergeMaterials(
     const cleanPdfUrl = mat.pdfUrl ? sanitizeInputUrl(mat.pdfUrl) : mat.pdfUrl;
     const rawSub = (mat.subFolderId || '').trim().toLowerCase();
     const isPhoto = rawSub === 'photos' || mat.type === 'photo';
-    const isYouTube = Boolean(!isPhoto && extractYouTubeId(cleanDriveUrl || cleanPdfUrl));
+    const primaryCleanUrl = cleanDriveUrl || cleanPdfUrl || '';
+    const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryCleanUrl));
+    const resolvedMedia = primaryCleanUrl ? resolveMediaUrl(primaryCleanUrl) : null;
+    const isDirectVid = Boolean(
+      !isPhoto &&
+        (isYouTube ||
+          isDirectVideoFileUrl(primaryCleanUrl) ||
+          resolvedMedia?.type === 'hls' ||
+          resolvedMedia?.type === 'video')
+    );
+    const isWebLink = Boolean(
+      !isPhoto &&
+        !isDirectVid &&
+        primaryCleanUrl &&
+        (mat.type === 'link' || isWebLinkResource(primaryCleanUrl))
+    );
     const isLectureSub =
       !isPhoto &&
       (rawSub === 'lecture' ||
         ((consolidatedSubjectId || '').trim().toLowerCase() === 'marathon' &&
           !rawSub &&
           String(mat.type || '').toLowerCase() !== 'pdf' &&
-          String(mat.type || '').toLowerCase() !== 'notes'));
+          String(mat.type || '').toLowerCase() !== 'notes' &&
+          String(mat.type || '').toLowerCase() !== 'link'));
 
     let sub = rawSub || undefined;
+    if (sub === 'test') {
+      sub = 'qna';
+    }
     if (!isLectureSub && !isPhoto && !sub) {
       if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'acp')) sub = 'acp';
       else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'dpp')) sub = 'dpp';
       else if (/\b(module|theory compendium)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'module')) sub = 'module';
-      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'test')) sub = 'test';
     } else if (!isLectureSub && !isPhoto && sub === 'notes') {
       if (/\b(acp|advanced concept problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'acp')) sub = 'acp';
       else if (/\b(dpp|daily practice problem)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'dpp')) sub = 'dpp';
       else if (/\b(module|theory compendium)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'module')) sub = 'module';
-      else if (/\b(mock test|unit test|test paper|pyq)\b/i.test(mat.title || '') && isSubFolderAllowedForSubject(consolidatedSubjectId, 'test')) sub = 'test';
     }
 
     let finalType: any = mat.type;
-    if (isPhoto) finalType = 'photo';
-    else if (isYouTube) finalType = 'video';
+    if (isPhoto || isDirectImageFileUrl(primaryCleanUrl)) finalType = 'photo';
+    else if (isYouTube || isDirectVid) finalType = 'video';
+    else if (isWebLink) finalType = 'link';
     else if (isLectureSub) finalType = mat.type === 'pdf' ? 'pdf' : 'video';
+    else if (sub === 'online_mcq') finalType = mat.type === 'pdf' ? 'pdf' : mat.type === 'video' ? 'video' : 'link';
     else if (['notes', 'acp', 'module'].includes(sub || '')) finalType = 'notes';
     else if (['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')) finalType = 'questions';
     else finalType = finalType || 'notes';
 
     const autoThumb = !isPhoto
-      ? getAutoLectureThumbnail(cleanDriveUrl || cleanPdfUrl) ||
-        getYouTubeThumbnail(cleanDriveUrl || cleanPdfUrl, 'hq')
+      ? getAutoLectureThumbnail(primaryCleanUrl) ||
+        getYouTubeThumbnail(primaryCleanUrl, 'hq')
       : undefined;
+    const normalizedSize =
+      isYouTube && (!mat.size || mat.size === 'PDF')
+        ? 'YouTube Video'
+        : isWebLink && (!mat.size || mat.size === 'PDF')
+        ? resolvedMedia?.providerLabel || 'MCQ Link'
+        : mat.size;
     return {
       ...mat,
       subjectId: consolidatedSubjectId,
       categoryFolderId: resolvedTrack || mat.categoryFolderId,
       driveUrl: cleanDriveUrl,
       pdfUrl: cleanPdfUrl,
-      subFolderId: sub || (isPhoto ? 'photos' : isLectureSub || isYouTube ? 'lecture' : 'notes'),
+      subFolderId: sub || (isPhoto ? 'photos' : isLectureSub || isYouTube ? 'lecture' : finalType === 'link' ? 'online_mcq' : 'notes'),
       type: finalType,
-      size: isYouTube && (!mat.size || mat.size === 'PDF') ? 'YouTube Video' : mat.size,
+      size: normalizedSize,
       thumbnailUrl: mat.thumbnailUrl || autoThumb || undefined
     };
   });
@@ -928,7 +984,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         dpGradient: 'from-sky-600 via-blue-700 to-indigo-800',
         symbol: (cf.title || 'SUB').slice(0, 3).toUpperCase(),
         avatarUrl: folderDpOverrides[cf.id] || cf.avatarUrl || '/IMG_20261013_231032.jpg',
-        allowedSubFolders: ['lecture', 'notes', 'dpp', 'test', 'acp', 'module', 'photos']
+        allowedSubFolders: ['lecture', 'notes', 'dpp', 'qna', 'online_mcq', 'acp', 'module', 'photos']
       }));
     return [...base, ...customSubjects];
   }, [customFolders, folderDpOverrides]);
@@ -941,9 +997,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const customSubFolders: SubFolder[] = customFolders
       .filter((cf) => {
         const idLow = (cf.id || '').toLowerCase();
+        const titleLow = (cf.title || '').trim().toLowerCase();
         return (
           cf.kind === 'sub_folder' &&
           !existingIds.has(idLow) &&
+          idLow !== 'test' &&
+          titleLow !== 'test' &&
           idLow !== 'corn' &&
           idLow !== 'leaks' &&
           !isSeparateLanguageCourseFolder(cf.id) &&
@@ -1249,7 +1308,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       root.removeAttribute('data-sos-wobble');
       root.removeAttribute('data-sos-jiggle');
       const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) metaTheme.setAttribute('content', isOld ? '#020504' : '#F5F7FA');
+      if (metaTheme) metaTheme.setAttribute('content', isOld ? '#0B0F17' : '#F5F7FA');
     } catch {}
   }, [uiMode]);
 
@@ -2169,8 +2228,25 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const sanitizedDriveUrl = matData.driveUrl ? sanitizeInputUrl(matData.driveUrl) : undefined;
       const sanitizedPdfUrl = matData.pdfUrl ? sanitizeInputUrl(matData.pdfUrl) : undefined;
       const primaryMediaUrl = sanitizedDriveUrl || sanitizedPdfUrl || '';
-      const isPhoto = cleanSub === 'photos' || matData.type === 'photo';
+      const isPhoto =
+        cleanSub === 'photos' ||
+        matData.type === 'photo' ||
+        isDirectImageFileUrl(primaryMediaUrl);
       const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryMediaUrl));
+      const resolvedPrimary = primaryMediaUrl ? resolveMediaUrl(primaryMediaUrl) : null;
+      const isDirectVid = Boolean(
+        !isPhoto &&
+          (isYouTube ||
+            isDirectVideoFileUrl(primaryMediaUrl) ||
+            resolvedPrimary?.type === 'hls' ||
+            resolvedPrimary?.type === 'video')
+      );
+      const isWebLink = Boolean(
+        !isPhoto &&
+          !isDirectVid &&
+          primaryMediaUrl &&
+          (matData.type === 'link' || isWebLinkResource(primaryMediaUrl))
+      );
       const isLectureSub =
         !isPhoto &&
         (cleanSub === 'lecture' ||
@@ -2179,6 +2255,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           (matData.subjectId || '').trim().toLowerCase() === 'marathon');
 
       let sub = cleanSub || matData.subFolderId;
+      if (sub === 'test') {
+        sub = 'qna';
+      }
       if (!isLectureSub && !isPhoto && (!sub || sub === 'notes')) {
         if (/\b(acp|advanced concept problem)\b/i.test(matData.title) && isSubFolderAllowedForSubject(matData.subjectId, 'acp')) sub = 'acp';
         else if (/\b(dpp|daily practice problem)\b/i.test(matData.title) && isSubFolderAllowedForSubject(matData.subjectId, 'dpp')) sub = 'dpp';
@@ -2186,12 +2265,18 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const type = isPhoto
         ? 'photo'
-        : isYouTube
+        : isYouTube || isDirectVid
         ? 'video'
+        : isWebLink
+        ? 'link'
         : isLectureSub
         ? matData.type === 'pdf'
           ? 'pdf'
           : 'video'
+        : sub === 'online_mcq'
+        ? matData.type === 'pdf'
+          ? 'pdf'
+          : 'link'
         : ['notes', 'acp', 'module'].includes(sub || '')
         ? 'notes'
         : ['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')
@@ -2202,14 +2287,22 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ? getAutoLectureThumbnail(primaryMediaUrl) || getYouTubeThumbnail(primaryMediaUrl, 'hq')
         : undefined;
       const nowIso = new Date().toISOString();
+      const normalizedSize =
+        isYouTube && (!matData.size || matData.size === 'PDF')
+          ? 'YouTube Video'
+          : isWebLink && (!matData.size || matData.size === 'PDF')
+          ? resolvedPrimary?.providerLabel || 'MCQ Link'
+          : matData.size;
       const newMat: StudyMaterial = sanitizeMaterialForFirestore(
         {
           ...matData,
           subFolderId: sub,
           type,
           driveUrl: sanitizedDriveUrl || matData.driveUrl,
-          pdfUrl: sanitizedPdfUrl || (!isPhoto ? sanitizedDriveUrl || matData.driveUrl : undefined),
-          size: isYouTube && (!matData.size || matData.size === 'PDF') ? 'YouTube Video' : matData.size,
+          pdfUrl:
+            sanitizedPdfUrl ||
+            (!isPhoto && !isWebLink ? sanitizedDriveUrl || matData.driveUrl : undefined),
+          size: normalizedSize,
           thumbnailUrl: matData.thumbnailUrl || autoThumb || undefined,
           id: `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
           createdAt: nowIso,
@@ -2442,8 +2535,25 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const sanitizedDriveUrl = matData.driveUrl ? sanitizeInputUrl(matData.driveUrl) : undefined;
           const sanitizedPdfUrl = matData.pdfUrl ? sanitizeInputUrl(matData.pdfUrl) : undefined;
           const primaryMediaUrl = sanitizedDriveUrl || sanitizedPdfUrl || '';
-          const isPhoto = cleanSub === 'photos' || matData.type === 'photo';
+          const isPhoto =
+            cleanSub === 'photos' ||
+            matData.type === 'photo' ||
+            isDirectImageFileUrl(primaryMediaUrl);
           const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryMediaUrl));
+          const resolvedPrimary = primaryMediaUrl ? resolveMediaUrl(primaryMediaUrl) : null;
+          const isDirectVid = Boolean(
+            !isPhoto &&
+              (isYouTube ||
+                isDirectVideoFileUrl(primaryMediaUrl) ||
+                resolvedPrimary?.type === 'hls' ||
+                resolvedPrimary?.type === 'video')
+          );
+          const isWebLink = Boolean(
+            !isPhoto &&
+              !isDirectVid &&
+              primaryMediaUrl &&
+              (matData.type === 'link' || isWebLinkResource(primaryMediaUrl))
+          );
           const isLectureSub =
             !isPhoto &&
             (cleanSub === 'lecture' ||
@@ -2451,15 +2561,25 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               cleanSub === 'leaks' ||
               (matData.subjectId || '').trim().toLowerCase() === 'marathon');
 
-          const sub = cleanSub || matData.subFolderId || (isPhoto ? 'photos' : isYouTube ? 'lecture' : 'notes');
+          const rawCleanSub =
+            cleanSub ||
+            matData.subFolderId ||
+            (isPhoto ? 'photos' : isYouTube ? 'lecture' : isWebLink ? 'online_mcq' : 'notes');
+          const sub = rawCleanSub === 'test' ? 'qna' : rawCleanSub;
           const type = isPhoto
             ? 'photo'
-            : isYouTube
+            : isYouTube || isDirectVid
             ? 'video'
+            : isWebLink
+            ? 'link'
             : isLectureSub
             ? matData.type === 'pdf'
               ? 'pdf'
               : 'video'
+            : sub === 'online_mcq'
+            ? matData.type === 'pdf'
+              ? 'pdf'
+              : 'link'
             : ['notes', 'acp', 'module'].includes(sub || '')
             ? 'notes'
             : ['dpp', 'test', 'qna', 'sample_papers'].includes(sub || '')
@@ -2470,6 +2590,12 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? getAutoLectureThumbnail(primaryMediaUrl) || getYouTubeThumbnail(primaryMediaUrl, 'hq')
             : undefined;
           const itemIso = new Date(baseTime + idx).toISOString();
+          const normalizedSize =
+            isYouTube && (!matData.size || matData.size === 'PDF')
+              ? 'YouTube Video'
+              : isWebLink && (!matData.size || matData.size === 'PDF')
+              ? resolvedPrimary?.providerLabel || 'MCQ Link'
+              : matData.size;
 
           return sanitizeMaterialForFirestore(
             {
@@ -2477,8 +2603,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               subFolderId: sub,
               type,
               driveUrl: sanitizedDriveUrl || matData.driveUrl,
-              pdfUrl: sanitizedPdfUrl || (!isPhoto ? sanitizedDriveUrl || matData.driveUrl : undefined),
-              size: isYouTube && (!matData.size || matData.size === 'PDF') ? 'YouTube Video' : matData.size,
+              pdfUrl:
+                sanitizedPdfUrl ||
+                (!isPhoto && !isWebLink ? sanitizedDriveUrl || matData.driveUrl : undefined),
+              size: normalizedSize,
               thumbnailUrl: matData.thumbnailUrl || autoThumb || undefined,
               id: `mat_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
               createdAt: itemIso,

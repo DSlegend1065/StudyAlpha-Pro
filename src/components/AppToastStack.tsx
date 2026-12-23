@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { CheckCircle2, AlertCircle, Info, Palette, X } from 'lucide-react';
 import { ToastMessage } from '../context/StudyContext';
+import { useMotionBlur } from '../context/MotionBlurContext';
 
 interface AppToastStackProps {
   toasts: ToastMessage[];
@@ -72,10 +73,12 @@ function getToastMeta(type: ToastMessage['type'], isOldUi: boolean) {
 
 export const AppToastStack: React.FC<AppToastStackProps> = ({
   toasts,
-  isOldUi,
+  isOldUi: _isOldUi,
   onDismiss
 }) => {
   const prefersReducedMotion = useReducedMotion();
+  const { isLowEndDevice } = useMotionBlur();
+  const skipBlurMotion = Boolean(prefersReducedMotion || isLowEndDevice);
 
   if (toasts.length === 0) {
     return null;
@@ -90,35 +93,31 @@ export const AppToastStack: React.FC<AppToastStackProps> = ({
     >
       <AnimatePresence mode="popLayout" initial={false}>
         {toasts.map((t) => {
-          const meta = getToastMeta(t.type, isOldUi);
+          const meta = getToastMeta(t.type, false);
           const IconComponent = meta.Icon;
           const durationSec = Math.max(1.5, (t.durationMs || 3800) / 1000);
 
           return (
             <motion.div
               key={t.id}
-              layout
+              layout={!skipBlurMotion}
               initial={
-                prefersReducedMotion
-                  ? { opacity: 0 }
+                skipBlurMotion
+                  ? { opacity: 0, y: -8 }
                   : { opacity: 0, y: -14, scale: 0.96, filter: 'blur(6px)' }
               }
               animate={
-                prefersReducedMotion
-                  ? { opacity: 1 }
+                skipBlurMotion
+                  ? { opacity: 1, y: 0 }
                   : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
               }
               exit={
-                prefersReducedMotion
+                skipBlurMotion
                   ? { opacity: 0 }
                   : { opacity: 0, x: 24, scale: 0.95, filter: 'blur(4px)' }
               }
-              transition={prefersReducedMotion ? { duration: 0.14 } : TOAST_SPRING}
-              className={`solid-liquid-glass-surface pointer-events-auto relative overflow-hidden select-none ${
-                isOldUi
-                  ? `rounded-2xl ${meta.accentBorder} text-zinc-100`
-                  : `rounded-[20px] ${meta.accentBorder} text-slate-900 dark:text-slate-100`
-              }`}
+              transition={skipBlurMotion ? { duration: 0.14 } : TOAST_SPRING}
+              className={`solid-liquid-glass-surface pointer-events-auto relative overflow-hidden select-none rounded-[20px] ${meta.accentBorder} text-slate-900 dark:text-slate-100`}
             >
               <div className="flex items-start gap-3 px-3.5 py-3">
                 <div
@@ -131,11 +130,7 @@ export const AppToastStack: React.FC<AppToastStackProps> = ({
                   <div className={`text-[11px] font-extrabold uppercase tracking-wider leading-none ${meta.titleColor}`}>
                     {t.title || meta.defaultTitle}
                   </div>
-                  <p
-                    className={`mt-1 text-[13px] font-medium leading-snug break-words ${
-                      isOldUi ? 'text-zinc-200' : 'text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
+                  <p className="mt-1 text-[13px] font-medium leading-snug break-words text-slate-700 dark:text-slate-200">
                     {t.message}
                   </p>
                 </div>
@@ -144,23 +139,15 @@ export const AppToastStack: React.FC<AppToastStackProps> = ({
                   type="button"
                   onClick={() => onDismiss(t.id)}
                   aria-label="Dismiss notification"
-                  className={`no-liquid w-8 h-8 -mr-1 -mt-0.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                    isOldUi
-                      ? 'text-zinc-400 hover:text-white hover:bg-white/10'
-                      : 'text-slate-400 hover:text-slate-800 hover:bg-slate-900/[0.06] dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10'
-                  }`}
+                  className="no-liquid w-8 h-8 -mr-1 -mt-0.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer text-slate-400 hover:text-slate-800 hover:bg-slate-900/[0.06] dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Slim auto-dismiss countdown track */}
-              <div
-                className={`h-[2px] w-full ${
-                  isOldUi ? 'bg-white/[0.06]' : 'bg-slate-900/[0.06] dark:bg-white/[0.08]'
-                }`}
-              >
-                {prefersReducedMotion ? (
+              <div className="h-[2px] w-full bg-slate-900/[0.06] dark:bg-white/[0.08]">
+                {skipBlurMotion ? (
                   <div className={`h-full w-full opacity-75 ${meta.barColor}`} />
                 ) : (
                   <motion.div

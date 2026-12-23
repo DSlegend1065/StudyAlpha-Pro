@@ -68,7 +68,10 @@ interface ActiveBlurVeil {
 
 function detectDarkSurfaceActive(): boolean {
   if (typeof document === 'undefined') return false;
-  return Boolean(document.querySelector('[data-ui-mode="old"]'));
+  return (
+    document.documentElement.classList.contains('dark') ||
+    Boolean(document.querySelector('[data-ui-mode="old"], [data-ui-mode="sudharshan"]'))
+  );
 }
 
 export const MotionBlurProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -81,6 +84,13 @@ export const MotionBlurProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const fireVeil = useCallback((intensity: CrispBlurIntensity = 'crisp') => {
     if (typeof window === 'undefined') return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (
+      document.documentElement.classList.contains('low-end-device') ||
+      getCachedDeviceProfile().isLowEnd ||
+      getRuntimeOptimizationState().animationTier === 'calm'
+    ) {
+      return;
+    }
 
     veilSeqRef.current += 1;
     const nextId = veilSeqRef.current;
@@ -157,7 +167,7 @@ export const MotionBlurProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             aria-hidden="true"
             className={`sapro-blur-veil sapro-blur-veil--${activeVeil.intensity} ${
               activeVeil.dark
-                ? 'bg-[#020605]/36'
+                ? 'bg-[#0B0F17]/40'
                 : 'bg-[#EEF6FF]/38'
             }`}
           />,

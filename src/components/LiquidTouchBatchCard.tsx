@@ -1,13 +1,7 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 
 export type LiquidBatchTone = 'next_toppers' | 'pw' | 'science_and_fun' | 'mps' | 'custom';
-
-interface RippleItem {
-  id: number;
-  x: number;
-  y: number;
-}
 
 interface LiquidTouchBatchCardProps {
   batchId: string;
@@ -34,56 +28,46 @@ export const LiquidTouchBatchCard: React.FC<LiquidTouchBatchCardProps> = ({
   children
 }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const rippleCounterRef = useRef<number>(0);
-  const [ripples, setRipples] = useState<RippleItem[]>([]);
+  const rippleLayerRef = useRef<HTMLDivElement | null>(null);
   const tone = getBatchTone(batchId);
 
-  const updatePointerCss = useCallback((clientX: number, clientY: number) => {
-    const el = cardRef.current;
-    if (!el) return;
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-    }
-    rafRef.current = window.requestAnimationFrame(() => {
-      rafRef.current = null;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      const px = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const py = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-      const rx = (0.5 - py) * 7.5;
-      const ry = (px - 0.5) * 7.5;
-      el.style.setProperty('--lt-x', `${(px * 100).toFixed(2)}%`);
-      el.style.setProperty('--lt-y', `${(py * 100).toFixed(2)}%`);
-      el.style.setProperty('--lt-rx', `${rx.toFixed(2)}deg`);
-      el.style.setProperty('--lt-ry', `${ry.toFixed(2)}deg`);
-      el.style.setProperty('--lt-active', '1');
-    });
-  }, []);
-
-  const resetPointerCss = useCallback(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    el.style.setProperty('--lt-rx', '0deg');
-    el.style.setProperty('--lt-ry', '0deg');
-    el.style.setProperty('--lt-active', '0');
-  }, []);
-
+  // Zero-re-render DOM ripple on compositor thread only
   const spawnRipple = useCallback((clientX: number, clientY: number) => {
+    if (
+      typeof document !== 'undefined' &&
+      (document.documentElement.classList.contains('low-end-device') ||
+        document.documentElement.getAttribute('data-3d-effects') === 'off')
+    ) {
+      return;
+    }
     const el = cardRef.current;
-    if (!el) return;
+    const layer = rippleLayerRef.current;
+    if (!el || !layer) return;
     const rect = el.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const id = ++rippleCounterRef.current;
-    setRipples((prev) => [...prev.slice(-2), { id, x, y }]);
-    window.setTimeout(() => {
-      setRipples((prev) => prev.filter((item) => item.id !== id));
-    }, 620);
+
+    // Cap simultaneous ripple nodes to 2
+    while (layer.childElementCount >= 2 && layer.firstElementChild) {
+      layer.removeChild(layer.firstElementChild);
+    }
+
+    const span = document.createElement('span');
+    span.className = 'liquid-touch-ripple';
+    span.style.left = `${x.toFixed(1)}px`;
+    span.style.top = `${y.toFixed(1)}px`;
+    const cleanupTimer = window.setTimeout(() => {
+      span.remove();
+    }, 750);
+    span.addEventListener(
+      'animationend',
+      () => {
+        window.clearTimeout(cleanupTimer);
+        span.remove();
+      },
+      { once: true }
+    );
+    layer.appendChild(span);
   }, []);
 
   return (
@@ -94,46 +78,26 @@ export const LiquidTouchBatchCard: React.FC<LiquidTouchBatchCardProps> = ({
       data-cursor-target="card"
       role="button"
       tabIndex={0}
-      onClick={(e) => {
-        spawnRipple(e.clientX, e.clientY);
-        onClick();
-      }}
+      onClick={onClick}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onClick();
         }
       }}
-      onPointerMove={(e) => {
-        updatePointerCss(e.clientX, e.clientY);
-      }}
       onPointerDown={(e) => {
-        updatePointerCss(e.clientX, e.clientY);
         spawnRipple(e.clientX, e.clientY);
       }}
-      onPointerLeave={resetPointerCss}
-      onPointerUp={() => {
-        window.setTimeout(resetPointerCss, 140);
-      }}
-      onPointerCancel={resetPointerCss}
-      className={`liquid-touch-batch-card group relative overflow-hidden cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${className}`}
+      className={`liquid-touch-batch-card group relative overflow-hidden cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400/50 ${className}`}
     >
-      {/* Dynamic liquid specular refraction sheen following finger/cursor */}
-      <span className="liquid-touch-sheen pointer-events-none" aria-hidden="true" />
-      {/* Subtle prismatic top rim refraction */}
-      <span className="liquid-touch-rim pointer-events-none" aria-hidden="true" />
+      {/* Zero-re-render water-touch ripple container */}
+      <div
+        ref={rippleLayerRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-[4]"
+      />
 
-      {/* Organic water-touch ripple rings */}
-      {ripples.map((r) => (
-        <span
-          key={r.id}
-          aria-hidden="true"
-          className="liquid-touch-ripple pointer-events-none"
-          style={{ left: `${r.x}px`, top: `${r.y}px` }}
-        />
-      ))}
-
-      {/* Card content stays crisp above glass optical layers */}
+      {/* Card content stays crisp */}
       <div className="relative z-10 flex flex-col justify-between h-full w-full">
         {children}
       </div>

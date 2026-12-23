@@ -1,10 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { WifiOff, Wifi } from 'lucide-react';
-import { useStudy } from '../context/StudyContext';
 
 export const OfflineStatusIndicator: React.FC = () => {
-  const { uiMode } = useStudy();
-  const isOldUi = uiMode === 'old';
   const [isOffline, setIsOffline] = useState<boolean>(() => {
     return typeof navigator !== 'undefined' ? !navigator.onLine : false;
   });
@@ -59,13 +56,7 @@ export const OfflineStatusIndicator: React.FC = () => {
       aria-live="polite"
     >
       {isOffline ? (
-        <div
-          className={`solid-liquid-glass-surface flex items-center gap-3 px-3.5 py-2.5 rounded-2xl select-none ${
-            isOldUi
-              ? '!border-amber-400/45 text-zinc-100'
-              : '!border-amber-400/55 text-slate-900 dark:text-slate-100'
-          }`}
-        >
+        <div className="solid-liquid-glass-surface flex items-center gap-3 px-3.5 py-2.5 rounded-2xl select-none !border-amber-400/55 text-slate-900 dark:text-slate-100">
           <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
             <WifiOff className="w-4 h-4" />
           </div>
@@ -73,19 +64,13 @@ export const OfflineStatusIndicator: React.FC = () => {
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400 leading-none">
               Offline Mode
             </div>
-            <div className={`text-xs font-medium mt-0.5 truncate ${isOldUi ? 'text-zinc-300' : 'text-slate-600 dark:text-slate-300'}`}>
+            <div className="text-xs font-medium mt-0.5 truncate text-slate-600 dark:text-slate-300">
               Using saved offline library
             </div>
           </div>
         </div>
       ) : showReconnected ? (
-        <div
-          className={`solid-liquid-glass-surface flex items-center gap-3 px-3.5 py-2.5 rounded-2xl select-none ${
-            isOldUi
-              ? '!border-emerald-400/45 text-zinc-100'
-              : '!border-emerald-400/55 text-slate-900 dark:text-slate-100'
-          }`}
-        >
+        <div className="solid-liquid-glass-surface flex items-center gap-3 px-3.5 py-2.5 rounded-2xl select-none !border-emerald-400/55 text-slate-900 dark:text-slate-100">
           <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 flex items-center justify-center shrink-0">
             <Wifi className="w-4 h-4" />
           </div>
@@ -93,7 +78,7 @@ export const OfflineStatusIndicator: React.FC = () => {
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 leading-none">
               Back Online
             </div>
-            <div className={`text-xs font-medium mt-0.5 truncate ${isOldUi ? 'text-zinc-300' : 'text-slate-600 dark:text-slate-300'}`}>
+            <div className="text-xs font-medium mt-0.5 truncate text-slate-600 dark:text-slate-300">
               Cloud library synced
             </div>
           </div>

@@ -1,4 +1,4 @@
-export type MaterialType = 'notes' | 'video' | 'questions' | 'pdf' | 'photo';
+export type MaterialType = 'notes' | 'video' | 'questions' | 'pdf' | 'photo' | 'link';
 
 export interface Subject {
   id: string;
@@ -17,7 +17,7 @@ export interface Subject {
 }
 
 export interface SubFolder {
-  id: string; // 'acp' | 'module' | 'notes' | 'dpp' | 'test' | 'lecture' | 'qna' | 'sample_papers'
+  id: string; // 'acp' | 'module' | 'notes' | 'dpp' | 'test' | 'online_mcq' | 'lecture' | 'qna' | 'sample_papers'
   title: string;
   code: string;
   description: string;
@@ -36,7 +36,7 @@ export interface StudyMaterial {
   title: string;
   code?: string;
   subjectId: string;
-  subFolderId?: string; // 'acp' | 'module' | 'notes' | 'dpp' | 'test' | 'lecture' | 'qna' | 'sample_papers' | 'photos'
+  subFolderId?: string; // 'acp' | 'module' | 'notes' | 'dpp' | 'test' | 'online_mcq' | 'lecture' | 'qna' | 'sample_papers' | 'photos'
   categoryFolderId?: 'corn' | 'leaks' | string;
   type?: MaterialType;
   driveUrl?: string;
