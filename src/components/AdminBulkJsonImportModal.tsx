@@ -340,7 +340,6 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
         }
 
         if (row.noteUrl && (!row.videoUrl || alsoCreateNotesCards)) {
-          const resolvedNote = resolveMediaUrl(row.noteUrl);
           materialsToCreate.push({
             title: row.videoUrl ? `${row.title} — Notes` : row.title,
             subjectId: targetSubjectId,
@@ -350,8 +349,7 @@ export const AdminBulkJsonImportModal: React.FC<AdminBulkJsonImportModalProps> =
             pdfUrl: row.noteUrl,
             type: 'notes',
             chapter: row.topic || '',
-            description: row.topic ? `Topic: ${row.topic}` : undefined,
-            size: resolvedNote.providerLabel || 'PDF'
+            description: row.topic ? `Topic: ${row.topic}` : undefined
           });
         }
       }

@@ -1,5 +1,9 @@
 import { isCloudFileUrl } from './cloudFileStorage';
-import { extractDriveFileId, extractGoogleDriveResourceKey } from './driveUtils';
+import {
+  extractDriveFileId,
+  extractGoogleDriveResourceKey,
+  isProtonDriveUrl
+} from './driveUtils';
 import { resolveLiveVoiceApiBase } from './liveVoiceClient';
 import { getStoredWorkerBaseUrl } from '../services/streamingConfigService';
 
@@ -206,7 +210,7 @@ export function buildPdfStreamProxyUrl(
   }
 ): string {
   const clean = unwrapLegacyNetlifyProxyUrl(rawUrl);
-  if (!clean || isCloudFileUrl(clean) || /\/folders\//i.test(clean)) return '';
+  if (!clean || isCloudFileUrl(clean) || isProtonDriveUrl(clean) || /\/folders\//i.test(clean)) return '';
 
   let apiBase = '';
   if (backendPdfProxyState === false) {
@@ -249,7 +253,7 @@ export function buildPdfMetaProxyUrl(
 ): string {
   if (backendPdfProxyState === false || backendPdfMetaState === false) return '';
   const clean = unwrapLegacyNetlifyProxyUrl(rawUrl);
-  if (!clean || isCloudFileUrl(clean) || /\/folders\//i.test(clean)) return '';
+  if (!clean || isCloudFileUrl(clean) || isProtonDriveUrl(clean) || /\/folders\//i.test(clean)) return '';
 
   const apiBase = resolveSafePdfProxyBase();
   const driveId = (options?.fileId || extractDriveFileId(clean) || '').trim();

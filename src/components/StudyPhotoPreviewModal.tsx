@@ -14,10 +14,12 @@ import {
 import { triggerDirectMaterialDownload } from '../utils/directDownloadService';
 import { useModalScrollLock } from '../utils/useModalScrollLock';
 import {
+  isProtonDriveUrl,
   isSafeHttpUrl,
   normalizeCloudStorageDirectUrl,
   sanitizeInputUrl
 } from '../utils/driveUtils';
+import { ProtonDriveDirectPanel } from './ProtonDriveDirectPanel';
 
 interface StudyPhotoPreviewModalProps {
   material: StudyMaterial;
@@ -86,18 +88,9 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
     };
   }, [isCloudPhoto, rawUrl]);
 
+  const [retrySeed, setRetrySeed] = useState(0);
+  const { showToast } = useStudy();
   useModalScrollLock(true);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
 
   const handleClose = () => {
     playSound('pop', soundEnabled);
@@ -105,6 +98,22 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
     emitCrispBlurTransition('micro');
     onClose();
   };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        playSound('pop', soundEnabled);
+        triggerHaptic('light', hapticsEnabled);
+        emitCrispBlurTransition('micro');
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [hapticsEnabled, onClose, soundEnabled]);
 
   const resolveDrivePreviewUrl = (url: string): string => {
     if (!url.includes('drive.google.com')) return url;
@@ -115,12 +124,39 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
     return url.replace(/\/view.*$/, '/preview').replace(/\/preview.*$/, '/preview');
   };
 
+  const isProtonPhoto = !isCloudPhoto && isProtonDriveUrl(rawUrl);
   const basePhotoUrl = isCloudPhoto ? resolvedCloudUrl : resolveDrivePreviewUrl(rawUrl);
-  const isDriveEmbed = !isCloudPhoto && basePhotoUrl.includes('drive.google.com');
+  const isDriveEmbed = !isCloudPhoto && !isProtonPhoto && basePhotoUrl.includes('drive.google.com');
   const resolvedPhotoUrl =
-    !isCloudPhoto && !isDriveEmbed && useProxyFallback && isSafeHttpUrl(basePhotoUrl)
+    !isCloudPhoto && !isDriveEmbed && !isProtonPhoto && useProxyFallback && isSafeHttpUrl(basePhotoUrl)
       ? `/api/media/proxy?url=${encodeURIComponent(basePhotoUrl)}`
       : basePhotoUrl;
+
+  if (isProtonPhoto) {
+    return createPortal(
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) handleClose();
+        }}
+        data-modal="true"
+        data-modal-root="true"
+        className="study-modal-overlay modal-backdrop fixed inset-0 z-[2147483647] flex items-center justify-center select-none overflow-hidden overscroll-none p-3 sm:p-4"
+      >
+        <div
+          data-modal-card="true"
+          className="relative w-full overflow-hidden flex flex-col max-w-2xl h-[70dvh] rounded-[24px] bg-white dark:bg-[#0D111B] border border-black/[0.08] dark:border-white/15 shadow-2xl"
+        >
+          <ProtonDriveDirectPanel
+            material={material}
+            protonUrl={rawUrl}
+            onClose={handleClose}
+            onShowToast={showToast}
+          />
+        </div>
+      </div>,
+      document.body
+    );
+  }
 
   return createPortal(
     <div
@@ -132,22 +168,14 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
       className="study-modal-overlay modal-backdrop animate-backdropFade fixed inset-0 z-[2147483647] flex items-center justify-center select-none overflow-hidden overscroll-none p-3 sm:p-4"
     >
       <motion.div
-        initial={
-          skipBlurMotion
-            ? { opacity: 0, scale: 0.98 }
-            : { opacity: 0, scale: 0.94, y: 14, filter: 'blur(16px)' }
-        }
-        animate={
-          skipBlurMotion
-            ? { opacity: 1, scale: 1 }
-            : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
-        }
-        transition={{ duration: skipBlurMotion ? 0.16 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+        initial={{ opacity: 0, scale: 0.96, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: skipBlurMotion ? 0.14 : 0.22, ease: [0.22, 1, 0.36, 1] }}
         data-modal-card="true"
-        className="relative w-full overflow-hidden flex flex-col max-w-4xl h-[86dvh] rounded-[24px] bg-white/90 dark:bg-[#0B0F17]/94 backdrop-blur-2xl border border-white/80 dark:border-white/15 shadow-2xl text-[#14171F] dark:text-white"
+        className="relative w-full overflow-hidden flex flex-col max-w-4xl h-[86dvh] rounded-[24px] bg-white dark:bg-[#0B0F17] border border-black/[0.08] dark:border-white/15 shadow-2xl text-[#14171F] dark:text-white"
       >
         {/* Header: Title + Download + Close */}
-        <div className="h-13 px-4 sm:px-5 flex items-center justify-between gap-3 shrink-0 bg-white/78 dark:bg-[#111827]/90 backdrop-blur-xl border-b border-black/[0.08] dark:border-white/10">
+        <div className="h-13 px-4 sm:px-5 flex items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#111827] border-b border-black/[0.08] dark:border-white/10">
           <div className="flex items-center gap-2.5 min-w-0">
             <ImageIcon className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
             <h2 className="text-xs sm:text-sm font-bold truncate text-[#14171F] dark:text-white">
@@ -156,10 +184,10 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {resolvedPhotoUrl && !isDriveEmbed && (
+            {resolvedPhotoUrl && (
               <button
                 type="button"
-                onClick={() => triggerDirectMaterialDownload(material)}
+                onClick={() => void triggerDirectMaterialDownload(material)}
                 aria-label="Download image"
                 title="Download image"
                 className="no-liquid w-8 h-8 rounded-full bg-sky-500/15 hover:bg-sky-500 text-sky-700 dark:text-sky-300 hover:text-white flex items-center justify-center cursor-pointer transition"
@@ -180,9 +208,13 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
         </div>
 
         {/* Photo Canvas */}
-        <div className="relative flex-1 w-full overflow-auto flex items-center justify-center p-3 sm:p-5 bg-[#F4F7FC] dark:bg-[#070A12]">
+        <div
+          data-photo-viewer="true"
+          className="relative flex-1 w-full overflow-auto flex items-center justify-center p-3 sm:p-5 bg-[#F4F7FC] dark:bg-[#070A12]"
+        >
           {isDriveEmbed ? (
             <iframe
+              key={`${resolvedPhotoUrl}-${retrySeed}`}
               src={resolvedPhotoUrl}
               title={material.title}
               className="w-full h-full border-none rounded-lg"
@@ -191,6 +223,7 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
             />
           ) : resolvedPhotoUrl ? (
             <img
+              key={`${resolvedPhotoUrl}-${retrySeed}`}
               src={resolvedPhotoUrl}
               alt={material.title}
               referrerPolicy="no-referrer"
@@ -209,15 +242,27 @@ export const StudyPhotoPreviewModal: React.FC<StudyPhotoPreviewModalProps> = ({
           ) : null}
 
           {(!isLoaded || isResolvingCloud) && !hasError && !isDriveEmbed && (resolvedPhotoUrl || isResolvingCloud) && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/50 pointer-events-none">
+            <div className="absolute inset-0 flex items-center justify-center bg-[#070A12]/70 pointer-events-none">
               <div className="w-8 h-8 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
             </div>
           )}
 
           {hasError && (
-            <div className="text-center space-y-2 p-6">
+            <div className="text-center space-y-3 p-6">
               <ImageIcon className="w-8 h-8 mx-auto text-sky-400" />
               <p className="text-xs text-slate-500 dark:text-slate-300">Unable to load photo preview.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setHasError(false);
+                  setIsLoaded(false);
+                  setUseProxyFallback(false);
+                  setRetrySeed((s) => s + 1);
+                }}
+                className="no-liquid px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold cursor-pointer transition"
+              >
+                Retry
+              </button>
             </div>
           )}
         </div>

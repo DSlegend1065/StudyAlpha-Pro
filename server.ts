@@ -39,6 +39,7 @@ import { registerInstagramLiveRoutes } from './server/instagramLive.ts';
 import { registerTelegramLiveRoutes } from './server/telegramLive.ts';
 import { registerMaterialValidationRoutes } from './server/materialDedupeBackend.ts';
 import { registerSiteStateRoutes } from './server/siteStateBackend.ts';
+import { registerProtonDriveRoutes } from './server/protonDriveBackend.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -210,7 +211,8 @@ function isTrustedCrossOrigin(origin: string): boolean {
 app.use('/api', (req, res, next) => {
   const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
   const hasAuthHeader = Boolean(req.headers.authorization);
-  const isAuthSessionRoute = req.path === '/drive/stream-session';
+  const isAuthSessionRoute =
+    req.path === '/drive/stream-session' || req.path.startsWith('/proton/');
 
   if (reqOrigin) {
     if (isAuthSessionRoute || hasAuthHeader) {
@@ -6486,6 +6488,7 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
 
 app.get('/api/pdf/stream', handlePdfStreamRequest);
 app.head('/api/pdf/stream', handlePdfStreamRequest);
+registerProtonDriveRoutes(app);
 
 // Ultra-fast PDF metadata probe for instant preview-size gating & zero-delay real-time auto-download
 const PDF_PREVIEW_MAX_BYTES = 24 * 1024 * 1024; // 24 MB (Google Drive native iframe preview fails above ~25 MB)

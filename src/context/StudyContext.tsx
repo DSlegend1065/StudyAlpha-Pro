@@ -94,10 +94,14 @@ import {
   extractYouTubeId,
   sanitizeInputUrl,
   resolveMediaUrl,
+  isProtonDriveUrl,
   isWebLinkResource,
   isDirectVideoFileUrl,
   isDirectImageFileUrl
 } from '../utils/driveUtils';
+
+const WRITTEN_LINK_SIZE_LABEL_RE =
+  /^(?:web\s*link|shortened\s*link|online\s*mcq\s*link|mcq\s*link|external\s*link|embedded\s*media)$/i;
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import {
   getCachedMaterialsFromIndexedDB,
@@ -702,12 +706,16 @@ function sanitizeMaterialForFirestore(
     isDirectImageFileUrl(rawUrlCheck);
   const isYouTube = Boolean(!isPhoto && primaryUrl && extractYouTubeId(primaryUrl));
   const resolvedMedia = primaryUrl ? resolveMediaUrl(primaryUrl) : null;
+  const isProton = Boolean(primaryUrl && isProtonDriveUrl(primaryUrl));
   const isDirectVid = Boolean(!isPhoto && (isYouTube || isDirectVideoFileUrl(rawUrlCheck) || resolvedMedia?.type === 'hls' || resolvedMedia?.type === 'video'));
   const isWebLink = Boolean(
     !isPhoto &&
       !isDirectVid &&
+      !isProton &&
       primaryUrl &&
-      (rawType === 'link' || isWebLinkResource(primaryUrl))
+      ((rawType === 'link' && rawSub === 'online_mcq') ||
+        (rawType === 'link' && rawSub !== 'notes' && rawSub !== 'qna' && rawSub !== 'dpp' && rawSub !== 'acp' && rawSub !== 'module' && rawSub !== 'sample_papers' && rawSub !== 'lecture') ||
+        isWebLinkResource(primaryUrl))
   );
   const isLectureSub =
     !isPhoto &&
@@ -758,12 +766,15 @@ function sanitizeMaterialForFirestore(
   }
 
   const rawSize = mat.size ? String(mat.size).trim().slice(0, 90) : '';
+  const cleanedSize = WRITTEN_LINK_SIZE_LABEL_RE.test(rawSize) ? '' : rawSize;
   const safeSize =
-    isYouTube && (!rawSize || rawSize === 'PDF')
+    isYouTube && (!cleanedSize || cleanedSize === 'PDF')
       ? 'YouTube Video'
-      : isWebLink && (!rawSize || rawSize === 'PDF')
-      ? resolvedMedia?.providerLabel || 'MCQ Link'
-      : rawSize || undefined;
+      : isProton && (!cleanedSize || cleanedSize === 'PDF')
+      ? isLectureSub
+        ? 'Video'
+        : 'PDF'
+      : cleanedSize || undefined;
 
   return cleanObject({
     ...mat,
@@ -865,6 +876,7 @@ function mergeMaterials(
     const primaryCleanUrl = cleanDriveUrl || cleanPdfUrl || '';
     const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryCleanUrl));
     const resolvedMedia = primaryCleanUrl ? resolveMediaUrl(primaryCleanUrl) : null;
+    const isProton = Boolean(primaryCleanUrl && isProtonDriveUrl(primaryCleanUrl));
     const isDirectVid = Boolean(
       !isPhoto &&
         (isYouTube ||
@@ -875,8 +887,11 @@ function mergeMaterials(
     const isWebLink = Boolean(
       !isPhoto &&
         !isDirectVid &&
+        !isProton &&
         primaryCleanUrl &&
-        (mat.type === 'link' || isWebLinkResource(primaryCleanUrl))
+        ((mat.type === 'link' && rawSub === 'online_mcq') ||
+          (mat.type === 'link' && rawSub !== 'notes' && rawSub !== 'qna' && rawSub !== 'dpp' && rawSub !== 'acp' && rawSub !== 'module' && rawSub !== 'sample_papers' && rawSub !== 'lecture') ||
+          isWebLinkResource(primaryCleanUrl))
     );
     const isLectureSub =
       !isPhoto &&
@@ -915,12 +930,16 @@ function mergeMaterials(
       ? getAutoLectureThumbnail(primaryCleanUrl) ||
         getYouTubeThumbnail(primaryCleanUrl, 'hq')
       : undefined;
+    const rawMatSize = mat.size ? String(mat.size).trim() : '';
+    const cleanedMatSize = WRITTEN_LINK_SIZE_LABEL_RE.test(rawMatSize) ? undefined : mat.size;
     const normalizedSize =
-      isYouTube && (!mat.size || mat.size === 'PDF')
+      isYouTube && (!cleanedMatSize || cleanedMatSize === 'PDF')
         ? 'YouTube Video'
-        : isWebLink && (!mat.size || mat.size === 'PDF')
-        ? resolvedMedia?.providerLabel || 'MCQ Link'
-        : mat.size;
+        : isProton && (!cleanedMatSize || cleanedMatSize === 'PDF')
+        ? isLectureSub
+          ? 'Video'
+          : 'PDF'
+        : cleanedMatSize;
     return {
       ...mat,
       subjectId: consolidatedSubjectId,
@@ -2234,6 +2253,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isDirectImageFileUrl(primaryMediaUrl);
       const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryMediaUrl));
       const resolvedPrimary = primaryMediaUrl ? resolveMediaUrl(primaryMediaUrl) : null;
+      const isProton = Boolean(primaryMediaUrl && isProtonDriveUrl(primaryMediaUrl));
       const isDirectVid = Boolean(
         !isPhoto &&
           (isYouTube ||
@@ -2244,6 +2264,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const isWebLink = Boolean(
         !isPhoto &&
           !isDirectVid &&
+          !isProton &&
           primaryMediaUrl &&
           (matData.type === 'link' || isWebLinkResource(primaryMediaUrl))
       );
@@ -2287,12 +2308,16 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ? getAutoLectureThumbnail(primaryMediaUrl) || getYouTubeThumbnail(primaryMediaUrl, 'hq')
         : undefined;
       const nowIso = new Date().toISOString();
+      const rawInputSize = matData.size ? String(matData.size).trim() : '';
+      const cleanedInputSize = WRITTEN_LINK_SIZE_LABEL_RE.test(rawInputSize) ? undefined : matData.size;
       const normalizedSize =
-        isYouTube && (!matData.size || matData.size === 'PDF')
+        isYouTube && (!cleanedInputSize || cleanedInputSize === 'PDF')
           ? 'YouTube Video'
-          : isWebLink && (!matData.size || matData.size === 'PDF')
-          ? resolvedPrimary?.providerLabel || 'MCQ Link'
-          : matData.size;
+          : isProton && (!cleanedInputSize || cleanedInputSize === 'PDF')
+          ? isLectureSub
+            ? 'Video'
+            : 'PDF'
+          : cleanedInputSize;
       const newMat: StudyMaterial = sanitizeMaterialForFirestore(
         {
           ...matData,
@@ -2541,6 +2566,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             isDirectImageFileUrl(primaryMediaUrl);
           const isYouTube = Boolean(!isPhoto && extractYouTubeId(primaryMediaUrl));
           const resolvedPrimary = primaryMediaUrl ? resolveMediaUrl(primaryMediaUrl) : null;
+          const isProton = Boolean(primaryMediaUrl && isProtonDriveUrl(primaryMediaUrl));
           const isDirectVid = Boolean(
             !isPhoto &&
               (isYouTube ||
@@ -2551,6 +2577,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const isWebLink = Boolean(
             !isPhoto &&
               !isDirectVid &&
+              !isProton &&
               primaryMediaUrl &&
               (matData.type === 'link' || isWebLinkResource(primaryMediaUrl))
           );
@@ -2590,12 +2617,16 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? getAutoLectureThumbnail(primaryMediaUrl) || getYouTubeThumbnail(primaryMediaUrl, 'hq')
             : undefined;
           const itemIso = new Date(baseTime + idx).toISOString();
+          const rawInputSize = matData.size ? String(matData.size).trim() : '';
+          const cleanedInputSize = WRITTEN_LINK_SIZE_LABEL_RE.test(rawInputSize) ? undefined : matData.size;
           const normalizedSize =
-            isYouTube && (!matData.size || matData.size === 'PDF')
+            isYouTube && (!cleanedInputSize || cleanedInputSize === 'PDF')
               ? 'YouTube Video'
-              : isWebLink && (!matData.size || matData.size === 'PDF')
-              ? resolvedPrimary?.providerLabel || 'MCQ Link'
-              : matData.size;
+              : isProton && (!cleanedInputSize || cleanedInputSize === 'PDF')
+              ? isLectureSub
+                ? 'Video'
+                : 'PDF'
+              : cleanedInputSize;
 
           return sanitizeMaterialForFirestore(
             {

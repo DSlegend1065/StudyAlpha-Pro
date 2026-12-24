@@ -15,7 +15,7 @@ import { SubfolderFormatDp, SubjectFolderFadedDp } from '../components/FolderIco
 import { CustomSubjectFolderEmoji, CustomGoogleEmoji } from '../components/CustomGoogleEmoji';
 import { LecturePreviewRow } from '../components/LecturePreviewRow';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
-import { isDirectVideoFileUrl, extractYouTubeId, isWebLinkResource, resolveMediaUrl } from '../utils/driveUtils';
+import { isDirectVideoFileUrl, extractYouTubeId, isProtonDriveUrl, isWebLinkResource, resolveMediaUrl } from '../utils/driveUtils';
 import { deduplicateMaterialsList } from '../utils/materialDedupe';
 import { isCloudFileUrl, prefetchCloudFile } from '../utils/cloudFileStorage';
 import {
@@ -511,6 +511,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     if (
       openUrl &&
       !isYouTubeMaterial(normalizedMat) &&
+      !isProtonDriveUrl(openUrl) &&
       (normalizedMat.type === 'video' || openSub === 'lecture')
     ) {
       warmVideoMaterialUrl(openUrl);
@@ -539,9 +540,17 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     playSound('success', soundEnabled);
     triggerHaptic('medium', hapticsEnabled);
 
+    const dlUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
+    if (dlUrl && isProtonDriveUrl(dlUrl)) {
+      showToast(`Preparing direct download for "${mat.title}"...`, 'info');
+    }
+
     void triggerDirectMaterialDownload(mat).then((result) => {
       if (result.ok) {
         showToast(result.message || `Downloading "${result.filename}"...`, 'success');
+      } else if (result.passwordRequired) {
+        showToast(result.message || 'Password required to download this file.', 'info');
+        handleOpenMaterial(mat);
       } else {
         showToast(result.message || `Could not download "${mat.title}".`, 'error');
       }
@@ -1028,6 +1037,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 {visibleMaterials.map((mat) => {
                   const matRawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
                   const resolvedMatMedia = matRawUrl ? resolveMediaUrl(matRawUrl) : null;
+                  const isProtonDoc =
+                    Boolean(matRawUrl && isProtonDriveUrl(matRawUrl)) &&
+                    mat.subFolderId !== 'online_mcq';
                   const isVideoOrMp4Doc =
                     mat.type === 'video' ||
                     isYouTubeMaterial(mat) ||
@@ -1035,19 +1047,19 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     /\.(mp4|webm|mov|mkv|ts)(\?|#|$)/i.test(matRawUrl);
                   const isWebLinkDoc =
                     !isVideoOrMp4Doc &&
+                    !isProtonDoc &&
                     mat.type !== 'photo' &&
                     (mat.type === 'link' ||
                       (mat.subFolderId === 'online_mcq' && mat.type !== 'pdf') ||
                       isWebLinkResource(matRawUrl));
                   const isPdfDoc = !isVideoOrMp4Doc && mat.type !== 'photo' && !isWebLinkDoc;
-                  const fileFormatLabel =
-                    mat.size && !/google drive/i.test(mat.size)
-                      ? mat.size
-                      : isWebLinkDoc
-                      ? resolvedMatMedia?.providerLabel || 'Online MCQ Link'
-                      : isPdfDoc
-                      ? 'PDF'
-                      : 'Video';
+                  const normalizedSizeText = (mat.size || '').trim();
+                  const isWrittenFormatText =
+                    !normalizedSizeText ||
+                    /^(?:web\s*link|shortened\s*link|online\s*mcq\s*link|mcq\s*link|external\s*link|embedded\s*media|google\s*drive|proton\s*drive|cloud\s*media|cloud\s*stream|pdf|video|hd\s*video|youtube\s*video|audio\s*lecture)$/i.test(
+                      normalizedSizeText
+                    );
+                  const fileFormatLabel = isWrittenFormatText ? '' : normalizedSizeText;
                   const externalOpenHref =
                     resolvedMatMedia?.openInNativeUrl && /^https?:\/\//i.test(resolvedMatMedia.openInNativeUrl)
                       ? resolvedMatMedia.openInNativeUrl
@@ -1060,10 +1072,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       key={mat.id}
                       onClick={() => handleOpenMaterial(mat)}
                       onMouseEnter={() => {
+                        if (isProtonDoc) return;
                         if (isPdfDoc) prefetchPdfStream(matRawUrl);
                         else if (isVideoOrMp4Doc && matRawUrl) prefetchDriveVideoResolve(matRawUrl);
                       }}
                       onTouchStart={() => {
+                        if (isProtonDoc) return;
                         if (isPdfDoc) prefetchPdfStream(matRawUrl);
                         else if (isVideoOrMp4Doc && matRawUrl) prefetchDriveVideoResolve(matRawUrl);
                       }}
@@ -1091,9 +1105,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         <h4 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100 group-hover:text-[#00A884] transition-colors line-clamp-2 leading-snug">
                           {mat.title}
                         </h4>
-                        <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">
-                          {fileFormatLabel}
-                        </p>
+                        {fileFormatLabel && (
+                          <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">
+                            {fileFormatLabel}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
@@ -1924,6 +1940,9 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
 
                   const matRawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
                   const resolvedMatMedia = matRawUrl ? resolveMediaUrl(matRawUrl) : null;
+                  const isProtonDoc =
+                    Boolean(matRawUrl && isProtonDriveUrl(matRawUrl)) &&
+                    mat.subFolderId !== 'online_mcq';
                   const isVideoOrMp4Doc =
                     mat.type === 'video' ||
                     isYouTubeMaterial(mat) ||
@@ -1931,11 +1950,18 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                     /\.(mp4|webm|mov|mkv|ts)(\?|#|$)/i.test(matRawUrl);
                   const isWebLinkDoc =
                     !isVideoOrMp4Doc &&
+                    !isProtonDoc &&
                     mat.type !== 'photo' &&
                     (mat.type === 'link' ||
                       (mat.subFolderId === 'online_mcq' && mat.type !== 'pdf') ||
                       isWebLinkResource(matRawUrl));
                   const showPdfEmojiDp = !isVideoOrMp4Doc && mat.type !== 'photo' && !isWebLinkDoc;
+                  const normalizedGridSizeText = (mat.size || '').trim();
+                  const showGridSizeBadge =
+                    Boolean(normalizedGridSizeText) &&
+                    !/^(?:web\s*link|shortened\s*link|online\s*mcq\s*link|mcq\s*link|external\s*link|embedded\s*media|google\s*drive|proton\s*drive|cloud\s*media|cloud\s*stream|pdf|video|hd\s*video|youtube\s*video|audio\s*lecture)$/i.test(
+                      normalizedGridSizeText
+                    );
                   const externalOpenHref =
                     resolvedMatMedia?.openInNativeUrl && /^https?:\/\//i.test(resolvedMatMedia.openInNativeUrl)
                       ? resolvedMatMedia.openInNativeUrl
@@ -1952,6 +1978,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       data-cursor-target="card"
                       onClick={() => handleOpenMaterial(mat)}
                       onMouseEnter={() => {
+                        if (isProtonDoc) return;
                         if (showPdfEmojiDp) {
                           prefetchPdfStream(matRawUrl);
                         } else if (isVideoOrMp4Doc && matRawUrl) {
@@ -1959,6 +1986,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         }
                       }}
                       onFocus={() => {
+                        if (isProtonDoc) return;
                         if (showPdfEmojiDp) {
                           prefetchPdfStream(matRawUrl);
                         } else if (isVideoOrMp4Doc && matRawUrl) {
@@ -1966,6 +1994,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                         }
                       }}
                       onTouchStart={() => {
+                        if (isProtonDoc) return;
                         if (showPdfEmojiDp) {
                           prefetchPdfStream(matRawUrl);
                         } else if (isVideoOrMp4Doc && matRawUrl) {
@@ -1981,21 +2010,17 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           }`}
                         >
                           <span>{subTag}</span>
-                          <span
-                            className={`font-mono px-2 py-0.5 rounded-md ${
-                              isSudharshanUi
-                                ? 'text-zinc-400 bg-[#141720] border border-white/10'
-                                : 'text-[#5A6275] dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80'
-                            }`}
-                          >
-                            {mat.size && !/google drive/i.test(mat.size)
-                              ? mat.size
-                              : isWebLinkDoc
-                              ? resolvedMatMedia?.providerLabel || 'MCQ Link'
-                              : isVideoOrMp4Doc
-                              ? 'Video'
-                              : 'PDF'}
-                          </span>
+                          {showGridSizeBadge && (
+                            <span
+                              className={`font-mono px-2 py-0.5 rounded-md ${
+                                isSudharshanUi
+                                  ? 'text-zinc-400 bg-[#141720] border border-white/10'
+                                  : 'text-[#5A6275] dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80'
+                              }`}
+                            >
+                              {normalizedGridSizeText}
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex items-start gap-3.5">

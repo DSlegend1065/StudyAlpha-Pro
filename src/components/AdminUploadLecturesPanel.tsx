@@ -529,12 +529,8 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
             ? 'YouTube Video'
             : resolved.type === 'hls'
             ? 'HLS Stream'
-            : 'HD Video'
-          : finalType === 'photo'
-          ? 'Photo'
-          : finalType === 'link'
-          ? resolved.providerLabel || 'MCQ Link'
-          : 'PDF');
+            : undefined
+          : undefined);
 
       setUploadStatusText('Saving & syncing live...');
       setUploadProgressPct(85);
@@ -883,7 +879,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-[#334155] dark:text-slate-200">
-                Resource URL (Quiz, Form, Web Link, YouTube, Drive, MP4, or PDF){' '}
+                Resource URL (Proton Drive, Google Drive, YouTube, Quiz, MP4, or PDF){' '}
                 <span className="text-rose-500">*</span>
               </label>
               <input
@@ -892,7 +888,7 @@ export const AdminUploadLecturesPanel: React.FC<AdminUploadLecturesPanelProps> =
                 value={resourceUrl}
                 onChange={(e) => handleUrlChange(e.target.value)}
                 disabled={isSubmitting}
-                placeholder="Any link: forms.gle/..., quizizz.com/..., youtu.be/..., drive.google.com/..., etc."
+                placeholder="Paste drive.proton.me/..., drive.google.com/..., youtu.be/..., or quiz link"
                 className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.14] px-3.5 py-2.5 text-xs sm:text-sm font-mono text-[#0f172a] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/35"
               />
             </div>

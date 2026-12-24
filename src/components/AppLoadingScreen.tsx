@@ -77,40 +77,24 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     <motion.div
       onClick={handleInstantEnter}
       initial={{ opacity: 1 }}
-      animate={
-        isLowEndDevice
-          ? { opacity: isDismissing ? 0 : 1 }
-          : { opacity: isDismissing ? 0 : 1, filter: isDismissing ? 'blur(26px)' : 'blur(0px)' }
-      }
-      transition={{ duration: isLowEndDevice ? 0.18 : 0.34, ease: SMOOTH_EASE }}
-      style={
-        isLowEndDevice
-          ? { pointerEvents: isDismissing ? 'none' : 'auto' }
-          : {
-              WebkitBackdropFilter: 'blur(42px) saturate(180%)',
-              backdropFilter: 'blur(42px) saturate(180%)',
-              pointerEvents: isDismissing ? 'none' : 'auto'
-            }
-      }
+      animate={{ opacity: isDismissing ? 0 : 1 }}
+      transition={{ duration: isLowEndDevice ? 0.18 : 0.28, ease: SMOOTH_EASE }}
+      style={{ pointerEvents: isDismissing ? 'none' : 'auto' }}
       className={`sapro-intro-backdrop fixed inset-0 z-[2147483646] flex flex-col items-center justify-center p-6 select-none cursor-pointer overflow-hidden ${
         isGriffinOs
-          ? isLowEndDevice
-            ? 'bg-[#0B0F17]/96 text-white'
-            : 'bg-[#0B0F17]/74 text-white'
-          : isLowEndDevice
-          ? 'bg-[#EEF4FA]/96 text-slate-900'
-          : 'bg-[#E5F1FC]/56 text-slate-900'
+          ? 'bg-[#070B14] text-white'
+          : 'varom-intro-backdrop bg-[#EAF3FD] text-slate-900'
       }`}
     >
       {/* Subtle Ambient Mist */}
       {!isLowEndDevice && (
         <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
           <div
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[60vmax] h-[60vmax] rounded-full blur-[96px] opacity-90"
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[60vmax] h-[60vmax] rounded-full blur-[96px] opacity-80"
             style={{
               background: isGriffinOs
-                ? 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.34) 0%, rgba(99, 102, 241, 0.14) 54%, rgba(11, 15, 23, 0) 100%)'
-                : 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.38) 0%, rgba(99, 102, 241, 0.16) 52%, rgba(229, 241, 252, 0) 100%)'
+                ? 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.28) 0%, rgba(99, 102, 241, 0.12) 54%, rgba(7, 11, 20, 0) 100%)'
+                : 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.30) 0%, rgba(99, 102, 241, 0.12) 52%, rgba(234, 243, 253, 0) 100%)'
             }}
           />
         </div>
@@ -118,37 +102,28 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
 
       {/* Minimal Clean Card */}
       <motion.div
-        initial={isLowEndDevice ? { opacity: 0, scale: 0.96, y: 8 } : { opacity: 0, scale: 0.94, filter: 'blur(16px)', y: 12 }}
-        animate={
-          isLowEndDevice
-            ? { opacity: isDismissing ? 0 : 1, scale: 1, y: 0 }
-            : {
-                opacity: isDismissing ? 0 : 1,
-                scale: isDismissing ? 1.03 : 1,
-                filter: isDismissing ? 'blur(14px)' : 'blur(0px)',
-                y: isDismissing ? -6 : 0
-              }
-        }
-        transition={{ duration: isLowEndDevice ? 0.2 : 0.42, ease: SMOOTH_EASE }}
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{
+          opacity: isDismissing ? 0 : 1,
+          scale: isDismissing ? 1.02 : 1,
+          y: isDismissing ? -6 : 0
+        }}
+        transition={{ duration: isLowEndDevice ? 0.18 : 0.3, ease: SMOOTH_EASE }}
         className={`sapro-intro-glass relative z-10 flex flex-col items-center justify-center text-center space-y-5 max-w-xs w-full rounded-[32px] px-7 py-9 ${
-          isLowEndDevice ? '' : 'backdrop-blur-3xl backdrop-saturate-150'
-        } ${
           isGriffinOs
-            ? 'bg-[#121927]/90 border border-sky-400/24 shadow-[0_26px_68px_rgba(0,0,0,0.68)]'
-            : 'bg-white/60 border border-white/88 shadow-[0_26px_68px_-14px_rgba(14,165,233,0.26)]'
+            ? 'bg-[#0F1729] border border-sky-400/24 shadow-[0_26px_68px_rgba(0,0,0,0.72)]'
+            : 'bg-white border border-sky-200/85 shadow-[0_26px_68px_-14px_rgba(14,165,233,0.24)]'
         }`}
       >
         <div className="relative">
           {!isLowEndDevice && (
-            <div className="absolute -inset-3 rounded-full blur-2xl pointer-events-none bg-sky-400/28" />
+            <div className="absolute -inset-3 rounded-full blur-2xl pointer-events-none bg-sky-400/24" />
           )}
           <div
             className={`relative w-20 h-20 rounded-[24px] overflow-hidden p-1.5 ${
-              isLowEndDevice ? '' : 'backdrop-blur-xl'
-            } ${
               isGriffinOs
-                ? 'bg-[#0F1623]/92 border border-sky-400/35 shadow-[0_14px_38px_rgba(56,189,248,0.22)]'
-                : 'bg-white/90 border border-white shadow-[0_16px_40px_-8px_rgba(14,165,233,0.3)]'
+                ? 'bg-[#0B0F17] border border-sky-400/35 shadow-[0_14px_38px_rgba(56,189,248,0.22)]'
+                : 'bg-white border border-sky-100 shadow-[0_16px_40px_-8px_rgba(14,165,233,0.28)]'
             }`}
           >
             <ProgressiveFolderImage

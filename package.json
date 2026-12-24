@@ -19,6 +19,9 @@
   },
   "dependencies": {
     "@google/genai": "^3.4.0",
+    "@protontech/crypto": "^2.2.0",
+    "@protontech/drive-sdk": "^0.25.0",
+    "core-js": "^3.50.0",
     "express": "^5.3.0",
     "ws": "^8.23.1"
   },

@@ -192,7 +192,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
       if (resolved.providerLabel && resolved.type !== 'external') {
         setRecognitionStatus(`Detected ${resolved.providerLabel} link.`);
       } else if (resolved.type === 'external') {
-        setRecognitionStatus(`Detected ${resolved.providerLabel || 'Web Link'} — ready to add.`);
+        setRecognitionStatus('Link ready to add.');
       } else {
         setRecognitionStatus('');
       }
@@ -289,15 +289,7 @@ export const ExclusiveVideoUploadModal: React.FC<ExclusiveVideoUploadModalProps>
 
       const sizeString =
         finalSize ||
-        (detectedType === 'photo'
-          ? 'Photo'
-          : detectedType === 'video'
-          ? resolvedLink?.type === 'youtube'
-            ? 'YouTube Video'
-            : 'HD Video'
-          : detectedType === 'link'
-          ? resolvedLink?.providerLabel || 'MCQ Link'
-          : 'PDF');
+        (detectedType === 'video' && resolvedLink?.type === 'youtube' ? 'YouTube Video' : undefined);
 
       const dup = findDuplicateMatch(
         {

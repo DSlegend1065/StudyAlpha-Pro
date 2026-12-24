@@ -5,6 +5,7 @@ import {
 
 export type ResolvedMediaType =
   | 'gdrive'
+  | 'proton'
   | 'cloudfile'
   | 'video'
   | 'hls'
@@ -14,6 +15,9 @@ export type ResolvedMediaType =
   | 'embed'
   | 'external'
   | 'document';
+
+export const PROTON_DRIVE_PLAY_STORE_URL =
+  'https://play.google.com/store/apps/details?id=me.proton.android.drive';
 
 export interface ResolvedUrlInfo {
   type: ResolvedMediaType;
@@ -85,7 +89,7 @@ export function sanitizeInputUrl(input: string): string {
       cleaned = embeddedUrlMatch[0].replace(/[),.;]+$/, '');
     } else {
       const bareHostMatch = cleaned.match(
-        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|vimeo\.com|player\.vimeo\.com|dailymotion\.com|dai\.ly|loom\.com|streamable\.com|wistia\.com|twitch\.tv|clips\.twitch\.tv|rumble\.com|bilibili\.com|archive\.org|ok\.ru|vk\.com|drive\.google\.com|docs\.google\.com|meet\.google\.com|classroom\.google\.com|forms\.gle|forms\.office\.com|forms\.microsoft\.com|forms\.cloud\.microsoft|quizizz\.com|wayground\.com|kahoot\.it|play\.kahoot\.it|wordwall\.net|quizlet\.com|typeform\.com|jotform\.com|menti\.com|mentimeter\.com|blooket\.com|play\.blooket\.com|testbook\.com|toppr\.com|vedantu\.com|byjus\.com|padlet\.com|liveworksheets\.com|t\.me|telegram\.me|wa\.me|bit\.ly|tinyurl\.com|rb\.gy|is\.gd|cutt\.ly|shorturl\.at|1drv\.ms|mega\.nz|dropbox\.com|dl\.dropboxusercontent\.com|onedrive\.live\.com|app\.box\.com|pixeldrain\.com|terabox\.com|1024terabox\.com|teraboxapp\.com|github\.com|raw\.githubusercontent\.com|gitlab\.com|canva\.com|figma\.com|desmos\.com|geogebra\.org|codepen\.io|scribd\.com|slideshare\.net|arxiv\.org|zoom\.us|pw\.live|nexttoppers\.com|ncert\.nic\.in|imgur\.com|i\.imgur\.com|open\.spotify\.com|soundcloud\.com)(?:\/[^\s"'<>]*|\?[^\s"'<>]*|#[^\s"'<>]*)/i
+        /(?:www\.)?(?:youtube\.com|youtube-nocookie\.com|m\.youtube\.com|music\.youtube\.com|youtu\.be|vimeo\.com|player\.vimeo\.com|dailymotion\.com|dai\.ly|loom\.com|streamable\.com|wistia\.com|twitch\.tv|clips\.twitch\.tv|rumble\.com|bilibili\.com|archive\.org|ok\.ru|vk\.com|drive\.google\.com|docs\.google\.com|drive\.proton\.me|proton\.me\/drive|meet\.google\.com|classroom\.google\.com|forms\.gle|forms\.office\.com|forms\.microsoft\.com|forms\.cloud\.microsoft|quizizz\.com|wayground\.com|kahoot\.it|play\.kahoot\.it|wordwall\.net|quizlet\.com|typeform\.com|jotform\.com|menti\.com|mentimeter\.com|blooket\.com|play\.blooket\.com|testbook\.com|toppr\.com|vedantu\.com|byjus\.com|padlet\.com|liveworksheets\.com|t\.me|telegram\.me|wa\.me|bit\.ly|tinyurl\.com|rb\.gy|is\.gd|cutt\.ly|shorturl\.at|1drv\.ms|mega\.nz|dropbox\.com|dl\.dropboxusercontent\.com|onedrive\.live\.com|app\.box\.com|pixeldrain\.com|terabox\.com|1024terabox\.com|teraboxapp\.com|github\.com|raw\.githubusercontent\.com|gitlab\.com|canva\.com|figma\.com|desmos\.com|geogebra\.org|codepen\.io|scribd\.com|slideshare\.net|arxiv\.org|zoom\.us|pw\.live|nexttoppers\.com|ncert\.nic\.in|imgur\.com|i\.imgur\.com|open\.spotify\.com|soundcloud\.com)(?:\/[^\s"'<>]*|\?[^\s"'<>]*|#[^\s"'<>]*)/i
       );
       if (bareHostMatch?.[0]) {
         return `https://${bareHostMatch[0].replace(/[),.;]+$/, '')}`;
@@ -173,6 +177,34 @@ export function normalizeCloudStorageDirectUrl(raw: string): string {
     // keep raw if URL parsing fails
   }
   return raw;
+}
+
+export function isProtonDriveUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const raw = sanitizeInputUrl(url);
+  if (!raw || !/^https?:\/\//i.test(raw)) return false;
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'drive.proton.me' || host.endsWith('.drive.proton.me')) {
+      return true;
+    }
+    if (host === 'proton.me' && parsed.pathname.toLowerCase().startsWith('/drive')) {
+      return true;
+    }
+    return false;
+  } catch {
+    return /^https?:\/\/drive\.proton\.me\//i.test(raw);
+  }
+}
+
+export function extractProtonDriveShareId(url: string | undefined | null): string | null {
+  if (!isProtonDriveUrl(url)) return null;
+  const raw = sanitizeInputUrl(url || '');
+  const shareMatch = raw.match(/\/urls\/([a-zA-Z0-9_-]{4,64})/i);
+  if (shareMatch?.[1]) return shareMatch[1];
+  const nodeMatch = raw.match(/\/shares\/([a-zA-Z0-9_-]{4,64})/i);
+  return nodeMatch?.[1] || null;
 }
 
 export function isShortenedUrl(url: string | undefined | null): boolean {
@@ -987,6 +1019,20 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
     };
   }
 
+  // Proton Drive shared links (drive.proton.me/urls/{shareId}#{decryptionKey})
+  // Note: preserves #fragment key intact because Proton uses client-side zero-knowledge decryption.
+  if (isProtonDriveUrl(raw)) {
+    const shareId = extractProtonDriveShareId(raw) || undefined;
+    return {
+      type: 'proton',
+      fileId: shareId,
+      openInNativeUrl: raw,
+      originalUrl: raw,
+      providerLabel: 'Proton Drive',
+      canEmbed: false
+    };
+  }
+
   // YouTube video matcher (supports watch, live, shorts, youtu.be, youtube-nocookie, attribution_link, music, mobile)
   const ytId = extractYouTubeId(raw);
   if (ytId) {
@@ -1178,6 +1224,9 @@ export function resolveMediaUrl(url: string | undefined | null): ResolvedUrlInfo
 export function isWebLinkResource(url: string | undefined | null): boolean {
   if (!url) return false;
   const resolved = resolveMediaUrl(url);
+  if (resolved.type === 'proton') {
+    return false;
+  }
   if (resolved.type === 'external') {
     return (
       !isDirectVideoFileUrl(url) &&
@@ -1407,7 +1456,7 @@ export function toEmbeddableDriveUrl(
   }
 
   const resolved = resolveMediaUrl(raw);
-  if (resolved.isFolder) return '';
+  if (resolved.isFolder || resolved.type === 'proton') return '';
   if (resolved.type === 'gdrive' && resolved.viewerUrl) {
     return resolved.viewerUrl;
   }
@@ -1438,6 +1487,9 @@ export function toNativeGoogleDriveReaderUrl(url: string | undefined | null): st
   if (!url) return '';
   const raw = sanitizeInputUrl(url);
   const resolved = resolveMediaUrl(raw);
+  if (resolved.type === 'proton') {
+    return resolved.openInNativeUrl || raw;
+  }
   if (resolved.type === 'gdrive' && resolved.openInNativeUrl) {
     return resolved.openInNativeUrl;
   }

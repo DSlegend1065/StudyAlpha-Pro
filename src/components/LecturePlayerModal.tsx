@@ -11,6 +11,7 @@ import {
   isDirectImageFileUrl,
   isSafeHttpUrl,
   isWebLinkResource,
+  isProtonDriveUrl,
   extractDriveFileId,
   extractYouTubeId,
   extractYouTubeStartSeconds,
@@ -82,6 +83,7 @@ import {
 } from '../services/predictiveVideoPreloader';
 import { useStudy } from '../context/StudyContext';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
+import { ProtonDriveDirectPanel } from './ProtonDriveDirectPanel';
 import {
   X,
   AlertCircle,
@@ -644,6 +646,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [usePhotoProxyFallback, setUsePhotoProxyFallback] = useState(false);
   const [useAudioProxyFallback, setUseAudioProxyFallback] = useState(false);
   const hlsPlayerRef = useRef<Hls | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const isCloudUrl = isCloudFileUrl(rawMaterialUrl);
   const baseMedia = resolveMediaUrl(rawMaterialUrl);
@@ -721,34 +724,65 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     return resolved;
   }, [effectiveMaterialUrl, inspectedUrlMeta]);
 
+  const isProtonDriveRaw =
+    !isCloudUrl &&
+    (media.type === 'proton' || isProtonDriveUrl(effectiveMaterialUrl) || isProtonDriveUrl(rawMaterialUrl));
+
   const isPhotoMaterial =
-    material.type === 'photo' ||
-    subFolderLower === 'photos' ||
-    resolvedCloudFileType === 'photo' ||
-    resolvedCloudMimeType.startsWith('image/') ||
-    media.type === 'image' ||
-    isDirectImageFileUrl(effectiveMaterialUrl) ||
-    rawMaterialUrl.startsWith('data:image/') ||
-    /[?&]type=photo/i.test(rawMaterialUrl);
+    !isProtonDriveRaw &&
+    (material.type === 'photo' ||
+      subFolderLower === 'photos' ||
+      resolvedCloudFileType === 'photo' ||
+      resolvedCloudMimeType.startsWith('image/') ||
+      media.type === 'image' ||
+      isDirectImageFileUrl(effectiveMaterialUrl) ||
+      rawMaterialUrl.startsWith('data:image/') ||
+      /[?&]type=photo/i.test(rawMaterialUrl));
 
   const isAudioMaterial =
     !isPhotoMaterial &&
+    !isProtonDriveRaw &&
     (media.type === 'audio' || isDirectAudioFileUrl(effectiveMaterialUrl));
 
-  const isPlatformEmbed =
+  const ytVideoId = !isPhotoMaterial && !isAudioMaterial && !isProtonDriveRaw ? extractYouTubeId(effectiveMaterialUrl) : null;
+  const isYouTubeMedia = media.type === 'youtube' || Boolean(ytVideoId);
+  const isHlsMedia =
     !isPhotoMaterial &&
     !isAudioMaterial &&
-    media.type === 'embed' &&
-    Boolean(media.viewerUrl && isSafeHttpUrl(media.viewerUrl));
-
-  const ytVideoId = !isPhotoMaterial && !isAudioMaterial ? extractYouTubeId(effectiveMaterialUrl) : null;
-  const isYouTubeMedia = media.type === 'youtube' || Boolean(ytVideoId);
-  const isHlsMedia = !isPhotoMaterial && !isAudioMaterial && (media.type === 'hls' || isHlsStreamUrl(effectiveMaterialUrl));
+    !isProtonDriveRaw &&
+    (media.type === 'hls' || isHlsStreamUrl(effectiveMaterialUrl));
 
   const openDirectLinkUrl =
     !isCloudUrl && isSafeHttpUrl(media.openInNativeUrl || effectiveMaterialUrl)
       ? media.openInNativeUrl || effectiveMaterialUrl
       : '';
+
+  const onlineMcqTargetUrl =
+    media.viewerUrl && isSafeHttpUrl(media.viewerUrl)
+      ? media.viewerUrl
+      : openDirectLinkUrl;
+
+  const isOnlineMcqPurePage =
+    !isPhotoMaterial &&
+    !isAudioMaterial &&
+    !isCloudUrl &&
+    !media.isFolder &&
+    !isYouTubeMedia &&
+    !isHlsMedia &&
+    subFolderLower === 'online_mcq' &&
+    Boolean(onlineMcqTargetUrl);
+
+  const isProtonDriveMaterial =
+    isProtonDriveRaw &&
+    !isOnlineMcqPurePage;
+
+  const isPlatformEmbed =
+    !isPhotoMaterial &&
+    !isAudioMaterial &&
+    !isOnlineMcqPurePage &&
+    !isProtonDriveMaterial &&
+    media.type === 'embed' &&
+    Boolean(media.viewerUrl && isSafeHttpUrl(media.viewerUrl));
 
   const isConfirmedNonVideoHtml =
     (inspectedUrlMeta?.detectedKind === 'html' && !inspectedUrlMeta?.mediaUrl) ||
@@ -796,6 +830,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const isExternalLinkMaterial =
     !isPhotoMaterial &&
     !isAudioMaterial &&
+    !isOnlineMcqPurePage &&
+    !isProtonDriveMaterial &&
     !isPlatformEmbed &&
     !isCloudUrl &&
     !media.isFolder &&
@@ -810,6 +846,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const isDeclaredDocument =
     !isPhotoMaterial &&
     !isAudioMaterial &&
+    !isOnlineMcqPurePage &&
+    !isProtonDriveMaterial &&
     !isPlatformEmbed &&
     !isYouTubeMedia &&
     !isHlsMedia &&
@@ -821,6 +859,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const isVideoLecture =
     !isPhotoMaterial &&
     !isAudioMaterial &&
+    !isOnlineMcqPurePage &&
+    !isProtonDriveMaterial &&
     !isPlatformEmbed &&
     !isDeclaredDocument &&
     !isExternalLinkMaterial &&
@@ -839,6 +879,8 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const isDocumentMaterial =
     !isPhotoMaterial &&
     !isAudioMaterial &&
+    !isOnlineMcqPurePage &&
+    !isProtonDriveMaterial &&
     !isPlatformEmbed &&
     !isVideoLecture &&
     !isExternalLinkMaterial &&
@@ -4314,6 +4356,53 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
 
   useModalScrollLock(true);
 
+  const historyTokenRef = useRef<string>('');
+  const historyPushedRef = useRef<boolean>(false);
+  const closingFromPopstateRef = useRef<boolean>(false);
+
+  const releaseAllActiveMedia = useCallback(() => {
+    if (mpegtsPlayerRef.current) {
+      try {
+        mpegtsPlayerRef.current.pause();
+        mpegtsPlayerRef.current.unload();
+        mpegtsPlayerRef.current.detachMediaElement();
+        mpegtsPlayerRef.current.destroy();
+      } catch {}
+      mpegtsPlayerRef.current = null;
+    }
+    if (hlsPlayerRef.current) {
+      try {
+        hlsPlayerRef.current.destroy();
+      } catch {}
+      hlsPlayerRef.current = null;
+    }
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+        videoRef.current.removeAttribute('src');
+        videoRef.current.load();
+      } catch {}
+    }
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause();
+        audioRef.current.removeAttribute('src');
+        audioRef.current.load();
+      } catch {}
+    }
+    if (pdfIframeRef.current) {
+      try {
+        pdfIframeRef.current.src = 'about:blank';
+      } catch {}
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      releaseAllActiveMedia();
+    };
+  }, [releaseAllActiveMedia]);
+
   const handleClose = useCallback(() => {
     markManualCloseAndSave();
     try {
@@ -4328,31 +4417,63 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         docAny.webkitExitFullscreen();
       } catch {}
     }
-    if (mpegtsPlayerRef.current) {
+    releaseAllActiveMedia();
+    if (
+      typeof window !== 'undefined' &&
+      historyPushedRef.current &&
+      !closingFromPopstateRef.current &&
+      historyTokenRef.current &&
+      (window.history.state as { __studyModalOpen?: string } | null)?.__studyModalOpen ===
+        historyTokenRef.current
+    ) {
+      historyPushedRef.current = false;
       try {
-        mpegtsPlayerRef.current.pause();
-        mpegtsPlayerRef.current.unload();
-        mpegtsPlayerRef.current.detachMediaElement();
-        mpegtsPlayerRef.current.destroy();
-      } catch {}
-      mpegtsPlayerRef.current = null;
-    }
-    if (videoRef.current) {
-      try {
-        videoRef.current.pause();
-        videoRef.current.removeAttribute('src');
-        videoRef.current.load();
+        window.history.back();
       } catch {}
     }
-    if (pdfIframeRef.current) {
-      try {
-        pdfIframeRef.current.src = 'about:blank';
-      } catch {}
-    }
+    closingFromPopstateRef.current = false;
     playSound('click', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
     onClose();
-  }, [hapticsEnabled, markManualCloseAndSave, onClose, soundEnabled]);
+  }, [hapticsEnabled, markManualCloseAndSave, onClose, releaseAllActiveMedia, soundEnabled]);
+
+  const handleCloseRef = useRef(handleClose);
+  useEffect(() => {
+    handleCloseRef.current = handleClose;
+  }, [handleClose]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!historyTokenRef.current) {
+      historyTokenRef.current = `modal_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+    const token = historyTokenRef.current;
+    if (!historyPushedRef.current) {
+      try {
+        const currentState =
+          window.history.state && typeof window.history.state === 'object'
+            ? (window.history.state as Record<string, unknown>)
+            : {};
+        if (currentState.__studyModalOpen !== token) {
+          window.history.pushState({ ...currentState, __studyModalOpen: token }, '');
+        }
+        historyPushedRef.current = true;
+      } catch {}
+    }
+    const onPopState = (event: PopStateEvent) => {
+      if (!historyPushedRef.current) return;
+      const stateToken = (event.state as { __studyModalOpen?: string } | null)?.__studyModalOpen;
+      if (stateToken !== token) {
+        historyPushedRef.current = false;
+        closingFromPopstateRef.current = true;
+        handleCloseRef.current();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -4531,7 +4652,51 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
         data-rotated-landscape={isRotatedLandscape ? 'true' : 'false'}
         style={rotatedBoxStyle}
       >
-        {isPlatformEmbed && media.viewerUrl ? (
+        {isOnlineMcqPurePage ? (
+          /* CLEAN ONLINE MCQ VIEWER — Target webpage only + minimal floating Fullscreen & Close buttons */
+          <div className="relative flex-1 min-h-0 w-full h-full flex flex-col bg-white dark:bg-[#0B0F19]">
+            <div className="absolute top-3 right-3 z-40 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void handleToggleFullscreen();
+                }}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                className="no-liquid w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 text-white border border-white/20 flex items-center justify-center cursor-pointer transition shadow-md"
+              >
+                {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close"
+                title="Close"
+                className="no-liquid w-9 h-9 rounded-full bg-black/55 hover:bg-rose-600 text-white border border-white/20 flex items-center justify-center cursor-pointer transition shadow-md"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <iframe
+              key={`online-mcq-${onlineMcqTargetUrl}`}
+              src={onlineMcqTargetUrl}
+              title={material.title}
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-presentation"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
+              className="w-full h-full flex-1 min-h-0 border-none block bg-white"
+            />
+          </div>
+        ) : isProtonDriveMaterial ? (
+          /* PROTON DRIVE DIRECT AUTO-DOWNLOAD — Decrypts via backend API and downloads directly to device (no external links!) */
+          <ProtonDriveDirectPanel
+            material={material}
+            protonUrl={openDirectLinkUrl}
+            onClose={handleClose}
+            onShowToast={showToast}
+          />
+        ) : isPlatformEmbed && media.viewerUrl ? (
           /* UNIVERSAL PLATFORM EMBED STAGE (Vimeo, Dailymotion, Loom, Streamable, Wistia, Twitch, Bunny, Mega, Box, Canva, Figma, Google Forms, Microsoft Forms, Wordwall, Typeform, Jotform, Archive.org, Spotify, etc.) */
           <div className="flex-1 min-h-0 w-full h-full flex flex-col bg-white dark:bg-[#0B0F19]">
             <div className="h-12 px-3.5 sm:px-4 flex items-center justify-between gap-2 bg-white/95 dark:bg-[#0B0F1A]/95 border-b border-black/[0.08] dark:border-white/10 shrink-0 z-30">
@@ -4540,11 +4705,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 <h2 className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-white truncate">
                   {material.title}
                 </h2>
-                {media.providerLabel && (
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
-                    {media.providerLabel}
-                  </span>
-                )}
+                {media.providerLabel &&
+                  !/^(web link|shortened link|online mcq link|mcq link|external link)$/i.test(media.providerLabel) && (
+                    <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
+                      {media.providerLabel}
+                    </span>
+                  )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {openDirectLinkUrl && (
@@ -4642,6 +4808,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               </div>
               <div className="w-full max-w-md rounded-2xl bg-white dark:bg-white/[0.06] border border-black/[0.08] dark:border-white/10 p-4 shadow-sm">
                 <audio
+                  ref={audioRef}
                   key={`audio-${material.id}-${useAudioProxyFallback ? 'proxy' : 'direct'}`}
                   controls
                   autoPlay
@@ -4690,11 +4857,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 <h2 className="text-xs sm:text-sm font-bold text-[#14171F] dark:text-white truncate">
                   {inspectedUrlMeta?.title || material.title}
                 </h2>
-                {media.providerLabel && (
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
-                    {media.providerLabel}
-                  </span>
-                )}
+                {media.providerLabel &&
+                  !/^(web link|shortened link|online mcq link|mcq link|external link)$/i.test(media.providerLabel) && (
+                    <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
+                      {media.providerLabel}
+                    </span>
+                  )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {openDirectLinkUrl && (
@@ -6685,7 +6853,10 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   <AlertCircle className="w-8 h-8 text-rose-400" />
                 </div>
               ) : isPhotoMaterial && (resolvedCloudObjectUrl || effectiveMaterialUrl) ? (
-                <div className="w-full h-full flex items-center justify-center p-2 overflow-auto bg-[#0B0F19]">
+                <div
+                  data-photo-viewer="true"
+                  className="w-full h-full flex items-center justify-center p-2 overflow-auto bg-[#0B0F19]"
+                >
                   <img
                     src={
                       isCloudUrl
@@ -6737,11 +6908,35 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                     }}
                     className="w-full h-full border-none block bg-[#111521]"
                     allow="autoplay; fullscreen"
+                    allowFullScreen
                     referrerPolicy="no-referrer-when-downgrade"
                   />
                   {!pdfIframeLoaded && (
                     <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#111521] select-none">
                       <div className="w-8 h-8 rounded-full border-2 border-white/25 border-t-white animate-spin" />
+                    </div>
+                  )}
+                  {pdfIframeSlow && (
+                    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-[#0F1729] border border-white/15 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={handleDirectDownloadInViewer}
+                        className="no-liquid h-8 px-3 rounded-full bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download</span>
+                      </button>
+                      {openDirectLinkUrl && (
+                        <a
+                          href={openDirectLinkUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="no-liquid h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Open in Tab</span>
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>

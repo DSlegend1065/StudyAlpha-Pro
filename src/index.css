@@ -1444,9 +1444,30 @@ body.modal-open #root {
 .low-end-device [data-modal-root="true"] [data-modal-card="true"],
 .low-end-device .gemini-dust-a,
 .low-end-device .gemini-dust-b,
-.low-end-device .gemini-dust-c,
+.low-end-device .gemini-dust-c {
+  animation: none !important;
+}
+
 .low-end-device .sapro-intro-sheen::after,
 .low-end-device .sapro-intro-btn-sheen::after,
+.no-backdrop-blur .sapro-intro-sheen::after,
+.no-backdrop-blur .sapro-intro-btn-sheen::after {
+  animation: none !important;
+  display: none !important;
+  content: none !important;
+  opacity: 0 !important;
+}
+
+.low-end-device .sapro-intro-backdrop:not(.varom-intro-backdrop),
+.no-backdrop-blur .sapro-intro-backdrop:not(.varom-intro-backdrop) {
+  background-color: #070b14 !important;
+}
+
+.low-end-device .varom-intro-backdrop,
+.no-backdrop-blur .varom-intro-backdrop {
+  background-color: #eaf3fd !important;
+}
+
 .low-end-device .sapro-boot-glow,
 .low-end-device .sapro-intro-aurora-a,
 .low-end-device .sapro-intro-aurora-b,
@@ -2294,10 +2315,16 @@ html[data-3d-effects="on"] .hero-3d-depth-sm {
   .sapro-intro-aurora-b,
   .sapro-intro-halo,
   .sapro-intro-ring,
-  .sapro-intro-ring-delayed,
+  .sapro-intro-ring-delayed {
+    animation: none !important;
+  }
+
   .sapro-intro-sheen::after,
   .sapro-intro-btn-sheen::after {
     animation: none !important;
+    display: none !important;
+    content: none !important;
+    opacity: 0 !important;
   }
 }
 

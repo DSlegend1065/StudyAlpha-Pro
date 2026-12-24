@@ -51,7 +51,7 @@ function shouldBypassTouchGuard(target: HTMLElement | null): boolean {
   if (!target) return false;
   return Boolean(
     target.closest(
-      '[data-video-modal="true"], [data-allow-touch-drag="true"], input[type="range"]'
+      '[data-video-modal="true"], [data-pdf-wrapper="true"], [data-photo-viewer="true"], [data-allow-touch-drag="true"], input[type="range"]'
     )
   );
 }
@@ -166,7 +166,7 @@ function applyScrollLock(): void {
   body.style.overflow = 'hidden';
   body.style.overscrollBehavior = 'none';
 
-  if (scrollbarWidth > 0) {
+  if (scrollbarWidth > 0 && scrollbarWidth <= 24) {
     const computedPr = parseFloat(window.getComputedStyle(body).paddingRight || '0') || 0;
     body.style.paddingRight = `${computedPr + scrollbarWidth}px`;
   }
@@ -211,10 +211,15 @@ function releaseScrollLock(): void {
     body.style.paddingRight = '';
   }
 
+  const maxScrollY = Math.max(
+    0,
+    (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)
+  );
+  const clampedScrollY = Math.min(Math.max(0, savedScrollY), maxScrollY);
   try {
-    window.scrollTo({ top: savedScrollY, left: 0, behavior: 'instant' as ScrollBehavior });
+    window.scrollTo({ top: clampedScrollY, left: 0, behavior: 'instant' as ScrollBehavior });
   } catch {
-    window.scrollTo(0, savedScrollY);
+    window.scrollTo(0, clampedScrollY);
   }
 }
 

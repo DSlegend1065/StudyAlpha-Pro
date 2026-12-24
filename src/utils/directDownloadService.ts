@@ -10,6 +10,7 @@ import {
   getGoogleDriveAltThumbnail,
   getGoogleDriveThumbnail,
   isDirectVideoFileUrl,
+  isProtonDriveUrl,
   normalizeCloudStorageDirectUrl,
   sanitizeInputUrl
 } from './driveUtils';
@@ -23,6 +24,10 @@ import {
   unwrapLegacyNetlifyProxyUrl
 } from './pdfCacheService';
 import { getStoredWorkerBaseUrl } from '../services/streamingConfigService';
+import {
+  createProtonDownloadSession,
+  triggerSameOriginFileDownload
+} from './protonDownloadClient';
 
 /**
  * INSTANT STREAMING DOWNLOAD SERVICE
@@ -50,6 +55,7 @@ export interface DirectDownloadResult {
   filename: string;
   blobDownloaded?: boolean;
   sizeBytes?: number;
+  passwordRequired?: boolean;
   message?: string;
 }
 
@@ -382,6 +388,21 @@ export function triggerRealtimeStreamDownload(
     };
   }
 
+  // Proton Drive links decrypt server-side via opaque ticket & stream directly to the device (no external tab!)
+  if (isProtonDriveUrl(rawUrl)) {
+    void createProtonDownloadSession(rawUrl, { filename }).then((session) => {
+      if (session.ok && session.downloadUrl) {
+        triggerSameOriginFileDownload(session.downloadUrl, session.filename || filename);
+      }
+    });
+    return {
+      ok: true,
+      filename,
+      blobDownloaded: false,
+      message: `Starting direct download of "${material.title}"...`
+    };
+  }
+
   const fileId = extractDriveFileId(rawUrl);
   const resourceKey = extractGoogleDriveResourceKey(rawUrl) || undefined;
   let streamDownloadUrl = '';
@@ -485,6 +506,41 @@ export async function triggerDirectMaterialDownload(
     return {
       ok: false,
       filename,
+      message: errMsg
+    };
+  }
+
+  // 1b. Proton Drive (`drive.proton.me/...`) — exchange URL via POST /api/proton/session & stream decrypted file straight to device
+  if (isProtonDriveUrl(rawUrl)) {
+    options.onStatus?.(`Starting direct download of "${material.title}"...`, 'info');
+    const session = await createProtonDownloadSession(rawUrl, { filename });
+    if (session.ok && session.downloadUrl) {
+      const resolvedName = session.filename || filename;
+      triggerSameOriginFileDownload(session.downloadUrl, resolvedName);
+      const sizeLabel = session.sizeBytes ? formatBytesHuman(session.sizeBytes) : '';
+      const msg = sizeLabel
+        ? `Downloading "${resolvedName}" (${sizeLabel})...`
+        : `Downloading "${resolvedName}"...`;
+      options.onStatus?.(msg, 'success');
+      return {
+        ok: true,
+        filename: resolvedName,
+        blobDownloaded: false,
+        sizeBytes: session.sizeBytes,
+        message: msg
+      };
+    }
+
+    const errMsg =
+      session.error ||
+      (session.passwordRequired
+        ? 'This Proton Drive file requires a password. Tap View PDF to enter it.'
+        : `Could not download "${material.title}" directly.`);
+    options.onStatus?.(errMsg, 'error');
+    return {
+      ok: false,
+      filename,
+      passwordRequired: session.passwordRequired,
       message: errMsg
     };
   }

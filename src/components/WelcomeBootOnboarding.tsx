@@ -172,7 +172,7 @@ export const WelcomeBootOnboarding: React.FC<WelcomeBootOnboardingProps> = ({ on
   };
 
   return (
-    <div className="sapro-intro-backdrop fixed inset-0 z-[100] overflow-hidden select-none bg-gradient-to-br from-[#E4F1FE] via-[#F2F7FE] to-[#E6F4F1]">
+    <div className="sapro-intro-backdrop varom-intro-backdrop fixed inset-0 z-[100] overflow-hidden select-none bg-gradient-to-br from-[#E4F1FE] via-[#F2F7FE] to-[#E6F4F1]">
       <AmbientRadialWash dark={false} />
 
       <AnimatePresence mode="wait">
@@ -455,8 +455,8 @@ export const ModeSwitchWelcomeOverlay: React.FC<ModeSwitchWelcomeOverlayProps> =
             !requireContinue ? 'cursor-pointer' : ''
           } ${
             isGriffin
-              ? 'bg-[#0B0F17]/72 text-white'
-              : 'bg-[#E2EFFB]/54 text-slate-900'
+              ? 'bg-[#070B14] text-white'
+              : 'varom-intro-backdrop bg-[#EAF3FD] text-slate-900'
           }`}
         >
           <AmbientRadialWash dark={isGriffin} />
@@ -464,9 +464,9 @@ export const ModeSwitchWelcomeOverlay: React.FC<ModeSwitchWelcomeOverlayProps> =
           <motion.div
             initial={{
               opacity: 0,
-              scale: 0.88,
-              y: 18,
-              ...(useOpticalBlur ? { filter: 'blur(18px)' } : {})
+              scale: 0.92,
+              y: 14,
+              ...(useOpticalBlur ? { filter: 'blur(12px)' } : {})
             }}
             animate={{
               opacity: 1,
@@ -476,25 +476,23 @@ export const ModeSwitchWelcomeOverlay: React.FC<ModeSwitchWelcomeOverlayProps> =
             }}
             exit={{
               opacity: 0,
-              scale: 1.04,
+              scale: 1.03,
               y: -8,
-              ...(useOpticalBlur ? { filter: 'blur(14px)' } : {})
+              ...(useOpticalBlur ? { filter: 'blur(10px)' } : {})
             }}
-            transition={{ duration: 0.44, ease: SMOOTH_EASE }}
+            transition={{ duration: 0.36, ease: SMOOTH_EASE }}
             onClick={(e) => e.stopPropagation()}
-            className={`sapro-intro-glass sapro-intro-sheen ${
-              isGriffin ? 'sapro-intro-sheen-dark' : ''
-            } relative z-10 overflow-hidden flex flex-col items-center text-center space-y-6 max-w-[340px] w-full rounded-[34px] px-7 py-10 sm:px-9 sm:py-11 border ${
+            className={`sapro-intro-glass relative z-10 overflow-hidden flex flex-col items-center text-center space-y-6 max-w-[340px] w-full rounded-[32px] px-7 py-10 sm:px-9 sm:py-11 border ${
               isGriffin
-                ? 'bg-gradient-to-br from-[#131C2E]/88 via-[#0D1322]/82 to-[#090D16]/88 border-sky-400/28 shadow-[0_30px_76px_rgba(0,0,0,0.76),inset_0_1px_0_rgba(186,230,253,0.2)]'
-                : 'bg-gradient-to-br from-white/74 via-white/56 to-sky-50/66 border-white/90 shadow-[0_30px_76px_-18px_rgba(14,165,233,0.34),0_8px_24px_-8px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.96)]'
+                ? 'bg-[#0F1729] border-sky-400/25 shadow-[0_28px_72px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(186,230,253,0.16)]'
+                : 'bg-white border-sky-200/90 shadow-[0_28px_70px_-18px_rgba(14,165,233,0.30),0_8px_24px_-8px_rgba(15,23,42,0.10)]'
             }`}
           >
             {/* Floating Emblem with Radiant Halo & Expanding Entrance Rings */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.72, y: 8 }}
+              initial={{ opacity: 0, scale: 0.78, y: 8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ delay: 0.08, duration: 0.5, ease: SMOOTH_EASE }}
+              transition={{ delay: 0.06, duration: 0.44, ease: SMOOTH_EASE }}
               className="relative z-10 flex items-center justify-center"
             >
               <div
@@ -502,26 +500,30 @@ export const ModeSwitchWelcomeOverlay: React.FC<ModeSwitchWelcomeOverlayProps> =
                 className="sapro-intro-halo absolute -inset-6 rounded-full pointer-events-none"
                 style={{
                   background: isGriffin
-                    ? 'radial-gradient(closest-side, rgba(56, 189, 248, 0.42) 0%, rgba(56, 189, 248, 0) 100%)'
-                    : 'radial-gradient(closest-side, rgba(56, 189, 248, 0.48) 0%, rgba(56, 189, 248, 0) 100%)'
+                    ? 'radial-gradient(closest-side, rgba(56, 189, 248, 0.38) 0%, rgba(56, 189, 248, 0) 100%)'
+                    : 'radial-gradient(closest-side, rgba(56, 189, 248, 0.42) 0%, rgba(56, 189, 248, 0) 100%)'
                 }}
               />
-              <span
-                aria-hidden="true"
-                className="sapro-intro-ring absolute inset-0 rounded-[28px] border pointer-events-none border-sky-400/65"
-              />
-              <span
-                aria-hidden="true"
-                className="sapro-intro-ring-delayed absolute inset-0 rounded-[28px] border pointer-events-none border-blue-400/45"
-              />
+              {useOpticalBlur && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="sapro-intro-ring absolute inset-0 rounded-[28px] border pointer-events-none border-sky-400/60"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="sapro-intro-ring-delayed absolute inset-0 rounded-[28px] border pointer-events-none border-blue-400/40"
+                  />
+                </>
+              )}
               {isGriffin ? <OldUiCustomLogo size="lg" /> : <VaromUiCustomLogo size="lg" />}
             </motion.div>
 
             {/* Staggered Title & Subtitle */}
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.16, duration: 0.42, ease: SMOOTH_EASE }}
+              transition={{ delay: 0.12, duration: 0.36, ease: SMOOTH_EASE }}
               className="relative z-10 space-y-1.5"
             >
               <h2
@@ -556,7 +558,7 @@ export const ModeSwitchWelcomeOverlay: React.FC<ModeSwitchWelcomeOverlayProps> =
               </p>
             </motion.div>
 
-            {/* Sleek Luminous Progress Sweep */}
+            {/* Sleek Progress Sweep */}
             <div
               className={`relative z-10 w-32 h-1 rounded-full overflow-hidden ${
                 isGriffin ? 'bg-white/12' : 'bg-slate-900/10'
@@ -565,16 +567,16 @@ export const ModeSwitchWelcomeOverlay: React.FC<ModeSwitchWelcomeOverlayProps> =
               <motion.div
                 initial={{ x: '-100%' }}
                 animate={{ x: '0%' }}
-                transition={{ delay: 0.14, duration: 0.62, ease: SMOOTH_EASE }}
+                transition={{ delay: 0.12, duration: 0.56, ease: SMOOTH_EASE }}
                 className="h-full w-full rounded-full bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600"
               />
             </div>
 
-            {/* Luminous Primary Action Button with Shimmer Sweep */}
+            {/* Clean Primary Action Button */}
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.24, duration: 0.38, ease: SMOOTH_EASE }}
+              transition={{ delay: 0.18, duration: 0.34, ease: SMOOTH_EASE }}
               className="relative z-10 w-full pt-0.5"
             >
               <button
@@ -583,12 +585,10 @@ export const ModeSwitchWelcomeOverlay: React.FC<ModeSwitchWelcomeOverlayProps> =
                   emitCrispBlurTransition('home');
                   onDismiss?.();
                 }}
-                className="sapro-intro-btn-sheen no-liquid w-full flex items-center justify-center gap-2 rounded-2xl py-3.5 px-6 text-sm font-bold cursor-pointer active:scale-[0.97] transition-transform duration-150 whitespace-nowrap bg-gradient-to-r from-sky-500 via-blue-500 to-blue-600 hover:brightness-105 text-white shadow-[0_16px_34px_-10px_rgba(26,115,232,0.56),inset_0_1px_0_rgba(255,255,255,0.45)]"
+                className="no-liquid w-full flex items-center justify-center gap-2 rounded-2xl py-3.5 px-6 text-sm font-bold cursor-pointer active:scale-[0.97] transition-transform duration-150 whitespace-nowrap bg-gradient-to-r from-sky-500 via-blue-500 to-blue-600 hover:brightness-105 text-white shadow-[0_14px_30px_-10px_rgba(26,115,232,0.52),inset_0_1px_0_rgba(255,255,255,0.35)]"
               >
-                <span className="relative z-10">
-                  {requireContinue ? 'Continue to Home' : 'Continue'}
-                </span>
-                <ArrowRight className="relative z-10 w-4 h-4" />
+                <span>{requireContinue ? 'Continue to Home' : 'Continue'}</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </motion.div>
           </motion.div>

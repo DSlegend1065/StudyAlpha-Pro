@@ -368,12 +368,8 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
                   ? 'YouTube Video'
                   : resolvedPrimary.type === 'hls'
                   ? 'HLS Stream'
-                  : resolvedPrimary.providerLabel || 'HD Video'
-                : materialType === 'photo'
-                ? 'Photo'
-                : materialType === 'link'
-                ? resolvedPrimary.providerLabel || 'MCQ Link'
-                : resolvedPrimary.providerLabel || 'PDF'
+                  : undefined
+                : undefined
           });
 
           let pairedUploaded = false;
@@ -388,7 +384,6 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
               target.allowedSubFolders.length === 0 ||
               target.allowedSubFolders.includes('notes');
             if (allowsNotes) {
-              const resolvedNote = resolveMediaUrl(nextRow.noteUrl);
               await onUploadSingleMaterial({
                 subjectId: nextRow.subjectId,
                 categoryFolderId: nextRow.categoryFolderId || undefined,
@@ -398,8 +393,7 @@ export const AdminAiNotepadUploader: React.FC<AdminAiNotepadUploaderProps> = ({
                 pdfUrl: nextRow.noteUrl,
                 type: 'notes',
                 chapter: nextRow.topic || '',
-                description: nextRow.topic ? `Topic: ${nextRow.topic}` : undefined,
-                size: resolvedNote.providerLabel || 'PDF'
+                description: nextRow.topic ? `Topic: ${nextRow.topic}` : undefined
               });
               pairedUploaded = true;
               sessionPairedNotes += 1;
