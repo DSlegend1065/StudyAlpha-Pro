@@ -84,6 +84,10 @@ import {
 import { useStudy } from '../context/StudyContext';
 import { MobilePdfCanvasViewer } from './MobilePdfCanvasViewer';
 import { ProtonDriveDirectPanel } from './ProtonDriveDirectPanel';
+import { LectureEngagementBar } from './LectureEngagementBar';
+import { LectureCommentsDrawer } from './LectureCommentsDrawer';
+import { useLectureEngagement } from '../hooks/useLectureEngagement';
+import { formatCompactCount } from '../services/lectureEngagementService';
 import {
   X,
   AlertCircle,
@@ -109,7 +113,10 @@ import {
   Download,
   SkipForward,
   Link2,
-  Copy
+  Copy,
+  ThumbsUp,
+  ThumbsDown,
+  MessageSquare
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -349,7 +356,9 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     driveAccessToken,
     connectGoogleDriveAccount,
     isDriveSigningIn,
-    uiMode
+    uiMode,
+    isAdmin,
+    folderDpOverrides
   } = useStudy();
   const isOldUi = uiMode === 'old';
   const isVaromPlayerActive = true;
@@ -516,6 +525,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   const [videoBrightness, setVideoBrightness] = useState<number>(1);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [showSpeedMenu, setShowSpeedMenu] = useState<boolean>(false);
+  const [commentsDrawerOpen, setCommentsDrawerOpen] = useState<boolean>(false);
   const [controlsVisible, setControlsVisible] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(initialFullscreen);
   const [isRotatedLandscape, setIsRotatedLandscape] = useState<boolean>(false);
@@ -898,6 +908,15 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
       })
     : '';
 
+  const engagement = useLectureEngagement({
+    enabled: isVideoLecture,
+    materialId: material.id,
+    channelId: 'next_toppers',
+    soundEnabled,
+    hapticsEnabled,
+    onShowToast: showToast
+  });
+
   // Track viewport dimensions cleanly for rotated mobile landscape fullscreen + live network status
   useEffect(() => {
     const syncDims = () => {
@@ -1101,6 +1120,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     setQualitySwitchGen((g) => g + 1);
     setShowQualityMenu(false);
     setShowSpeedMenu(false);
+    setCommentsDrawerOpen(false);
     setBufferPhase('idle');
     tsSeekOffsetRef.current = 0;
     tsSeekInflightRef.current = 0;
@@ -2339,7 +2359,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
   }, [controlsVisible, duration, isAnchoredStream, isMpegTsDetected, tsTotalDurationSec]);
 
   const menuOpenRef = useRef<boolean>(false);
-  menuOpenRef.current = showSpeedMenu || showQualityMenu;
+  menuOpenRef.current = showSpeedMenu || showQualityMenu || commentsDrawerOpen;
 
   const scheduleHideControls = useCallback(() => {
     const now = Date.now();
@@ -4561,18 +4581,18 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
     : isVideoLecture
     ? {
         position: 'relative',
-        width: 'min(98vw, calc(94dvh * 16 / 9), 1840px)',
-        maxWidth: '1840px',
+        width: viewportDims.w < 640 ? '100vw' : 'min(96vw, calc(94dvh * 16 / 9), 1840px)',
+        maxWidth: viewportDims.w < 640 ? '100vw' : '1840px',
         height: 'auto',
-        maxHeight: '94dvh',
-        margin: 'auto',
+        maxHeight: viewportDims.w < 640 ? '100dvh' : '94dvh',
+        margin: viewportDims.w < 640 ? '0' : 'auto',
         display: 'flex',
         flexDirection: 'column',
-        borderRadius: '12px',
+        borderRadius: viewportDims.w < 640 ? '0px' : '12px',
         overflow: 'hidden',
-        backgroundColor: '#000000',
-        border: '1px solid #272727',
-        boxShadow: '0 20px 56px rgba(0, 0, 0, 0.78)',
+        backgroundColor: '#0f0f0f',
+        border: viewportDims.w < 640 ? 'none' : '1px solid #272727',
+        boxShadow: viewportDims.w < 640 ? 'none' : '0 20px 56px rgba(0, 0, 0, 0.78)',
         color: '#ffffff'
       }
     : {
@@ -4621,18 +4641,23 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             ? 2147483647
             : 2147483645,
         display: 'flex',
-        alignItems: 'center',
+        alignItems:
+          isVideoLecture && !isFullscreen && !isRotatedLandscape && viewportDims.w < 640
+            ? 'flex-start'
+            : 'center',
         justifyContent: 'center',
         padding:
           isFullscreen || isRotatedLandscape
             ? '0px'
             : isVideoLecture
-            ? '10px'
+            ? viewportDims.w < 640
+              ? '0px'
+              : '10px'
             : '12px',
         boxSizing: 'border-box',
         backgroundColor: isVideoLecture
-          ? isFullscreen || isRotatedLandscape
-            ? '#000000'
+          ? isFullscreen || isRotatedLandscape || viewportDims.w < 640
+            ? '#0f0f0f'
             : 'rgba(0, 0, 0, 0.88)'
           : isOldUi
           ? 'rgba(11, 15, 23, 0.88)'
@@ -5032,9 +5057,20 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
             )}
           </div>
         ) : isVideoLecture ? (
-          /* SLEEK CINEMA VIDEO STAGE */
-          <div className="relative flex-1 min-h-0 w-full h-full flex flex-col bg-black text-white">
-            {youtubeEmbedUrl && (
+          /* SLEEK CINEMA VIDEO STAGE + REAL YOUTUBE-STYLE ENGAGEMENT */
+          <div
+            data-split-comments={
+              (isFullscreen || isRotatedLandscape) && commentsDrawerOpen ? 'true' : 'false'
+            }
+            className={`relative flex-1 min-h-0 w-full h-full flex bg-[#0f0f0f] text-white ${
+              isFullscreen || isRotatedLandscape
+                ? commentsDrawerOpen
+                  ? 'flex-row overflow-hidden bg-black'
+                  : 'flex-col overflow-hidden bg-black'
+                : 'flex-col overflow-y-auto overscroll-contain'
+            }`}
+          >
+            {youtubeEmbedUrl && !isFullscreen && !isRotatedLandscape && (
               <div
                 data-hud-control="true"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -5060,11 +5096,12 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
               onPointerMove={directVideoSrc ? handleStagePointerMove : undefined}
               onPointerUp={directVideoSrc ? handleStagePointerUp : undefined}
               onPointerCancel={directVideoSrc ? handleStagePointerCancel : undefined}
-              className="study-video-wrapper relative w-full bg-black overflow-hidden select-none flex items-center justify-center"
+              className="study-video-wrapper relative w-full shrink-0 bg-black overflow-hidden select-none flex items-center justify-center"
               style={
                 isFullscreen || isRotatedLandscape
                   ? {
-                      width: '100%',
+                      width: commentsDrawerOpen ? 'auto' : '100%',
+                      minWidth: 0,
                       height: '100%',
                       flex: '1 1 0%',
                       backgroundColor: '#000000',
@@ -5073,7 +5110,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                   : {
                       width: '100%',
                       aspectRatio: '16 / 9',
-                      maxHeight: youtubeEmbedUrl ? 'calc(94dvh - 44px)' : '94dvh',
+                      maxHeight: 'min(62dvh, 580px)',
                       backgroundColor: '#000000',
                       touchAction: directVideoSrc ? 'none' : 'auto'
                     }
@@ -6508,7 +6545,7 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                       })()}
 
                       {/* Simple Flat Control Row */}
-                      <div className="flex items-center justify-between gap-1 sm:gap-2">
+                      <div className="flex items-center justify-between gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
                         {/* Left Controls: Play, Next, ±10s, Volume, Time */}
                         <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
                           <button
@@ -6611,8 +6648,88 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                           </span>
                         </div>
 
-                        {/* Right Controls: Speed, Quality, PiP, Fullscreen */}
+                        {/* Right Controls: Like, Dislike, Comment (Fullscreen/Landscape), Quality, Speed, PiP, Fullscreen */}
                         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                          {(isFullscreen || isRotatedLandscape) && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void engagement.handleReact('like');
+                                  scheduleHideControls();
+                                }}
+                                disabled={engagement.isReacting}
+                                aria-label="Like lecture"
+                                aria-pressed={engagement.myReaction === 'like'}
+                                title="Like"
+                                className={`no-liquid h-9 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors tabular-nums ${
+                                  engagement.myReaction === 'like'
+                                    ? 'bg-white text-black'
+                                    : 'text-white hover:bg-white/10'
+                                }`}
+                              >
+                                <ThumbsUp
+                                  className={`w-[17px] h-[17px] shrink-0 ${
+                                    engagement.myReaction === 'like' ? 'fill-current' : ''
+                                  }`}
+                                />
+                                {engagement.stats.likeCount > 0 && (
+                                  <span className="text-[11px] font-semibold">
+                                    {formatCompactCount(engagement.stats.likeCount)}
+                                  </span>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void engagement.handleReact('dislike');
+                                  scheduleHideControls();
+                                }}
+                                disabled={engagement.isReacting}
+                                aria-label="Dislike lecture"
+                                aria-pressed={engagement.myReaction === 'dislike'}
+                                title="Dislike"
+                                className={`no-liquid w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                                  engagement.myReaction === 'dislike'
+                                    ? 'bg-white text-black'
+                                    : 'text-white hover:bg-white/10'
+                                }`}
+                              >
+                                <ThumbsDown
+                                  className={`w-[17px] h-[17px] shrink-0 ${
+                                    engagement.myReaction === 'dislike' ? 'fill-current' : ''
+                                  }`}
+                                />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSound('click', soundEnabled);
+                                  triggerHaptic('light', hapticsEnabled);
+                                  setShowQualityMenu(false);
+                                  setShowSpeedMenu(false);
+                                  setCommentsDrawerOpen((prev) => !prev);
+                                }}
+                                aria-label="Toggle comments panel"
+                                aria-expanded={commentsDrawerOpen}
+                                title="Comments"
+                                className={`no-liquid h-9 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors tabular-nums ${
+                                  commentsDrawerOpen
+                                    ? 'bg-white text-black'
+                                    : 'text-white hover:bg-white/10'
+                                }`}
+                              >
+                                <MessageSquare className="w-[17px] h-[17px] shrink-0" />
+                                {engagement.stats.commentCount > 0 && (
+                                  <span className="text-[11px] font-semibold">
+                                    {formatCompactCount(engagement.stats.commentCount)}
+                                  </span>
+                                )}
+                              </button>
+                            </>
+                          )}
                           {canSelectQuality && (
                             <div className="relative">
                               {showQualityMenu && (
@@ -6820,6 +6937,67 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
                 </div>
               )}
             </div>
+            {(isFullscreen || isRotatedLandscape) && commentsDrawerOpen && (
+              <LectureCommentsDrawer
+                isOpen={commentsDrawerOpen}
+                variant="side"
+                commentCount={engagement.stats.commentCount}
+                comments={engagement.comments}
+                myDeviceId={engagement.myDeviceId}
+                isAdmin={isAdmin}
+                publicIdentity={engagement.publicIdentity}
+                currentVideoTimeSec={effectiveTime}
+                canSeekTimestamp={Boolean(directVideoSrc && !youtubeEmbedUrl)}
+                isPosting={engagement.isPosting}
+                deletingId={engagement.deletingId}
+                soundEnabled={soundEnabled}
+                hapticsEnabled={hapticsEnabled}
+                onPostComment={engagement.handlePostComment}
+                onDeleteComment={engagement.handleDeleteComment}
+                onSeekToTimestamp={(sec) => {
+                  commitVideoSeek(sec, true);
+                }}
+                onClose={() => setCommentsDrawerOpen(false)}
+              />
+            )}
+            {!isFullscreen && !isRotatedLandscape && (
+              <LectureEngagementBar
+                title={material.title}
+                description={material.description}
+                chapter={material.chapter}
+                uploadedAt={material.createdAt}
+                channelDpUrl={folderDpOverrides?.['next_toppers']}
+                stats={engagement.stats}
+                myReaction={engagement.myReaction}
+                comments={engagement.comments}
+                subscriberCount={engagement.subscriberCount}
+                isSubscribed={engagement.isSubscribed}
+                isReacting={engagement.isReacting}
+                isSubscribing={engagement.isSubscribing}
+                soundEnabled={soundEnabled}
+                hapticsEnabled={hapticsEnabled}
+                onReact={engagement.handleReact}
+                onToggleSubscribe={engagement.handleToggleSubscribe}
+                onOpenComments={() => setCommentsDrawerOpen(true)}
+                onShare={() => {
+                  const websiteUrl =
+                    typeof window !== 'undefined' && window.location.origin
+                      ? window.location.origin
+                      : '';
+                  if (!websiteUrl) return;
+                  if (typeof navigator !== 'undefined' && navigator.share) {
+                    void navigator
+                      .share({ url: websiteUrl })
+                      .catch(() => {});
+                  } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                    void navigator.clipboard
+                      .writeText(websiteUrl)
+                      .then(() => showToast('Website link copied!', 'success'))
+                      .catch(() => showToast('Could not copy website link', 'error'));
+                  }
+                }}
+              />
+            )}
           </div>
         ) : (
           /* ULTRA-FAST ZERO-CLUTTER PDF / DOCUMENT READER */
@@ -6949,6 +7127,37 @@ export const LecturePlayerModal: React.FC<LecturePlayerModalProps> = ({
           </div>
         )}
       </div>
+
+      {isVideoLecture && !isFullscreen && !isRotatedLandscape && commentsDrawerOpen && (
+        <>
+          <div
+            onClick={() => setCommentsDrawerOpen(false)}
+            className="fixed inset-0 z-[2147483646] bg-black/55 backdrop-blur-[1px]"
+          />
+          <LectureCommentsDrawer
+            isOpen={commentsDrawerOpen}
+            variant="sheet"
+            commentCount={engagement.stats.commentCount}
+            comments={engagement.comments}
+            myDeviceId={engagement.myDeviceId}
+            isAdmin={isAdmin}
+            publicIdentity={engagement.publicIdentity}
+            currentVideoTimeSec={effectiveTime}
+            canSeekTimestamp={Boolean(directVideoSrc && !youtubeEmbedUrl)}
+            isPosting={engagement.isPosting}
+            deletingId={engagement.deletingId}
+            soundEnabled={soundEnabled}
+            hapticsEnabled={hapticsEnabled}
+            onPostComment={engagement.handlePostComment}
+            onDeleteComment={engagement.handleDeleteComment}
+            onSeekToTimestamp={(sec) => {
+              commitVideoSeek(sec, true);
+              setCommentsDrawerOpen(false);
+            }}
+            onClose={() => setCommentsDrawerOpen(false)}
+          />
+        </>
+      )}
     </div>
   );
 

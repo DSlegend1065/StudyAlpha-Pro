@@ -591,6 +591,120 @@
         }
       },
       "required": ["id", "chatId", "userId", "role", "text", "createdAt"]
+    },
+    "LiveDevice": {
+      "title": "LiveDevice",
+      "description": "Real-time active device presence record (hardware/OS/browser only, zero email/PII) shown in Admin Portal.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "maxLength": 160 },
+        "os": { "type": "string", "maxLength": 64 },
+        "browser": { "type": "string", "maxLength": 64 },
+        "uiMode": { "type": "string", "enum": ["varom", "old", "sudharshan", "pending"] },
+        "isActive": { "type": "boolean" },
+        "firstSeenAt": { "type": "integer" },
+        "lastSeenAt": { "type": "integer" },
+        "currentPage": { "type": "string", "maxLength": 80 },
+        "customName": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["deviceId", "deviceName", "os", "browser", "uiMode", "isActive", "firstSeenAt", "lastSeenAt"]
+    },
+    "LectureEngagement": {
+      "title": "LectureEngagement",
+      "description": "Real aggregate views, likes, dislikes, and comment counts for a single lecture.",
+      "type": "object",
+      "properties": {
+        "materialId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewCount": { "type": "integer" },
+        "likeCount": { "type": "integer" },
+        "dislikeCount": { "type": "integer" },
+        "commentCount": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["materialId", "viewCount", "likeCount", "dislikeCount", "commentCount", "updatedAt"]
+    },
+    "LectureView": {
+      "title": "LectureView",
+      "description": "Unique real device watch record preventing duplicate refresh spam.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "maxLength": 120 },
+        "firstWatchedAt": { "type": "integer" },
+        "lastWatchedAt": { "type": "integer" }
+      },
+      "required": ["deviceId", "materialId", "deviceName", "firstWatchedAt", "lastWatchedAt"]
+    },
+    "LectureReaction": {
+      "title": "LectureReaction",
+      "description": "One-per-device real like or dislike vote for a lecture.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "maxLength": 120 },
+        "reaction": { "type": "string", "enum": ["like", "dislike"] },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["deviceId", "materialId", "deviceName", "reaction", "updatedAt"]
+    },
+    "LectureComment": {
+      "title": "LectureComment",
+      "description": "Real device comment on a lecture displaying only the device name (never Gmail or personal name).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "maxLength": 120 },
+        "avatarDataUrl": { "type": "string", "maxLength": 250000 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "videoTimestampSec": { "type": "integer" },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["id", "materialId", "deviceId", "deviceName", "text", "createdAt"]
+    },
+    "ChannelStats": {
+      "title": "ChannelStats",
+      "description": "Real aggregate subscriber count for a channel (e.g., next_toppers).",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subscriberCount": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["channelId", "subscriberCount", "updatedAt"]
+    },
+    "ChannelSubscriber": {
+      "title": "ChannelSubscriber",
+      "description": "One-per-device real subscription record for a channel.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subscribedAt": { "type": "integer" }
+      },
+      "required": ["deviceId", "channelId", "subscribedAt"]
+    },
+    "DeviceProfile": {
+      "title": "DeviceProfile",
+      "description": "Permanent per-device profile (custom name, cropped DP, optional private gmail/age) and irreversible one-device-one-UI lock.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "realDeviceName": { "type": "string", "maxLength": 160 },
+        "photoDataUrl": { "type": "string", "maxLength": 250000 },
+        "gmail": { "type": "string", "maxLength": 254 },
+        "age": { "type": "integer" },
+        "uiChoice": { "type": "string", "enum": ["pending", "varom", "old"] },
+        "uiLocked": { "type": "boolean" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["deviceId", "displayName", "realDeviceName", "uiLocked", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -630,9 +744,41 @@
       "schema": { "$ref": "#/entities/LivePresence" },
       "description": "Active client viewer presence records in Cloud Firestore."
     },
+    "/liveDevices/{deviceId}": {
+      "schema": { "$ref": "#/entities/LiveDevice" },
+      "description": "Real-time active device presence for every visiting device (device model, OS, browser, UI mode, live status)."
+    },
+    "/deviceProfiles/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceProfile" },
+      "description": "Per-device profile (custom name, cropped avatar, optional private gmail/age) and irreversible UI choice lock."
+    },
     "/liveSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/LiveClientSession" },
       "description": "Real-time connected user sessions, device info, UI mode, and Admin Reset-to-Start commands."
+    },
+    "/lectureEngagement/{materialId}": {
+      "schema": { "$ref": "#/entities/LectureEngagement" },
+      "description": "Real aggregate views, likes, dislikes, and comments count per lecture."
+    },
+    "/lectureEngagement/{materialId}/views/{deviceId}": {
+      "schema": { "$ref": "#/entities/LectureView" },
+      "description": "Unique real device view records per lecture."
+    },
+    "/lectureEngagement/{materialId}/reactions/{deviceId}": {
+      "schema": { "$ref": "#/entities/LectureReaction" },
+      "description": "One-vote-per-device like/dislike records per lecture."
+    },
+    "/lectureEngagement/{materialId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/LectureComment" },
+      "description": "Real device comments per lecture displaying device name only."
+    },
+    "/channelStats/{channelId}": {
+      "schema": { "$ref": "#/entities/ChannelStats" },
+      "description": "Real aggregate subscriber count per channel."
+    },
+    "/channelStats/{channelId}/subscribers/{deviceId}": {
+      "schema": { "$ref": "#/entities/ChannelSubscriber" },
+      "description": "One-per-device real subscription records per channel."
     },
     "/accessKeys/{keyId}": {
       "schema": { "$ref": "#/entities/AccessKey" },

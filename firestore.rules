@@ -665,5 +665,239 @@ service cloud.firestore {
         );
       }
     }
+
+    function isValidLiveDevice(data, deviceId) {
+      return data.keys().hasAll([
+          'deviceId', 'deviceName', 'os', 'browser', 'uiMode',
+          'isActive', 'firstSeenAt', 'lastSeenAt'
+        ]) &&
+        data.keys().hasOnly([
+          'deviceId', 'deviceName', 'os', 'browser', 'uiMode',
+          'isActive', 'firstSeenAt', 'lastSeenAt', 'currentPage', 'customName'
+        ]) &&
+        isValidId(data.deviceId) &&
+        data.deviceId == deviceId &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 160 &&
+        data.os is string && data.os.size() >= 1 && data.os.size() <= 64 &&
+        data.browser is string && data.browser.size() >= 1 && data.browser.size() <= 64 &&
+        data.uiMode in ['varom', 'old', 'sudharshan', 'pending'] &&
+        data.isActive is bool &&
+        data.firstSeenAt is number && data.firstSeenAt >= 0 &&
+        data.lastSeenAt is number && data.lastSeenAt >= 0 &&
+        (!('currentPage' in data) || (data.currentPage is string && data.currentPage.size() <= 80)) &&
+        (!('customName' in data) || (data.customName is string && data.customName.size() <= 60));
+    }
+
+    function isValidLectureEngagement(data, materialId) {
+      return data.keys().hasAll([
+          'materialId', 'viewCount', 'likeCount', 'dislikeCount', 'commentCount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'materialId', 'viewCount', 'likeCount', 'dislikeCount', 'commentCount', 'updatedAt'
+        ]) &&
+        isValidId(data.materialId) &&
+        data.materialId == materialId &&
+        data.viewCount is int && data.viewCount >= 0 &&
+        data.likeCount is int && data.likeCount >= 0 &&
+        data.dislikeCount is int && data.dislikeCount >= 0 &&
+        data.commentCount is int && data.commentCount >= 0 &&
+        data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidLectureView(data, materialId, deviceId) {
+      return data.keys().hasAll([
+          'deviceId', 'materialId', 'deviceName', 'firstWatchedAt', 'lastWatchedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'deviceId', 'materialId', 'deviceName', 'firstWatchedAt', 'lastWatchedAt'
+        ]) &&
+        isValidId(data.deviceId) &&
+        data.deviceId == deviceId &&
+        isValidId(data.materialId) &&
+        data.materialId == materialId &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+        data.firstWatchedAt is number && data.firstWatchedAt >= 0 &&
+        data.lastWatchedAt is number && data.lastWatchedAt >= 0;
+    }
+
+    function isValidLectureReaction(data, materialId, deviceId) {
+      return data.keys().hasAll([
+          'deviceId', 'materialId', 'deviceName', 'reaction', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'deviceId', 'materialId', 'deviceName', 'reaction', 'updatedAt'
+        ]) &&
+        isValidId(data.deviceId) &&
+        data.deviceId == deviceId &&
+        isValidId(data.materialId) &&
+        data.materialId == materialId &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+        data.reaction in ['like', 'dislike'] &&
+        data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidLectureComment(data, materialId, commentId) {
+      return data.keys().hasAll([
+          'id', 'materialId', 'deviceId', 'deviceName', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'materialId', 'deviceId', 'deviceName', 'avatarDataUrl', 'text',
+          'videoTimestampSec', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == commentId &&
+        isValidId(data.materialId) &&
+        data.materialId == materialId &&
+        isValidId(data.deviceId) &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+        (!('avatarDataUrl' in data) || (data.avatarDataUrl is string && data.avatarDataUrl.size() <= 250000)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        (!('videoTimestampSec' in data) || (data.videoTimestampSec is int && data.videoTimestampSec >= 0 && data.videoTimestampSec <= 86400)) &&
+        data.createdAt is number && data.createdAt >= 0;
+    }
+
+    function isValidChannelStats(data, channelId) {
+      return data.keys().hasAll(['channelId', 'subscriberCount', 'updatedAt']) &&
+        data.keys().hasOnly(['channelId', 'subscriberCount', 'updatedAt']) &&
+        isValidId(data.channelId) &&
+        data.channelId == channelId &&
+        data.subscriberCount is int && data.subscriberCount >= 0 &&
+        data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidChannelSubscriber(data, channelId, deviceId) {
+      return data.keys().hasAll(['deviceId', 'channelId', 'subscribedAt']) &&
+        data.keys().hasOnly(['deviceId', 'channelId', 'subscribedAt']) &&
+        isValidId(data.deviceId) &&
+        data.deviceId == deviceId &&
+        isValidId(data.channelId) &&
+        data.channelId == channelId &&
+        data.subscribedAt is number && data.subscribedAt >= 0;
+    }
+
+    function isValidDeviceProfile(data, deviceId) {
+      return data.keys().hasAll([
+          'deviceId', 'displayName', 'realDeviceName', 'uiLocked', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'deviceId', 'displayName', 'realDeviceName', 'photoDataUrl',
+          'gmail', 'age', 'uiChoice', 'uiLocked', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.deviceId) &&
+        data.deviceId == deviceId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.realDeviceName is string && data.realDeviceName.size() >= 1 && data.realDeviceName.size() <= 160 &&
+        (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 250000)) &&
+        (!('gmail' in data) || (data.gmail is string && data.gmail.size() <= 254)) &&
+        (!('age' in data) || (data.age is int && data.age >= 1 && data.age <= 120)) &&
+        (!('uiChoice' in data) || data.uiChoice in ['pending', 'varom', 'old']) &&
+        data.uiLocked is bool &&
+        data.createdAt is number && data.createdAt >= 0 &&
+        data.updatedAt is number && data.updatedAt >= 0 &&
+        (data.uiLocked == false || ('uiChoice' in data && data.uiChoice in ['varom', 'old']));
+    }
+
+    // Real-Time Active Devices (All real visiting devices — zero email/PII)
+    match /liveDevices/{deviceId} {
+      allow get: if isValidId(deviceId);
+      allow list: if hasValidTimestamp();
+      allow create, update: if isValidId(deviceId) && isValidLiveDevice(incoming(), deviceId);
+      allow delete: if isValidId(deviceId) && hasValidTimestamp();
+    }
+
+    // Real YouTube-Style Lecture Engagement (Views, Likes, Dislikes, Comments by Device Name)
+    match /lectureEngagement/{materialId} {
+      allow get: if isValidId(materialId);
+      allow list: if hasValidTimestamp();
+      allow create: if isValidId(materialId) &&
+        isValidLectureEngagement(incoming(), materialId) &&
+        incoming().viewCount <= 1 &&
+        incoming().likeCount <= 1 &&
+        incoming().dislikeCount <= 1 &&
+        incoming().commentCount <= 1;
+      allow update: if isValidId(materialId) &&
+        isValidLectureEngagement(incoming(), materialId) &&
+        incoming().viewCount >= existing().viewCount &&
+        incoming().viewCount - existing().viewCount <= 1 &&
+        incoming().likeCount - existing().likeCount >= -1 &&
+        incoming().likeCount - existing().likeCount <= 1 &&
+        incoming().dislikeCount - existing().dislikeCount >= -1 &&
+        incoming().dislikeCount - existing().dislikeCount <= 1 &&
+        incoming().commentCount - existing().commentCount >= -1 &&
+        incoming().commentCount - existing().commentCount <= 1;
+      allow delete: if isValidId(materialId) && isAdmin();
+
+      match /views/{deviceId} {
+        allow get: if isValidId(materialId) && isValidId(deviceId);
+        allow list: if false;
+        allow create: if isValidId(materialId) &&
+          isValidId(deviceId) &&
+          isValidLectureView(incoming(), materialId, deviceId);
+        allow update: if isValidId(materialId) &&
+          isValidId(deviceId) &&
+          isValidLectureView(incoming(), materialId, deviceId) &&
+          incoming().firstWatchedAt == existing().firstWatchedAt;
+        allow delete: if false;
+      }
+
+      match /reactions/{deviceId} {
+        allow get: if isValidId(materialId) && isValidId(deviceId);
+        allow list: if false;
+        allow create, update: if isValidId(materialId) &&
+          isValidId(deviceId) &&
+          isValidLectureReaction(incoming(), materialId, deviceId);
+        allow delete: if isValidId(materialId) && isValidId(deviceId) && hasValidTimestamp();
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(materialId) && isValidId(commentId);
+        allow list: if isValidId(materialId) && hasValidTimestamp();
+        allow create: if isValidId(materialId) &&
+          isValidId(commentId) &&
+          isValidLectureComment(incoming(), materialId, commentId);
+        allow update: if false;
+        allow delete: if isValidId(materialId) && isValidId(commentId) && hasValidTimestamp();
+      }
+    }
+
+    // Per-Device Profile & Permanent One-Device-One-UI Lock (irreversible once uiLocked == true)
+    match /deviceProfiles/{deviceId} {
+      allow get: if isValidId(deviceId);
+      allow list: if isAdmin();
+      allow create: if isValidId(deviceId) && isValidDeviceProfile(incoming(), deviceId);
+      allow update: if isValidId(deviceId) &&
+        isValidDeviceProfile(incoming(), deviceId) &&
+        incoming().deviceId == existing().deviceId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          existing().uiLocked == false ||
+          (incoming().uiLocked == true && incoming().uiChoice == existing().uiChoice)
+        );
+      allow delete: if isValidId(deviceId) && isAdmin();
+    }
+
+    // Real per-device channel subscriptions (e.g., Next Toppers)
+    match /channelStats/{channelId} {
+      allow get: if isValidId(channelId);
+      allow list: if hasValidTimestamp();
+      allow create: if isValidId(channelId) &&
+        isValidChannelStats(incoming(), channelId) &&
+        incoming().subscriberCount <= 1;
+      allow update: if isValidId(channelId) &&
+        isValidChannelStats(incoming(), channelId) &&
+        incoming().subscriberCount - existing().subscriberCount >= -1 &&
+        incoming().subscriberCount - existing().subscriberCount <= 1;
+      allow delete: if isValidId(channelId) && isAdmin();
+
+      match /subscribers/{deviceId} {
+        allow get: if isValidId(channelId) && isValidId(deviceId);
+        allow list: if false;
+        allow create: if isValidId(channelId) &&
+          isValidId(deviceId) &&
+          isValidChannelSubscriber(incoming(), channelId, deviceId);
+        allow update: if false;
+        allow delete: if isValidId(channelId) && isValidId(deviceId) && hasValidTimestamp();
+      }
+    }
   }
 }

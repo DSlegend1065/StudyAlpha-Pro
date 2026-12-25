@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useStudy } from '../context/StudyContext';
 import { EXTRA_BATCH_DPS, NEXT_TOPPERS_SUBJECT_DPS } from '../data/initialData';
@@ -21,7 +21,8 @@ import {
   X,
   BookmarkCheck,
   BookmarkPlus,
-  Lock
+  Lock,
+  SlidersHorizontal
 } from 'lucide-react';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 import { ElasticScrollRow } from '../components/ElasticScrollRow';
@@ -43,6 +44,7 @@ import { DeviceAccessKeyModal } from '../components/DeviceAccessKeyModal';
 import { AdminPinModal } from '../components/AdminPinModal';
 import { isDeviceVerified } from '../utils/deviceKeyVerification';
 import { LiquidTouchBatchCard } from '../components/LiquidTouchBatchCard';
+import { DeviceProfileModal } from '../components/DeviceProfileModal';
 import {
   isMissionJeetTarget,
   isMissionJeetUnlocked,
@@ -200,6 +202,37 @@ export const HomePage: React.FC<HomePageProps> = ({
     id: string;
     title: string;
   } | null>(null);
+  const [devOptionVisible, setDevOptionVisible] = useState<boolean>(false);
+  const [isDevProfileOpen, setIsDevProfileOpen] = useState<boolean>(false);
+  const logoTapCountRef = useRef<number>(0);
+  const logoTapResetRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (logoTapResetRef.current !== null) {
+        window.clearTimeout(logoTapResetRef.current);
+      }
+    };
+  }, []);
+
+  const handleStudyAlphaLogoTap = () => {
+    if (logoTapResetRef.current !== null) {
+      window.clearTimeout(logoTapResetRef.current);
+    }
+    logoTapCountRef.current += 1;
+    if (logoTapCountRef.current >= 7) {
+      logoTapCountRef.current = 0;
+      playSound('success', soundEnabled);
+      triggerHaptic('medium', hapticsEnabled);
+      setDevOptionVisible(true);
+      showToast('Dev. Option', 'info', { title: 'Unlocked', durationMs: 3200 });
+      return;
+    }
+    logoTapResetRef.current = window.setTimeout(() => {
+      logoTapCountRef.current = 0;
+      logoTapResetRef.current = null;
+    }, 3000);
+  };
   const [enrolledNtBatches, setEnrolledNtBatches] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('sapro_nt_enrolled_batches_v1');
@@ -1037,7 +1070,12 @@ export const HomePage: React.FC<HomePageProps> = ({
             >
               {/* Clean Minimal Hero */}
               <div className="pt-3 sm:pt-5 pb-1 flex flex-col items-center text-center space-y-2.5">
-                <div className="solid-liquid-glass-card w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-[22px] p-1.5 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={handleStudyAlphaLogoTap}
+                  aria-label="Study Alpha Pro"
+                  className="no-liquid solid-liquid-glass-card w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-[22px] p-1.5 overflow-hidden cursor-pointer active:scale-95 transition-transform"
+                >
                   <ProgressiveFolderImage
                     src="/a_polished_high_contrast_futuristic_neon_gaming.png"
                     alt="Study Alpha Pro"
@@ -1045,7 +1083,22 @@ export const HomePage: React.FC<HomePageProps> = ({
                     wrapperClassName="w-full h-full overflow-hidden rounded-[16px]"
                     className="w-full h-full object-cover rounded-[16px]"
                   />
-                </div>
+                </button>
+
+                {devOptionVisible && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('click', soundEnabled);
+                      triggerHaptic('light', hapticsEnabled);
+                      setIsDevProfileOpen(true);
+                    }}
+                    className="no-liquid inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold shadow-md hover:opacity-90 active:scale-95 cursor-pointer transition"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Dev. Option</span>
+                  </button>
+                )}
 
                 <div className="space-y-1 max-w-xl">
                   <h1 className="text-2xl xs:text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white text-balance">
@@ -1842,6 +1895,11 @@ export const HomePage: React.FC<HomePageProps> = ({
           />
         </>
       )}
+
+      <DeviceProfileModal
+        isOpen={isDevProfileOpen}
+        onClose={() => setIsDevProfileOpen(false)}
+      />
     </div>
   );
 };

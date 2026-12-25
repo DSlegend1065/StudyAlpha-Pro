@@ -108,6 +108,12 @@ import {
   saveMaterialsToIndexedDB
 } from '../utils/indexedDbCache';
 import { detectUserDeviceName, clearAllLocalKeyActivations } from '../utils/deviceKeyVerification';
+import { upsertLiveDeviceHeartbeat } from '../services/liveDeviceService';
+import {
+  fetchDeviceProfileFromCloud,
+  getCachedDeviceProfile,
+  lockDeviceUiPermanently
+} from '../services/deviceProfileService';
 import { clearFolderDpIndexedDbCache } from '../utils/imagePreloader';
 import {
   getStoredWorkerBaseUrl,
@@ -1190,13 +1196,21 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isSignInDeferred, setIsSignInDeferred] = useState<boolean>(true);
   const [deviceDecisionLoading, setDeviceDecisionLoading] = useState<boolean>(false);
   const hasCompletedSessionIntroRef = useRef<boolean>(false);
-  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(
-    () => !getCachedLockedUiMode()
-  );
+  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(() => {
+    const cachedProfile = getCachedDeviceProfile();
+    if (cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')) {
+      return false;
+    }
+    return !getCachedLockedUiMode();
+  });
   const [recognizedDeviceName, setRecognizedDeviceName] = useState<string>('Recognizing Device...');
   const [uniqueDeviceKey, setUniqueDeviceKey] = useState<string>(() => getOrCreateUniqueDeviceKey());
   const [deviceKeyMismatch, setDeviceKeyMismatch] = useState<DeviceKeyMismatchDetails | null>(null);
   const [uiMode, setUiModeState] = useState<UiExperienceMode>(() => {
+    const cachedProfile = getCachedDeviceProfile();
+    if (cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')) {
+      return cachedProfile.uiChoice;
+    }
     const cached = getCachedLockedUiMode();
     return cached === 'old' ? 'old' : 'varom';
   });
@@ -1204,9 +1218,13 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [modeSwitchRequiresContinue, setModeSwitchRequiresContinue] = useState<boolean>(false);
   const modeSwitchTimerRef = useRef<number | null>(null);
 
-  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>(() =>
-    getCachedLockedUiMode() === 'old' ? 'dark' : 'light'
-  );
+  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>(() => {
+    const cachedProfile = getCachedDeviceProfile();
+    if (cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')) {
+      return cachedProfile.uiChoice === 'old' ? 'dark' : 'light';
+    }
+    return getCachedLockedUiMode() === 'old' ? 'dark' : 'light';
+  });
 
   const pendingEpochSignOutRef = useRef<boolean>(DID_EPOCH_RESET_ON_BOOT);
   const authSeqRef = useRef<number>(0);
@@ -1366,10 +1384,27 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       applyThemeToDom(resolvedTheme, resolvedMode);
     };
 
+    // Enforce permanent one-device-one-UI lock from Firestore even if localStorage was cleared
+    fetchDeviceProfileFromCloud()
+      .then((profile) => {
+        if (!active) return;
+        if (profile?.uiLocked && (profile.uiChoice === 'old' || profile.uiChoice === 'varom')) {
+          saveActiveUiOverride(profile.uiChoice);
+          applyResolvedMode(profile.uiChoice);
+        }
+      })
+      .catch(() => {});
+
     const resolveFallbackWithoutUser = () => {
-      const cached = getCachedLockedUiMode();
+      const cachedProfile = getCachedDeviceProfile();
+      const lockedProfileChoice =
+        cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')
+          ? cachedProfile.uiChoice
+          : null;
+      const cached = lockedProfileChoice || getCachedLockedUiMode();
       setIsSignInDeferred(true);
       if (cached) {
+        saveActiveUiOverride(cached);
         applyResolvedMode(cached);
       } else {
         setOnboardingRequired(true);
@@ -1636,12 +1671,17 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const completeOnboardingChoice = useCallback(
     async (choice: UiExperienceMode) => {
       const normalizedChoice: UiExperienceMode = choice === 'old' ? 'old' : 'varom';
-      saveActiveUiOverride(normalizedChoice, authUser?.uid);
+      // Permanent one-device-one-UI lock stored in Firestore deviceProfiles/{deviceId}
+      const cloudLockedMode = await lockDeviceUiPermanently(normalizedChoice);
       const res = authUser
-        ? await lockPermanentUiDecision(authUser, normalizedChoice)
-        : lockLocalUiDecisionDeferred(normalizedChoice, recognizedDeviceName);
+        ? await lockPermanentUiDecision(authUser, cloudLockedMode)
+        : lockLocalUiDecisionDeferred(cloudLockedMode, recognizedDeviceName);
       const finalMode: UiExperienceMode =
-        res?.uiMode === 'old' ? 'old' : normalizedChoice;
+        cloudLockedMode === 'old' || cloudLockedMode === 'varom'
+          ? cloudLockedMode
+          : res?.uiMode === 'old'
+          ? 'old'
+          : normalizedChoice;
       const finalTheme = finalMode === 'old' ? 'dark' : 'light';
       saveActiveUiOverride(finalMode, authUser?.uid);
       hasCompletedSessionIntroRef.current = true;
@@ -1653,7 +1693,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
       showToast(
-        finalMode === 'old' ? 'Griffin OS selected' : 'Clean UI selected',
+        finalMode === 'old'
+          ? 'Griffin OS locked permanently for this device'
+          : 'Clean UI locked permanently for this device',
         'success'
       );
     },
@@ -1662,6 +1704,18 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const switchUiMode = useCallback(
     (mode: UiExperienceMode) => {
+      const cachedProfile = getCachedDeviceProfile();
+      const lockedMode =
+        cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')
+          ? cachedProfile.uiChoice
+          : getCachedLockedUiMode();
+      if (lockedMode) {
+        if (lockedMode !== mode) {
+          showToast('UI selection is permanent for this device.', 'info');
+        }
+        return;
+      }
+
       const normalizedMode: UiExperienceMode = mode === 'old' ? 'old' : 'varom';
       const nextTheme = normalizedMode === 'old' ? 'dark' : 'light';
       saveActiveUiOverride(normalizedMode, authUser?.uid);
@@ -1671,6 +1725,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setThemeState(nextTheme);
       applyThemeToDom(nextTheme, normalizedMode);
       triggerModeSwitchIntro(normalizedMode, 1450, false);
+      void lockDeviceUiPermanently(normalizedMode).catch(() => {});
       if (authUser) {
         void lockPermanentUiDecision(authUser, normalizedMode).catch(() => {});
       } else {
@@ -1679,7 +1734,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
       showToast(
-        normalizedMode === 'old' ? 'Switched to Griffin OS' : 'Switched to Clean UI',
+        normalizedMode === 'old'
+          ? 'Griffin OS locked permanently for this device'
+          : 'Clean UI locked permanently for this device',
         'success'
       );
     },
@@ -1874,6 +1931,50 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     uiMode,
     onboardingRequired
   ]);
+
+  // Real-time live device presence publisher for ALL visiting devices (no email/PII stored)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let active = true;
+
+    const pushDeviceHeartbeat = (isOnline: boolean, force = false) => {
+      if (!active) return;
+      upsertLiveDeviceHeartbeat({
+        uiMode: onboardingRequired ? 'pending' : uiMode,
+        isActive: isOnline,
+        force
+      }).catch(() => {});
+    };
+
+    pushDeviceHeartbeat(document.visibilityState !== 'hidden', true);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        pushDeviceHeartbeat(true);
+      }
+    }, 60_000);
+
+    const handleVisibility = () => {
+      pushDeviceHeartbeat(document.visibilityState !== 'hidden', true);
+    };
+    const handlePageHide = () => {
+      pushDeviceHeartbeat(false, true);
+    };
+    const handleProfileUpdated = () => {
+      pushDeviceHeartbeat(document.visibilityState !== 'hidden', true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('sapro-device-profile-updated', handleProfileUpdated);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('sapro-device-profile-updated', handleProfileUpdated);
+    };
+  }, [uiMode, onboardingRequired]);
 
   // Real-time Single-Database Firestore Sync (studyMaterials is the authoritative catalog source)
   useEffect(() => {

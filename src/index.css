@@ -202,23 +202,23 @@ html[data-ui-mode="old"] {
   .old-ui-active .premium-glass-header,
   .old-ui-active .liquid-acrylic-bar,
   .old-ui-active .varom-water-lens-pill {
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
+    backdrop-filter: blur(12px) saturate(135%);
   }
 
   .varom-ui-active .liquid-acrylic-card,
   .varom-ui-active .premium-glass-card {
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.80) 0%, rgba(246, 250, 255, 0.70) 100%);
-    -webkit-backdrop-filter: blur(16px) saturate(168%);
-    backdrop-filter: blur(16px) saturate(168%);
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 250, 255, 0.82) 100%);
+    -webkit-backdrop-filter: blur(8px) saturate(125%);
+    backdrop-filter: blur(8px) saturate(125%);
     border-color: rgba(255, 255, 255, 0.78);
   }
 
   .old-ui-active .liquid-acrylic-card,
   .old-ui-active .premium-glass-card {
-    background: linear-gradient(145deg, rgba(18, 25, 39, 0.84) 0%, rgba(12, 17, 27, 0.76) 100%);
-    -webkit-backdrop-filter: blur(16px) saturate(160%);
-    backdrop-filter: blur(16px) saturate(160%);
+    background: linear-gradient(145deg, rgba(18, 25, 39, 0.90) 0%, rgba(12, 17, 27, 0.86) 100%);
+    -webkit-backdrop-filter: blur(8px) saturate(125%);
+    backdrop-filter: blur(8px) saturate(125%);
     border-color: rgba(148, 163, 184, 0.20);
   }
 
@@ -226,15 +226,15 @@ html[data-ui-mode="old"] {
   .sudharshan-ui-active .premium-glass-header,
   .sudharshan-ui-active .liquid-acrylic-bar,
   .sudharshan-ui-active .varom-water-lens-pill {
-    -webkit-backdrop-filter: blur(18px) saturate(145%);
-    backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: blur(10px) saturate(125%);
+    backdrop-filter: blur(10px) saturate(125%);
   }
 
   .sudharshan-ui-active .liquid-acrylic-card,
   .sudharshan-ui-active .premium-glass-card {
-    background: linear-gradient(145deg, rgba(16, 19, 27, 0.84) 0%, rgba(11, 13, 19, 0.78) 100%);
-    -webkit-backdrop-filter: blur(16px) saturate(145%);
-    backdrop-filter: blur(16px) saturate(145%);
+    background: linear-gradient(145deg, rgba(16, 19, 27, 0.90) 0%, rgba(11, 13, 19, 0.86) 100%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
+    backdrop-filter: blur(8px) saturate(120%);
   }
 }
 
@@ -252,63 +252,60 @@ html[data-ui-mode="old"] {
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: rgba(15, 23, 42, 0.52);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
-  backdrop-filter: blur(20px) saturate(145%);
+  background: rgba(15, 23, 42, 0.56);
+  -webkit-backdrop-filter: blur(10px) saturate(125%);
+  backdrop-filter: blur(10px) saturate(125%);
 }
 
 .dark .liquid-glass-backdrop,
 html[data-ui-mode="sudharshan"] .liquid-glass-backdrop {
-  background: rgba(3, 5, 10, 0.78);
-  -webkit-backdrop-filter: blur(20px) saturate(130%);
-  backdrop-filter: blur(20px) saturate(130%);
+  background: rgba(3, 5, 10, 0.80);
+  -webkit-backdrop-filter: blur(10px) saturate(120%);
+  backdrop-filter: blur(10px) saturate(120%);
 }
 
 html[data-ui-mode="old"] .liquid-glass-backdrop,
 .old-ui-active .liquid-glass-backdrop {
-  background: rgba(5, 9, 17, 0.76) !important;
+  background: rgba(5, 9, 17, 0.78) !important;
   opacity: 1 !important;
-  -webkit-backdrop-filter: blur(20px) saturate(145%) !important;
-  backdrop-filter: blur(20px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(125%) !important;
+  backdrop-filter: blur(10px) saturate(125%) !important;
 }
 
 .liquid-glass-modal {
   position: relative;
   z-index: 10;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 250, 255, 0.80) 100%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(178%);
-  backdrop-filter: blur(26px) saturate(178%);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94) 0%, rgba(246, 250, 255, 0.90) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
   border: 1px solid rgba(255, 255, 255, 0.86);
   color: #14171F;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 24px 64px -12px rgba(15, 23, 42, 0.28),
-    0 4px 18px -4px rgba(14, 165, 233, 0.14);
+    0 20px 50px -12px rgba(15, 23, 42, 0.24);
 }
 
 .dark .liquid-glass-modal,
 html[data-ui-mode="sudharshan"] .liquid-glass-modal {
-  background: linear-gradient(145deg, rgba(16, 19, 27, 0.86) 0%, rgba(11, 13, 19, 0.80) 100%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(150%);
-  backdrop-filter: blur(26px) saturate(150%);
+  background: linear-gradient(145deg, rgba(16, 19, 27, 0.94) 0%, rgba(11, 13, 19, 0.90) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
   border: 1px solid rgba(245, 158, 11, 0.34);
   color: #FAFAFA;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 28px 70px -12px rgba(0, 0, 0, 0.88),
-    0 0 0 1px rgba(245, 158, 11, 0.14);
+    0 24px 56px -12px rgba(0, 0, 0, 0.82);
 }
 
 html[data-ui-mode="old"] .liquid-glass-modal,
 .old-ui-active .liquid-glass-modal {
-  background: linear-gradient(145deg, rgba(18, 25, 39, 0.90) 0%, rgba(11, 16, 27, 0.84) 100%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(160%);
-  backdrop-filter: blur(26px) saturate(160%);
+  background: linear-gradient(145deg, rgba(18, 25, 39, 0.94) 0%, rgba(11, 16, 27, 0.90) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
   border: 1px solid rgba(56, 189, 248, 0.28) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 24px 60px rgba(0, 0, 0, 0.85),
-    0 4px 18px -4px rgba(56, 189, 248, 0.16) !important;
+    0 22px 52px rgba(0, 0, 0, 0.82) !important;
   color: #F8FAFC !important;
 }
 
@@ -339,65 +336,59 @@ html[data-ui-mode="old"].low-end-device .liquid-glass-modal,
   z-index: 0;
   pointer-events: auto;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 35%, rgba(226, 238, 252, 0.36) 0%, rgba(15, 23, 42, 0.50) 100%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(175%) !important;
-  backdrop-filter: blur(26px) saturate(175%) !important;
+  background: radial-gradient(circle at 50% 35%, rgba(226, 238, 252, 0.42) 0%, rgba(15, 23, 42, 0.56) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
 }
 
 .dark .premium-keycode-backdrop,
 html[data-ui-mode="sudharshan"] .premium-keycode-backdrop {
-  background: radial-gradient(circle at 50% 35%, rgba(30, 36, 52, 0.54) 0%, rgba(3, 5, 10, 0.78) 100%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(155%) !important;
-  backdrop-filter: blur(26px) saturate(155%) !important;
+  background: radial-gradient(circle at 50% 35%, rgba(30, 36, 52, 0.58) 0%, rgba(3, 5, 10, 0.82) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(125%) !important;
+  backdrop-filter: blur(12px) saturate(125%) !important;
 }
 
 html[data-ui-mode="old"] .premium-keycode-backdrop,
 .old-ui-active .premium-keycode-backdrop {
-  background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.62) 0%, rgba(5, 9, 17, 0.82) 100%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(155%) !important;
-  backdrop-filter: blur(26px) saturate(155%) !important;
+  background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.66) 0%, rgba(5, 9, 17, 0.84) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(125%) !important;
+  backdrop-filter: blur(12px) saturate(125%) !important;
 }
 
 .premium-keycode-modal {
   position: relative;
   z-index: 10;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.78) 0%, rgba(242, 248, 255, 0.66) 100%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
-  backdrop-filter: blur(28px) saturate(185%) !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.90) 0%, rgba(242, 248, 255, 0.86) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+  backdrop-filter: blur(12px) saturate(140%) !important;
   border: 1px solid rgba(255, 255, 255, 0.88);
   color: #0F172A;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1px 0 rgba(148, 163, 184, 0.14),
-    0 28px 72px -14px rgba(15, 23, 42, 0.28),
-    0 6px 20px -4px rgba(14, 165, 233, 0.14);
+    0 24px 60px -14px rgba(15, 23, 42, 0.26);
 }
 
 .dark .premium-keycode-modal,
 html[data-ui-mode="sudharshan"] .premium-keycode-modal {
-  background: linear-gradient(145deg, rgba(18, 22, 32, 0.78) 0%, rgba(10, 13, 20, 0.70) 100%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
-  backdrop-filter: blur(28px) saturate(165%) !important;
+  background: linear-gradient(145deg, rgba(18, 22, 32, 0.90) 0%, rgba(10, 13, 20, 0.86) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
   border: 1px solid rgba(245, 158, 11, 0.36);
   color: #FAFAFA;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -1px 0 rgba(245, 158, 11, 0.10),
-    0 28px 72px -14px rgba(0, 0, 0, 0.88),
-    0 0 0 1px rgba(245, 158, 11, 0.14);
+    0 24px 60px -14px rgba(0, 0, 0, 0.84);
 }
 
 html[data-ui-mode="old"] .premium-keycode-modal,
 .old-ui-active .premium-keycode-modal {
-  background: linear-gradient(145deg, rgba(18, 25, 39, 0.84) 0%, rgba(11, 16, 27, 0.78) 100%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
-  backdrop-filter: blur(28px) saturate(165%) !important;
+  background: linear-gradient(145deg, rgba(18, 25, 39, 0.92) 0%, rgba(11, 16, 27, 0.88) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
   border: 1px solid rgba(56, 189, 248, 0.34) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -1px 0 rgba(56, 189, 248, 0.10),
-    0 28px 72px -14px rgba(0, 0, 0, 0.88),
-    0 0 0 1px rgba(56, 189, 248, 0.14) !important;
+    0 24px 60px -14px rgba(0, 0, 0, 0.84) !important;
   color: #F8FAFC !important;
 }
 
@@ -741,9 +732,9 @@ html[data-ui-mode="old"] .liquid-acrylic-input,
 .old-ui-active .liquid-acrylic-bar,
 .old-ui-active .liquid-acrylic-dock,
 .old-ui-active .liquid-acrylic-input {
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
-  background: linear-gradient(145deg, rgba(18, 25, 39, 0.84) 0%, rgba(12, 17, 27, 0.78) 100%);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: blur(10px) saturate(135%);
+  background: linear-gradient(145deg, rgba(18, 25, 39, 0.88) 0%, rgba(12, 17, 27, 0.84) 100%);
   border: 1px solid rgba(148, 163, 184, 0.20);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
@@ -753,9 +744,9 @@ html[data-ui-mode="old"] .liquid-acrylic-input,
 
 html[data-ui-mode="old"] .liquid-glass-backdrop,
 .old-ui-active .liquid-glass-backdrop {
-  background: rgba(5, 9, 17, 0.76) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
-  backdrop-filter: blur(22px) saturate(145%);
+  background: rgba(5, 9, 17, 0.82) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(125%);
+  backdrop-filter: blur(10px) saturate(125%);
 }
 
 /* Keep rendered PDF sheets crisp and white inside dark chrome */
@@ -1120,9 +1111,9 @@ body.modal-open #root {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  background-color: rgba(8, 12, 22, 0.68) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
-  backdrop-filter: blur(28px) saturate(165%) !important;
+  background-color: rgba(8, 12, 22, 0.74) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(130%) !important;
+  backdrop-filter: blur(10px) saturate(130%) !important;
   overflow: hidden !important;
   box-sizing: border-box !important;
 }
@@ -1191,28 +1182,28 @@ body.modal-open #root {
 /* Mobile & Tablet Video Player (< 1024px): Sleek Cinema Frame */
 .study-modal-box[data-mode="video"]:not([data-pip-active="true"]):not([data-fullscreen="true"]):not([data-rotated-landscape="true"]),
 .study-modal-box[data-mode="video"]:not([data-pip-active="true"])[data-fullscreen="false"]:not([data-rotated-landscape="true"]) {
-  width: min(calc(100vw - 14px), 940px) !important;
+  width: min(calc(100vw - 14px), 960px) !important;
   max-width: calc(100vw - 14px) !important;
   height: auto !important;
-  max-height: 88dvh !important;
+  max-height: 92dvh !important;
   border-radius: 16px !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
   box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.9) !important;
-  background-color: #000000 !important;
+  background-color: #0f0f0f !important;
 }
 
 /* PC-Only Large Cinema Video Stage (Desktop / Laptop screens >= 1024px) */
 @media (min-width: 1024px) {
   .study-modal-box[data-mode="video"]:not([data-pip-active="true"]):not([data-fullscreen="true"]):not([data-rotated-landscape="true"]),
   .study-modal-box[data-mode="video"]:not([data-pip-active="true"])[data-fullscreen="false"]:not([data-rotated-landscape="true"]) {
-    width: min(96vw, calc(94dvh * 16 / 9), 1920px) !important;
-    max-width: 1920px !important;
+    width: min(92vw, 1080px) !important;
+    max-width: 1080px !important;
     height: auto !important;
-    max-height: 94dvh !important;
+    max-height: 92dvh !important;
     border-radius: 18px !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     box-shadow: 0 32px 84px -16px rgba(0, 0, 0, 0.92) !important;
-    background-color: #000000 !important;
+    background-color: #0f0f0f !important;
   }
 }
 
@@ -1227,18 +1218,18 @@ body.modal-open #root {
   width: 100% !important;
   aspect-ratio: 16 / 9 !important;
   height: auto !important;
-  max-height: 94dvh !important;
+  max-height: 62dvh !important;
   background-color: #000 !important;
   overflow: hidden !important;
 }
 
 .study-modal-box[data-yt="true"]:not([data-fullscreen="true"]):not([data-rotated-landscape="true"]) .study-video-wrapper {
-  max-height: calc(88dvh - 46px) !important;
+  max-height: 58dvh !important;
 }
 
 @media (min-width: 1024px) {
   .study-modal-box[data-yt="true"]:not([data-fullscreen="true"]):not([data-rotated-landscape="true"]) .study-video-wrapper {
-    max-height: calc(94dvh - 46px) !important;
+    max-height: 64dvh !important;
   }
 }
 
@@ -1318,6 +1309,15 @@ body.modal-open #root {
   align-items: center !important;
   justify-content: center !important;
   overflow: hidden !important;
+}
+
+.study-modal-box[data-fullscreen="true"] [data-split-comments="true"] .study-video-wrapper,
+.study-modal-box[data-fullscreen="true"] [data-split-comments="true"] [data-video-wrapper="true"],
+.study-modal-box[data-rotated-landscape="true"] [data-split-comments="true"] .study-video-wrapper,
+.study-modal-box[data-rotated-landscape="true"] [data-split-comments="true"] [data-video-wrapper="true"] {
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 1 1 0% !important;
 }
 
 .study-video-wrapper video,
@@ -1810,9 +1810,9 @@ body.modal-open #root {
 
 .solid-liquid-glass-surface {
   position: relative;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.80) 0%, rgba(244, 249, 255, 0.68) 100%);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
-  backdrop-filter: blur(18px) saturate(170%);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.86) 0%, rgba(244, 249, 255, 0.78) 100%);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: blur(10px) saturate(135%);
   border: 1px solid rgba(255, 255, 255, 0.86);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
@@ -1822,9 +1822,9 @@ body.modal-open #root {
 
 .solid-liquid-glass-card {
   position: relative;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.80) 0%, rgba(244, 249, 255, 0.68) 100%);
-  -webkit-backdrop-filter: blur(16px) saturate(168%);
-  backdrop-filter: blur(16px) saturate(168%);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.86) 0%, rgba(244, 249, 255, 0.78) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(130%);
+  backdrop-filter: blur(8px) saturate(130%);
   border: 1px solid rgba(255, 255, 255, 0.86);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
@@ -1863,9 +1863,9 @@ body.modal-open #root {
 
 html[data-ui-mode="old"] .solid-liquid-glass-bar,
 .old-ui-active .solid-liquid-glass-bar {
-  background: linear-gradient(135deg, rgba(18, 25, 39, 0.86) 0%, rgba(11, 16, 27, 0.80) 100%);
-  -webkit-backdrop-filter: blur(14px) saturate(145%);
-  backdrop-filter: blur(14px) saturate(145%);
+  background: linear-gradient(135deg, rgba(18, 25, 39, 0.90) 0%, rgba(11, 16, 27, 0.86) 100%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
   border: 1px solid rgba(148, 163, 184, 0.20);
   color: #F8FAFC;
   box-shadow:
@@ -1878,9 +1878,9 @@ html[data-ui-mode="old"] .solid-liquid-glass-surface,
 .old-ui-active .solid-liquid-glass-surface,
 html[data-ui-mode="old"] .solid-liquid-glass-card,
 .old-ui-active .solid-liquid-glass-card {
-  background: linear-gradient(145deg, rgba(18, 25, 39, 0.82) 0%, rgba(11, 16, 27, 0.74) 100%);
-  -webkit-backdrop-filter: blur(16px) saturate(155%);
-  backdrop-filter: blur(16px) saturate(155%);
+  background: linear-gradient(145deg, rgba(18, 25, 39, 0.88) 0%, rgba(11, 16, 27, 0.82) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(130%);
+  backdrop-filter: blur(8px) saturate(130%);
   border: 1px solid rgba(148, 163, 184, 0.20);
   color: #F8FAFC;
   box-shadow:
@@ -2227,13 +2227,13 @@ html[data-3d-effects="on"] .hero-3d-depth-sm {
 }
 
 .sapro-intro-backdrop {
-  -webkit-backdrop-filter: blur(42px) saturate(185%);
-  backdrop-filter: blur(42px) saturate(185%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
 }
 
 .sapro-intro-glass {
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
   isolation: isolate;
 }
 
@@ -2440,180 +2440,98 @@ html[data-3d-effects="on"] .ui-choice-3d-card {
 @keyframes saproCrispBlurFocusIn {
   0% {
     opacity: 0;
-    filter: blur(22px) saturate(118%);
-    transform: translate3d(0, 14px, 0) scale(0.968);
-  }
-  38% {
-    opacity: 0.92;
-    filter: blur(7px) saturate(106%);
-    transform: translate3d(0, 3px, 0) scale(0.992);
+    transform: translate3d(0, 10px, 0) scale3d(0.985, 0.985, 1);
   }
   100% {
     opacity: 1;
-    filter: blur(0px) saturate(100%);
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
 @keyframes saproHomeEnterBlurFocus {
   0% {
-    opacity: 0.12;
-    filter: blur(30px) saturate(126%);
-    transform: translate3d(0, 18px, 0) scale(0.956);
-  }
-  42% {
-    opacity: 0.94;
-    filter: blur(10px) saturate(110%);
-    transform: translate3d(0, 4px, 0) scale(0.99);
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale3d(0.98, 0.98, 1);
   }
   100% {
     opacity: 1;
-    filter: blur(0px) saturate(100%);
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
 @keyframes saproBlurVeilCrisp {
-  0% {
-    opacity: 0;
-  }
-  18% {
-    opacity: 0.96;
-  }
-  44% {
-    opacity: 0.72;
-  }
-  100% {
-    opacity: 0;
-  }
+  0% { opacity: 0; }
+  100% { opacity: 0; }
 }
 
 @keyframes saproBlurVeilHard {
-  0% {
-    opacity: 0;
-  }
-  16% {
-    opacity: 1;
-  }
-  48% {
-    opacity: 0.78;
-  }
-  100% {
-    opacity: 0;
-  }
+  0% { opacity: 0; }
+  100% { opacity: 0; }
 }
 
 @keyframes saproBlurVeilHome {
-  0% {
-    opacity: 1;
-  }
-  28% {
-    opacity: 0.92;
-  }
-  100% {
-    opacity: 0;
-  }
+  0% { opacity: 0; }
+  100% { opacity: 0; }
 }
 
 .sapro-crisp-blur-in {
-  animation: saproCrispBlurFocusIn 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: saproCrispBlurFocusIn 180ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .sapro-home-enter-blur {
-  animation: saproHomeEnterBlurFocus 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: saproHomeEnterBlurFocus 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .sapro-blur-veil {
-  position: fixed;
-  inset: 0;
-  z-index: 2147483640;
+  display: none !important;
   pointer-events: none;
-  will-change: opacity;
 }
 
-.sapro-blur-veil--crisp {
-  -webkit-backdrop-filter: blur(26px) saturate(170%);
-  backdrop-filter: blur(26px) saturate(170%);
-  animation: saproBlurVeilCrisp 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.sapro-blur-veil--hard {
-  -webkit-backdrop-filter: blur(34px) saturate(180%);
-  backdrop-filter: blur(34px) saturate(180%);
-  animation: saproBlurVeilHard 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.sapro-blur-veil--home {
-  -webkit-backdrop-filter: blur(44px) saturate(185%);
-  backdrop-filter: blur(44px) saturate(185%);
-  animation: saproBlurVeilHome 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.sapro-blur-veil--crisp,
+.sapro-blur-veil--hard,
+.sapro-blur-veil--home,
+.sapro-blur-veil--micro {
+  display: none !important;
 }
 
 @keyframes saproBlurVeilMicro {
-  0% {
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.85;
-  }
-  100% {
-    opacity: 0;
-  }
+  0% { opacity: 0; }
+  100% { opacity: 0; }
 }
 
 @keyframes saproSubtabCrispBlurIn {
   0% {
     opacity: 0;
-    filter: blur(14px) saturate(114%);
-    transform: translate3d(0, 8px, 0) scale(0.982);
-  }
-  44% {
-    opacity: 0.94;
-    filter: blur(4px) saturate(104%);
-    transform: translate3d(0, 2px, 0) scale(0.996);
+    transform: translate3d(0, 6px, 0) scale3d(0.99, 0.99, 1);
   }
   100% {
     opacity: 1;
-    filter: blur(0px) saturate(100%);
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
 @keyframes saproModalCrispBlurIn {
   0% {
     opacity: 0;
-    filter: blur(20px) saturate(118%);
-    transform: translate3d(0, 14px, 0) scale(0.945);
-  }
-  45% {
-    opacity: 0.96;
-    filter: blur(5px) saturate(105%);
-    transform: translate3d(0, 2px, 0) scale(0.994);
+    transform: translate3d(0, 10px, 0) scale3d(0.968, 0.968, 1);
   }
   100% {
     opacity: 1;
-    filter: blur(0px) saturate(100%);
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   }
 }
 
-.sapro-blur-veil--micro {
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  backdrop-filter: blur(18px) saturate(165%);
-  animation: saproBlurVeilMicro 230ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
 .sapro-subtab-blur-in {
-  animation: saproSubtabCrispBlurIn 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: saproSubtabCrispBlurIn 160ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .sapro-modal-blur-enter {
-  animation: saproModalCrispBlurIn 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: saproModalCrispBlurIn 190ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .sapro-modal-backdrop-blur {
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(10px) saturate(125%);
+  backdrop-filter: blur(10px) saturate(125%);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2644,19 +2562,17 @@ html[data-3d-effects="on"] .ui-choice-3d-card {
   -webkit-backface-visibility: hidden;
 }
 
-/* Ultra-fluid spring cubic-bezier for clicks, hover states, and transitions */
+/* Ultra-fluid spring cubic-bezier — compositor-only properties for locked 60-120fps */
 .transition-buttery-fast {
-  transition-property: transform, opacity, background-color, border-color, color, box-shadow, filter;
-  transition-duration: 140ms;
+  transition-property: transform, opacity, background-color, border-color, color;
+  transition-duration: 130ms;
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform, opacity;
 }
 
 .transition-buttery-smooth {
-  transition-property: transform, opacity, background-color, border-color, color, box-shadow, filter;
-  transition-duration: 220ms;
+  transition-property: transform, opacity, background-color, border-color, color;
+  transition-duration: 190ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform, opacity;
 }
 
 /* Silky interactive click press state */

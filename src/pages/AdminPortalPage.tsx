@@ -11,7 +11,8 @@ import {
   Loader2,
   ShieldAlert,
   Globe,
-  FolderKanban
+  FolderKanban,
+  MonitorSmartphone
 } from 'lucide-react';
 import { AdminUploadLecturesPanel, buildAdminBatchGroups } from '../components/AdminUploadLecturesPanel';
 import { AdminYukiChatsPanel } from '../components/AdminYukiChatsPanel';
@@ -19,6 +20,7 @@ import { AdminPasswordPanel } from '../components/AdminPasswordPanel';
 import { AdminStreamingSettingsPanel } from '../components/AdminStreamingSettingsPanel';
 import { AdminAiNotepadUploader, AiNotepadTargetOption, AiNotepadSubFolderOption } from '../components/AdminAiNotepadUploader';
 import { AdminCustomFoldersPanel } from '../components/AdminCustomFoldersPanel';
+import { AdminLiveSessionsPanel } from '../components/AdminLiveSessionsPanel';
 import { useStudy } from '../context/StudyContext';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
 
@@ -54,7 +56,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const hapticsEnabled = propHapticsEnabled ?? ctxHapticsEnabled;
   const showToast = propShowToast ?? ctxShowToast;
 
-  const [activeTab, setActiveTab] = useState<'upload' | 'notepad' | 'folders' | 'streaming' | 'password' | 'chats'>('upload');
+  const [activeTab, setActiveTab] = useState<'upload' | 'live' | 'notepad' | 'folders' | 'streaming' | 'password' | 'chats'>('upload');
   const [isTogglingLightsOut, setIsTogglingLightsOut] = useState(false);
 
   const handleToggleWebsiteShutdown = async () => {
@@ -84,6 +86,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
 
   const tabs = [
     { id: 'upload', label: 'Upload Lectures', icon: UploadCloud },
+    { id: 'live', label: 'Live Devices', icon: MonitorSmartphone },
     { id: 'notepad', label: 'AI Uploader', icon: Database },
     { id: 'folders', label: 'Custom Folders', icon: FolderKanban },
     { id: 'streaming', label: 'Cloud Server & Streaming', icon: Settings },
@@ -240,6 +243,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
               showToast={showToast}
             />
           )}
+          {activeTab === 'live' && <AdminLiveSessionsPanel />}
           {activeTab === 'notepad' && (
             <AdminAiNotepadUploader
               targets={notepadTargets}
