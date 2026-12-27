@@ -45,12 +45,12 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
         >
           <div aria-hidden="true" className="liquid-glass-backdrop" />
           <motion.div
-            initial={isLowEndDevice ? { opacity: 0, scale: 0.96, y: 10 } : { opacity: 0, scale: 0.94, y: 14, filter: 'blur(16px)' }}
-            animate={isLowEndDevice ? { opacity: 1, scale: 1, y: 0 } : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-            exit={isLowEndDevice ? { opacity: 0, scale: 0.97, y: 8 } : { opacity: 0, scale: 0.96, y: 10, filter: 'blur(12px)' }}
-            transition={{ duration: isLowEndDevice ? 0.16 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            transition={{ duration: isLowEndDevice ? 0.14 : 0.18, ease: [0.16, 1, 0.3, 1] }}
             data-modal-card="true"
-            className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[28px] liquid-glass-modal p-6 space-y-4 text-center text-[#14171F] dark:text-[#F2F4F8]"
+            className="relative z-10 my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain scrollbar-none rounded-[26px] bg-white border border-emerald-100 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.22)] p-6 space-y-4 text-center text-[#0F172A]"
           >
             <button
               onClick={onClose}
@@ -80,9 +80,6 @@ export const TelegramModal: React.FC<TelegramModalProps> = ({ isOpen, onClose })
                 rel="noopener noreferrer"
                 onClick={(e) => {
                   e.stopPropagation();
-                  try {
-                    localStorage.setItem('study_alpha_telegram_welcomed', 'true');
-                  } catch {}
                   window.setTimeout(onClose, 50);
                 }}
                 className="liquid-btn w-full flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 text-white py-3 text-xs font-bold tracking-wide shadow-md shadow-sky-500/20 cursor-pointer"

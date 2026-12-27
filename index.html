@@ -8,22 +8,10 @@
       (function () {
         try {
           var root = document.documentElement;
-          var savedMode = null;
-          try {
-            savedMode =
-              localStorage.getItem('sapro_active_ui_override_v9') ||
-              localStorage.getItem('sapro_permanent_ui_mode_v9');
-          } catch (e) {}
-          var isOld = savedMode === 'old';
-          root.setAttribute('data-ui-mode', isOld ? 'old' : 'varom');
+          root.setAttribute('data-ui-mode', 'varom');
           root.classList.remove('varom-ui-active', 'old-ui-active', 'sudharshan-ui-active', 'studyos-ui-active', 'amoled', 'dark');
-          if (isOld) {
-            root.classList.add('old-ui-active', 'dark');
-            root.style.colorScheme = 'dark';
-          } else {
-            root.classList.add('varom-ui-active');
-            root.style.colorScheme = 'light';
-          }
+          root.classList.add('varom-ui-active');
+          root.style.colorScheme = 'light';
           if ('caches' in window) {
             caches.keys().then(function (keys) {
               keys.forEach(function (k) {
@@ -43,8 +31,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#ECF4FC" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F5F7FA" />
+    <meta name="color-scheme" content="light" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" href="/a_polished_high_contrast_futuristic_neon_gaming.png" />
     <link rel="apple-touch-icon" href="/a_polished_high_contrast_futuristic_neon_gaming.png" />

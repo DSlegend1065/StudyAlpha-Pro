@@ -52,8 +52,7 @@ export function isValidUiMode(val: unknown): val is UiExperienceMode {
 }
 
 function normalizeStoredUiMode(val: unknown): UiExperienceMode | null {
-  if (val === 'old' || val === 'varom') return val;
-  if (val === 'sudharshan') return 'varom';
+  if (val === 'varom' || val === 'old' || val === 'sudharshan') return 'varom';
   if (typeof val === 'string' && val.trim().toLowerCase() === 'studyos') {
     return 'varom';
   }
@@ -482,10 +481,10 @@ export function getActiveUiOverride(): UiExperienceMode | null {
   return null;
 }
 
-export function saveActiveUiOverride(mode: UiExperienceMode, uid?: string | null): void {
+export function saveActiveUiOverride(_mode: UiExperienceMode, uid?: string | null): void {
   try {
-    localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, mode);
-    localStorage.setItem(LOCKED_UI_STORAGE_KEY, mode);
+    localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, 'varom');
+    localStorage.setItem(LOCKED_UI_STORAGE_KEY, 'varom');
     if (uid) {
       localStorage.setItem(LOCKED_UID_STORAGE_KEY, uid);
     }
@@ -529,11 +528,11 @@ export function getCachedLockedUiModeForUid(uid: string): UiExperienceMode | nul
   return null;
 }
 
-function saveLocalUiLock(mode: UiExperienceMode, uid: string): void {
+function saveLocalUiLock(_mode: UiExperienceMode, uid: string): void {
   try {
-    localStorage.setItem(LOCKED_UI_STORAGE_KEY, mode);
+    localStorage.setItem(LOCKED_UI_STORAGE_KEY, 'varom');
     localStorage.setItem(LOCKED_UID_STORAGE_KEY, uid);
-    localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, mode);
+    localStorage.setItem(ACTIVE_UI_OVERRIDE_KEY, 'varom');
   } catch {}
 }
 
@@ -543,16 +542,16 @@ function saveLocalUiLock(mode: UiExperienceMode, uid: string): void {
  * and syncs automatically to Firestore if/when the user signs in with Google later.
  */
 export function lockLocalUiDecisionDeferred(
-  uiChoice: UiExperienceMode,
+  _uiChoice: UiExperienceMode,
   deviceName = 'Recognized Device'
 ): UserOnboardingResolution {
   const deviceId = getOrCreateRecognizedDeviceId();
   const uniqueDeviceKey = getOrCreateUniqueDeviceKey();
   const hardwareSignature = buildHardwareSignature();
-  saveLocalUiLock(uiChoice, 'deferred_guest');
+  saveLocalUiLock('varom', 'deferred_guest');
   return {
     status: 'locked',
-    uiMode: uiChoice,
+    uiMode: 'varom',
     deviceId,
     uniqueDeviceKey,
     deviceName: (deviceName || 'Recognized Device').slice(0, 155),
@@ -1462,7 +1461,7 @@ export async function upsertLiveSessionHeartbeat(params: {
   const sessionId = getScopedSessionDocId(params.uid);
   const uniqueDeviceKey = getOrCreateUniqueDeviceKey(params.uid);
   const normalizedUiMode: 'varom' | 'old' | 'pending' =
-    params.uiMode === 'old' || params.uiMode === 'pending' ? params.uiMode : 'varom';
+    params.uiMode === 'pending' ? 'pending' : 'varom';
   const rawIdentity =
     params.displayName?.trim() ||
     params.email?.trim() ||

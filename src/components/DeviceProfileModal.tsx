@@ -45,11 +45,7 @@ export const DeviceProfileModal: React.FC<DeviceProfileModalProps> = ({ isOpen, 
     setGmail(cached?.gmail || '');
     setAge(typeof cached?.age === 'number' ? String(cached.age) : '');
     setRealDeviceLabel(cached?.realDeviceName || fallbackName);
-    const activeChoice =
-      cached?.uiLocked && (cached.uiChoice === 'old' || cached.uiChoice === 'varom')
-        ? cached.uiChoice
-        : uiMode;
-    setLockedUiLabel(activeChoice === 'old' ? 'Griffin OS · Permanent' : 'Clean UI · Permanent');
+    setLockedUiLabel('Clean UI · Light');
 
     // Also pull latest saved profile from Firestore (if online)
     fetchDeviceProfileFromCloud()
@@ -60,11 +56,7 @@ export const DeviceProfileModal: React.FC<DeviceProfileModalProps> = ({ isOpen, 
         setGmail(cloud.gmail || '');
         setAge(typeof cloud.age === 'number' ? String(cloud.age) : '');
         setRealDeviceLabel(cloud.realDeviceName || fallbackName);
-        if (cloud.uiLocked && (cloud.uiChoice === 'old' || cloud.uiChoice === 'varom')) {
-          setLockedUiLabel(
-            cloud.uiChoice === 'old' ? 'Griffin OS · Permanent' : 'Clean UI · Permanent'
-          );
-        }
+        setLockedUiLabel('Clean UI · Light');
       })
       .catch(() => {});
 
@@ -172,7 +164,7 @@ export const DeviceProfileModal: React.FC<DeviceProfileModalProps> = ({ isOpen, 
 
   if (!isOpen) return null;
 
-  const isOldUi = uiMode === 'old';
+  const isOldUi = false;
 
   return createPortal(
     <>

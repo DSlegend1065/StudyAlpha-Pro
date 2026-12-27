@@ -8,7 +8,6 @@ import {
   Smartphone,
   ShieldAlert,
   Sparkles,
-  Moon,
   KeyRound,
   Trash2,
   X
@@ -94,8 +93,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
 
   const liveDeviceCount = devices.filter(isDeviceLive).length;
   const offlineDeviceCount = Math.max(0, devices.length - liveDeviceCount);
-  const varomCount = devices.filter((d) => d.uiMode === 'varom' || d.uiMode === 'sudharshan').length;
-  const oldUiCount = devices.filter((d) => d.uiMode === 'old').length;
+  const varomCount = devices.filter((d) => d.uiMode !== 'pending').length;
 
   const adminLabel = authUser?.displayName || authUser?.email || 'Admin';
 
@@ -233,7 +231,7 @@ export const AdminLiveSessionsPanel: React.FC = () => {
         </div>
 
         {/* Real Metrics Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="rounded-2xl liquid-acrylic-tile p-3.5">
             <span className="text-[11px] font-semibold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-emerald-500" />
@@ -250,20 +248,10 @@ export const AdminLiveSessionsPanel: React.FC = () => {
           <div className="rounded-2xl liquid-acrylic-tile p-3.5">
             <span className="text-[11px] font-semibold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-              <span>Clean UI</span>
+              <span>Clean UI (Light)</span>
             </span>
             <p className="text-xl sm:text-2xl font-extrabold font-mono text-sky-600 dark:text-sky-400 mt-1">
               {varomCount}
-            </p>
-          </div>
-
-          <div className="rounded-2xl liquid-acrylic-tile p-3.5">
-            <span className="text-[11px] font-semibold text-[#5A6275] dark:text-[#9AA3B8] flex items-center gap-1.5">
-              <Moon className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Griffin OS</span>
-            </span>
-            <p className="text-xl sm:text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-              {oldUiCount}
             </p>
           </div>
         </div>
@@ -351,18 +339,12 @@ export const AdminLiveSessionsPanel: React.FC = () => {
                         </span>
                         <span
                           className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                            dev.uiMode === 'old'
-                              ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                              : dev.uiMode === 'pending'
+                            dev.uiMode === 'pending'
                               ? 'bg-slate-500/15 border-slate-500/30 text-slate-600 dark:text-slate-300'
                               : 'bg-sky-500/12 border-sky-500/30 text-sky-700 dark:text-sky-300'
                           }`}
                         >
-                          {dev.uiMode === 'old'
-                            ? 'Griffin OS'
-                            : dev.uiMode === 'pending'
-                            ? 'Welcome'
-                            : 'Clean UI'}
+                          {dev.uiMode === 'pending' ? 'Welcome' : 'Clean UI'}
                         </span>
                       </div>
 

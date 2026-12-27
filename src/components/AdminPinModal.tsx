@@ -33,11 +33,10 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
   verifyOnly = false,
   unlockLabel = 'Unlock'
 }) => {
-  const { uiMode } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
-  const isOldUi = uiMode === 'old';
-  const isSudharshanUi = uiMode === 'sudharshan';
-  const isDarkSurface = isOldUi || isSudharshanUi;
+  const isOldUi = false;
+  const isSudharshanUi = false;
+  const isDarkSurface = false;
 
   useModalScrollLock(isOpen);
   const [pin, setPin] = useState('');
@@ -111,19 +110,13 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           data-modal-root="true"
-          data-ui-mode={uiMode}
+          data-ui-mode="varom"
           onClick={(e) => {
             if (e.target === e.currentTarget && !isLoading) {
               onClose();
             }
           }}
-          className={`fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none ${
-            isOldUi
-              ? 'old-ui-active dark'
-              : isSudharshanUi
-              ? 'sudharshan-ui-active dark'
-              : 'varom-ui-active'
-          }`}
+          className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 overflow-hidden overscroll-none varom-ui-active"
         >
           {/* Full-Viewport Frosted Blur Backdrop */}
           <div

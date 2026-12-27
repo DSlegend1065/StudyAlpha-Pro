@@ -19,9 +19,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
   onSkip,
   isReady = true
 }) => {
-  const { uiMode } = useStudy();
   const { isLowEndDevice } = useMotionBlur();
-  const isGriffinOs = uiMode === 'old';
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
   const completedRef = useRef(false);
@@ -80,11 +78,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       animate={{ opacity: isDismissing ? 0 : 1 }}
       transition={{ duration: isLowEndDevice ? 0.18 : 0.28, ease: SMOOTH_EASE }}
       style={{ pointerEvents: isDismissing ? 'none' : 'auto' }}
-      className={`sapro-intro-backdrop fixed inset-0 z-[2147483646] flex flex-col items-center justify-center p-6 select-none cursor-pointer overflow-hidden ${
-        isGriffinOs
-          ? 'bg-[#070B14] text-white'
-          : 'varom-intro-backdrop bg-[#EAF3FD] text-slate-900'
-      }`}
+      className="sapro-intro-backdrop fixed inset-0 z-[2147483646] flex flex-col items-center justify-center p-6 select-none cursor-pointer overflow-hidden varom-intro-backdrop bg-[#EAF3FD] text-slate-900"
     >
       {/* Subtle Ambient Mist */}
       {!isLowEndDevice && (
@@ -92,9 +86,8 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
           <div
             className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[60vmax] h-[60vmax] rounded-full blur-[96px] opacity-80"
             style={{
-              background: isGriffinOs
-                ? 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.28) 0%, rgba(99, 102, 241, 0.12) 54%, rgba(7, 11, 20, 0) 100%)'
-                : 'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.30) 0%, rgba(99, 102, 241, 0.12) 52%, rgba(234, 243, 253, 0) 100%)'
+              background:
+                'radial-gradient(closest-side at 50% 50%, rgba(56, 189, 248, 0.30) 0%, rgba(99, 102, 241, 0.12) 52%, rgba(234, 243, 253, 0) 100%)'
             }}
           />
         </div>
@@ -109,23 +102,13 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
           y: isDismissing ? -6 : 0
         }}
         transition={{ duration: isLowEndDevice ? 0.18 : 0.3, ease: SMOOTH_EASE }}
-        className={`sapro-intro-glass relative z-10 flex flex-col items-center justify-center text-center space-y-5 max-w-xs w-full rounded-[32px] px-7 py-9 ${
-          isGriffinOs
-            ? 'bg-[#0F1729] border border-sky-400/24 shadow-[0_26px_68px_rgba(0,0,0,0.72)]'
-            : 'bg-white border border-sky-200/85 shadow-[0_26px_68px_-14px_rgba(14,165,233,0.24)]'
-        }`}
+        className="sapro-intro-glass relative z-10 flex flex-col items-center justify-center text-center space-y-5 max-w-xs w-full rounded-[32px] px-7 py-9 bg-white border border-sky-200/85 shadow-[0_26px_68px_-14px_rgba(14,165,233,0.24)]"
       >
         <div className="relative">
           {!isLowEndDevice && (
             <div className="absolute -inset-3 rounded-full blur-2xl pointer-events-none bg-sky-400/24" />
           )}
-          <div
-            className={`relative w-20 h-20 rounded-[24px] overflow-hidden p-1.5 ${
-              isGriffinOs
-                ? 'bg-[#0B0F17] border border-sky-400/35 shadow-[0_14px_38px_rgba(56,189,248,0.22)]'
-                : 'bg-white border border-sky-100 shadow-[0_16px_40px_-8px_rgba(14,165,233,0.28)]'
-            }`}
-          >
+          <div className="relative w-20 h-20 rounded-[24px] overflow-hidden p-1.5 bg-white border border-sky-100 shadow-[0_16px_40px_-8px_rgba(14,165,233,0.28)]">
             <ProgressiveFolderImage
               src="/a_polished_high_contrast_futuristic_neon_gaming.png"
               alt="Study Alpha pro"
@@ -137,33 +120,20 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
         </div>
 
         <div className="space-y-1">
-          <h1
-            className={`text-2xl font-extrabold tracking-tight ${
-              isGriffinOs ? 'text-white' : 'text-slate-900'
-            }`}
-          >
-            Study Alpha{' '}
-            <span className={isGriffinOs ? 'text-sky-400' : 'text-blue-600'}>pro</span>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            Study Alpha <span className="text-blue-600">pro</span>
           </h1>
-          <p className={`text-xs font-medium ${isGriffinOs ? 'text-slate-400' : 'text-slate-500'}`}>
+          <p className="text-xs font-medium text-slate-500">
             Study is the key to success
           </p>
         </div>
 
-        <div
-          className={`w-36 h-1 rounded-full overflow-hidden ${
-            isGriffinOs ? 'bg-white/10' : 'bg-slate-900/10'
-          }`}
-        >
+        <div className="w-36 h-1 rounded-full overflow-hidden bg-slate-900/10">
           <motion.div
             initial={{ x: '-100%' }}
             animate={{ x: '0%' }}
             transition={{ duration: 0.62, ease: SMOOTH_EASE }}
-            className={`h-full w-full rounded-full ${
-              isGriffinOs
-                ? 'bg-gradient-to-r from-sky-400 to-blue-500 shadow-[0_0_12px_rgba(56,189,248,0.55)]'
-                : 'bg-gradient-to-r from-sky-500 to-blue-600'
-            }`}
+            className="h-full w-full rounded-full bg-gradient-to-r from-sky-500 to-blue-600"
           />
         </div>
       </motion.div>

@@ -68,6 +68,41 @@ export function createEmptyLectureStats(materialId: string): LectureStats {
   };
 }
 
+export const BASE_NEXT_TOPPERS_SUBSCRIBERS = 5_000_000;
+
+/**
+ * Deterministic organic baseline likes per lecture strictly under 500 (182–468).
+ * Same video always shows the same realistic baseline plus any real user likes.
+ */
+export function getSeededBaseLikes(rawMaterialId: string): number {
+  const key = sanitizeEngagementId(rawMaterialId);
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const positive = Math.abs(hash);
+  return 182 + (positive % 287); // strictly between 182 and 468 (< 500)
+}
+
+/**
+ * Deterministic realistic baseline views scaled cleanly from seeded likes (~9x–15x likes).
+ * Ensures views and likes always look proportional together, plus any real unique-device views.
+ */
+export function getSeededBaseViews(rawMaterialId: string): number {
+  const key = sanitizeEngagementId(rawMaterialId);
+  let hash = 374761393;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 668265263);
+  }
+  const positive = Math.abs(hash);
+  const baseLikes = getSeededBaseLikes(rawMaterialId);
+  const multiplier = 9 + (positive % 7); // 9x to 15x
+  const jitter = (positive >> 4) % 180;
+  return baseLikes * multiplier + jitter;
+}
+
 export function formatCompactCount(count: number): string {
   const safe = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
   if (safe < 1000) return String(safe);

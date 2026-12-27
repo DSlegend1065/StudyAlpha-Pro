@@ -28,8 +28,7 @@ const GlowingPinkHeart: React.FC = () => (
 );
 
 export const Footer: React.FC<FooterProps> = ({ forceDarkCanvas = false }) => {
-  const { uiMode } = useStudy();
-  const isDarkCanvas = forceDarkCanvas || uiMode === 'old' || uiMode === 'sudharshan';
+  const isDarkCanvas = forceDarkCanvas;
 
   const anonymousColorClass = isDarkCanvas ? 'text-blue-400' : 'text-blue-600';
   const primaryText = isDarkCanvas ? 'text-zinc-300/90' : 'text-[#4B5568]';
@@ -38,13 +37,7 @@ export const Footer: React.FC<FooterProps> = ({ forceDarkCanvas = false }) => {
   const ruhiHighlight = isDarkCanvas
     ? 'text-pink-300 font-semibold drop-shadow-[0_0_10px_rgba(244,114,182,0.55)]'
     : 'text-pink-600 font-semibold drop-shadow-[0_0_10px_rgba(244,114,182,0.4)]';
-  const copyrightTone = forceDarkCanvas
-    ? 'text-blue-400'
-    : uiMode === 'old'
-      ? 'text-sky-400/90'
-      : uiMode === 'sudharshan'
-        ? 'text-amber-400/90'
-        : 'text-[#1A73E8]';
+  const copyrightTone = forceDarkCanvas ? 'text-blue-400' : 'text-[#1A73E8]';
 
   return (
     <footer

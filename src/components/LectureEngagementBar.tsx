@@ -12,7 +12,6 @@ import {
   LectureStats,
   formatCompactCount
 } from '../services/lectureEngagementService';
-import { EXTRA_BATCH_DPS } from '../data/initialData';
 import { CommentAvatar, formatRelativeTime } from './LectureCommentsDrawer';
 import { DEFAULT_CHANNEL_NAME } from '../hooks/useLectureEngagement';
 import { playSound, triggerHaptic } from '../utils/soundAndHaptics';
@@ -64,7 +63,8 @@ export const LectureEngagementBar: React.FC<LectureEngagementBarProps> = ({
   const uploadedAgo = Number.isFinite(uploadedTs) ? formatRelativeTime(uploadedTs) : '';
   const hasExtraInfo = Boolean(description?.trim() || chapter?.trim());
   const latestComment = comments[0] || null;
-  const resolvedChannelDp = channelDpUrl || EXTRA_BATCH_DPS.next_toppers;
+  const resolvedChannelDp = '/a_polished_high_contrast_futuristic_neon_gaming.png';
+  const displaySubscribers = subscriberCount > 0 ? subscriberCount : 5_000_000;
 
   return (
     <div
@@ -72,14 +72,14 @@ export const LectureEngagementBar: React.FC<LectureEngagementBarProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       className="w-full bg-[#0f0f0f] text-white px-3.5 sm:px-4 pt-3 pb-4 space-y-3 select-text"
     >
-      {/* Title + Compact Metadata Line (YouTube mobile watch style, zero fake numbers) */}
+      {/* Title + Compact Metadata Line (YouTube mobile watch style) */}
       <div className="space-y-1">
         <h3 className="text-[17px] sm:text-lg font-bold text-white leading-snug tracking-tight line-clamp-2">
           {title}
         </h3>
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/60 tabular-nums">
-          <span className="font-medium text-white/80">Next Toppers</span>
+          <span className="font-medium text-white/85">Next Toppers</span>
           <span>
             {formatCompactCount(stats.viewCount)} {stats.viewCount === 1 ? 'view' : 'views'}
           </span>
@@ -116,20 +116,26 @@ export const LectureEngagementBar: React.FC<LectureEngagementBarProps> = ({
         )}
       </div>
 
-      {/* Channel DP + Subscribe Pill + Joined Like/Dislike + Share + Comments (horizontal scroll like YouTube) */}
+      {/* StudyAlpha Pro DP + Next Toppers + 5M Subscribers + Subscribe Pill + Joined Like/Dislike + Share + Comments */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5">
-        {/* Next Toppers Channel Avatar & Subscribe */}
-        <div className="flex items-center gap-2 shrink-0 pr-1">
+        <div className="flex items-center gap-2.5 shrink-0 pr-1">
           <img
             src={resolvedChannelDp}
             alt={DEFAULT_CHANNEL_NAME}
-            className="w-8 h-8 rounded-full object-cover object-center shrink-0 border border-white/15 bg-slate-900"
+            onError={(e) => {
+              const t = e.currentTarget;
+              if (t.dataset.fb === '1') return;
+              t.dataset.fb = '1';
+              t.src = '/pwa-192x192.png';
+            }}
+            className="w-9 h-9 rounded-full object-cover object-center shrink-0 border border-white/15 bg-slate-900"
           />
-          {subscriberCount > 0 && (
-            <span className="text-[11px] text-white/55 tabular-nums whitespace-nowrap hidden xs:inline">
-              {formatCompactCount(subscriberCount)}
+          <div className="flex flex-col leading-tight mr-0.5">
+            <span className="text-xs font-bold text-white whitespace-nowrap">Next Toppers</span>
+            <span className="text-[10.5px] text-white/60 tabular-nums whitespace-nowrap">
+              {formatCompactCount(displaySubscribers)} subscribers
             </span>
-          )}
+          </div>
           <button
             type="button"
             onClick={() => void onToggleSubscribe()}

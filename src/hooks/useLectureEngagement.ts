@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  BASE_NEXT_TOPPERS_SUBSCRIBERS,
   LectureComment,
   LectureReactionType,
   LectureStats,
@@ -7,6 +8,8 @@ import {
   createEmptyLectureStats,
   deleteLectureComment,
   getEngagementDeviceId,
+  getSeededBaseLikes,
+  getSeededBaseViews,
   recordRealLectureView,
   subscribeToChannelStats,
   subscribeToDeviceReaction,
@@ -171,11 +174,20 @@ export function useLectureEngagement({
     [deletingId, enabled, materialId, onShowToast, soundEnabled]
   );
 
+  const seededBaseLikes = materialId ? getSeededBaseLikes(materialId) : 0;
+  const seededBaseViews = materialId ? getSeededBaseViews(materialId) : 0;
+  const displayStats: LectureStats = {
+    ...stats,
+    viewCount: stats.viewCount + seededBaseViews,
+    likeCount: stats.likeCount + seededBaseLikes
+  };
+  const displaySubscriberCount = BASE_NEXT_TOPPERS_SUBSCRIBERS + subscriberCount;
+
   return {
-    stats,
+    stats: displayStats,
     myReaction,
     comments,
-    subscriberCount,
+    subscriberCount: displaySubscriberCount,
     isSubscribed,
     isReacting,
     isSubscribing,

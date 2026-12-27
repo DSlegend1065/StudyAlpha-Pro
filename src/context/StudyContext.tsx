@@ -762,7 +762,9 @@ function sanitizeMaterialForFirestore(
     : undefined;
 
   let safeThumb =
-    mat.thumbnailUrl && String(mat.thumbnailUrl).length <= 350000
+    mat.thumbnailUrl === ''
+      ? ''
+      : mat.thumbnailUrl && String(mat.thumbnailUrl).length <= 350000
       ? String(mat.thumbnailUrl)
       : autoThumb || undefined;
 
@@ -1196,35 +1198,16 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isSignInDeferred, setIsSignInDeferred] = useState<boolean>(true);
   const [deviceDecisionLoading, setDeviceDecisionLoading] = useState<boolean>(false);
   const hasCompletedSessionIntroRef = useRef<boolean>(false);
-  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(() => {
-    const cachedProfile = getCachedDeviceProfile();
-    if (cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')) {
-      return false;
-    }
-    return !getCachedLockedUiMode();
-  });
+  const [onboardingRequired, setOnboardingRequired] = useState<boolean>(false);
   const [recognizedDeviceName, setRecognizedDeviceName] = useState<string>('Recognizing Device...');
   const [uniqueDeviceKey, setUniqueDeviceKey] = useState<string>(() => getOrCreateUniqueDeviceKey());
   const [deviceKeyMismatch, setDeviceKeyMismatch] = useState<DeviceKeyMismatchDetails | null>(null);
-  const [uiMode, setUiModeState] = useState<UiExperienceMode>(() => {
-    const cachedProfile = getCachedDeviceProfile();
-    if (cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')) {
-      return cachedProfile.uiChoice;
-    }
-    const cached = getCachedLockedUiMode();
-    return cached === 'old' ? 'old' : 'varom';
-  });
+  const [uiMode, setUiModeState] = useState<UiExperienceMode>('varom');
   const [modeSwitchTransition, setModeSwitchTransition] = useState<UiExperienceMode | null>(null);
   const [modeSwitchRequiresContinue, setModeSwitchRequiresContinue] = useState<boolean>(false);
   const modeSwitchTimerRef = useRef<number | null>(null);
 
-  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>(() => {
-    const cachedProfile = getCachedDeviceProfile();
-    if (cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')) {
-      return cachedProfile.uiChoice === 'old' ? 'dark' : 'light';
-    }
-    return getCachedLockedUiMode() === 'old' ? 'dark' : 'light';
-  });
+  const [theme, setThemeState] = useState<'amoled' | 'dark' | 'light'>('light');
 
   const pendingEpochSignOutRef = useRef<boolean>(DID_EPOCH_RESET_ON_BOOT);
   const authSeqRef = useRef<number>(0);
@@ -1320,12 +1303,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
   }, []);
 
-  const applyThemeToDom = useCallback((_nextTheme: 'amoled' | 'dark' | 'light', mode: UiExperienceMode = uiMode) => {
+  const applyThemeToDom = useCallback((_nextTheme: 'amoled' | 'dark' | 'light', _mode: UiExperienceMode = 'varom') => {
     try {
       const root = document.documentElement;
-      const effectiveMode: UiExperienceMode = mode === 'old' ? 'old' : 'varom';
-      const isOld = effectiveMode === 'old';
-      root.setAttribute('data-ui-mode', effectiveMode);
+      root.setAttribute('data-ui-mode', 'varom');
       root.classList.remove(
         'varom-ui-active',
         'sudharshan-ui-active',
@@ -1334,33 +1315,26 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         'dark',
         'amoled'
       );
-      if (isOld) {
-        root.classList.add('old-ui-active', 'dark');
-        root.style.colorScheme = 'dark';
-      } else {
-        root.classList.add('varom-ui-active');
-        root.style.colorScheme = 'light';
-      }
+      root.classList.add('varom-ui-active');
+      root.style.colorScheme = 'light';
       root.removeAttribute('data-studyos-tone');
       root.removeAttribute('data-sos-wobble');
       root.removeAttribute('data-sos-jiggle');
       const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) metaTheme.setAttribute('content', isOld ? '#0B0F17' : '#F5F7FA');
+      if (metaTheme) metaTheme.setAttribute('content', '#F5F7FA');
     } catch {}
-  }, [uiMode]);
+  }, []);
 
-  const setTheme = useCallback((nextTheme: 'amoled' | 'dark' | 'light') => {
-    const resolvedTheme = uiMode === 'old' ? 'dark' : nextTheme === 'light' ? 'light' : 'light';
-    setThemeState(resolvedTheme);
+  const setTheme = useCallback((_nextTheme: 'amoled' | 'dark' | 'light') => {
+    setThemeState('light');
     try {
-      localStorage.setItem(THEME_KEY, resolvedTheme);
+      localStorage.setItem(THEME_KEY, 'light');
     } catch {}
-    applyThemeToDom(resolvedTheme, uiMode);
-  }, [applyThemeToDom, uiMode]);
+    applyThemeToDom('light', 'varom');
+  }, [applyThemeToDom]);
 
   useLayoutEffect(() => {
-    const resolvedTheme = uiMode === 'old' ? 'dark' : 'light';
-    applyThemeToDom(resolvedTheme, uiMode);
+    applyThemeToDom('light', 'varom');
   }, [theme, uiMode, applyThemeToDom]);
 
   // Real Firebase Auth Listener + Atomic Initial Boot & Device Resolution
@@ -1374,23 +1348,21 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (active && name) setRecognizedDeviceName(name);
     }).catch(() => {});
 
-    const applyResolvedMode = (mode: UiExperienceMode) => {
-      const resolvedMode: UiExperienceMode = mode === 'old' ? 'old' : 'varom';
-      const resolvedTheme = resolvedMode === 'old' ? 'dark' : 'light';
+    const applyResolvedMode = (_mode: UiExperienceMode) => {
       hasCompletedSessionIntroRef.current = true;
-      setUiModeState(resolvedMode);
+      setUiModeState('varom');
       setOnboardingRequired(false);
-      setThemeState(resolvedTheme);
-      applyThemeToDom(resolvedTheme, resolvedMode);
+      setThemeState('light');
+      applyThemeToDom('light', 'varom');
     };
 
-    // Enforce permanent one-device-one-UI lock from Firestore even if localStorage was cleared
+    // Enforce Light UI (varom) seamlessly even if a legacy profile had stored Griffin OS
     fetchDeviceProfileFromCloud()
       .then((profile) => {
         if (!active) return;
         if (profile?.uiLocked && (profile.uiChoice === 'old' || profile.uiChoice === 'varom')) {
-          saveActiveUiOverride(profile.uiChoice);
-          applyResolvedMode(profile.uiChoice);
+          saveActiveUiOverride('varom');
+          applyResolvedMode('varom');
         }
       })
       .catch(() => {});
@@ -1600,12 +1572,10 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setAuthError(null);
 
     const cached = getCachedLockedUiMode();
-    const resolvedMode: UiExperienceMode = cached === 'old' ? 'old' : 'varom';
-    const resolvedTheme = resolvedMode === 'old' ? 'dark' : 'light';
-    setUiModeState(resolvedMode);
+    setUiModeState('varom');
     setOnboardingRequired(!cached);
-    setThemeState(resolvedTheme);
-    applyThemeToDom(resolvedTheme, resolvedMode);
+    setThemeState('light');
+    applyThemeToDom('light', 'varom');
 
     playSound('pop', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
@@ -1650,97 +1620,55 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const triggerModeSwitchIntro = useCallback(
-    (mode: UiExperienceMode, durationMs = 1350, requireContinue = false) => {
+    (_mode: UiExperienceMode, _durationMs = 0, _requireContinue = false) => {
       if (modeSwitchTimerRef.current) {
         window.clearTimeout(modeSwitchTimerRef.current);
         modeSwitchTimerRef.current = null;
       }
-      setModeSwitchRequiresContinue(requireContinue);
-      setModeSwitchTransition(mode);
-      if (!requireContinue && durationMs > 0) {
-        modeSwitchTimerRef.current = window.setTimeout(() => {
-          setModeSwitchRequiresContinue(false);
-          setModeSwitchTransition(null);
-          modeSwitchTimerRef.current = null;
-        }, durationMs);
-      }
+      setModeSwitchRequiresContinue(false);
+      setModeSwitchTransition(null);
     },
     []
   );
 
   const completeOnboardingChoice = useCallback(
-    async (choice: UiExperienceMode) => {
-      const normalizedChoice: UiExperienceMode = choice === 'old' ? 'old' : 'varom';
-      // Permanent one-device-one-UI lock stored in Firestore deviceProfiles/{deviceId}
-      const cloudLockedMode = await lockDeviceUiPermanently(normalizedChoice);
-      const res = authUser
-        ? await lockPermanentUiDecision(authUser, cloudLockedMode)
-        : lockLocalUiDecisionDeferred(cloudLockedMode, recognizedDeviceName);
-      const finalMode: UiExperienceMode =
-        cloudLockedMode === 'old' || cloudLockedMode === 'varom'
-          ? cloudLockedMode
-          : res?.uiMode === 'old'
-          ? 'old'
-          : normalizedChoice;
-      const finalTheme = finalMode === 'old' ? 'dark' : 'light';
-      saveActiveUiOverride(finalMode, authUser?.uid);
+    async (_choice: UiExperienceMode) => {
+      await lockDeviceUiPermanently('varom');
+      if (authUser) {
+        await lockPermanentUiDecision(authUser, 'varom');
+      } else {
+        lockLocalUiDecisionDeferred('varom', recognizedDeviceName);
+      }
+      saveActiveUiOverride('varom', authUser?.uid);
       hasCompletedSessionIntroRef.current = true;
-      setUiModeState(finalMode);
+      setUiModeState('varom');
       setOnboardingRequired(false);
-      setThemeState(finalTheme);
-      applyThemeToDom(finalTheme, finalMode);
-      triggerModeSwitchIntro(finalMode, 0, true);
-      playSound('success', soundEnabled);
-      triggerHaptic('medium', hapticsEnabled);
-      showToast(
-        finalMode === 'old'
-          ? 'Griffin OS locked permanently for this device'
-          : 'Clean UI locked permanently for this device',
-        'success'
-      );
+      setThemeState('light');
+      applyThemeToDom('light', 'varom');
+      clearModeSwitchTransition();
     },
     [authUser, recognizedDeviceName, applyThemeToDom, triggerModeSwitchIntro, soundEnabled, hapticsEnabled, showToast]
   );
 
   const switchUiMode = useCallback(
-    (mode: UiExperienceMode) => {
-      const cachedProfile = getCachedDeviceProfile();
-      const lockedMode =
-        cachedProfile?.uiLocked && (cachedProfile.uiChoice === 'old' || cachedProfile.uiChoice === 'varom')
-          ? cachedProfile.uiChoice
-          : getCachedLockedUiMode();
-      if (lockedMode) {
-        if (lockedMode !== mode) {
-          showToast('UI selection is permanent for this device.', 'info');
-        }
-        return;
-      }
-
-      const normalizedMode: UiExperienceMode = mode === 'old' ? 'old' : 'varom';
-      const nextTheme = normalizedMode === 'old' ? 'dark' : 'light';
-      saveActiveUiOverride(normalizedMode, authUser?.uid);
+    (_mode: UiExperienceMode) => {
+      saveActiveUiOverride('varom', authUser?.uid);
       hasCompletedSessionIntroRef.current = true;
-      setUiModeState(normalizedMode);
+      setUiModeState('varom');
       setOnboardingRequired(false);
-      setThemeState(nextTheme);
-      applyThemeToDom(nextTheme, normalizedMode);
-      triggerModeSwitchIntro(normalizedMode, 1450, false);
-      void lockDeviceUiPermanently(normalizedMode).catch(() => {});
+      setThemeState('light');
+      applyThemeToDom('light', 'varom');
+      void lockDeviceUiPermanently('varom').catch(() => {});
       if (authUser) {
-        void lockPermanentUiDecision(authUser, normalizedMode).catch(() => {});
+        void lockPermanentUiDecision(authUser, 'varom').catch(() => {});
       } else {
-        lockLocalUiDecisionDeferred(normalizedMode, recognizedDeviceName);
+        lockLocalUiDecisionDeferred('varom', recognizedDeviceName);
       }
       playSound('success', soundEnabled);
       triggerHaptic('medium', hapticsEnabled);
-      showToast(
-        normalizedMode === 'old'
-          ? 'Griffin OS locked permanently for this device'
-          : 'Clean UI locked permanently for this device',
-        'success'
-      );
+      showToast('App runs exclusively in Light UI', 'info');
     },
-    [authUser, recognizedDeviceName, applyThemeToDom, triggerModeSwitchIntro, soundEnabled, hapticsEnabled, showToast]
+    [authUser, recognizedDeviceName, applyThemeToDom, soundEnabled, hapticsEnabled, showToast]
   );
 
   // Instant content availability: Pre-warm RAM cache & load high-performance IndexedDB cache in background at startup

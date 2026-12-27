@@ -17,8 +17,6 @@ import { SupportPage } from './pages/SupportPage';
 import { StudentAiChatPage } from './pages/StudentAiChatPage';
 import { LecturePlayerModal } from './components/LecturePlayerModal';
 import { StudyPhotoPreviewModal } from './components/StudyPhotoPreviewModal';
-import { AppLoadingScreen } from './components/AppLoadingScreen';
-import { WelcomeBootOnboarding, ModeSwitchWelcomeOverlay } from './components/WelcomeBootOnboarding';
 import { AdminPinModal } from './components/AdminPinModal';
 import { LightsOutOverlay } from './components/LightsOutOverlay';
 import { TelegramModal } from './components/TelegramModal';
@@ -121,9 +119,8 @@ const MainAppContent: React.FC = () => {
     showToast
   } = useStudy();
 
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [sessionWelcomeDone, setSessionWelcomeDone] = useState<boolean>(false);
-  const hasShownStartupIntroRef = useRef<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const hasShownStartupIntroRef = useRef<boolean>(true);
   const [activeNavTab, setActiveNavTab] = useState<MainNavTab>(() => {
     const cached = readCachedNavTree();
     const savedTab = cached.activeNavTab as string | undefined;
@@ -277,14 +274,11 @@ const MainAppContent: React.FC = () => {
 
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState<boolean>(false);
   const [telegramLoginEpoch, setTelegramLoginEpoch] = useState<number>(0);
-  const hasShownTelegramPopupRef = useRef<boolean>(false);
+  const prevTelegramZoneRef = useRef<'none' | 'dashboard' | 'next_toppers' | 'other'>('none');
 
   useEffect(() => {
     const handleUserLoggedIn = () => {
-      hasShownTelegramPopupRef.current = false;
-      try {
-        localStorage.removeItem('study_alpha_telegram_welcomed');
-      } catch {}
+      prevTelegramZoneRef.current = 'none';
       setTelegramLoginEpoch((n) => n + 1);
     };
     window.addEventListener('study-alpha-user-logged-in', handleUserLoggedIn);
@@ -301,38 +295,37 @@ const MainAppContent: React.FC = () => {
     }
   }, [lightsOutEnabled, isAdmin, setActivePreviewMaterial]);
 
+  const currentTelegramZone: 'dashboard' | 'next_toppers' | 'other' =
+    !(isAdminPortalOpen && isAdmin) &&
+    activeNavTab === 'explore' &&
+    !selectedSubjectId &&
+    !activePreviewMaterial
+      ? homeView === 'root'
+        ? 'dashboard'
+        : homeView === 'next_toppers'
+        ? 'next_toppers'
+        : 'other'
+      : 'other';
+
   useEffect(() => {
+    if (lightsOutEnabled && !isAdmin) {
+      prevTelegramZoneRef.current = 'other';
+      return;
+    }
+    const prevZone = prevTelegramZoneRef.current;
+    prevTelegramZoneRef.current = currentTelegramZone;
+
     if (
-      isLoading ||
-      !authReady ||
-      onboardingRequired ||
-      Boolean(modeSwitchTransition) ||
-      (lightsOutEnabled && !isAdmin)
+      (currentTelegramZone === 'dashboard' || currentTelegramZone === 'next_toppers') &&
+      prevZone !== currentTelegramZone
     ) {
-      return;
+      const timer = window.setTimeout(() => {
+        setIsTelegramModalOpen(true);
+      }, 320);
+      return () => window.clearTimeout(timer);
     }
-    if (hasShownTelegramPopupRef.current) {
-      return;
-    }
-    try {
-      if (localStorage.getItem('study_alpha_telegram_welcomed') === 'true') {
-        hasShownTelegramPopupRef.current = true;
-        return;
-      }
-    } catch {}
-    const timer = window.setTimeout(() => {
-      hasShownTelegramPopupRef.current = true;
-      try {
-        localStorage.setItem('study_alpha_telegram_welcomed', 'true');
-      } catch {}
-      setIsTelegramModalOpen(true);
-    }, 850);
-    return () => window.clearTimeout(timer);
   }, [
-    isLoading,
-    authReady,
-    onboardingRequired,
-    modeSwitchTransition,
+    currentTelegramZone,
     telegramLoginEpoch,
     lightsOutEnabled,
     isAdmin
@@ -340,10 +333,6 @@ const MainAppContent: React.FC = () => {
 
   const handleTelegramClose = () => {
     setIsTelegramModalOpen(false);
-    hasShownTelegramPopupRef.current = true;
-    try {
-      localStorage.setItem('study_alpha_telegram_welcomed', 'true');
-    } catch {}
   };
 
   const handleOpenAdmin = () => {
@@ -364,81 +353,31 @@ const MainAppContent: React.FC = () => {
       ? 'admin-portal'
       : activeNavTab;
 
-  const initialBootPending = !authReady;
-
-  const handleSplashFinished = () => {
-    hasShownStartupIntroRef.current = true;
-    setIsLoading(false);
-    setHomeEnterPulse((n) => n + 1);
-  };
-
   const showLightsOutLock = lightsOutEnabled && !isAdmin;
-  const showOnboardingScreen =
-    !showLightsOutLock &&
-    (onboardingRequired || !sessionWelcomeDone) &&
-    !(isAdmin && isAdminPortalOpen);
-  const showSplashOverlay =
-    !showLightsOutLock &&
-    !showOnboardingScreen &&
-    (isLoading || initialBootPending) &&
-    !(isAdmin && isAdminPortalOpen);
-
-  const persistentIntroOverlay = (
-    <ModeSwitchWelcomeOverlay
-      mode={modeSwitchTransition}
-      requireContinue={modeSwitchRequiresContinue}
-      onDismiss={clearModeSwitchTransition}
-    />
-  );
 
   if (showLightsOutLock) {
     return (
-      <>
-        <div
-          data-ui-mode={uiMode}
-          className={`min-h-screen w-full bg-[#05060A] ${
-            uiMode === 'old'
-              ? 'old-ui-active'
-              : uiMode === 'sudharshan'
-              ? 'sudharshan-ui-active dark'
-              : 'varom-ui-active'
-          }`}
-        >
-          <LightsOutOverlay onOpenAdminPin={() => setIsAdminPinModalOpen(true)} />
-          <AdminPinModal
-            isOpen={isAdminPinModalOpen}
-            onClose={() => setIsAdminPinModalOpen(false)}
-            onSuccess={() => {
-              setIsAdmin(true);
-              setIsAdminPortalOpen(true);
-              setIsAdminPinModalOpen(false);
-              setIsLoading(false);
-            }}
-          />
-          <AppToastStack
-            toasts={toasts}
-            isOldUi={uiMode === 'old'}
-            onDismiss={removeToast}
-          />
-        </div>
-        {persistentIntroOverlay}
-      </>
-    );
-  }
-
-  if (showOnboardingScreen) {
-    return (
-      <>
-        <WelcomeBootOnboarding
-          onComplete={() => {
-            hasShownStartupIntroRef.current = true;
-            setSessionWelcomeDone(true);
+      <div
+        data-ui-mode="varom"
+        className="min-h-screen w-full bg-[#05060A] varom-ui-active"
+      >
+        <LightsOutOverlay onOpenAdminPin={() => setIsAdminPinModalOpen(true)} />
+        <AdminPinModal
+          isOpen={isAdminPinModalOpen}
+          onClose={() => setIsAdminPinModalOpen(false)}
+          onSuccess={() => {
+            setIsAdmin(true);
+            setIsAdminPortalOpen(true);
+            setIsAdminPinModalOpen(false);
             setIsLoading(false);
-            setHomeEnterPulse((n) => n + 1);
           }}
         />
-        {persistentIntroOverlay}
-      </>
+        <AppToastStack
+          toasts={toasts}
+          isOldUi={false}
+          onDismiss={removeToast}
+        />
+      </div>
     );
   }
 
@@ -485,19 +424,11 @@ const MainAppContent: React.FC = () => {
   return (
     <>
       <div
-        data-ui-mode={uiMode}
-        className={`min-h-screen w-full antialiased flex flex-col relative font-sans transition-colors duration-300 ${
-          isOldUi
-            ? `old-ui-active dark ${
-                isNextToppersViewportActive
-                  ? 'bg-[#0B0F17] text-slate-100 selection:bg-emerald-500/30 selection:text-emerald-200'
-                  : 'bg-[#0B0F17] text-slate-100 selection:bg-sky-500/30 selection:text-sky-100'
-              }`
-            : `varom-ui-active ${
-                isNextToppersViewportActive
-                  ? 'bg-[#F4F6F9] text-[#0F172A] selection:bg-emerald-500/20 selection:text-emerald-950'
-                  : 'bg-[#F5F7FA] text-[#111827] selection:bg-blue-500/20 selection:text-blue-900'
-              }`
+        data-ui-mode="varom"
+        className={`min-h-screen w-full antialiased flex flex-col relative font-sans transition-colors duration-200 varom-ui-active ${
+          isNextToppersViewportActive
+            ? 'bg-[#E5F6ED] text-[#0F172A] selection:bg-emerald-500/20 selection:text-emerald-950'
+            : 'bg-[#F5F7FA] text-[#111827] selection:bg-blue-500/20 selection:text-blue-900'
         }`}
       >
       {/* Static Backdrop */}
@@ -561,9 +492,6 @@ const MainAppContent: React.FC = () => {
         <main
           id="main-content-area"
           style={{
-            paddingTop: isNextToppersViewportActive
-              ? 'calc(env(safe-area-inset-top, 0px) + 0.75rem)'
-              : undefined,
             paddingBottom:
               activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)
                 ? '0px'
@@ -573,7 +501,7 @@ const MainAppContent: React.FC = () => {
             activeNavTab === 'ai_chat' && !(isAdminPortalOpen && isAdmin)
               ? 'relative z-10 flex-1 flex flex-col w-full min-h-0 min-w-0 px-0 pt-0'
               : isNextToppersViewportActive
-              ? 'relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 min-w-0'
+              ? 'relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-0 sm:pt-4 min-w-0'
               : 'relative z-10 flex-1 w-full min-h-[65dvh] max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-3 min-w-0'
           }
         >
@@ -674,15 +602,7 @@ const MainAppContent: React.FC = () => {
         onDismiss={removeToast}
       />
 
-        {showSplashOverlay && (
-          <AppLoadingScreen
-            isReady={!initialBootPending}
-            onComplete={handleSplashFinished}
-            onSkip={handleSplashFinished}
-          />
-        )}
       </div>
-      {persistentIntroOverlay}
     </>
   );
 };

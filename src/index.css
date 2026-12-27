@@ -1938,97 +1938,213 @@ html[data-ui-mode="sudharshan"] .solid-liquid-glass-dock,
 }
 
 /* =====================================================================
-   NEXT TOPPERS — CRISP OFFICIAL COURSE PORTAL (Light & Obsidian Dark)
-   Zero background animations, zero RAM bloat, locked smooth scrolling.
+   NEXT TOPPERS — CRISP VIBRANT EMERALD COURSE PORTAL (Light & Dark)
+   Solid high-contrast cards + GPU falling leaves/petals at 60/120fps.
    ===================================================================== */
 .nt-web-bar {
-  background: rgba(255, 255, 255, 0.92);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  backdrop-filter: blur(14px) saturate(150%);
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 4px 16px -6px rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #d4efe0;
+  box-shadow: 0 2px 10px -4px rgba(5, 150, 105, 0.1);
 }
 
 .nt-web-panel {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.06);
+  border: 1px solid #d6efe1;
+  box-shadow: 0 4px 14px -6px rgba(5, 150, 105, 0.1);
 }
 
 .nt-web-card {
   position: relative;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 2px 8px -3px rgba(15, 23, 42, 0.06);
+  border: 1px solid #d6efe1;
+  box-shadow: 0 3px 12px -5px rgba(5, 150, 105, 0.11);
   transition:
-    transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
+    transform 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 
 @media (any-hover: hover) {
   .nt-web-card:hover {
-    transform: translate3d(0, -2px, 0);
+    transform: translate3d(0, -1px, 0);
+    border-color: #6ee7b7;
+    box-shadow: 0 10px 26px -12px rgba(5, 150, 105, 0.30);
   }
 }
 
 .nt-web-card:active {
-  transform: scale3d(0.985, 0.985, 1);
+  transform: scale3d(0.994, 0.994, 1);
 }
 
 .nt-web-input {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1.5px solid #a7dfb9;
   color: #0f172a;
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 1px 2px rgba(5, 150, 105, 0.06);
 }
 
 .nt-web-input:focus {
   background: #ffffff;
-  border-color: #00a884;
-  box-shadow: 0 0 0 3px rgba(0, 168, 132, 0.16);
+  border-color: #059669;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.24);
+}
+
+@keyframes nt-skeleton-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.nt-skeleton {
+  background: linear-gradient(90deg, #e7f6ee 25%, #d1fae5 50%, #e7f6ee 75%);
+  background-size: 200% 100%;
+  animation: nt-skeleton-shimmer 1.25s ease-in-out infinite;
+}
+
+/* Slow, Gentle Falling Green Leaves & Pink Petals (GPU transform-only, zero blur) */
+.nt-falling-leaf {
+  position: absolute;
+  top: -28px;
+  pointer-events: none;
+  will-change: transform;
+  animation-name: nt-leaf-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes nt-leaf-fall {
+  0% {
+    transform: translate3d(0, -5vh, 0) rotate(var(--nt-rot, 0deg));
+  }
+  25% {
+    transform: translate3d(var(--nt-sway, 24px), 26vh, 0) rotate(calc(var(--nt-rot, 0deg) + 85deg));
+  }
+  50% {
+    transform: translate3d(calc(var(--nt-sway, 24px) * -0.45), 55vh, 0) rotate(calc(var(--nt-rot, 0deg) + 175deg));
+  }
+  75% {
+    transform: translate3d(calc(var(--nt-sway, 24px) * 0.6), 82vh, 0) rotate(calc(var(--nt-rot, 0deg) + 265deg));
+  }
+  100% {
+    transform: translate3d(0, 112vh, 0) rotate(calc(var(--nt-rot, 0deg) + 360deg));
+  }
+}
+
+.gemini-dust-paused .nt-falling-leaf {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nt-falling-leaf {
+    animation: none;
+    display: none;
+  }
+}
+
+/* YouTube-Style Double-Tap Seek Ripple + Sequential Triple-Chevron Arrow Wave */
+@keyframes yt-seek-ripple-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  82% {
+    opacity: 0.92;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+.yt-seek-ripple {
+  animation: yt-seek-ripple-kf 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes yt-chevron-wave-kf {
+  0%, 100% {
+    opacity: 0.22;
+    transform: scale(0.92);
+  }
+  42% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+.yt-chevron-wave-1 {
+  animation: yt-chevron-wave-kf 0.52s ease-in-out infinite;
+  animation-delay: 0s;
+}
+.yt-chevron-wave-2 {
+  animation: yt-chevron-wave-kf 0.52s ease-in-out infinite;
+  animation-delay: 0.13s;
+}
+.yt-chevron-wave-3 {
+  animation: yt-chevron-wave-kf 0.52s ease-in-out infinite;
+  animation-delay: 0.26s;
 }
 
 /* Dark Theme Support for Next Toppers Course Portal (Griffin OS & Sudharshan Dark) */
 .dark .nt-web-bar,
 .old-ui-active .nt-web-bar {
-  background: rgba(15, 22, 35, 0.88);
-  border-color: #1E293B;
-  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.55);
+  background: #0f1623;
+  border-color: #1e293b;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.52);
 }
 
 .dark .nt-web-panel,
 .old-ui-active .nt-web-panel {
-  background: #0F1623;
-  border-color: #1E293B;
-  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.52);
+  background: #0f1623;
+  border-color: #1e293b;
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.48);
 }
 
 .dark .nt-web-card,
 .old-ui-active .nt-web-card {
-  background: #131B2B;
-  border-color: #1E293B;
-  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.48);
+  background: #131b2b;
+  border-color: #243247;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.45);
 }
 
 .dark .nt-web-input,
 .old-ui-active .nt-web-input {
-  background: #0B111C !important;
-  border-color: #1E293B !important;
-  color: #F8FAFC !important;
+  background: #0b111c;
+  border-color: #243247;
+  color: #f8fafc;
 }
 
 .dark .nt-web-input:focus,
 .old-ui-active .nt-web-input:focus {
-  background: #0F1623 !important;
-  border-color: #00A884 !important;
-  box-shadow: 0 0 0 3px rgba(0, 168, 132, 0.22);
+  background: #0f1623;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
+}
+
+.dark .nt-skeleton,
+.old-ui-active .nt-skeleton {
+  background: linear-gradient(90deg, #131b2b 25%, #1d293d 50%, #131b2b 75%);
+  background-size: 200% 100%;
+}
+
+.dark .nt-falling-leaf,
+.old-ui-active .nt-falling-leaf {
+  opacity: 0.38 !important;
 }
 
 @media (any-hover: hover) {
   .dark .nt-web-card:hover,
   .old-ui-active .nt-web-card:hover {
-    transform: translate3d(0, -2px, 0);
+    transform: translate3d(0, -1px, 0);
+    border-color: #10b981;
+    box-shadow: 0 8px 22px -10px rgba(16, 185, 129, 0.28);
   }
 }
 

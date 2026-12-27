@@ -382,12 +382,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [playInitialFolderPop, effectiveBatchView]);
 
   useEffect(() => {
-    if (effectiveBatchView !== 'abhay_26' && ntCourseTab === 'timetable') {
-      setNtCourseTab('content');
-    }
-  }, [effectiveBatchView, ntCourseTab]);
-
-  useEffect(() => {
     if (!pwKeyCodeRequired && isPwKeyModalOpen) {
       const target = pendingPwUnlockTarget;
       setIsPwKeyModalOpen(false);
@@ -670,16 +664,29 @@ export const HomePage: React.FC<HomePageProps> = ({
   const getNextToppersFolderStats = (subjectId: string) => {
     let lectures = 0;
     let docs = 0;
+    let tests = 0;
+    const folderSet = new Set<string>();
     for (const m of studyMaterials) {
       if (!doesMaterialBelongToSubject(m.subjectId, subjectId, customFolders)) continue;
       const primarySub = resolveMaterialPrimarySubFolderId(m);
-      if (primarySub === 'lecture') {
+      if (primarySub) {
+        folderSet.add(primarySub);
+      }
+      if (primarySub === 'lecture' || m.type === 'video') {
         lectures += 1;
+      } else if (primarySub === 'online_mcq' || primarySub === 'qna' || primarySub === 'test' || m.type === 'link') {
+        tests += 1;
       } else {
         docs += 1;
       }
     }
-    return { lectures, docs, total: lectures + docs };
+    return {
+      folders: folderSet.size,
+      lectures,
+      docs,
+      tests,
+      total: lectures + docs + tests
+    };
   };
 
   const proceedOpenBatch = (batch: BatchViewId) => {
@@ -1020,7 +1027,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   className={`px-3.5 py-1 rounded-full text-xs font-extrabold border ${
                     isSudharshanUi
                       ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                      : 'bg-[#ECFDF3] border-[#86EFAC] text-[#15803D] dark:bg-emerald-500/15 dark:border-emerald-400/35 dark:text-emerald-300'
+                      : 'bg-[#ECFDF3] border-[#86EFAC] text-[#048A58] dark:bg-emerald-500/15 dark:border-emerald-400/35 dark:text-emerald-300'
                   }`}
                 >
                   100% Free
@@ -1198,9 +1205,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             <motion.div
               key={`nt-portal-view-${effectiveBatchView}`}
               {...gpuViewMotion}
-              className="sapro-crisp-blur-in relative min-h-[78vh] text-[#0F172A] dark:text-slate-100"
+              className="sapro-crisp-blur-in relative min-h-[78vh] max-w-6xl mx-auto px-0.5 sm:px-2 text-[#0F172A] dark:text-slate-100"
             >
-              <div className="relative z-10 space-y-5 sm:space-y-6 pb-8">
+              <div className="relative z-10 space-y-4 sm:space-y-5 pb-10">
               {effectiveBatchView === 'next_toppers' ? (() => {
                 const enrolledNtCount = subBatchFolders.filter((sb) =>
                   enrolledNtBatches.includes(sb.id)
@@ -1218,46 +1225,49 @@ export const HomePage: React.FC<HomePageProps> = ({
                 return (
                 <>
                   {/* Sticky Next Toppers Portal Header Bar */}
-                  <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar rounded-2xl px-3 sm:px-4 py-2 flex flex-nowrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+                  <div className="sticky top-0 sm:top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar -mx-3 sm:mx-0 rounded-none sm:rounded-2xl border-x-0 border-t-0 sm:border px-4 sm:px-5 py-2.5 flex flex-nowrap items-center justify-between gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                       <button
                         type="button"
-                        onClick={handleBackOneBatchLevel}
-                        className="no-liquid inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-[#E6F7F3] dark:bg-slate-800/90 dark:hover:bg-emerald-500/15 border border-[#E2E8F0] hover:border-[#B3E6DA] dark:border-white/15 dark:hover:border-emerald-400/45 h-9 px-3 sm:px-3.5 text-xs font-semibold text-[#0F172A] dark:text-white active:scale-[0.97] transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                        onClick={handleResetToAllBatches}
+                        className="no-liquid flex items-center gap-2.5 min-w-0 cursor-pointer"
                       >
-                        <ArrowLeft className="w-3.5 h-3.5 text-[#00A884] dark:text-emerald-400" />
-                        <span>Back</span>
-                      </button>
-
-                      <div className="flex items-center gap-1.5 text-xs min-w-0 overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={handleResetToAllBatches}
-                          className="no-liquid hidden min-[370px]:inline text-[#64748B] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-white font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                          Batches
-                        </button>
-                        <ChevronRight className="hidden min-[370px]:inline w-3.5 h-3.5 text-[#94A3B8] dark:text-slate-500 shrink-0" />
-                        <span className="truncate font-extrabold text-[#0F172A] dark:text-white tracking-tight">
-                          Next <span className="text-[#00A884] dark:text-emerald-400">Toppers</span>
+                        <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-[12px] sm:rounded-xl overflow-hidden border border-[#D4EFE0] dark:border-white/15 bg-slate-900 shrink-0 shadow-xs">
+                          <img
+                            src="/a_polished_high_contrast_futuristic_neon_gaming.png"
+                            alt="StudyAlpha Pro"
+                            loading="eager"
+                            onError={(e) => {
+                              const target = e.currentTarget;
+                              if (target.dataset.fallbackApplied === '1') return;
+                              target.dataset.fallbackApplied = '1';
+                              target.src = '/pwa-192x192.png';
+                            }}
+                            className="w-full h-full object-cover"
+                          />
                         </span>
-                      </div>
+                        <span className="text-[17px] sm:text-base font-extrabold text-[#0F172A] dark:text-white truncate tracking-tight">
+                          StudyAlpha <span className="text-[#059669] dark:text-emerald-400">Pro</span>
+                        </span>
+                      </button>
                     </div>
 
-                    <span className="text-[11px] sm:text-xs font-semibold text-[#64748B] dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0 pr-1">
-                      {visibleNtBatches.length} {visibleNtBatches.length === 1 ? 'Course' : 'Courses'}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={handleBackOneBatchLevel}
+                      className="no-liquid inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-[#E9FBF1] dark:bg-slate-800 dark:hover:bg-emerald-500/20 border border-[#BFEAD2] hover:border-[#10B981] dark:border-white/15 h-9 px-3.5 sm:px-4 text-[13px] font-semibold sm:font-bold text-[#059669] sm:text-[#0F172A] dark:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[0_2px_8px_-3px_rgba(16,185,129,0.22)] sm:shadow-sm"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 text-[#059669] dark:text-emerald-400 shrink-0" />
+                      <span>All Batches</span>
+                    </button>
                   </div>
 
                   {/* Crisp Official Course Header + Search + Tabs */}
-                  <div className="nt-web-panel rounded-[22px] p-5 sm:p-6 space-y-5">
-                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-                      <div className="space-y-1.5 min-w-0">
-                        <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#00A884] dark:text-emerald-400">
-                          Class 10th · Board Preparation
-                        </p>
-                        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white text-balance">
-                          Next <span className="text-[#00A884] dark:text-emerald-400">Toppers</span>
+                  <div className="nt-web-panel rounded-[20px] sm:rounded-[22px] p-4 sm:p-6 space-y-3.5 sm:space-y-5">
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-3.5 sm:gap-4">
+                      <div className="space-y-1 min-w-0">
+                        <h2 className="text-[22px] sm:text-3xl font-extrabold sm:font-bold tracking-tight text-[#0F172A] dark:text-white text-balance">
+                          Next <span className="text-[#059669] dark:text-emerald-400">Toppers</span>
                         </h2>
                         <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400 max-w-xl leading-relaxed">
                           Organized lectures, crisp notes, DPPs, and timetables in one clean learning space.
@@ -1297,7 +1307,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         }}
                         className={`no-liquid inline-flex items-center justify-center gap-2 rounded-lg h-9 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           ntBatchTab === 'all'
-                            ? 'bg-[#00A884] text-white shadow-[0_6px_16px_-6px_rgba(0,168,132,0.55)]'
+                            ? 'bg-[#059669] text-white shadow-[0_6px_16px_-6px_rgba(5,166,107,0.55)]'
                             : 'text-[#64748B] hover:text-[#0F172A] hover:bg-white dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.08]'
                         }`}
                       >
@@ -1316,7 +1326,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         }}
                         className={`no-liquid inline-flex items-center justify-center gap-2 rounded-lg h-9 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           ntBatchTab === 'my'
-                            ? 'bg-[#00A884] text-white shadow-[0_6px_16px_-6px_rgba(0,168,132,0.55)]'
+                            ? 'bg-[#059669] text-white shadow-[0_6px_16px_-6px_rgba(5,166,107,0.55)]'
                             : 'text-[#64748B] hover:text-[#0F172A] hover:bg-white dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.08]'
                         }`}
                       >
@@ -1354,7 +1364,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             setSearchQuery('');
                           }
                         }}
-                        className="no-liquid inline-flex items-center justify-center rounded-xl bg-[#00A884] hover:bg-[#008F70] h-10 px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer transition-colors shadow-[0_8px_18px_-8px_rgba(0,168,132,0.5)]"
+                        className="no-liquid inline-flex items-center justify-center rounded-xl bg-[#059669] hover:bg-[#047857] h-10 px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer transition-colors shadow-[0_8px_18px_-8px_rgba(5,166,107,0.5)]"
                       >
                         {ntBatchTab === 'my' && !searchQuery.trim()
                           ? 'Explore All Courses'
@@ -1389,7 +1399,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                             {/* Clean Course Title & Actions */}
                             <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
-                              <h3 className="text-base sm:text-[17px] font-bold tracking-tight text-[#0F172A] dark:text-white group-hover:text-[#00A884] dark:group-hover:text-emerald-300 transition-colors leading-snug">
+                              <h3 className="text-base sm:text-[17px] font-bold tracking-tight text-[#0F172A] dark:text-white group-hover:text-[#059669] dark:group-hover:text-emerald-300 transition-colors leading-snug">
                                 {sb.title}
                               </h3>
 
@@ -1400,7 +1410,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                     e.stopPropagation();
                                     handleOpenBatch(sb.id);
                                   }}
-                                  className="no-liquid sm:flex-1 rounded-xl h-10 px-4 text-xs sm:text-sm font-semibold text-white bg-[#00A884] hover:bg-[#008F70] active:scale-[0.98] flex items-center justify-center cursor-pointer transition-all whitespace-nowrap shadow-[0_8px_18px_-10px_rgba(0,168,132,0.55)]"
+                                  className="no-liquid sm:flex-1 rounded-xl h-10 px-4 text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-[#047857] active:scale-[0.98] flex items-center justify-center cursor-pointer transition-all whitespace-nowrap shadow-[0_8px_18px_-10px_rgba(5,166,107,0.55)]"
                                 >
                                   <span>Begin Learning</span>
                                 </button>
@@ -1413,7 +1423,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                   }}
                                   className={`no-liquid sm:shrink-0 rounded-xl h-10 px-4 text-xs sm:text-sm font-semibold border active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                                     isEnrolled
-                                      ? 'bg-[#E6F7F3] border-[#B3E6DA] text-[#008F70] hover:bg-[#D5F2EB] dark:bg-emerald-500/15 dark:border-emerald-500/35 dark:text-emerald-300 dark:hover:bg-emerald-500/25'
+                                      ? 'bg-[#DCFCE7] border-[#34D399] text-[#047857] hover:bg-[#D5F2EB] dark:bg-emerald-500/15 dark:border-emerald-500/35 dark:text-emerald-300 dark:hover:bg-emerald-500/25'
                                       : 'bg-white hover:bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] dark:bg-white/[0.06] dark:hover:bg-white/[0.12] dark:border-white/15 dark:text-slate-200'
                                   }`}
                                 >
@@ -1450,35 +1460,39 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 const ntContentSlot = (
                   <>
-                    {/* Crisp Subject Search Bar */}
-                    <div className="relative">
-                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#64748B] dark:text-slate-400 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search subjects..."
-                        className="nt-web-input w-full h-11 rounded-xl pl-10 pr-9 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-white placeholder:text-[#94A3B8] dark:placeholder:text-slate-500 focus:outline-none transition-all"
-                      />
-                      {searchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setSearchQuery('')}
-                          aria-label="Clear search"
-                          className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-white cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
+                    {/* Optional Subject Search Bar (clean & compact) */}
+                    {batchSubjectList.length > 4 && (
+                      <div className="relative">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B7280] dark:text-slate-400 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search subjects..."
+                          className="nt-web-input w-full h-10 rounded-xl pl-10 pr-9 text-xs sm:text-sm font-medium text-[#111827] dark:text-white placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none transition-all"
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            aria-label="Clear search"
+                            className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827] dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    )}
 
-                    {/* Crisp Next Toppers Subject Folder List */}
+                    {/* Single-Column Full-Width Subject Rows */}
                     {filteredNtSubjects.length === 0 ? (
                       <div className="nt-web-panel rounded-2xl p-8 text-center">
-                        <p className="text-sm font-medium text-[#64748B] dark:text-slate-400">No subjects found</p>
+                        <p className="text-sm font-medium text-[#6B7280] dark:text-slate-400">
+                          No subjects found
+                        </p>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div className="space-y-2.5 sm:space-y-3">
                         {filteredNtSubjects.map((s, idx) => {
                           const stats = getNextToppersFolderStats(s.id);
                           const customOverrideDp = folderDpOverrides[s.id];
@@ -1486,14 +1500,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           const dpImage =
                             customOverrideDp || officialNtDp || s.avatarUrl || EXTRA_BATCH_DPS.aarambh;
 
-                          const countParts = [
-                            stats.lectures > 0
-                              ? `${stats.lectures} ${stats.lectures === 1 ? 'Video' : 'Videos'}`
-                              : null,
-                            stats.docs > 0
-                              ? `${stats.docs} ${stats.docs === 1 ? 'PDF' : 'PDFs'}`
-                              : null
-                          ].filter(Boolean);
+                          const statsSummary = `Folders: ${stats.folders}, PDFs: ${stats.docs}, Videos: ${stats.lectures}, Tests: ${stats.tests}`;
 
                           return (
                             <motion.div
@@ -1501,32 +1508,30 @@ export const HomePage: React.FC<HomePageProps> = ({
                               {...getFolderPopMotion(idx)}
                               data-cursor-target="card"
                               onClick={() => handleSelectSubject(s.id)}
-                              className="nt-web-card group rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 sm:gap-4 cursor-pointer"
+                              className="nt-web-card group w-full rounded-[18px] sm:rounded-2xl px-3 py-2.5 sm:p-3.5 flex items-center gap-3 sm:gap-4 cursor-pointer"
                             >
-                              <div className="relative w-[116px] sm:w-[138px] aspect-[16/9] overflow-hidden rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-[#F1F5F9] dark:bg-slate-900 shrink-0">
+                              <div className="relative w-[72px] h-[46px] sm:w-[114px] sm:h-auto sm:aspect-[3/2] overflow-hidden rounded-[12px] sm:rounded-xl border border-[#DCEEE4] dark:border-white/15 bg-[#0F172A] shrink-0 shadow-xs">
                                 <ProgressiveFolderImage
                                   src={dpImage}
                                   fallbackSrc={EXTRA_BATCH_DPS.aarambh}
                                   alt={s.title}
                                   priority="high"
                                   wrapperClassName="absolute inset-0 w-full h-full overflow-hidden"
-                                  className="w-full h-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+                                  className="w-full h-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.04]"
                                 />
                               </div>
 
-                              <div className="min-w-0 flex-1 space-y-1">
-                                <h4 className="text-sm sm:text-[15px] font-bold text-[#0F172A] dark:text-white group-hover:text-[#00A884] dark:group-hover:text-emerald-300 transition-colors leading-snug break-words">
+                              <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
+                                <h4 className="text-[14.5px] sm:text-[16px] font-bold text-[#0F172A] dark:text-white group-hover:text-[#059669] dark:group-hover:text-emerald-300 transition-colors leading-snug line-clamp-2 sm:truncate">
                                   {s.title}
                                 </h4>
-                                {countParts.length > 0 && (
-                                  <p className="text-xs font-medium text-[#64748B] dark:text-slate-400 tabular-nums truncate">
-                                    {countParts.join(' · ')}
-                                  </p>
-                                )}
+                                <p className="text-[12px] sm:text-[12.5px] font-normal sm:font-medium text-[#64748B] dark:text-slate-400 leading-snug tabular-nums line-clamp-2 sm:truncate">
+                                  {statsSummary}
+                                </p>
                               </div>
 
-                              <span className="w-8 h-8 rounded-full bg-[#E6F7F3] dark:bg-emerald-500/15 border border-[#B3E6DA] dark:border-emerald-500/30 text-[#00A884] dark:text-emerald-400 group-hover:bg-[#00A884] group-hover:border-[#00A884] group-hover:text-white flex items-center justify-center shrink-0 transition-all group-hover:translate-x-0.5">
-                                <ChevronRight className="w-4 h-4" />
+                              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] sm:rounded-xl bg-white dark:bg-[#131F30] border border-[#D4EFE0] dark:border-slate-700 text-[#059669] sm:text-[#10B981] dark:text-emerald-300 group-hover:bg-[#EAF8F0] dark:group-hover:bg-[#064E3B] group-hover:border-[#A7F3D0] dark:group-hover:border-[#34D399]/60 flex items-center justify-center shrink-0 transition-all group-hover:translate-x-0.5 shadow-[0_1px_4px_rgba(16,185,129,0.10)]">
+                                <ChevronRight className="w-4 h-4 stroke-[2.2]" />
                               </span>
                             </motion.div>
                           );
@@ -1536,38 +1541,68 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </>
                 );
 
+                const courseFullTitle =
+                  effectiveBatchView === 'aarambh'
+                    ? '10TH Aarambh Batch 2.0'
+                    : '10TH Abhay Batch 2027 (Without Brahmastra)';
+
                 return (
                 <>
-                  {/* Crisp Sticky Course Header Bar */}
-                  <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar rounded-2xl px-3 sm:px-4 py-2.5 flex flex-nowrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  {/* Minimal Sticky Top Header */}
+                  <div className="sticky top-0 sm:top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar -mx-3 sm:mx-0 rounded-none sm:rounded-2xl border-x-0 border-t-0 sm:border px-4 sm:px-5 py-2.5 flex flex-nowrap items-center justify-between gap-2 sm:gap-3">
+                    <button
+                      type="button"
+                      onClick={handleResetToAllBatches}
+                      className="no-liquid flex items-center gap-2.5 sm:gap-3 min-w-0 cursor-pointer"
+                    >
+                      <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-[12px] sm:rounded-xl overflow-hidden border border-[#D4EFE0] dark:border-white/15 bg-slate-900 shrink-0 shadow-xs">
+                        <img
+                          src="/a_polished_high_contrast_futuristic_neon_gaming.png"
+                          alt="StudyAlpha Pro"
+                          loading="eager"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (target.dataset.fallbackApplied === '1') return;
+                            target.dataset.fallbackApplied = '1';
+                            target.src = '/pwa-192x192.png';
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      </span>
+                      <span className="text-[17px] sm:text-base font-extrabold text-[#0F172A] dark:text-white truncate tracking-tight">
+                        StudyAlpha <span className="text-[#059669] dark:text-emerald-400">Pro</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleBackOneBatchLevel}
+                      className="no-liquid inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-[#E9FBF1] dark:bg-slate-800 dark:hover:bg-emerald-500/20 border border-[#BFEAD2] hover:border-[#10B981] dark:border-white/15 h-9 px-3.5 sm:px-4 text-[13px] font-semibold sm:font-bold text-[#059669] sm:text-[#0F172A] dark:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[0_2px_8px_-3px_rgba(16,185,129,0.22)] sm:shadow-sm"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 text-[#059669] dark:text-emerald-400 shrink-0" />
+                      <span>All Batches</span>
+                    </button>
+                  </div>
+
+                  {/* Crisp White Course Header Box Card */}
+                  <div className="nt-web-panel rounded-[22px] sm:rounded-2xl px-4 py-4 sm:px-6 sm:py-5 space-y-2.5 sm:space-y-1.5">
+                    <div className="inline-flex items-center gap-1.5 rounded-full sm:rounded-none bg-[#EEFBF3] sm:bg-transparent border border-[#C6EBD6] sm:border-0 px-3 py-1 sm:px-0 sm:py-0 text-[12px] sm:text-[13px] font-medium sm:font-semibold text-[#475569] sm:text-[#64748B] dark:text-slate-400">
                       <button
                         type="button"
                         onClick={handleBackOneBatchLevel}
-                        className="no-liquid inline-flex items-center justify-center rounded-xl bg-white hover:bg-[#E6F7F3] dark:bg-slate-800/90 dark:hover:bg-emerald-500/15 border border-[#E2E8F0] hover:border-[#B3E6DA] dark:border-white/15 dark:hover:border-emerald-400/45 h-9 w-9 text-[#00A884] dark:text-emerald-400 active:scale-[0.97] transition-all cursor-pointer shrink-0"
-                        aria-label="Back"
+                        className="no-liquid hover:text-[#059669] dark:hover:text-emerald-400 transition-colors cursor-pointer"
                       >
-                        <ArrowLeft className="w-4 h-4" />
+                        View Course
                       </button>
-
-                      <h1 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-white truncate">
-                        {effectiveBatchView === 'aarambh'
-                          ? '10TH Aarambh Batch 2.0'
-                          : '10TH Abhay Batch 2027 (Without Brahmastra)'}
-                      </h1>
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                      <span className="font-semibold sm:font-bold text-[#059669] sm:text-[#0F172A] dark:text-slate-200">Details</span>
                     </div>
-
-                    <span className="hidden sm:inline text-xs font-medium text-[#64748B] dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0 pr-1">
-                      {[
-                        totalBatchLectures > 0 ? `${totalBatchLectures} Videos` : null,
-                        totalBatchDocs > 0 ? `${totalBatchDocs} PDFs` : null
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
+                    <h1 className="text-[21px] sm:text-[26px] font-extrabold text-[#0F172A] dark:text-white tracking-[-0.02em] sm:tracking-tight leading-[1.22] sm:leading-snug text-balance">
+                      {courseFullTitle}
+                    </h1>
                   </div>
 
-                  {/* Official Portal Course Tabs */}
+                  {/* Boxed Sliding 4-Tab Bar (Overview · Time Table · Content · Live) */}
                   <NextToppersBatchCourseTabs
                     batchId={effectiveBatchView}
                     batchTitle={activeParentBatchMeta?.title || 'Batch'}
@@ -1575,20 +1610,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                     subjects={batchSubjectList}
                     totalLectures={totalBatchLectures}
                     totalDocs={totalBatchDocs}
-                    activeTab={
-                      effectiveBatchView !== 'abhay_26' && ntCourseTab === 'timetable'
-                        ? 'content'
-                        : ntCourseTab
-                    }
+                    activeTab={ntCourseTab}
                     onTabChange={(nextTab) => {
-                      if (effectiveBatchView !== 'abhay_26' && nextTab === 'timetable') {
-                        setNtCourseTab('content');
-                        return;
-                      }
                       setNtCourseTab(nextTab);
                       playSound('click', soundEnabled);
                     }}
                     onSelectSubject={handleSelectSubject}
+                    liveMaterials={[]}
                     contentSlot={ntContentSlot}
                   />
                 </>

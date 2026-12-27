@@ -40,11 +40,13 @@ import {
   X,
   Image as ImageIcon,
   UploadCloud,
-  Lock
+  Lock,
+  Folder
 } from 'lucide-react';
 import { DeviceAccessKeyModal } from '../components/DeviceAccessKeyModal';
 import { AdminPinModal } from '../components/AdminPinModal';
 import { ExclusiveVideoUploadModal } from '../components/ExclusiveVideoUploadModal';
+import { LectureThumbnailModal } from '../components/LectureThumbnailModal';
 import { isDeviceVerified } from '../utils/deviceKeyVerification';
 import {
   isOnlineMcqUnlocked,
@@ -126,6 +128,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
     selectedSubFolderId,
     setSelectedSubFolderId,
     setActivePreviewMaterial,
+    updateStudyMaterial,
     deleteStudyMaterial,
     isAdmin,
     saProKeyCodeRequired,
@@ -151,6 +154,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
   const [onlineMcqUnlocked, setOnlineMcqUnlocked] = useState<boolean>(() => isOnlineMcqUnlocked());
   const [isOnlineMcqPinModalOpen, setIsOnlineMcqPinModalOpen] = useState<boolean>(false);
   const [pendingOnlineMcqOpen, setPendingOnlineMcqOpen] = useState<boolean>(false);
+  const [editingThumbMaterial, setEditingThumbMaterial] = useState<StudyMaterial | null>(null);
 
   useEffect(() => {
     setSelectedCourseTrackId(null);
@@ -598,54 +602,108 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
       (AARAMBH_BATCH_SUBJECT_IDS.has(safeSubjectId.toLowerCase()) ||
         safeSubjectId.toLowerCase().startsWith('abhay_')));
 
-  const countSubFolderItems = (sfId: string) =>
-    trackScopedMaterials.filter((m) => resolveMaterialPrimarySubFolderId(m) === sfId).length;
+  const getSubFolderStats = (sfId: string) => {
+    let videos = 0;
+    let pdfs = 0;
+    let tests = 0;
+    for (const m of trackScopedMaterials) {
+      if (resolveMaterialPrimarySubFolderId(m) !== sfId) continue;
+      if (sfId === 'lecture' || m.type === 'video') {
+        videos += 1;
+      } else if (sfId === 'online_mcq' || sfId === 'qna' || m.type === 'link') {
+        tests += 1;
+      } else {
+        pdfs += 1;
+      }
+    }
+    return { videos, pdfs, tests, total: videos + pdfs + tests };
+  };
 
   if (isNextToppersTheme) {
     return (
       <div
         key={selectedSubjectId}
-        className="relative min-h-[78vh] max-w-7xl mx-auto select-none text-[#0F172A] dark:text-[#F2F4F8]"
+        className="relative min-h-[78vh] max-w-6xl mx-auto px-0.5 sm:px-2 select-none text-[#0F172A] dark:text-[#F2F4F8]"
       >
-        <div className="relative z-10 space-y-4 sm:space-y-6 pb-8">
-        {/* Crisp Next Toppers Sticky Navigation Bar */}
-        <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar rounded-2xl px-3 sm:px-4 py-2 flex flex-nowrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto min-w-0 flex-1 pr-1 scrollbar-none whitespace-nowrap">
-            <button
-              type="button"
-              onClick={handleBackNavigation}
-              className="no-liquid inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#131A29] hover:bg-[#E6F7F3] dark:hover:bg-[#00A884]/15 border border-[#E2E8F0] dark:border-slate-700/80 hover:border-[#B3E6DA] dark:hover:border-[#00A884]/55 h-9 px-3 sm:px-3.5 text-xs font-semibold text-[#0F172A] dark:text-slate-100 active:scale-[0.97] transition-all cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#00A884]" />
-              <span>Back</span>
-            </button>
+        <div className="relative z-10 space-y-4 sm:space-y-5 pb-10">
+        {/* Minimal Sticky Top Header */}
+        <div className="sticky top-0 sm:top-[max(0.5rem,env(safe-area-inset-top))] z-40 nt-web-bar -mx-3 sm:mx-0 rounded-none sm:rounded-2xl border-x-0 border-t-0 sm:border px-4 sm:px-5 py-2.5 flex flex-nowrap items-center justify-between gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={onResetToBatches || onBack}
+            className="no-liquid flex items-center gap-2.5 sm:gap-3 min-w-0 cursor-pointer"
+          >
+            <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-[12px] sm:rounded-xl overflow-hidden border border-[#D4EFE0] dark:border-white/15 bg-slate-900 shrink-0 shadow-xs">
+              <img
+                src="/a_polished_high_contrast_futuristic_neon_gaming.png"
+                alt="StudyAlpha Pro"
+                loading="eager"
+                onError={(e) => {
+                  const target = e.currentTarget;
+                  if (target.dataset.fallbackApplied === '1') return;
+                  target.dataset.fallbackApplied = '1';
+                  target.src = '/pwa-192x192.png';
+                }}
+                className="w-full h-full object-cover"
+              />
+            </span>
+            <span className="text-[17px] sm:text-base font-extrabold text-[#0F172A] dark:text-white truncate tracking-tight">
+              StudyAlpha <span className="text-[#059669] dark:text-emerald-400">Pro</span>
+            </span>
+          </button>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('pop', soundEnabled);
+                  triggerHaptic('light', hapticsEnabled);
+                  setIsUploadModalOpen(true);
+                }}
+                className="no-liquid inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full h-9 px-3 sm:px-4 text-[12px] sm:text-[13px] font-bold text-white bg-gradient-to-r from-[#10B981] to-[#059669] hover:from-[#059669] hover:to-[#047857] cursor-pointer transition-all whitespace-nowrap shadow-[0_4px_12px_-4px_rgba(5,150,105,0.55)]"
+              >
+                <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Add</span>
+                <span className="hidden sm:inline">Add Material</span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={onResetToBatches || onBack}
-              className="no-liquid hidden sm:inline font-medium text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+              className="no-liquid inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-[#E9FBF1] dark:bg-slate-800 dark:hover:bg-emerald-500/20 border border-[#BFEAD2] hover:border-[#10B981] dark:border-white/15 h-9 px-3.5 sm:px-4 text-[13px] font-semibold sm:font-bold text-[#059669] sm:text-[#0F172A] dark:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[0_2px_8px_-3px_rgba(16,185,129,0.22)] sm:shadow-sm"
             >
-              Batches
+              <ArrowLeft className="w-3.5 h-3.5 text-[#059669] dark:text-emerald-400 shrink-0" />
+              <span>All Batches</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Crisp Boxed Green Back Pill & Content Breadcrumb Toolbar */}
+        <div className="nt-web-panel rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center gap-3 flex-wrap">
+          <button
+            type="button"
+            onClick={handleBackNavigation}
+            className="no-liquid inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#10B981] to-[#059669] hover:from-[#059669] hover:to-[#047857] text-white h-9 px-4.5 text-xs sm:text-sm font-bold active:scale-[0.98] transition-all cursor-pointer shrink-0 whitespace-nowrap shadow-[0_4px_14px_-4px_rgba(5,150,105,0.6)]"
+          >
+            <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+            <span>Back</span>
+          </button>
+
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-1.5 text-xs sm:text-[13.5px] min-w-0 overflow-x-auto scrollbar-none whitespace-nowrap"
+          >
+            <button
+              type="button"
+              onClick={onBack}
+              className="no-liquid font-semibold text-[#64748B] dark:text-slate-400 hover:text-[#059669] dark:hover:text-emerald-400 cursor-pointer transition-colors shrink-0"
+            >
+              Content
             </button>
 
-            {activeBatchTitle && activeBatchTitle !== subject.title && (
-              <>
-                <ChevronRight className="hidden sm:inline w-3.5 h-3.5 shrink-0 text-[#94A3B8] dark:text-slate-500" />
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="no-liquid hidden min-[420px]:inline font-medium text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white shrink-0 cursor-pointer transition-colors truncate max-w-[140px] sm:max-w-none"
-                >
-                  {activeBatchId === 'aarambh'
-                    ? 'Aarambh 2.0'
-                    : activeBatchId === 'abhay_26'
-                    ? '10TH Abhay Batch 2027'
-                    : activeBatchTitle}
-                </button>
-              </>
-            )}
-
-            <ChevronRight className="hidden min-[420px]:inline w-3.5 h-3.5 shrink-0 text-[#94A3B8] dark:text-slate-500" />
+            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#94A3B8] dark:text-slate-500" />
 
             <button
               type="button"
@@ -653,10 +711,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 setSelectedCourseTrackId(null);
                 setSelectedSubFolderId(null);
               }}
-              className={`no-liquid text-xs truncate shrink-0 cursor-pointer transition-colors ${
+              className={`no-liquid truncate shrink-0 cursor-pointer transition-colors ${
                 selectedSubFolderId || activeCourseTrack
-                  ? 'font-medium text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
-                  : 'font-bold text-[#0F172A] dark:text-white'
+                  ? 'font-semibold text-[#64748B] dark:text-slate-400 hover:text-[#059669] dark:hover:text-emerald-400'
+                  : 'font-extrabold text-[#0F172A] dark:text-white'
               }`}
             >
               {subject.title}
@@ -668,10 +726,10 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedSubFolderId(null)}
-                  className={`no-liquid text-xs truncate shrink-0 cursor-pointer transition-colors ${
+                  className={`no-liquid truncate shrink-0 cursor-pointer transition-colors ${
                     selectedSubFolderId
-                      ? 'font-medium text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
-                      : 'font-bold text-[#0F172A] dark:text-white'
+                      ? 'font-semibold text-[#64748B] dark:text-slate-400 hover:text-[#059669] dark:hover:text-emerald-400'
+                      : 'font-extrabold text-[#0F172A] dark:text-white'
                   }`}
                 >
                   {activeCourseTrack.title}
@@ -682,48 +740,14 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             {selectedSubFolderId && (
               <>
                 <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#94A3B8] dark:text-slate-500" />
-                <span className="text-xs font-bold text-[#00A884] shrink-0">
+                <span className="font-extrabold text-[#065F46] dark:text-emerald-300 shrink-0">
                   {selectedSubFolderId === 'photos'
                     ? 'Photos'
                     : subFolders.find((s) => s.id === selectedSubFolderId)?.title || selectedSubFolderId}
                 </span>
               </>
             )}
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  playSound('pop', soundEnabled);
-                  triggerHaptic('light', hapticsEnabled);
-                  setIsUploadModalOpen(true);
-                }}
-                className="no-liquid inline-flex items-center justify-center gap-1.5 rounded-xl h-9 px-3 sm:px-4 text-xs font-bold text-white bg-[#00A884] hover:bg-[#008F70] cursor-pointer transition-colors whitespace-nowrap shadow-sm"
-              >
-                <UploadCloud className="w-3.5 h-3.5 shrink-0" />
-                <span className="sm:hidden">Add</span>
-                <span className="hidden sm:inline">Add Material</span>
-              </button>
-            )}
-
-            {selectedSubFolderId ? (
-              <button
-                type="button"
-                onClick={() => setSelectedSubFolderId(null)}
-                className="no-liquid inline-flex items-center justify-center rounded-xl h-9 px-3 sm:px-3.5 text-xs font-semibold bg-white dark:bg-[#131A29] hover:bg-[#E6F7F3] dark:hover:bg-[#00A884]/15 border border-[#E2E8F0] dark:border-slate-700/80 hover:border-[#B3E6DA] dark:hover:border-[#00A884]/55 text-[#475569] dark:text-slate-300 cursor-pointer transition-colors whitespace-nowrap"
-              >
-                Folders
-              </button>
-            ) : (
-              <span className="text-[11px] sm:text-xs font-semibold text-[#64748B] dark:text-slate-400 tabular-nums whitespace-nowrap pr-1">
-                {hasCourseTrackLevel && !selectedCourseTrackId
-                  ? `${courseTrackOptions.length} Courses`
-                  : `${currentSubFolders.length} Folders`}
-              </span>
-            )}
-          </div>
+          </nav>
         </div>
 
         {/* Course Tracks, Subfolders, or Materials */}
@@ -733,82 +757,46 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.14, ease: FAST_EASE }}
-            className="sapro-crisp-blur-in space-y-4 sm:space-y-5"
+            className="sapro-crisp-blur-in space-y-3"
           >
-            <div className="nt-web-panel rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                {(NEXT_TOPPERS_SUBJECT_DPS[safeSubjectId.toLowerCase()] || subject.avatarUrl) && (
-                  <div className="w-16 h-10 sm:w-[88px] sm:h-[52px] shrink-0 rounded-xl border border-[#E2E8F0] dark:border-slate-700/80 overflow-hidden bg-[#F1F5F9] dark:bg-slate-800">
-                    <ProgressiveFolderImage
-                      src={NEXT_TOPPERS_SUBJECT_DPS[safeSubjectId.toLowerCase()] || subject.avatarUrl || '/aarambh-2-batch-hd.jpg'}
-                      alt={subject.title}
-                      priority="high"
-                      className="w-full h-full object-cover"
-                    />
+            {courseTrackOptions.map((track, idx) => {
+              const stats = getCourseTrackStats(track.id);
+              const countParts = [
+                stats.lectures > 0 ? `Videos: ${stats.lectures}` : null,
+                stats.docs > 0 ? `PDFs: ${stats.docs}` : null
+              ].filter(Boolean);
+
+              return (
+                <motion.div
+                  key={track.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.12, delay: Math.min(idx, 6) * 0.025, ease: FAST_EASE }}
+                  onClick={() => handleSelectCourseTrack(track.id)}
+                  className="nt-web-card group w-full rounded-[18px] sm:rounded-2xl px-3 py-2.5 sm:p-4 flex items-center gap-3 sm:gap-4 cursor-pointer"
+                >
+                  <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-xl bg-[#EAF8F0] dark:bg-emerald-500/15 flex items-center justify-center shrink-0">
+                    <svg viewBox="0 0 36 32" className="w-7 h-6 sm:w-9 sm:h-8 block" aria-hidden="true">
+                      <path d="M2 6C2 3.79 3.79 2 6 2H13.2C14.26 2 15.28 2.42 16.03 3.17L18.2 5.34C18.67 5.81 19.31 6.08 19.98 6.08H30C32.21 6.08 34 7.87 34 10.08V12H2V6Z" fill="#E8BE42" />
+                      <rect x="2" y="8" width="32" height="22" rx="3.5" fill="#F5D55C" />
+                    </svg>
                   </div>
-                )}
-                <div className="min-w-0">
-                  <h2 className="text-base sm:text-lg font-bold tracking-tight text-[#0F172A] dark:text-white truncate">
-                    {subject.title}
-                  </h2>
-                  <p className="text-xs font-medium text-[#64748B] dark:text-slate-400 truncate">
-                    Choose {courseTrackOptions.map((t) => t.title).join(' or ')}
-                  </p>
-                </div>
-              </div>
-              {subjectMaterials.length > 0 && (
-                <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400 shrink-0 tabular-nums whitespace-nowrap">
-                  {subjectMaterials.length} {subjectMaterials.length === 1 ? 'Item' : 'Items'}
-                </span>
-              )}
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {courseTrackOptions.map((track, idx) => {
-                const stats = getCourseTrackStats(track.id);
-                const ntBanner =
-                  NEXT_TOPPERS_SUBJECT_DPS[safeSubjectId.toLowerCase()] ||
-                  subject.avatarUrl ||
-                  '/aarambh-2-batch-hd.jpg';
-                const countParts = [
-                  stats.lectures > 0 ? `${stats.lectures} ${stats.lectures === 1 ? 'Video' : 'Videos'}` : null,
-                  stats.docs > 0 ? `${stats.docs} ${stats.docs === 1 ? 'PDF' : 'PDFs'}` : null
-                ].filter(Boolean);
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <h4 className="text-[14.5px] sm:text-[16.5px] font-bold text-[#111827] dark:text-white group-hover:text-[#059669] dark:group-hover:text-emerald-300 transition-colors leading-snug line-clamp-2 sm:truncate tracking-[-0.01em]">
+                      {track.title}
+                    </h4>
+                    <p className="text-[12px] sm:text-[12.5px] font-normal sm:font-medium text-[#6B7280] dark:text-slate-400 tabular-nums line-clamp-2 sm:truncate">
+                      {countParts.length > 0 ? countParts.join(', ') : track.subtitle}
+                    </p>
+                  </div>
 
-                return (
-                  <motion.div
-                    key={track.id}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.12, delay: Math.min(idx, 6) * 0.025, ease: FAST_EASE }}
-                    onClick={() => handleSelectCourseTrack(track.id)}
-                    className="nt-web-card group rounded-2xl p-3 sm:p-3.5 flex items-center gap-3.5 cursor-pointer"
-                  >
-                    <div className="relative w-[108px] sm:w-[128px] aspect-[16/9] overflow-hidden rounded-xl border border-[#E2E8F0] dark:border-slate-700/80 bg-[#F1F5F9] dark:bg-slate-800 shrink-0">
-                      <ProgressiveFolderImage
-                        src={ntBanner}
-                        alt={track.title}
-                        priority="high"
-                        className="w-full h-full object-cover object-center"
-                      />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <h4 className="text-sm sm:text-[15px] font-bold text-[#0F172A] dark:text-white group-hover:text-[#00A884] transition-colors leading-snug break-words">
-                        {track.title}
-                      </h4>
-                      <p className="text-xs font-medium text-[#64748B] dark:text-slate-400 tabular-nums mt-0.5 truncate">
-                        {countParts.length > 0 ? countParts.join(' · ') : track.subtitle}
-                      </p>
-                    </div>
-
-                    <span className="w-8 h-8 rounded-full bg-[#E6F7F3] dark:bg-[#00A884]/15 border border-[#B3E6DA] dark:border-[#00A884]/35 text-[#00A884] group-hover:bg-[#00A884] group-hover:border-[#00A884] group-hover:text-white flex items-center justify-center shrink-0 transition-all group-hover:translate-x-0.5">
-                      <ChevronRight className="w-4 h-4" />
-                    </span>
-                  </motion.div>
-                );
-              })}
-            </div>
+                  <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] sm:rounded-xl bg-white dark:bg-[#131F30] border border-[#D4EFE0] dark:border-slate-700 text-[#059669] sm:text-[#10B981] dark:text-emerald-300 group-hover:bg-[#EAF8F0] dark:group-hover:bg-[#064E3B] group-hover:border-[#A7F3D0] dark:group-hover:border-[#34D399]/60 flex items-center justify-center shrink-0 transition-all group-hover:translate-x-0.5 shadow-[0_1px_4px_rgba(16,185,129,0.10)]">
+                    <ChevronRight className="w-4 h-4 stroke-[2.2]" />
+                  </span>
+                </motion.div>
+              );
+            })}
           </motion.div>
         ) : !selectedSubFolderId ? (
           <motion.div
@@ -816,89 +804,58 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.14, ease: FAST_EASE }}
-            className="sapro-crisp-blur-in space-y-4 sm:space-y-5"
+            className="sapro-crisp-blur-in space-y-3"
           >
-            {/* Crisp Subject Title Header */}
-            <div className="nt-web-panel rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                {(NEXT_TOPPERS_SUBJECT_DPS[safeSubjectId.toLowerCase()] || subject.avatarUrl) && (
-                  <div className="w-16 h-10 sm:w-[88px] sm:h-[52px] shrink-0 rounded-xl border border-[#E2E8F0] dark:border-slate-700/80 overflow-hidden bg-[#F1F5F9] dark:bg-slate-800">
-                    <ProgressiveFolderImage
-                      src={NEXT_TOPPERS_SUBJECT_DPS[safeSubjectId.toLowerCase()] || subject.avatarUrl || '/aarambh-2-batch-hd.jpg'}
-                      alt={activeCourseTrack ? activeCourseTrack.title : subject.title}
-                      priority="high"
-                      className="w-full h-full object-cover"
-                    />
+            {/* Single-Column Stacked Folder Rows with Warm Amber Folder Icons */}
+            {currentSubFolders.map((sf, idx) => {
+              const st = getSubFolderStats(sf.id);
+              const isLockedOnlineMcq =
+                sf.id === 'online_mcq' && !isAdmin && !onlineMcqUnlocked;
+              const statsText = isLockedOnlineMcq
+                ? 'Locked · Enter Admin Code'
+                : `PDFs: ${st.pdfs}, Videos: ${st.videos}, Tests: ${st.tests}`;
+
+              return (
+                <motion.div
+                  key={sf.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.12, delay: Math.min(idx, 6) * 0.025, ease: FAST_EASE }}
+                  onClick={() => handleSelectSubFolder(sf.id)}
+                  className="nt-web-card group w-full rounded-[18px] sm:rounded-2xl px-3 py-2.5 sm:p-4 flex items-center gap-3 sm:gap-4 cursor-pointer"
+                >
+                  <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-xl bg-[#EAF8F0] dark:bg-emerald-500/15 flex items-center justify-center shrink-0">
+                    <svg viewBox="0 0 36 32" className="w-7 h-6 sm:w-9 sm:h-8 block" aria-hidden="true">
+                      <path d="M2 6C2 3.79 3.79 2 6 2H13.2C14.26 2 15.28 2.42 16.03 3.17L18.2 5.34C18.67 5.81 19.31 6.08 19.98 6.08H30C32.21 6.08 34 7.87 34 10.08V12H2V6Z" fill="#E8BE42" />
+                      <rect x="2" y="8" width="32" height="22" rx="3.5" fill="#F5D55C" />
+                    </svg>
                   </div>
-                )}
-                <h2 className="text-base sm:text-lg font-bold tracking-tight text-[#0F172A] dark:text-white truncate">
-                  {activeCourseTrack ? activeCourseTrack.title : subject.title}
-                </h2>
-              </div>
-              {trackScopedMaterials.length > 0 && (
-                <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400 shrink-0 tabular-nums whitespace-nowrap">
-                  {trackScopedMaterials.length} {trackScopedMaterials.length === 1 ? 'Item' : 'Items'}
-                </span>
-              )}
-            </div>
 
-            {/* Crisp Subfolder List */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {currentSubFolders.map((sf, idx) => {
-                const count = countSubFolderItems(sf.id);
-                const isLockedOnlineMcq =
-                  sf.id === 'online_mcq' && !isAdmin && !onlineMcqUnlocked;
-                return (
-                  <motion.div
-                    key={sf.id}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.12, delay: Math.min(idx, 6) * 0.025, ease: FAST_EASE }}
-                    onClick={() => handleSelectSubFolder(sf.id)}
-                    className="nt-web-card group rounded-2xl p-3.5 flex items-center gap-3.5 cursor-pointer"
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <h4 className="text-[14.5px] sm:text-[16.5px] font-bold text-[#111827] dark:text-white group-hover:text-[#059669] dark:group-hover:text-emerald-300 transition-colors leading-snug line-clamp-2 sm:truncate tracking-[-0.01em]">
+                      {sf.title}
+                    </h4>
+                    <p className="text-[12px] sm:text-[12.5px] font-normal sm:font-medium text-[#6B7280] dark:text-slate-400 tabular-nums line-clamp-2 sm:truncate">
+                      {statsText}
+                    </p>
+                  </div>
+
+                  <span
+                    className={`w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] sm:rounded-xl border flex items-center justify-center shrink-0 transition-all shadow-[0_1px_4px_rgba(16,185,129,0.10)] ${
+                      isLockedOnlineMcq
+                        ? 'bg-amber-50 border-amber-300 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300'
+                        : 'bg-white dark:bg-[#131F30] border-[#D4EFE0] dark:border-slate-700 text-[#059669] sm:text-[#10B981] dark:text-emerald-300 group-hover:bg-[#EAF8F0] dark:group-hover:bg-[#064E3B] group-hover:border-[#A7F3D0] dark:group-hover:border-[#34D399]/60 group-hover:translate-x-0.5'
+                    }`}
                   >
-                    <div className="w-11 h-11 rounded-xl bg-[#E6F7F3] dark:bg-[#00A884]/15 border border-[#B3E6DA] dark:border-[#00A884]/35 text-[#00A884] group-hover:bg-[#00A884] group-hover:border-[#00A884] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
-                      {sf.id === 'lecture' ? (
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
-                      ) : sf.id === 'photos' ? (
-                        <ImageIcon className="w-4 h-4" />
-                      ) : sf.id === 'online_mcq' ? (
-                        <ListChecks className="w-4 h-4" />
-                      ) : (
-                        <FileText className="w-4 h-4" />
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <h4 className="text-sm font-bold text-[#0F172A] dark:text-white group-hover:text-[#00A884] transition-colors leading-snug break-words">
-                        {sf.title}
-                      </h4>
-                      <p className="text-xs font-medium text-[#64748B] dark:text-slate-400 tabular-nums mt-0.5">
-                        {isLockedOnlineMcq
-                          ? 'Locked · Enter Admin Code'
-                          : count > 0
-                          ? `${count} ${count === 1 ? 'Item' : 'Items'}`
-                          : '0 Items'}
-                      </p>
-                    </div>
-
-                    <span
-                      className={`w-8 h-8 rounded-full border flex items-center justify-center shrink-0 transition-all ${
-                        isLockedOnlineMcq
-                          ? 'bg-amber-500/15 border-amber-400/45 text-amber-600 dark:text-amber-300'
-                          : 'bg-[#E6F7F3] dark:bg-[#00A884]/15 border-[#B3E6DA] dark:border-[#00A884]/35 text-[#00A884] group-hover:bg-[#00A884] group-hover:border-[#00A884] group-hover:text-white group-hover:translate-x-0.5'
-                      }`}
-                    >
-                      {isLockedOnlineMcq ? (
-                        <Lock className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4" />
-                      )}
-                    </span>
-                  </motion.div>
-                );
-              })}
-            </div>
+                    {isLockedOnlineMcq ? (
+                      <Lock className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 stroke-[2.2]" />
+                    )}
+                  </span>
+                </motion.div>
+              );
+            })}
           </motion.div>
         ) : (
           <motion.div
@@ -906,65 +863,41 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.12, ease: FAST_EASE }}
-            className="sapro-crisp-blur-in space-y-4"
+            className="sapro-crisp-blur-in space-y-3.5"
           >
-            {/* Clean Subfolder Tabs */}
-            <ElasticScrollRow className="pb-1">
-              <div className="inline-flex items-center gap-1.5">
-                {currentSubFolders.map((sf) => {
-                  const isActive = sf.id === selectedSubFolderId;
-                  const isLockedOnlineMcq =
-                    sf.id === 'online_mcq' && !isAdmin && !onlineMcqUnlocked;
-                  return (
-                    <button
-                      key={sf.id}
-                      type="button"
-                      onClick={() => handleSelectSubFolder(sf.id)}
-                      className={`no-liquid inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
-                        isActive
-                          ? 'bg-[#00A884] border-[#00A884] text-white shadow-[0_6px_14px_-8px_rgba(0,168,132,0.55)]'
-                          : 'bg-white dark:bg-[#131A29] border-[#E2E8F0] dark:border-slate-700/80 text-[#475569] dark:text-slate-300 hover:bg-[#E6F7F3] dark:hover:bg-[#00A884]/15 hover:border-[#B3E6DA] dark:hover:border-[#00A884]/45 hover:text-[#0F172A] dark:hover:text-white'
-                      }`}
-                    >
-                      {isLockedOnlineMcq && <Lock className="w-3 h-3 text-amber-500 shrink-0" />}
-                      <span>{sf.title}</span>
-                    </button>
-                  );
-                })}
+            {/* Optional Search Bar when there are multiple items */}
+            {activeMaterials.length > 5 || localSearch ? (
+              <div className="relative w-full sm:max-w-md">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B7280] dark:text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  value={localSearch}
+                  onChange={(e) => setLocalSearch(e.target.value)}
+                  placeholder="Search materials..."
+                  className="nt-web-input w-full h-10 rounded-xl pl-10 pr-9 text-xs sm:text-sm font-medium text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none transition-all"
+                />
+                {localSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setLocalSearch('')}
+                    aria-label="Clear search"
+                    className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-            </ElasticScrollRow>
-
-            {/* Clean Search Bar */}
-            <div className="relative w-full sm:max-w-md">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#64748B] dark:text-slate-400 pointer-events-none" />
-              <input
-                type="text"
-                value={localSearch}
-                onChange={(e) => setLocalSearch(e.target.value)}
-                placeholder="Search materials..."
-                className="nt-web-input w-full h-10 rounded-xl pl-10 pr-9 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-[#94A3B8] dark:placeholder:text-slate-500 focus:outline-none transition-all"
-              />
-              {localSearch && (
-                <button
-                  type="button"
-                  onClick={() => setLocalSearch('')}
-                  aria-label="Clear search"
-                  className="no-liquid absolute right-3.5 top-1/2 -translate-y-1/2 text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+            ) : null}
 
             {/* Materials Rendering */}
             {activeMaterials.length === 0 ? (
               <div className="nt-web-panel rounded-2xl py-12 px-6 text-center">
-                <p className="text-sm font-medium text-[#64748B] dark:text-slate-400">
+                <p className="text-sm font-medium text-[#6B7280] dark:text-slate-400">
                   {localSearch ? 'No matching items found' : 'No content available'}
                 </p>
               </div>
             ) : isLectureFolder ? (
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="space-y-3">
                 {visibleMaterials.map((mat, idx) => {
                   const lectureRawUrl = (mat.driveUrl || mat.pdfUrl || '').trim();
                   const warmLecture = () => {
@@ -987,6 +920,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       isLowEndDevice={isLowEndDevice}
                       onOpen={handleOpenMaterial}
                       onDelete={handleDelete}
+                      onEditThumbnail={isAdmin ? (m) => setEditingThumbMaterial(m) : undefined}
                       onWarm={warmLecture}
                     />
                   );
@@ -1010,7 +944,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       />
                     </div>
                     <div className="p-3 flex items-center justify-between gap-2">
-                      <h3 className="text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100 group-hover:text-[#00A884] transition-colors line-clamp-2 min-w-0 flex-1">
+                      <h3 className="text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100 group-hover:text-[#059669] transition-colors line-clamp-2 min-w-0 flex-1">
                         {mat.title}
                       </h3>
                       {isAdmin && (
@@ -1083,12 +1017,12 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       }}
                       className="nt-web-card group rounded-2xl px-3.5 py-3 cursor-pointer flex items-center gap-3 sm:gap-4"
                     >
-                      <div
+                        <div
                         className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border flex items-center justify-center shrink-0 ${
                           isWebLinkDoc
                             ? 'bg-teal-50 dark:bg-teal-500/15 border-teal-200 dark:border-teal-500/35 text-teal-600 dark:text-teal-400'
                             : isPdfDoc
-                            ? 'bg-[#E6F7F3] dark:bg-[#00A884]/15 border-[#B3E6DA] dark:border-[#00A884]/35 text-[#00A884]'
+                            ? 'bg-[#E9FBF1] dark:bg-emerald-500/15 border-[#9CE3C1] dark:border-emerald-500/35 text-[#059669] dark:text-emerald-400'
                             : 'bg-[#EFF6FF] dark:bg-blue-500/15 border-[#BFDBFE] dark:border-blue-500/35 text-[#2563EB] dark:text-blue-400'
                         }`}
                       >
@@ -1102,11 +1036,11 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <h4 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100 group-hover:text-[#00A884] transition-colors line-clamp-2 leading-snug">
+                        <h4 className="text-sm font-semibold text-[#111827] dark:text-slate-100 group-hover:text-[#059669] dark:group-hover:text-emerald-300 transition-colors line-clamp-2 leading-snug">
                           {mat.title}
                         </h4>
                         {fileFormatLabel && (
-                          <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">
+                          <p className="text-xs font-medium text-[#6B7280] dark:text-slate-400">
                             {fileFormatLabel}
                           </p>
                         )}
@@ -1119,7 +1053,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                             e.stopPropagation();
                             handleOpenMaterial(mat);
                           }}
-                          className="no-liquid inline-flex items-center justify-center h-9 px-3 sm:px-4 rounded-xl text-xs font-semibold text-white bg-[#00A884] hover:bg-[#008F70] cursor-pointer transition-colors whitespace-nowrap"
+                          className="no-liquid inline-flex items-center justify-center h-9 px-4 rounded-full text-xs font-bold text-white bg-gradient-to-r from-[#10B981] to-[#059669] hover:from-[#059669] hover:to-[#047857] cursor-pointer transition-all whitespace-nowrap shadow-[0_4px_12px_-4px_rgba(5,150,105,0.5)]"
                         >
                           {isWebLinkDoc ? 'Open Quiz' : isPdfDoc ? 'View PDF' : 'Open'}
                         </button>
@@ -1130,7 +1064,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            className="no-liquid inline-flex items-center justify-center h-9 w-9 rounded-xl text-[#475569] dark:text-slate-300 bg-white dark:bg-[#131A29] hover:bg-[#E6F7F3] dark:hover:bg-[#00A884]/15 border border-[#E2E8F0] dark:border-slate-700/80 hover:border-[#B3E6DA] dark:hover:border-[#00A884]/45 cursor-pointer transition-colors shrink-0"
+                            className="no-liquid inline-flex items-center justify-center h-9 w-9 rounded-full text-[#4B5563] dark:text-slate-300 bg-white dark:bg-[#131A29] hover:bg-[#DCFCE7] dark:hover:bg-emerald-500/15 border border-[#CBE5D6] dark:border-slate-700/80 hover:border-[#34D399] dark:hover:border-emerald-500/45 cursor-pointer transition-colors shrink-0"
                             title="Open in Browser"
                             aria-label={`Open ${mat.title} in new tab`}
                           >
@@ -1140,7 +1074,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                           <button
                             type="button"
                             onClick={(e) => handleDownloadMaterial(e, mat)}
-                            className="no-liquid inline-flex items-center justify-center h-9 w-9 rounded-xl text-[#475569] dark:text-slate-300 bg-white dark:bg-[#131A29] hover:bg-[#E6F7F3] dark:hover:bg-[#00A884]/15 border border-[#E2E8F0] dark:border-slate-700/80 hover:border-[#B3E6DA] dark:hover:border-[#00A884]/45 cursor-pointer transition-colors shrink-0"
+                            className="no-liquid inline-flex items-center justify-center h-9 w-9 rounded-full text-[#4B5563] dark:text-slate-300 bg-white dark:bg-[#131A29] hover:bg-[#DCFCE7] dark:hover:bg-emerald-500/15 border border-[#CBE5D6] dark:border-slate-700/80 hover:border-[#34D399] dark:hover:border-emerald-500/45 cursor-pointer transition-colors shrink-0"
                             title="Download"
                             aria-label={`Download ${mat.title}`}
                           >
@@ -1174,7 +1108,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => prev + 24)}
-                  className="no-liquid inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-[#131A29] hover:bg-[#E6F7F3] dark:hover:bg-[#00A884]/15 border border-[#E2E8F0] dark:border-slate-700/80 hover:border-[#B3E6DA] dark:hover:border-[#00A884]/45 h-10 px-6 text-xs font-semibold text-[#0F172A] dark:text-slate-100 cursor-pointer transition-colors shadow-sm"
+                  className="no-liquid inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-[#131A29] hover:bg-[#DCFCE7] dark:hover:bg-[#059669]/15 border border-[#E2E8F0] dark:border-slate-700/80 hover:border-[#34D399] dark:hover:border-[#059669]/45 h-10 px-6 text-xs font-semibold text-[#0F172A] dark:text-slate-100 cursor-pointer transition-colors shadow-sm"
                 >
                   <span>Show More ({activeMaterials.length - visibleCount} remaining)</span>
                 </button>
@@ -1185,16 +1119,24 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
         </div>
 
         {isAdmin && (
-          <ExclusiveVideoUploadModal
-            isOpen={isUploadModalOpen}
-            onClose={() => setIsUploadModalOpen(false)}
-            targetSubjectId={safeSubjectId}
-            targetSubjectTitle={activeCourseTrack ? `${subject.title} · ${activeCourseTrack.title}` : subject.title}
-            targetCourseTrackId={selectedCourseTrackId}
-            courseTrackOptions={courseTrackOptions}
-            currentSubFolderId={selectedSubFolderId || 'lecture'}
-            availableSubFolders={currentSubFolders.map((sf) => ({ id: sf.id, title: sf.title }))}
-          />
+          <>
+            <ExclusiveVideoUploadModal
+              isOpen={isUploadModalOpen}
+              onClose={() => setIsUploadModalOpen(false)}
+              targetSubjectId={safeSubjectId}
+              targetSubjectTitle={activeCourseTrack ? `${subject.title} · ${activeCourseTrack.title}` : subject.title}
+              targetCourseTrackId={selectedCourseTrackId}
+              courseTrackOptions={courseTrackOptions}
+              currentSubFolderId={selectedSubFolderId || 'lecture'}
+              availableSubFolders={currentSubFolders.map((sf) => ({ id: sf.id, title: sf.title }))}
+            />
+            <LectureThumbnailModal
+              material={editingThumbMaterial}
+              isOpen={Boolean(editingThumbMaterial)}
+              onClose={() => setEditingThumbMaterial(null)}
+              onSave={(id, thumbnailUrl) => updateStudyMaterial(id, { thumbnailUrl })}
+            />
+          </>
         )}
 
         {!isAdmin && (
@@ -1815,6 +1757,7 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
                       isLowEndDevice={isLowEndDevice}
                       onOpen={handleOpenMaterial}
                       onDelete={handleDelete}
+                      onEditThumbnail={isAdmin ? (m) => setEditingThumbMaterial(m) : undefined}
                       onWarm={warmLecture}
                     />
                   );
@@ -2249,6 +2192,15 @@ export const SubjectMaterialsPage: React.FC<SubjectMaterialsPageProps> = ({
             showToast={showToast}
           />
         </>
+      )}
+
+      {isAdmin && (
+        <LectureThumbnailModal
+          material={editingThumbMaterial}
+          isOpen={Boolean(editingThumbMaterial)}
+          onClose={() => setEditingThumbMaterial(null)}
+          onSave={(id, thumbnailUrl) => updateStudyMaterial(id, { thumbnailUrl })}
+        />
       )}
     </div>
   );

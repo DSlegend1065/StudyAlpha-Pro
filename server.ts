@@ -5934,16 +5934,35 @@ const handlePdfStreamRequest = async (req: express.Request, res: express.Respons
       if (hasClientRange || method === 'HEAD') {
         extHeaders.Range = pdfRange;
       }
-      const extResp = await fetchSafePublicUrlWithRedirects(
+      const isValidExtResp = (resp: Response | null): resp is Response =>
+        Boolean(
+          resp &&
+            (isDownloadMode ? isBinaryDownloadUpstream(resp) : isBinaryPdfUpstream(resp))
+        );
+      let extResp = await fetchSafePublicUrlWithRedirects(
         safeUrl,
         extHeaders,
         abortCtrl.signal
       );
 
+      // Some PDF hosts reject spoofed browser User-Agents with 401/403/406 (bot filters).
+      // Retry once with a neutral reader User-Agent matching /api/pdf/meta.
       if (
-        !extResp ||
-        !(isDownloadMode ? isBinaryDownloadUpstream(extResp) : isBinaryPdfUpstream(extResp))
+        !isValidExtResp(extResp) &&
+        (!extResp || extResp.status === 401 || extResp.status === 403 || extResp.status === 406)
       ) {
+        try { await extResp?.body?.cancel(); } catch {}
+        extResp = await fetchSafePublicUrlWithRedirects(
+          safeUrl,
+          {
+            ...extHeaders,
+            'User-Agent': 'StudyAlphaPRO-PDFReader/1.0'
+          },
+          abortCtrl.signal
+        );
+      }
+
+      if (!isValidExtResp(extResp)) {
         const failStatus = extResp?.status || 422;
         try { await extResp?.body?.cancel(); } catch {}
         if (isDownloadMode && method === 'GET' && failStatus !== 404) {
